@@ -14,7 +14,6 @@ import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * Production-grade OpenAI-compatible streaming adapter.
@@ -51,7 +50,8 @@ open class OpenAIAdapter(
     protected val keyStore:    SecureApiKeyStore,
     protected val provider:    CloudProvider,
     protected open val baseUrl: String  = providerBaseUrl(provider),
-    protected open val model:   String  = providerDefaultModel(provider)
+    protected open val model:   String  = providerDefaultModel(provider),
+    protected val transport: CloudHttpTransport = DefaultCloudHttpTransport
 ) : CloudProviderAdapter {
 
     override val providerId: String = provider.name.lowercase()
@@ -109,7 +109,7 @@ open class OpenAIAdapter(
         val startMs        = System.currentTimeMillis()
 
         try {
-            conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            conn = transport.open(endpoint).apply {
                 requestMethod = "POST"
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout    = READ_TIMEOUT_MS
@@ -304,7 +304,7 @@ open class OpenAIAdapter(
         var sawDone = false
         val startMs = System.currentTimeMillis()
         return try {
-            conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            conn = transport.open(endpoint).apply {
                 requestMethod = "POST"
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS

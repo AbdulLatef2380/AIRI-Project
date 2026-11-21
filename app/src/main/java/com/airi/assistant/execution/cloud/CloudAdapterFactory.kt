@@ -5,8 +5,6 @@ import android.util.Log
 import com.airi.assistant.ai.remote.RemoteModelRegistry
 import com.airi.assistant.execution.CloudProvider
 import com.airi.assistant.execution.security.SecureApiKeyStore
-import java.net.HttpURLConnection
-import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -56,7 +54,8 @@ object CloudAdapterFactory {
     fun create(
         provider: CloudProvider,
         context:  Context,
-        request:  com.airi.assistant.execution.ExecutionRequest? = null
+        request:  com.airi.assistant.execution.ExecutionRequest? = null,
+        transport: CloudHttpTransport = DefaultCloudHttpTransport
     ): CloudProviderAdapter {
         val keyStore = SecureApiKeyStore(context)
         logPresence(provider, keyStore, context)
@@ -78,15 +77,17 @@ object CloudAdapterFactory {
                     ?.let(::normalizeGeminiModel)
                     ?: GeminiAdapter.DEFAULT_MODEL
                 Log.d(TAG, "GEMINI: model=$geminiModel (from EmbeddedProviderConfig)")
-                GeminiAdapter(keyStore, geminiModel)
+                GeminiAdapter(keyStore, geminiModel, transport)
             }
             CloudProvider.OPENAI     -> OpenAIAdapter(
                 keyStore, CloudProvider.OPENAI,
-                model = resolveRequestedModel(provider, request) ?: OpenAIAdapter.providerDefaultModel(provider)
+                model = resolveRequestedModel(provider, request) ?: OpenAIAdapter.providerDefaultModel(provider),
+                transport = transport
             )
             CloudProvider.ANTHROPIC  -> AnthropicAdapter(
                 keyStore,
-                model = resolveRequestedModel(provider, request) ?: AnthropicAdapter.DEFAULT_MODEL
+                model = resolveRequestedModel(provider, request) ?: AnthropicAdapter.DEFAULT_MODEL,
+                transport = transport
             )
             CloudProvider.OPENROUTER -> {
                 // Intelligent model selection: pick the best OpenRouter model
@@ -97,13 +98,14 @@ object CloudAdapterFactory {
                     ?: OpenRouterAdapter.DEFAULT_MODEL
                 Log.i(TAG, "OPENROUTER: selected model=$selectedModel " +
                     "queryType=${request?.queryType} vision=${request?.requiresVision}")
-                OpenRouterAdapter(keyStore, selectedModel)
+                OpenRouterAdapter(keyStore, selectedModel, transport)
             }
             CloudProvider.KIMI       -> OpenAIAdapter(
                 keyStore, CloudProvider.KIMI,
-                model = resolveRequestedModel(provider, request) ?: OpenAIAdapter.providerDefaultModel(provider)
+                model = resolveRequestedModel(provider, request) ?: OpenAIAdapter.providerDefaultModel(provider),
+                transport = transport
             )
-            CloudProvider.CUSTOM     -> buildCustomAdapter(keyStore, context, request)
+            CloudProvider.CUSTOM     -> buildCustomAdapter(keyStore, context, request, transport)
             CloudProvider.BRAVE      -> throw IllegalArgumentException(
                 "BRAVE is a search API key, not an LLM provider. Use SearchTool instead of CloudAdapterFactory."
             )
@@ -151,7 +153,8 @@ object CloudAdapterFactory {
     private fun buildCustomAdapter(
         keyStore: SecureApiKeyStore,
         context: Context,
-        request: com.airi.assistant.execution.ExecutionRequest? = null
+        request: com.airi.assistant.execution.ExecutionRequest? = null,
+        transport: CloudHttpTransport = DefaultCloudHttpTransport
     ): CloudProviderAdapter {
         val remote = RemoteModelRegistry.getActive()
         if (remote != null) {
@@ -159,7 +162,7 @@ object CloudAdapterFactory {
             val requestedModel = resolveRequestedModel(CloudProvider.CUSTOM, request)
             return object : OpenAIAdapter(
                 keyStore, CloudProvider.CUSTOM, remote.serverUrl,
-                requestedModel ?: remote.name
+                requestedModel ?: remote.name, transport
             ) {
                 override val isAvailable: Boolean get() = true
 
@@ -204,7 +207,7 @@ object CloudAdapterFactory {
                     // and use it in the request, overriding the catalog placeholder.
                     // Falls back to remote.name (catalog defaultModel) on failure.
                     if (remote.apiKey.isBlank() && requestedModel == null) {
-                        val discovered = discoverFirstModel(remote.serverUrl)
+                        val discovered = discoverFirstModel(remote.serverUrl, transport)
                         if (discovered != null) {
                             if (discovered != effectiveModel) {
                                 Log.i(TAG, "CUSTOM: model discovery → '$discovered' (was '$effectiveModel')")
@@ -240,10 +243,13 @@ object CloudAdapterFactory {
      *
      * Connect and read are each bounded to 3 s; the call runs on [Dispatchers.IO].
      */
-    private suspend fun discoverFirstModel(baseUrl: String): String? =
+    private suspend fun discoverFirstModel(
+        baseUrl: String,
+        transport: CloudHttpTransport = DefaultCloudHttpTransport
+    ): String? =
         withContext(Dispatchers.IO) {
             runCatching {
-                val conn = (URL("$baseUrl/models").openConnection() as HttpURLConnection).apply {
+                val conn = transport.open("$baseUrl/models").apply {
                     connectTimeout = 3_000
                     readTimeout    = 3_000
                     requestMethod  = "GET"

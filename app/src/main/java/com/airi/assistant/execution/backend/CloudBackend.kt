@@ -12,6 +12,10 @@ import com.airi.assistant.execution.ExecutionResult
 import com.airi.assistant.execution.CompletionMetadata
 import com.airi.assistant.execution.CompletionReason
 import com.airi.assistant.execution.cloud.CloudAdapterFactory
+import com.airi.assistant.execution.cloud.CloudAdapterProvider
+import com.airi.assistant.execution.cloud.DefaultCloudAdapterProvider
+import com.airi.assistant.execution.cloud.CloudHttpTransport
+import com.airi.assistant.execution.cloud.DefaultCloudHttpTransport
 import com.airi.assistant.execution.cloud.CloudContinuationPolicy
 import com.airi.assistant.execution.cloud.CloudErrorType
 import com.airi.assistant.execution.cloud.CloudProviderAdapter
@@ -52,7 +56,9 @@ class CloudBackend(
     private val prefs: ExecModePreferences,
     private val context: Context,
     private val tokenAccountant: com.airi.assistant.execution.accounting.TokenAccountant? = null,
-    private val telemetry: PrivacyTelemetryReporter? = null
+    private val telemetry: PrivacyTelemetryReporter? = null,
+    private val adapterProvider: CloudAdapterProvider = DefaultCloudAdapterProvider,
+    private val transport: CloudHttpTransport = DefaultCloudHttpTransport,
 ) : RuntimeBackend {
 
     override val id: String = "cloud"
@@ -100,7 +106,7 @@ class CloudBackend(
                     ?: CloudProvider.GEMINI)
                 FAILOVER_PRIORITY.forEach { if (it !in this) add(it) }
             }
-            return providers.any { CloudAdapterFactory.create(it, context).isAvailable }
+            return providers.any { adapterProvider.create(it, context, transport = transport).isAvailable }
         }
 
     override suspend fun generateStream(
@@ -201,7 +207,7 @@ class CloudBackend(
                 "CLOUD_BACKEND", EventSeverity.INFO,
                 "EXECUTION_TARGET provider=${provider.name.lowercase()} model=${resolvedModel ?: "adapter-default"}"
             )
-            val adapter = CloudAdapterFactory.create(provider, context, targetRequest)
+            val adapter = adapterProvider.create(provider, context, targetRequest, transport)
             if (!adapter.isAvailable) {
                 Log.d(TAG, "Skipping ${provider.name} — no key configured")
                 continue
@@ -247,7 +253,12 @@ class CloudBackend(
                     },
                     onUsage = { p, c -> promptTok = p; compTok = c }
                 )
-                if (attemptEmittedAnyToken && attemptResult is CloudProviderAdapter.AdapterResult.Failure) {
+                if (attemptResult is CloudProviderAdapter.AdapterResult.Failure &&
+                    !com.airi.assistant.execution.cloud.CloudRetrySafety.retryableBeforeDispatch(
+                        request = request,
+                        emittedAnyToken = attemptEmittedAnyToken,
+                    )
+                ) {
                     attemptResult.copy(retryable = false)
                 } else {
                     attemptResult
@@ -621,7 +632,7 @@ class CloudBackend(
                         resolvedProviderId = provider.name.lowercase(),
                         resolvedModelId = resolvedModel.orEmpty()
                     )
-                    val adapter = CloudAdapterFactory.create(provider, context, targetRequest)
+                    val adapter = adapterProvider.create(provider, context, targetRequest, transport)
                     if (!adapter.isAvailable) {
                         return@withContext ExecutionResult.Failure(
                             error = "${provider.displayName}: no API key",
@@ -641,7 +652,12 @@ class CloudBackend(
                             attemptEmittedAnyToken = attemptEmittedAnyToken || it.isNotEmpty()
                             fullText.append(it)
                         })
-                        if (attemptEmittedAnyToken && attemptResult is CloudProviderAdapter.AdapterResult.Failure) {
+                        if (attemptResult is CloudProviderAdapter.AdapterResult.Failure &&
+                            !com.airi.assistant.execution.cloud.CloudRetrySafety.retryableBeforeDispatch(
+                                request = request,
+                                emittedAnyToken = attemptEmittedAnyToken,
+                            )
+                        ) {
                             attemptResult.copy(retryable = false)
                         } else {
                             attemptResult

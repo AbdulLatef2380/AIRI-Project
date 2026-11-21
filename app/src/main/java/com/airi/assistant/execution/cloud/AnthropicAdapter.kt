@@ -14,7 +14,6 @@ import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
-import java.net.URL
 import org.json.JSONObject
 
 /**
@@ -43,7 +42,8 @@ import org.json.JSONObject
  */
 class AnthropicAdapter(
     private val keyStore: SecureApiKeyStore,
-    private val model:    String = DEFAULT_MODEL
+    private val model:    String = DEFAULT_MODEL,
+    private val transport: CloudHttpTransport = DefaultCloudHttpTransport
 ) : CloudProviderAdapter {
 
     override val providerId: String = "anthropic"
@@ -100,7 +100,7 @@ class AnthropicAdapter(
         val startMs        = System.currentTimeMillis()
 
         try {
-            conn = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
+            conn = transport.open(ENDPOINT).apply {
                 requestMethod = "POST"
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout    = READ_TIMEOUT_MS

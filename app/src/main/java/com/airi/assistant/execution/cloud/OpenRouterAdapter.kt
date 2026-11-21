@@ -19,12 +19,14 @@ import java.net.HttpURLConnection
  */
 class OpenRouterAdapter(
     keyStore: SecureApiKeyStore,
-    override val model: String = DEFAULT_MODEL
+    override val model: String = DEFAULT_MODEL,
+    transport: CloudHttpTransport = DefaultCloudHttpTransport
 ) : OpenAIAdapter(
     keyStore = keyStore,
     provider = CloudProvider.OPENROUTER,
     baseUrl = BASE_URL,
-    model = model
+    model = model,
+    transport = transport
 ) {
 
     override val providerId: String = "openrouter"

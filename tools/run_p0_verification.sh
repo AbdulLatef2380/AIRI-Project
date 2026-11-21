@@ -41,6 +41,12 @@ run_step unit :app:testDebugUnitTest
 run_step p0_h1_acceptance \
   :app:testDebugUnitTest \
   --tests 'com.airi.assistant.agent.durable.P0H1CentralAcceptanceTest'
+run_step p0_e4_e5_provider_transport \
+  :app:testDebugUnitTest \
+  --tests 'com.airi.assistant.agent.durable.DurableTaskProviderPauseTest' \
+  --tests 'com.airi.assistant.ui.viewmodel.ExecutionFailurePolicyTest' \
+  --tests 'com.airi.assistant.execution.cloud.CloudErrorMapperTest' \
+  --tests 'com.airi.assistant.execution.cloud.CloudTransportAndRetryContractTest'
 run_step vertical \
   :app:testDebugUnitTest \
   --tests 'com.airi.assistant.agent.loop.AgentLoopVerticalIntegrationTest' \

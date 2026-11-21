@@ -14,7 +14,6 @@ import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
-import java.net.URL
 
 private val GEMINI_BLOCKING_FINISH_REASONS = setOf(
     "SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY"
@@ -33,7 +32,8 @@ private val GEMINI_BLOCKING_FINISH_REASONS = setOf(
 class GeminiAdapter(
     private val keyStore: SecureApiKeyStore,
     /** Stable Google alias; avoids shipping a version that may not be enabled for a key. */
-    private val model:    String = DEFAULT_MODEL
+    private val model:    String = DEFAULT_MODEL,
+    private val transport: CloudHttpTransport = DefaultCloudHttpTransport
 ) : CloudProviderAdapter {
 
     override val providerId: String = "gemini"
@@ -93,7 +93,7 @@ class GeminiAdapter(
         val startMs        = System.currentTimeMillis()
 
         try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            conn = transport.open(url).apply {
                 requestMethod = "POST"
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout    = READ_TIMEOUT_MS

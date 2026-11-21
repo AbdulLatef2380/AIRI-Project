@@ -1,7 +1,6 @@
 package com.airi.assistant.agent.loop
 
 import com.airi.assistant.agent.durable.DurableTask
-import com.airi.assistant.agent.durable.DurableTaskManager
 import com.airi.assistant.agent.durable.DurableTaskStatus
 import com.airi.assistant.agent.durable.TaskPlanStep
 import com.airi.assistant.agent.durable.TaskScope
@@ -17,8 +16,15 @@ import java.util.UUID
  * Terminal execution is session-scoped and receives the same durable ownership
  * coordinates, while the interactive UI terminal keeps its own principal.
  */
+interface AgentLoopTaskStore {
+    fun registerInProcess(task: DurableTask): String
+    fun beginRun(taskId: String, runId: String = taskId, stepId: String? = null): Boolean
+    fun getTask(taskId: String): DurableTask?
+    fun markFailed(taskId: String, reason: String)
+}
+
 class AgentLoopTaskRuntime(
-    private val durableTaskManager: DurableTaskManager,
+    private val durableTaskManager: AgentLoopTaskStore,
     private val projectId: String?,
     private val sourceSessionId: String,
     private val parentTaskId: String? = null,

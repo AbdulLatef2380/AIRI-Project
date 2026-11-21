@@ -89,7 +89,6 @@ import com.airi.assistant.ai.skills.SkillRegistry
 import com.airi.assistant.ai.skills.SkillToolBridge
 import com.airi.assistant.tools.FileUtils
 import com.airi.assistant.tools.ModelDownloadManager
-import com.airi.assistant.tools.ModelDownloadService
 import com.airi.assistant.tools.ModelDownloadWorker
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -348,6 +347,12 @@ data class ModelUiState(
     val downloadedModelPath: String = "",
     val availableModels: List<ModelInfo> = emptyList(),
     val catalogModels: List<CatalogEntry> = ModelCatalog.entries,
+    /** Active WorkManager download identity and last observed persisted progress. */
+    val downloadWorkFileName: String? = null,
+    val downloadProgressBytes: Long = 0L,
+    val downloadProgressTotal: Long = -1L,
+    val downloadProgressPercent: Int = -1,
+    val downloadWorkState: String? = null,
     val recommendedModels: List<CatalogEntry> = emptyList(),
     val isScanning: Boolean = false,
     val scannedModelIds: Set<String> = emptySet(),
@@ -1495,39 +1500,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     // SubscriptionManager.applyVerifiedEntitlement after server verification (BillingManager /
     // StripeManager); a public "set tier" on the ViewModel invited granting it without payment.
 
-    private val downloadCompleteReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action != ModelDownloadService.ACTION_DOWNLOAD_COMPLETE) return
-            val fileName = intent.getStringExtra(ModelDownloadService.EXTRA_RESULT_FILENAME) ?: return
-            val filePath = intent.getStringExtra(ModelDownloadService.EXTRA_RESULT_PATH) ?: return
-            Log.i("AIRI", "DOWNLOAD_BROADCAST_RECEIVED fileName=$fileName path=$filePath")
-            viewModelScope.launch(Dispatchers.IO) {
-                val file = File(filePath)
-                if (file.exists() && file.length() > 50_000_000L) {
-                    val catalogMeta = ModelCatalog.entries.find { it.fileName == fileName }
-                    val model = modelController.createModelFromFile(file, ModelSource.DOWNLOADED, "chat", catalogMeta)
-                    ModelRegistry.addModel(model)
-                    persistRegistry()
-                    withContext(Dispatchers.Main) {
-                        refreshModelList()
-                        _modelState.update {
-                            it.copy(downloadedModelAvailable = true, downloadedModelPath = filePath)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     init {
         ModelManager.setLoader(ModelLoader(llamaManager))
-        val filter = IntentFilter(ModelDownloadService.ACTION_DOWNLOAD_COMPLETE)
-        ContextCompat.registerReceiver(
-            appContext,
-            downloadCompleteReceiver,
-            filter,
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
         loadInitialSession()
         val savedModel = ModelRegistry.getById(_modelState.value.selectedModelId)
         if (savedModel != null && File(savedModel.path).exists()) {
@@ -6489,11 +6463,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             fileName = entry.fileName,
             expectedSize = entry.sizeBytes
         )
+        observeCatalogDownload(entry, workName)
+    }
+
+    private fun observeCatalogDownload(entry: CatalogEntry, workName: String) {
         viewModelScope.launch(Dispatchers.IO) {
             while (isActive) {
                 val info = WorkManager.getInstance(appContext)
                     .getWorkInfosForUniqueWork(workName).get().firstOrNull()
-                when (info?.state) {
+                if (info == null) {
+                    delay(500)
+                    continue
+                }
+                val bytes = info.progress.getLong(ModelDownloadWorker.KEY_PROGRESS_BYTES, 0L)
+                val total = info.progress.getLong(ModelDownloadWorker.KEY_PROGRESS_TOTAL, entry.sizeBytes)
+                val percent = info.progress.getInt(ModelDownloadWorker.KEY_PROGRESS_PCT, -1)
+                _modelState.update { it.copy(
+                    downloadWorkFileName = entry.fileName,
+                    downloadProgressBytes = bytes,
+                    downloadProgressTotal = total,
+                    downloadProgressPercent = percent,
+                    downloadWorkState = info.state.name
+                ) }
+                when (info.state) {
                     WorkInfo.State.SUCCEEDED -> {
                         val path = info.outputData.getString(ModelDownloadWorker.KEY_RESULT_PATH)
                         if (!path.isNullOrBlank()) registerCompletedCatalogDownload(entry, path)
@@ -6503,6 +6495,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     else -> delay(500)
                 }
             }
+
         }
     }
 
@@ -6525,8 +6518,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      * Triggered from the "Cancel" button rendered on each catalog card
      * while a download is in progress (see ModelSettingsScreen).
      */
-    fun cancelCatalogDownload() {
-        activeCatalogDownloadFileName?.let { ModelDownloadWorker.cancel(appContext, it) }
+    fun cancelCatalogDownload(fileName: String? = activeCatalogDownloadFileName) {
+        fileName?.let { ModelDownloadWorker.cancel(appContext, it) }
         Log.i("AIRI_MODEL_DOWNLOAD", "USER_CANCEL_REQUESTED")
     }
 
@@ -6558,6 +6551,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshDownloadedModelState() {
+        refreshActiveCatalogDownloadState()
         syncDownloadedModelAvailability()
         val downloadedFile = downloadManager.getModelFile()
         _modelState.update {
@@ -6566,6 +6560,38 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 downloadedModelPath      = downloadedFile.absolutePath,
                 availableModels          = ModelManager.getAllModels()
             )
+        }
+    }
+
+    /** Restore the active model transfer from WorkManager after ViewModel/process recreation. */
+    private fun refreshActiveCatalogDownloadState() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val workManager = WorkManager.getInstance(appContext)
+            val candidates = ModelCatalog.entries.asSequence()
+                .map { entry -> entry to runCatching {
+                    workManager.getWorkInfosForUniqueWork(ModelDownloadWorker.uniqueWorkName(entry.fileName)).get()
+                }.getOrDefault(emptyList()) }
+                .mapNotNull { (entry, infos) ->
+                    val info = infos.firstOrNull { it.state in setOf(WorkInfo.State.ENQUEUED, WorkInfo.State.RUNNING, WorkInfo.State.BLOCKED) }
+                    info?.let { entry to it }
+                }
+                .toList()
+            val (entry, info) = candidates.firstOrNull() ?: run {
+                _modelState.update { state ->
+                    state.copy(downloadWorkFileName = null, downloadWorkState = null,
+                        downloadProgressBytes = 0L, downloadProgressTotal = -1L, downloadProgressPercent = -1)
+                }
+                return@launch
+            }
+            activeCatalogDownloadFileName = entry.fileName
+            _modelState.update { it.copy(
+                downloadWorkFileName = entry.fileName,
+                downloadProgressBytes = info.progress.getLong(ModelDownloadWorker.KEY_PROGRESS_BYTES, 0L),
+                downloadProgressTotal = info.progress.getLong(ModelDownloadWorker.KEY_PROGRESS_TOTAL, entry.sizeBytes),
+                downloadProgressPercent = info.progress.getInt(ModelDownloadWorker.KEY_PROGRESS_PCT, -1),
+                downloadWorkState = info.state.name
+            ) }
+            observeCatalogDownload(entry, ModelDownloadWorker.uniqueWorkName(entry.fileName))
         }
     }
 

@@ -14,6 +14,11 @@ object BackgroundWorkNames {
     const val MAINTENANCE_CONTEXT_CACHE_PRUNER = "system_context_cache_pruner"
 
     fun durableTask(taskId: String): String = "durable_task_$taskId"
+    fun durableTask(taskId: String, runId: String): String {
+        require(taskId.isNotBlank() && runId.isNotBlank())
+        return "durable_task_${taskId}_run_${runId}"
+    }
+    fun durableTaskTag(taskId: String): String = "durable_task_owner_$taskId"
 }
 
 enum class BackgroundTaskState {

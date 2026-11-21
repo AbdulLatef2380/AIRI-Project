@@ -4,56 +4,33 @@ import android.content.Context
 import com.airi.assistant.ai.ModelCatalog
 import java.io.File
 
+/** Model storage helpers; download lifecycle is exclusively owned by WorkManager. */
 class ModelDownloadManager(private val context: Context) {
-
     private val defaultModelName = "qwen2.5-1.5b-q4_k_m.gguf"
 
+    /** Same app-private directory for every downloader and model consumer. */
     fun getModelsDir(): File {
         val baseDir = context.getExternalFilesDir(null) ?: context.filesDir
-        val modelsDir = File(baseDir, "models")
-        if (!modelsDir.exists()) modelsDir.mkdirs()
-        return modelsDir
+        return File(baseDir, "models").apply { if (!exists()) mkdirs() }
     }
 
-    fun getModelFile(): File {
-        return File(getModelsDir(), defaultModelName)
-    }
+    fun getModelFile(): File = getFileForName(defaultModelName)
 
-    fun isModelDownloaded(): Boolean {
-        val file = getModelFile()
-        val expected = ModelCatalog.entries.firstOrNull { it.fileName == file.name }?.sizeBytes ?: 0L
-        return file.exists() && (expected <= 0L || file.length() == expected)
-    }
+    fun isModelDownloaded(): Boolean = isFileDownloaded(defaultModelName)
 
     fun isFileDownloaded(fileName: String): Boolean {
-        val file = File(getModelsDir(), fileName)
+        if (fileName != File(fileName).name || fileName.contains("..")) return false
+        val file = getFileForName(fileName)
         val expected = ModelCatalog.entries.firstOrNull { it.fileName == fileName }?.sizeBytes ?: 0L
-        return file.exists() && (expected <= 0L || file.length() == expected)
+        return file.isFile && (expected <= 0L || file.length() == expected)
     }
-
-    /**
-     * Issue #9 — cancel the in-flight model download.
-     * Forwards to [ModelDownloadService.cancel]. Returns true iff a download
-     * was actually in progress at the time of the call.
-     *
-     * The previous implementation inferred "active" from the cancel flag
-     * being FALSE, which gave a false positive after any prior completed
-     * download (cancelRequested is reset to false at the start of every
-     * download). We now read the explicit isDownloading AtomicBoolean that
-     * the service sets in onStartCommand and clears in the worker's finally
-     * block — so this answer is authoritative.
-     */
-    fun cancelActiveDownload(context: android.content.Context): Boolean {
-        val active = ModelDownloadService.isDownloading.get()
-        ModelDownloadService.cancel(context)
-        android.util.Log.i("AIRI", "DOWNLOAD_CANCEL_DISPATCHED was_active=$active")
-        return active
-    }
-
-    /** True iff a download is currently in progress. */
-    fun isDownloadInProgress(): Boolean = ModelDownloadService.isDownloading.get()
 
     fun getFileForName(fileName: String): File {
+        require(fileName == File(fileName).name && !fileName.contains("..")) { "Unsafe model filename" }
         return File(getModelsDir(), fileName)
     }
+
+    /** Cancel a named WorkManager download; no process-local state is consulted. */
+    fun cancelDownload(fileName: String) = ModelDownloadWorker.cancel(context, fileName)
+
 }

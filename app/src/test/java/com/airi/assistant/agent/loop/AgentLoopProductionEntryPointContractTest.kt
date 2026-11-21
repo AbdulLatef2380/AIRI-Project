@@ -1,0 +1,44 @@
+package com.airi.assistant.agent.loop
+
+import java.io.File
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * JVM-safe regression check for the actual foreground-chat entry point. The
+ * Android-facing DurableTaskManager cannot be constructed in a plain JVM test,
+ * so this verifies the production call site and its ownership inputs directly.
+ */
+class AgentLoopProductionEntryPointContractTest {
+    @Test
+    fun chatViewModelCreatesDurableContextFromTheProductionEntryPoint() {
+        val source = File(repoRoot(), "app/src/main/java/com/airi/assistant/ui/viewmodel/ChatViewModel.kt")
+            .readText()
+        val creation = source.indexOf("AgentLoopTaskRuntime(")
+        assertTrue("ChatViewModel must instantiate the foreground task runtime", creation >= 0)
+        val callSite = source.substring(creation, (creation + 1200).coerceAtMost(source.length))
+        assertTrue("the task runtime must use ServiceLocator's durable manager", callSite.contains("ServiceLocator.durableTaskManager"))
+        assertTrue("task scope must use the active project", callSite.contains("projectId = activeProjectId"))
+        assertTrue("task ownership must retain the source session", callSite.contains("sourceSessionId = sessionId"))
+        assertTrue("task ownership must retain the source message", callSite.contains("sourceMessageId = userMessage.id"))
+        assertTrue("the entry point must create context for the requested tool", callSite.contains(".createFor(toolName)"))
+    }
+
+    @Test
+    fun serviceLocatorKeepsGraphRuntimeOutsideProductionWiring() {
+        val source = File(repoRoot(), "app/src/main/java/com/airi/assistant/core/ServiceLocator.kt").readText()
+        assertTrue(source.contains("ExecutionGraphRuntime is not part of production wiring."))
+        assertFalse("graph runtime must not be imported as production code", Regex("^import .*ExecutionGraphRuntime", RegexOption.MULTILINE).containsMatchIn(source))
+        assertFalse("graph runtime must not be instantiated by ServiceLocator", Regex("(?:val|var)\\s+executionGraphRuntime\\b").containsMatchIn(source))
+    }
+
+    private fun repoRoot(): File {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        repeat(6) {
+            if (dir != null && File(dir, "app").isDirectory && File(dir, "gradlew").isFile) return dir!!
+            dir = dir?.parentFile
+        }
+        error("Repository root with app/ and gradlew not found from ${System.getProperty("user.dir")}")
+    }
+}

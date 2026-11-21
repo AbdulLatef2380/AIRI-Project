@@ -296,16 +296,19 @@ fun ModelSettingsScreen(
                     onToggle = { availableExpanded = !availableExpanded }
                 ) {
                     filteredCatalog.forEach { entry ->
-                        val isDownloading = downloadingIds.contains(entry.id)
+                        val persistedDownloadActive = modelState.downloadWorkFileName == entry.fileName &&
+                            modelState.downloadWorkState in setOf("ENQUEUED", "RUNNING", "BLOCKED")
+                        val isDownloading = downloadingIds.contains(entry.id) || persistedDownloadActive
                         RefCatalogModelCard(
                             entry = entry,
                             isDownloading = isDownloading,
+                            downloadProgressPercent = if (persistedDownloadActive) modelState.downloadProgressPercent else -1,
                             onDownload = {
                                 downloadingIds = downloadingIds + entry.id
                                 viewModel.downloadCatalogModel(entry)
                             },
                             onCancel = {
-                                viewModel.cancelCatalogDownload()
+                                viewModel.cancelCatalogDownload(entry.fileName)
                                 downloadingIds = downloadingIds - entry.id
                             }
                         )
@@ -846,6 +849,7 @@ fun RefDownloadedModelCard(
 fun RefCatalogModelCard(
     entry: CatalogEntry,
     isDownloading: Boolean,
+    downloadProgressPercent: Int = -1,
     onDownload: () -> Unit,
     onCancel: () -> Unit = {}
 ) {
@@ -964,16 +968,17 @@ fun RefCatalogModelCard(
                 }
             }
 
-            // Download progress bar
+            // Persisted WorkManager progress, or indeterminate while total size is unknown.
             if (isDownloading) {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp)
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(2.dp)),
-                    color = Color(0xFF007AFF),
-                    trackColor = AiriTheme.outline
+                if (downloadProgressPercent in 0..100) {
+                    LinearProgressIndicator(
+                        progress = downloadProgressPercent / 100f,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(3.dp).clip(RoundedCornerShape(2.dp)),
+                        color = Color(0xFF007AFF), trackColor = AiriTheme.outline
+                    )
+                } else LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(3.dp).clip(RoundedCornerShape(2.dp)),
+                    color = Color(0xFF007AFF), trackColor = AiriTheme.outline
                 )
                 Spacer(Modifier.height(8.dp))
             }

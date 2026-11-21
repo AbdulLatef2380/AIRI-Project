@@ -1,11 +1,16 @@
 package com.airi.assistant.tools
 
 import android.content.Context
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
 import android.util.Log
+import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.Constraints
+import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
@@ -33,9 +38,9 @@ import java.security.MessageDigest
  *     [observeWork] sees live byte counts
  *   • verifies SHA-256 when the caller supplies an expected digest
  *
- * The legacy [ModelDownloadService] continues to exist for back-compat
- * (the in-app foreground notification path), but new call sites should
- * route through [DownloadCenter.enqueue] which delegates here.
+ * This is the sole production transfer implementation. The old Service is an
+ * inert compatibility tombstone; callers enqueue/cancel and inspect persisted
+ * WorkManager WorkInfo rather than maintaining process-local transfer flags.
  *
  * AIRI tags emitted (per spec):
  *   DOWNLOAD_START            – resolved URL + dest + resume offset
@@ -73,6 +78,7 @@ class ModelDownloadWorker(
         if (!finalFile.path.startsWith(rootPath) || !partFile.path.startsWith(rootPath)) {
             return@withContext fail("model path escaped storage root")
         }
+        setForeground(createForegroundInfo(fileName))
         val resumeFrom = if (partFile.exists()) partFile.length() else 0L
 
         Log.i(
@@ -172,7 +178,7 @@ class ModelDownloadWorker(
             val input = conn.inputStream
             val out   = RandomAccessFile(partFile, "rw")
             try {
-                if (resuming) out.seek(resumeFrom)
+                if (resuming) out.seek(resumeFrom) else out.setLength(0L)
                 val buf = ByteArray(64 * 1024)
                 var totalWritten = if (resuming) resumeFrom else 0L
                 var sinceLastReport = 0L
@@ -233,8 +239,37 @@ class ModelDownloadWorker(
     private fun fail(reason: String): Result =
         Result.failure(workDataOf(KEY_RESULT_REASON to reason))
 
+    private fun createForegroundInfo(fileName: String): ForegroundInfo {
+        val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                NotificationChannel(DOWNLOAD_CHANNEL_ID, "Model downloads", NotificationManager.IMPORTANCE_LOW)
+                    .apply { description = "Shows active model download progress" }
+            )
+        }
+        val notification = NotificationCompat.Builder(applicationContext, DOWNLOAD_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("AIRI model download")
+            .setContentText("Downloading $fileName")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setProgress(0, 0, true)
+            .build()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(
+                DOWNLOAD_NOTIFICATION_ID,
+                notification,
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            ForegroundInfo(DOWNLOAD_NOTIFICATION_ID, notification)
+        }
+    }
+
     companion object {
         private const val UNIQUE_PREFIX = "airi-download-"
+        private const val DOWNLOAD_CHANNEL_ID = "airi_model_downloads"
+        private const val DOWNLOAD_NOTIFICATION_ID = 7401
         const val KEY_URL              = "url"
         const val KEY_FILENAME         = "fileName"
         const val KEY_EXPECTED_SIZE    = "expectedSize"

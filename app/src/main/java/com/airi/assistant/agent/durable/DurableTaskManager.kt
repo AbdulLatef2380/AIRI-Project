@@ -61,7 +61,7 @@ import com.airi.assistant.memory.AiriDatabase
  *   effect. The generic worker claims new work only from QUEUED; safe continuation
  *   and external-operation scheduling require explicit policies and transitions.
  */
-class DurableTaskManager(private val context: Context) : AutoCloseable {
+class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi.assistant.agent.loop.AgentLoopTaskStore {
 
     private val TAG = "DurableTaskManager"
     private val gson = Gson()
@@ -153,7 +153,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable {
      * Registers a task executed by the foreground orchestrator. Unlike [enqueue],
      * this never creates a second WorkManager execution for the same user intent.
      */
-    fun registerInProcess(task: DurableTask): String {
+    override fun registerInProcess(task: DurableTask): String {
         if (taskCache.containsKey(task.id)) return task.id
         val now = System.currentTimeMillis()
         putTask(
@@ -190,7 +190,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable {
 
     /** Starts one new durable run only from QUEUED; waiting/running runs are never replayed. */
     @Synchronized
-    fun beginRun(taskId: String, runId: String = taskId, stepId: String? = null): Boolean {
+    override fun beginRun(taskId: String, runId: String, stepId: String?): Boolean {
         val existing = taskCache[taskId] ?: return false
         if (existing.status != DurableTaskStatus.QUEUED || existing.runs.any { it.id == runId }) return false
         updateTask(taskId) {
@@ -477,7 +477,6 @@ class DurableTaskManager(private val context: Context) : AutoCloseable {
      * Cancel a running or queued task.
      */
     fun cancel(taskId: String) {
-        WorkManager.getInstance(context).cancelUniqueWork(workName(taskId))
         updateTask(taskId) {
             cancel().appendTimeline(
                 TaskTimelineEvent(
@@ -488,6 +487,10 @@ class DurableTaskManager(private val context: Context) : AutoCloseable {
                 )
             )
         }
+        // Commit the terminal state before stopping work. If a worker races
+        // with cancellation, its database read observes CANCELLED and cannot
+        // claim a new run. The tag covers all sequential run names.
+        WorkManager.getInstance(context).cancelAllWorkByTag(BackgroundWorkNames.durableTaskTag(taskId))
         Log.i(TAG, "AIRI DURABLE_TASK_CANCELLED id=$taskId")
     }
 
@@ -527,7 +530,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable {
     /**
      * Mark a task as failed.
      */
-    fun markFailed(taskId: String, reason: String) {
+    override fun markFailed(taskId: String, reason: String) {
         updateTask(taskId) {
             fail(reason).appendTimeline(
                 TaskTimelineEvent(
@@ -1012,7 +1015,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable {
     }
 
     /** Get a task by ID. */
-    fun getTask(taskId: String): DurableTask? = taskCache[taskId]
+    override fun getTask(taskId: String): DurableTask? = taskCache[taskId]
 
     /** All non-terminal tasks (QUEUED, RUNNING, PAUSED). */
     fun activeTasks(): List<DurableTask> =
@@ -1133,13 +1136,20 @@ class DurableTaskManager(private val context: Context) : AutoCloseable {
     }
 
     private fun submitToWorkManager(task: DurableTask) {
-        val constraints = Constraints.Builder().apply {
-            if (task.requiresNetwork)   setRequiredNetworkType(NetworkType.CONNECTED)
-            if (task.requiresCharging)  setRequiresCharging(true)
-        }.build()
+        val constraints = DurableTaskWorkPolicy.constraints(task).let { policy ->
+            Constraints.Builder().apply {
+                if (policy.requiresNetwork) setRequiredNetworkType(NetworkType.CONNECTED)
+                if (policy.requiresCharging) setRequiresCharging(true)
+            }.build()
+        }
 
+        // The run identity is deterministic for a persisted queued task. A
+        // WorkManager retry keeps this input/run ID; a later run gets a new
+        // suffix after the previous run is committed to Room.
+        val runId = scheduledRunId(task)
         val inputBuilder = Data.Builder()
             .putString(DurableTaskWorker.KEY_TASK_ID, task.id)
+            .putString(DurableTaskWorker.KEY_RUN_ID, runId)
         (task.currentStepId ?: task.plan.firstOrNull {
             it.status == TaskStepStatus.PENDING || it.status == TaskStepStatus.PAUSED
         }?.id)?.let { stepId ->
@@ -1152,11 +1162,12 @@ class DurableTaskManager(private val context: Context) : AutoCloseable {
             .setInputData(inputData)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, java.util.concurrent.TimeUnit.SECONDS)
             .addTag(task.agentId)
+            .addTag(BackgroundWorkNames.durableTaskTag(task.id))
             .build()
 
         WorkManager.getInstance(context)
             .enqueueUniqueWork(
-                BackgroundWorkNames.durableTask(task.id),
+                BackgroundWorkNames.durableTask(task.id, runId),
                 androidx.work.ExistingWorkPolicy.KEEP,
                 request
             )
@@ -1252,6 +1263,9 @@ class DurableTaskManager(private val context: Context) : AutoCloseable {
         private val SENSITIVE_TIMELINE_PATTERN = Regex(
             "(?i)(api[_ -]?key|password|secret|authorization|bearer\\s+[a-z0-9._-]+)"
         )
+        fun scheduledRunId(task: DurableTask): String = "${task.id}-run-${task.runs.size + 1}"
+        fun workName(taskId: String, runId: String) = BackgroundWorkNames.durableTask(taskId, runId)
+        /** Legacy task-only name retained for inspection/migration callers. */
         fun workName(taskId: String) = BackgroundWorkNames.durableTask(taskId)
     }
 }
@@ -1270,17 +1284,23 @@ class DurableTaskWorker(
     override suspend fun doWork(): Result {
         val taskId = inputData.getString(KEY_TASK_ID) ?: return Result.failure()
         val requestedStepId = inputData.getString(KEY_STEP_ID)
-        Log.i(TAG, "DurableTaskWorker starting taskId=$taskId attempt=$runAttemptCount")
         val manager = com.airi.assistant.core.ServiceLocator.durableTaskManager
         val task = manager.getTask(taskId) ?: return Result.failure()
         if (task.status != DurableTaskStatus.QUEUED || task.isTerminal) return Result.success()
+        // Existing scheduled work from an older app version may not include a
+        // run key. Give that request a deterministic compatibility key. A
+        // WorkManager retry is a distinct bounded execution run under the same
+        // unique chain, identified by runAttemptCount.
+        val scheduledRunId = inputData.getString(KEY_RUN_ID)
+            ?: "${task.id}-legacy-run-${task.runs.size + 1}"
+        val requestedRunId = "$scheduledRunId-attempt-${runAttemptCount + 1}"
+        Log.i(TAG, "DurableTaskWorker starting taskId=$taskId runId=$requestedRunId attempt=$runAttemptCount")
 
-        val runId = UUID.randomUUID().toString()
         val lease = runCatching {
             DurableTaskExecutionBoundary.claim(
                 task = if (requestedStepId == null || requestedStepId == task.currentStepId) task
                 else task.copy(currentStepId = requestedStepId),
-                runId = runId,
+                runId = requestedRunId,
             )
         }.getOrElse { error ->
             Log.w(TAG, "DurableTaskWorker rejected unsafe step claim taskId=$taskId: ${error.message}")
@@ -1388,6 +1408,7 @@ class DurableTaskWorker(
 
     companion object {
         const val KEY_TASK_ID  = "task_id"
+        const val KEY_RUN_ID   = "run_id"
         const val KEY_STEP_ID  = "step_id"
         private const val TAG  = "DurableTaskWorker"
         private const val MAX_RETRIES = 2

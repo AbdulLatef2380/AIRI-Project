@@ -13,7 +13,7 @@ import com.airi.assistant.connector.api.AnthropicProvider
 import com.airi.assistant.connector.api.GeminiProvider
 import com.airi.assistant.connector.api.OpenAiProvider
 import com.airi.assistant.crash.CrashReportStore
-// ExecutionWatchdog — import preserved for future graph-native execution ()
+// ExecutionWatchdog has no production execution-path caller.
 // import com.airi.assistant.crash.ExecutionWatchdog
 import com.airi.assistant.crash.OrchestratorCrashReporter
 import com.airi.assistant.crash.RuntimeHealthMonitor
@@ -21,7 +21,7 @@ import com.airi.assistant.domain.auth.AuthService
 import com.airi.assistant.domain.error.AppErrorHandler
 import com.airi.assistant.domain.background.BackgroundWorkNames
 import com.airi.assistant.agent.observability.AgentObservabilityHub
-// ExecutionGraphRuntime — preserved as class; not instantiated at startup ( dead-code cleanup)
+// ExecutionGraphRuntime is not part of production wiring.
 // import com.airi.assistant.agent.execution.runtime.ExecutionGraphRuntime
 // SharedPreferencesSnapshotStore import removed () — no longer referenced by ServiceLocator
 // import com.airi.assistant.agent.execution.runtime.SharedPreferencesSnapshotStore
@@ -444,15 +444,10 @@ object ServiceLocator {
         }
     }
 
-    // ── REMOVED  (dead runtime cleanup) ────────────────────────────────
-    // executionSnapshotStore, executionGraphRuntime, executionWatchdog
-    //
-    // Reason:  audit confirmed 0 functional callers for all three.
-    // ExecutionWatchdog only polled executionGraphRuntime; neither was invoked
-    // on any real execution path. Both classes are preserved on disk as
-    // production infrastructure for the  graph-native execution roadmap,
-    // at which point the ServiceLocator will be restructured to provide them
-    // with a real wiring path.
+    // ── Not wired: execution snapshot store, graph runtime, watchdog ─────
+    // These components have no production execution-path callers. Foreground
+    // chat tool dispatch uses AgentLoop; graph runtime classes remain out of
+    // production wiring.
     //
     // Removing these 3 lazy properties saves ~25 ms of cold-start initializer
     // chain time and eliminates 3 unnecessary ServiceLocator dependency edges.

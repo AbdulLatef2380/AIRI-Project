@@ -30,6 +30,7 @@ import com.airi.assistant.execution.ToolCallFingerprint
 import com.airi.assistant.execution.ToolCallLedger
 import com.airi.assistant.execution.stableArgumentsHash
 import com.airi.assistant.execution.ExecOrigin
+import com.airi.assistant.execution.CancellationToken
 import com.airi.assistant.execution.AgentOrchestrator
 import com.airi.assistant.domain.tool.StrictArgumentValidator
 import com.airi.assistant.domain.execution.TerminalOutcomeAdapter
@@ -40,6 +41,8 @@ import com.airi.assistant.agent.durable.ExecutionBudgetTracker
 import com.airi.assistant.agent.durable.ExecutionClock
 import com.airi.assistant.agent.durable.ExecutionUsage
 import com.airi.assistant.agent.durable.SystemExecutionClock
+import com.airi.assistant.agent.durable.InferencePhase
+import com.airi.assistant.agent.durable.ProgressWatchdog
 import com.airi.assistant.ui.viewmodel.AgentState
 import com.airi.assistant.ui.viewmodel.ExecutionStage
 import kotlinx.coroutines.CancellationException
@@ -224,8 +227,11 @@ the tool returns an actual error.
         requiredToolNames: Set<String>? = null,
         /** Canonical request decision produced once at the request boundary. */
         requestPlan: RequestPlan? = null,
+        /** Explicit cooperative cancellation shared with adapters and tools. */
+        cancellationToken: CancellationToken = CancellationToken(),
     ): LoopResult {
-        val startMs      = System.currentTimeMillis()
+        val startMs      = executionClock.nowMs()
+        coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { cancellationToken.cancel() }
         // One short-lived grant covers ordinary multi-step device navigation in this
         // execution only. High-impact mutations still require a fresh approval.
         var deviceApprovalGranted = false
@@ -436,6 +442,7 @@ the tool returns an actual error.
             runtimeTrace?.intentStage(executionId, sessionId, "TOOL_ADMITTED", "admitted", capabilityId = tool.name)
         }
         val toolLedger = ToolCallLedger()
+        val loopGuard = com.airi.assistant.agent.durable.ExecutionLoopGuard()
         val dependencyResolver = com.airi.assistant.agent.loop.tool.ToolCallDependencyResolver()
         var isPlanPublished = false
         var durableExecutionContext: AgentLoopExecutionContext? = null
@@ -522,7 +529,7 @@ the tool returns an actual error.
         ) && effectiveTools.any { it.name == "current_time" }
         ) {
             val actionId = "tool_deterministic_current_time"
-            val startedAtMs = System.currentTimeMillis()
+            val startedAtMs = executionClock.nowMs()
             activeToolTrace = ActiveToolTrace(executionId, actionId, "current_time", startedAtMs)
             ExecutionStatusBus.onToolRequested(
                 executionId = executionId,
@@ -563,13 +570,13 @@ the tool returns an actual error.
                     toolName = "current_time",
                     path = "intent_gated_deterministic_builtin",
                 )
-                dispatcher.execute("current_time", timeValidation.arguments!!.canonical, appContext, executionId, actionId = actionId, traceId = traceId, sessionId = sessionId, messageId = messageId)
+                dispatcher.execute("current_time", timeValidation.arguments!!.canonical, appContext, executionId, actionId = actionId, traceId = traceId, sessionId = sessionId, messageId = messageId, cancellationToken = cancellationToken)
             } catch (cancelled: CancellationException) {
                 ExecutionStatusBus.onToolCancelled(
                     executionId = executionId,
                     actionId = actionId,
                     toolName = "current_time",
-                    durationMs = System.currentTimeMillis() - startedAtMs,
+                    durationMs = executionClock.nowMs() - startedAtMs,
                     detail = "Time lookup was cancelled.",
                 )
                 activeToolTrace = null
@@ -585,7 +592,7 @@ the tool returns an actual error.
                 is ToolDispatcher.ToolResult.Success -> timeResult.output
                 is ToolDispatcher.ToolResult.Error -> "Error: ${timeResult.message}"
             }
-            val durationMs = System.currentTimeMillis() - startedAtMs
+            val durationMs = executionClock.nowMs() - startedAtMs
             val timeSucceeded = timeResult is ToolDispatcher.ToolResult.Success
             if (timeWasDispatched) {
                 runtimeTrace?.executionCompleted(
@@ -688,6 +695,7 @@ the tool returns an actual error.
                     onCompletionMetadata = { completionMetadata = it },
                     progress = progressMs,
                     stallMs = timeoutMs,
+                    cancellationToken = cancellationToken,
                 )
                 runtimeTrace?.modelResponse(
                     executionId = executionId,
@@ -707,7 +715,8 @@ the tool returns an actual error.
             }
 
             while (stepsUsed < MAX_STEPS && coroutineContext.isActive) {
-                if (System.currentTimeMillis() - progressMs.get() >= timeoutMs) {
+                cancellationToken.throwIfCancelled()
+                if (executionClock.nowMs() - progressMs.get() >= timeoutMs) {
                     LoggingService.warn(TAG, "AgentLoop stalled after ${stepsUsed} steps")
                     terminal.publish(TerminalStatus.TIMEOUT, "Agent execution stalled.")
                     return@withTimeout LoopResult("", stepsUsed, toolsInvoked, terminalState = TerminalState.TIMEOUT)
@@ -752,6 +761,7 @@ the tool returns an actual error.
                     onPromptEstimate = { turnPromptEstimate = it },
                     progress = progressMs,
                     stallMs = timeoutMs,
+                    cancellationToken = cancellationToken,
                 )
 
                 if (queuedToolCall == null &&
@@ -789,6 +799,16 @@ the tool returns an actual error.
                     runtimeTrace?.continuation(executionId, sessionId, continued = false, terminalState = "NO_RESPONSE")
                     terminal.publish(TerminalStatus.FAILURE)
                     return@withTimeout LoopResult("", stepsUsed, toolsInvoked, terminalState = TerminalState.NO_RESPONSE, completionMetadata = completionMetadata)
+                }
+
+                if (!loopGuard.observeTurn(rawResponse.trim())) {
+                    terminal.publish(TerminalStatus.FAILURE, "LOOP_STAGNATION")
+                    return@withTimeout LoopResult(
+                        "", stepsUsed, toolsInvoked,
+                        terminalState = TerminalState.PAUSED_BUDGET,
+                        failureMessage = com.airi.assistant.agent.durable.BudgetPauseReason.LOOP_STAGNATION.name,
+                        completionMetadata = completionMetadata,
+                    )
                 }
 
                 // Parse: tool_call block or final answer?
@@ -879,7 +899,7 @@ the tool returns an actual error.
                             is com.airi.assistant.agent.loop.tool.ToolCallDependencyResolver.Resolution.Resolved -> Unit
                         }
                         val actionId = batchActionIds.getValue(request.id)
-                        val startedAtMs = System.currentTimeMillis()
+                        val startedAtMs = executionClock.nowMs()
                         ExecutionStatusBus.onToolRequested(
                             executionId = executionId,
                             actionId = actionId,
@@ -931,6 +951,7 @@ the tool returns an actual error.
                                                 traceId = traceId,
                                                 sessionId = sessionId,
                                                 messageId = messageId,
+                                                cancellationToken = cancellationToken,
                                             )
                                         }
                                     }
@@ -941,7 +962,7 @@ the tool returns an actual error.
                                 executionId = executionId,
                                 actionId = actionId,
                                 toolName = request.toolName,
-                                durationMs = System.currentTimeMillis() - startedAtMs,
+                                durationMs = executionClock.nowMs() - startedAtMs,
                                 detail = "Parallel tool action was cancelled.",
                             )
                             throw cancelled
@@ -975,7 +996,7 @@ the tool returns an actual error.
                             errorCode = if (verificationPassed) null else verification.code
                                 ?: (result as? ToolDispatcher.ToolResult.Error)?.code ?: "verification_failed",
                         )
-                        val durationMs = System.currentTimeMillis() - startedAtMs
+                        val durationMs = executionClock.nowMs() - startedAtMs
                         runtimeTrace?.executionCompleted(
                             executionId = executionId,
                             sessionId = sessionId,
@@ -1055,7 +1076,7 @@ the tool returns an actual error.
                         runtimeTrace?.resultReturned(executionId, sessionId, outcome.request.toolName)
                     }
                     ExecutionStatusBus.onNodeCompleted(batchStepId, stepsUsed, executionId)
-                    progressMs.set(System.currentTimeMillis())
+                    progressMs.set(executionClock.nowMs())
                     runtimeTrace?.continuation(executionId, sessionId, continued = stepsUsed < MAX_STEPS, terminalState = "PARALLEL_READ_BATCH")
                     continue
                 }
@@ -1111,6 +1132,7 @@ the tool returns an actual error.
                             onCompletionMetadata = { completionMetadata = it },
                             progress       = progressMs,
                             stallMs        = timeoutMs,
+                            cancellationToken = cancellationToken,
                         )
                     } catch (e: CancellationException) {
                         throw e
@@ -1289,7 +1311,8 @@ the tool returns an actual error.
                     parentStepId = stepId,
                 )
                 val duplicateToolCall = if (toolValidationError == null) {
-                    !toolLedger.tryClaim(toolFingerprint)
+                    !loopGuard.observeCall("${toolName}:${toolFingerprint.argumentsHash}") ||
+                        !toolLedger.tryClaim(toolFingerprint)
                 } else {
                     false
                 }
@@ -1305,7 +1328,7 @@ the tool returns an actual error.
                     )
                     isPlanPublished = true
                 }
-                val toolStartedAtMs = System.currentTimeMillis()
+                val toolStartedAtMs = executionClock.nowMs()
                 ExecutionStatusBus.onWaveStarted(
                     nodeIds = listOf(stepId),
                     nodeActions = listOf(toolName),
@@ -1385,7 +1408,7 @@ the tool returns an actual error.
                             stepsUsed,
                         )
                     )
-                    progressMs.set(System.currentTimeMillis())
+                    progressMs.set(executionClock.nowMs())
                     if (answer?.startsWith("User confirmed") == true) {
                         approvedAfterUntrusted += toolName
                         LoggingService.info(TAG, "AIRI APPROVAL_GRANTED_AFTER_UNTRUSTED tool=$toolName")
@@ -1479,6 +1502,7 @@ the tool returns an actual error.
                                     traceId = traceId,
                                     sessionId = sessionId,
                                     messageId = messageId,
+                                                cancellationToken = cancellationToken,
                                     durableExecutionContext = execution,
                                     userApproved = true,
                                 )
@@ -1547,6 +1571,7 @@ the tool returns an actual error.
                                     traceId = traceId,
                                     sessionId = sessionId,
                                     messageId = messageId,
+                                                cancellationToken = cancellationToken,
                                     durableExecutionContext = durableExecutionContext,
                                 )
                             }
@@ -1657,7 +1682,7 @@ the tool returns an actual error.
                         if (agentSandbox != null) {
                             agentSandbox.execute(agentId = SANDBOX_AGENT_ID) { ctx ->
                                 ctx.guardTool(toolName)
-                                dispatcher.execute(toolName, toolArgs, appContext, executionId, actionId = toolStepId, traceId = traceId, sessionId = sessionId, messageId = messageId)
+                                dispatcher.execute(toolName, toolArgs, appContext, executionId, actionId = toolStepId, traceId = traceId, sessionId = sessionId, messageId = messageId, cancellationToken = cancellationToken)
                             }
                         } else {
                             ToolDispatcher.ToolResult.Error(
@@ -1731,7 +1756,7 @@ the tool returns an actual error.
                     passed
                 } else false
 
-                val toolDurationMs = System.currentTimeMillis() - toolStartedAtMs
+                val toolDurationMs = executionClock.nowMs() - toolStartedAtMs
                 val toolEvidence = when (toolResult) {
                     is ToolDispatcher.ToolResult.Success -> toolResult.evidence
                     is ToolDispatcher.ToolResult.Error -> toolResult.evidence
@@ -1841,7 +1866,7 @@ the tool returns an actual error.
                     com.airi.assistant.core.CapabilityRuntimeStage.RESULT_RETURNED,
                     "returned_to_model_context",
                 )
-                progressMs.set(System.currentTimeMillis())
+                progressMs.set(executionClock.nowMs())
                 runtimeTrace?.continuation(executionId, sessionId, continued = stepsUsed < MAX_STEPS, terminalState = "TOOL_RESULT_RETURNED")
                 runtimeTrace?.capabilityStage(
                     executionId, sessionId, toolName,
@@ -1931,7 +1956,7 @@ the tool returns an actual error.
                     executionId = active.executionId,
                     actionId = active.actionId,
                     toolName = active.toolName,
-                    durationMs = System.currentTimeMillis() - active.startedAtMs,
+                    durationMs = executionClock.nowMs() - active.startedAtMs,
                     detail = "Agent execution stalled.",
                 )
             }
@@ -1951,7 +1976,7 @@ the tool returns an actual error.
                     executionId = active.executionId,
                     actionId = active.actionId,
                     toolName = active.toolName,
-                    durationMs = System.currentTimeMillis() - active.startedAtMs,
+                    durationMs = executionClock.nowMs() - active.startedAtMs,
                     detail = "Agent execution timed out.",
                 )
             }
@@ -1971,7 +1996,7 @@ the tool returns an actual error.
                     executionId = active.executionId,
                     actionId = active.actionId,
                     toolName = active.toolName,
-                    durationMs = System.currentTimeMillis() - active.startedAtMs,
+                    durationMs = executionClock.nowMs() - active.startedAtMs,
                     detail = "Tool was cancelled.",
                 )
             }
@@ -2059,7 +2084,9 @@ the tool returns an actual error.
         /** Shared progress clock; when set, a stalled model call is cancelled (see TIMEOUT_MS). */
         progress: AtomicLong? = null,
         stallMs: Long = 0L,
+        cancellationToken: CancellationToken = CancellationToken.NONE,
     ): String {
+        cancellationToken.throwIfCancelled()
         budgetTracker.beforeDecision()?.let { throw BudgetPauseException(it) }
         val requestTurns = history.map { turn ->
             when (turn) {
@@ -2117,6 +2144,8 @@ the tool returns an actual error.
         val streamGate = com.airi.assistant.agent.loop.tool.ToolCallStreamGate()
 
         val sawToken = AtomicBoolean(false)
+        val phaseWatchdog = ProgressWatchdog(stallMs.coerceAtLeast(1L))
+        phaseWatchdog.enter(InferencePhase.WAITING_FIRST_TOKEN, executionClock.nowMs())
         val runStream: suspend () -> Unit = {
         runtimeTrace?.modelRequestBuilt(
             executionId = identity.executionId,
@@ -2173,11 +2202,16 @@ the tool returns an actual error.
                 conversationHistory   = requestProjection.conversationHistory,
                 requiresToolCalling   = tools.isNotEmpty(),
                 toolChoice            = toolChoice,
+                cancellationToken     = cancellationToken,
             ),
             context    = appContext,
             onToken    = { tok ->
+                cancellationToken.throwIfCancelled()
                 sawToken.set(true)
-                progress?.set(System.currentTimeMillis())
+                val now = executionClock.nowMs()
+                phaseWatchdog.enter(InferencePhase.STREAMING, now)
+                phaseWatchdog.markProgress(now)
+                progress?.set(now)
                 buf.append(tok)
                 val visible = streamGate.accept(tok)
                 if (visible.isNotEmpty()) onToken(visible)
@@ -2190,7 +2224,7 @@ the tool returns an actual error.
         )
         }
         if (progress != null && stallMs > 0L) {
-            progress.set(System.currentTimeMillis())
+            progress.set(executionClock.nowMs())
             withStallGuard(stallMs, progress, sawToken) { runStream() }
         } else {
             runStream()
@@ -2232,7 +2266,7 @@ the tool returns an actual error.
             while (true) {
                 delay(pollMs)
                 val allowed = if (sawToken.get()) stallMs else stallMs * 2
-                if (System.currentTimeMillis() - progress.get() >= allowed) {
+                if (executionClock.nowMs() - progress.get() >= allowed) {
                     work.cancel(StallTimeoutException(allowed))
                     return@launch
                 }

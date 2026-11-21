@@ -305,6 +305,7 @@ class HybridOrchestrator(
                     }
                 },
                 onComplete = { fullText, latencyMs, completionMetadata ->
+                    targetRequest.cancellationToken.throwIfCancelled()
                     val streamedText = attemptBuffer.toString()
                     val committedText = fullText.ifBlank { streamedText }
                     val streamMatchesFinal = streamedText.isBlank() || committedText.startsWith(streamedText)
@@ -341,6 +342,7 @@ class HybridOrchestrator(
                     }
                 },
                 onError    = { error ->
+                    if (targetRequest.cancellationToken.isCancelled()) return@generateStream
                     lastError  = error
                     lastOrigin = backend.origin
                     RuntimeEventLog.post("ORCHESTRATOR", EventSeverity.WARN,

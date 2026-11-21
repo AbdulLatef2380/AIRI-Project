@@ -38,6 +38,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
+import com.airi.assistant.execution.CancellationToken
 
 /**
  * ToolDispatcher — maps AgentLoop tool_call names to real implementations.
@@ -115,7 +116,9 @@ class ToolDispatcher(
         messageId: String? = null,
         durableExecutionContext: AgentLoopExecutionContext? = null,
         userApproved: Boolean = false,
+        cancellationToken: CancellationToken = CancellationToken.NONE,
     ): ToolResult = try {
+        cancellationToken.throwIfCancelled()
         withTimeout(TOOL_TIMEOUT_MS) {
             executeWithinDeadline(
                 toolName = toolName,
@@ -129,8 +132,10 @@ class ToolDispatcher(
                 messageId = messageId,
                 durableExecutionContext = durableExecutionContext,
                 userApproved = userApproved,
+                cancellationToken = cancellationToken,
             )
         }
+        .also { cancellationToken.throwIfCancelled() }
     } catch (timeout: TimeoutCancellationException) {
         currentCoroutineContext().ensureActive()
         ToolResult.Error(
@@ -154,7 +159,9 @@ class ToolDispatcher(
         messageId: String? = null,
         durableExecutionContext: AgentLoopExecutionContext? = null,
         userApproved: Boolean = false,
+        cancellationToken: CancellationToken = CancellationToken.NONE,
     ): ToolResult {
+        cancellationToken.throwIfCancelled()
         val schema = BuiltinTools.ALL.firstOrNull { it.name == toolName }
             ?: skillToolBridge?.asToolSchemas()?.firstOrNull { it.name == toolName }
             ?: connectorToolBridge?.asToolSchemas(includeUnavailable = true)?.firstOrNull { it.name == toolName }

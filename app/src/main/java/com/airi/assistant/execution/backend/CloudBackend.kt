@@ -109,6 +109,7 @@ class CloudBackend(
         onComplete: suspend (String, Long, CompletionMetadata) -> Unit,
         onError: suspend (String) -> Unit
     ) {
+        request.cancellationToken.throwIfCancelled()
         cancelRequested.set(false)
         activeRequestJob = currentCoroutineContext()[Job]
         try {
@@ -218,7 +219,7 @@ class CloudBackend(
                 configuredMaxAttempts = MAX_RETRIES,
             )
             val result = RetryPolicy.withRetry(maxAttempts = requestMaxAttempts) { attempt ->
-                if (cancelRequested.get()) {
+                if (cancelRequested.get() || request.cancellationToken.isCancelled()) {
                     return@withRetry CloudProviderAdapter.AdapterResult.Failure(
                         error = "Cancelled",
                         errorType = CloudErrorType.CANCELLED,
@@ -237,7 +238,8 @@ class CloudBackend(
                     adapter = adapter,
                     request = targetRequest,
                     onToken = { token ->
-                        if (token.isNotEmpty()) {
+                        request.cancellationToken.throwIfCancelled()
+                        if (!cancelRequested.get() && token.isNotEmpty()) {
                             attemptEmittedAnyToken = true
                             providerEmittedAnyToken = true
                             onToken(token)
@@ -252,7 +254,7 @@ class CloudBackend(
                 }
             }
 
-            if (cancelRequested.get() ||
+            if (cancelRequested.get() || request.cancellationToken.isCancelled() ||
                 (result is CloudProviderAdapter.AdapterResult.Failure &&
                     result.errorType == CloudErrorType.CANCELLED)
             ) {
@@ -262,6 +264,7 @@ class CloudBackend(
 
             when (result) {
                 is CloudProviderAdapter.AdapterResult.Success -> {
+                    request.cancellationToken.throwIfCancelled()
                     if (result.fullText.isBlank()) {
                         lastError = "Cloud provider completed without response text"
                         if (providerEmittedAnyToken) {
@@ -306,6 +309,7 @@ class CloudBackend(
                     RuntimeEventLog.post("CLOUD_BACKEND", EventSeverity.INFO,
                         "${provider.displayName} OK: ${result.latencyMs}ms tokens=${promptTok}p+${compTok}c")
                     _totalLatencyMs.addAndGet(System.currentTimeMillis() - requestStart); _globalTotalLatencyMs.addAndGet(System.currentTimeMillis() - requestStart)
+                    request.cancellationToken.throwIfCancelled()
                     onComplete(
                         result.fullText,
                         result.latencyMs,
@@ -390,10 +394,12 @@ class CloudBackend(
         var lastSuccess: CloudProviderAdapter.AdapterResult.Success? = null
 
         repeat(CloudContinuationPolicy.MAX_HOPS) { hop ->
+            request.cancellationToken.throwIfCancelled()
             val hopText = StringBuilder()
             val result = adapter.streamGenerate(
                 request = nextRequest,
                 onToken = { token ->
+                    request.cancellationToken.throwIfCancelled()
                     hopText.append(token)
                     // Preserve normal token-by-token streaming for the first
                     // provider request. Continuation hops are held briefly so
@@ -471,6 +477,7 @@ class CloudBackend(
             }
 
             val success = result as CloudProviderAdapter.AdapterResult.Success
+            request.cancellationToken.throwIfCancelled()
             val emitted = success.fullText.ifBlank { hopText.toString() }
             if (emitted.isBlank()) {
                 onUsage(totalPromptTokens, totalCompletionTokens)

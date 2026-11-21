@@ -59,6 +59,8 @@ data class ExecutionRequest(
     val toolChoiceName:           String = "",
     /** Correlation identity; generated at the request boundary and preserved downstream. */
     val identity:                 ExecutionIdentity? = null,
+    /** Cooperative cancellation shared by adapters and tool runtimes. */
+    val cancellationToken:        CancellationToken = CancellationToken.NONE,
     /** Explicit privacy/routing boundary for this request. */
     val allowCloud:               Boolean = true,
 ) {

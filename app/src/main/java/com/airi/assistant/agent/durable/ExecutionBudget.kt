@@ -1,7 +1,34 @@
 package com.airi.assistant.agent.durable
 
+/** Monotonic elapsed-time source. Never use wall-clock time for deadlines. */
 fun interface ExecutionClock { fun nowMs(): Long }
-object SystemExecutionClock : ExecutionClock { override fun nowMs(): Long = System.currentTimeMillis() }
+
+object SystemExecutionClock : ExecutionClock {
+    override fun nowMs(): Long = System.nanoTime() / 1_000_000L
+}
+
+/** Stable task deadline plus a bounded run deadline. A new run may replace only runDeadlineAtMs. */
+data class ExecutionDeadline(
+    val taskDeadlineAtMs: Long = Long.MAX_VALUE,
+    val runDeadlineAtMs: Long = Long.MAX_VALUE,
+) {
+    init {
+        require(taskDeadlineAtMs >= 0L || taskDeadlineAtMs == Long.MAX_VALUE)
+        require(runDeadlineAtMs >= 0L || runDeadlineAtMs == Long.MAX_VALUE)
+    }
+
+    fun expired(nowMs: Long): BudgetPauseReason? = when {
+        nowMs >= taskDeadlineAtMs -> BudgetPauseReason.TASK_DEADLINE_REACHED
+        nowMs >= runDeadlineAtMs -> BudgetPauseReason.RUN_BUDGET_EXHAUSTED
+        else -> null
+    }
+
+    /** Continuation preserves the original task deadline and starts one fresh bounded run. */
+    fun startNextRun(nowMs: Long, runDurationMs: Long): ExecutionDeadline = copy(
+        runDeadlineAtMs = if (runDurationMs == Long.MAX_VALUE) Long.MAX_VALUE
+        else nowMs + runDurationMs.coerceAtLeast(0L),
+    )
+}
 
 /** Independent, persisted limits for a task and one bounded execution run. */
 data class ExecutionBudget(
@@ -10,7 +37,9 @@ data class ExecutionBudget(
     val retries: Int = 8,
     val tokens: Long = 64_000L,
     val costMicros: Long = 0L,
+    /** Absolute monotonic deadline when supplied by the runtime. */
     val taskDeadlineMs: Long = Long.MAX_VALUE,
+    /** Absolute monotonic deadline for this bounded run. */
     val runDeadlineMs: Long = Long.MAX_VALUE,
     val hardDecisionCycleCeiling: Int = 200,
 ) {
@@ -19,6 +48,8 @@ data class ExecutionBudget(
         require(tokens >= 0 && costMicros >= 0)
         require(hardDecisionCycleCeiling >= 1)
     }
+
+    fun deadline(): ExecutionDeadline = ExecutionDeadline(taskDeadlineMs, runDeadlineMs)
 
     fun guard(usage: ExecutionUsage, nowMs: Long): BudgetPauseReason? = when {
         nowMs >= taskDeadlineMs -> BudgetPauseReason.TASK_DEADLINE_REACHED
@@ -65,10 +96,68 @@ class ExecutionBudgetTracker(
     }
 }
 
-/** Cooperative progress watchdog; external waits are progress, not a stall. */
+enum class InferencePhase {
+    WAITING_FIRST_TOKEN,
+    STREAMING,
+    TOOL_EXECUTION,
+    EXTERNAL_PENDING,
+    NETWORK_WAIT,
+    PROVIDER_WAIT,
+    IDLE,
+}
+
+data class WatchdogSnapshot(
+    val phase: InferencePhase,
+    val lastProgressAtMs: Long,
+    val externalPending: Boolean,
+)
+
+/** Cooperative phase-aware watchdog; external/provider waits are never false stalls. */
 class ProgressWatchdog(private val idleTimeoutMs: Long) {
+    init { require(idleTimeoutMs > 0L) }
     private var lastProgressMs: Long = Long.MIN_VALUE
-    fun markProgress(nowMs: Long) { lastProgressMs = nowMs }
-    fun isStalled(nowMs: Long, externalPending: Boolean = false): Boolean =
+    private var phase: InferencePhase = InferencePhase.IDLE
+    private var externalPending = false
+
+    @Synchronized fun enter(next: InferencePhase, nowMs: Long) {
+        phase = next
+        externalPending = next == InferencePhase.EXTERNAL_PENDING ||
+            next == InferencePhase.NETWORK_WAIT || next == InferencePhase.PROVIDER_WAIT
+        lastProgressMs = nowMs
+    }
+
+    @Synchronized fun markProgress(nowMs: Long) { lastProgressMs = nowMs }
+
+    @Synchronized fun snapshot(): WatchdogSnapshot = WatchdogSnapshot(phase, lastProgressMs, externalPending)
+
+    @Synchronized fun isStalled(nowMs: Long, externalPending: Boolean = this.externalPending): Boolean =
         !externalPending && lastProgressMs != Long.MIN_VALUE && nowMs - lastProgressMs >= idleTimeoutMs
+}
+
+/** Independent guards for repeated calls and no-progress loops. */
+class ExecutionLoopGuard(
+    private val maxIdenticalCalls: Int = 2,
+    private val maxNoProgressTurns: Int = 3,
+) {
+    private val identicalCalls = LinkedHashMap<String, Int>()
+    private var noProgressTurns = 0
+    private var lastProgressFingerprint: String? = null
+
+    fun observeCall(fingerprint: String): Boolean {
+        val count = (identicalCalls[fingerprint] ?: 0) + 1
+        identicalCalls[fingerprint] = count
+        return count <= maxIdenticalCalls
+    }
+
+    fun observeTurn(progressFingerprint: String): Boolean {
+        if (progressFingerprint == lastProgressFingerprint) noProgressTurns++ else noProgressTurns = 0
+        lastProgressFingerprint = progressFingerprint
+        return noProgressTurns < maxNoProgressTurns
+    }
+
+    fun reset() {
+        identicalCalls.clear()
+        noProgressTurns = 0
+        lastProgressFingerprint = null
+    }
 }

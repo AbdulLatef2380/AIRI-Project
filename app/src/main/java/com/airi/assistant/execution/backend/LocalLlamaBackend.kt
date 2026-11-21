@@ -126,6 +126,7 @@ class LocalLlamaBackend(
         onComplete: suspend (String, Long, CompletionMetadata) -> Unit,
         onError:    suspend (String)       -> Unit
     ) {
+        request.cancellationToken.throwIfCancelled()
         if (!isAvailable) {
             onError("LocalLlamaBackend: no model loaded")
             return
@@ -177,12 +178,18 @@ class LocalLlamaBackend(
                 repeatPenalty  = 1.1f,
                 timeoutMs      = 120_000L,
                 onToken        = { token ->
-                    fullText.append(token)
-                    events.trySend(LlamaEvent.Token(token))
+                    if (!request.cancellationToken.isCancelled()) {
+                        fullText.append(token)
+                        events.trySend(LlamaEvent.Token(token))
+                    } else {
+                        llamaManager.cancelStream()
+                    }
                 },
                 onComplete     = { _ ->
-                    events.trySend(LlamaEvent.Complete(fullText.toString(), System.currentTimeMillis() - startMs))
-                    events.close()
+                    if (!request.cancellationToken.isCancelled()) {
+                        events.trySend(LlamaEvent.Complete(fullText.toString(), System.currentTimeMillis() - startMs))
+                        events.close()
+                    }
                 },
                 onError        = { error ->
                     Log.w(TAG, "generateStream error: $error")
@@ -206,6 +213,7 @@ class LocalLlamaBackend(
             when (event) {
                 is LlamaEvent.Token    -> onToken(event.value)
                 is LlamaEvent.Complete -> {
+                    request.cancellationToken.throwIfCancelled()
                     finished.set(true)
                     if (event.text.isBlank()) {
                         onError("Local model completed without a response")
@@ -318,7 +326,7 @@ class LocalLlamaBackend(
                 timeoutMs      = 90_000L,
                 onToken        = { token -> fullText.append(token) },
                 onComplete     = { _ ->
-                    if (!terminal.compareAndSet(false, true)) return@generateStream
+                    if (request.cancellationToken.isCancelled() || !terminal.compareAndSet(false, true)) return@generateStream
                     val latencyMs = System.currentTimeMillis() - startMs
                     deferred.complete(ExecutionResult.Success(
                         fullText   = fullText.toString(),
@@ -356,7 +364,9 @@ class LocalLlamaBackend(
         // suspend functions. tokenAccountant.recordLocal is a suspend fun (uses Mutex)
         // and cannot be called inside the non-suspend onComplete lambda above.
         
+        request.cancellationToken.throwIfCancelled()
         val result = deferred.await()
+        request.cancellationToken.throwIfCancelled()
         if (result is ExecutionResult.Success) {
             tokenAccountant?.let { accountant ->
                 runCatching {

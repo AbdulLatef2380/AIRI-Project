@@ -274,6 +274,21 @@ class DurableTaskManager(private val context: Context) : AutoCloseable {
         } == true
     }
 
+    /** Explicit chat Stop: pause only the requested task and retain its checkpoint. */
+    @Synchronized
+    fun pauseForUser(
+        taskId: String,
+        reason: String = "user-stop",
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        val existing = taskCache[taskId] ?: return false
+        val paused = existing.pauseForUser(reason, nowMs) ?: return false
+        putTask(paused)
+        return taskCache[taskId]?.let {
+            it.status == DurableTaskStatus.PAUSED && it.pauseReason == TaskPauseReason.USER
+        } == true
+    }
+
     /** Persist an external operation and yield its exact active run/step; true means the intent is durable. */
     @Synchronized
     fun beginExternalOperation(

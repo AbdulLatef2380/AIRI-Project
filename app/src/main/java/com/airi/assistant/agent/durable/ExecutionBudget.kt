@@ -55,7 +55,7 @@ data class ExecutionBudget(
         nowMs >= taskDeadlineMs -> BudgetPauseReason.TASK_DEADLINE_REACHED
         nowMs >= runDeadlineMs -> BudgetPauseReason.RUN_BUDGET_EXHAUSTED
         usage.decisionCycles >= hardDecisionCycleCeiling || usage.decisionCycles >= decisionCycles -> BudgetPauseReason.RUN_BUDGET_EXHAUSTED
-        usage.toolOperations >= toolOperations -> BudgetPauseReason.RUN_BUDGET_EXHAUSTED
+        usage.toolOperations >= toolOperations -> BudgetPauseReason.TOOL_OPERATION_BUDGET_EXHAUSTED
         usage.retries >= retries -> BudgetPauseReason.TOOL_RETRY_BUDGET_EXHAUSTED
         tokens > 0 && usage.tokens >= tokens -> BudgetPauseReason.TASK_TOKEN_BUDGET_EXHAUSTED
         costMicros > 0 && usage.costMicros >= costMicros -> BudgetPauseReason.TASK_COST_BUDGET_EXHAUSTED
@@ -88,6 +88,11 @@ class ExecutionBudgetTracker(
     @Synchronized fun beforeDecision(): BudgetPauseReason? = before { usage = budget.consumeDecision(usage) }
     @Synchronized fun beforeTool(): BudgetPauseReason? = before { usage = budget.consumeTool(usage) }
     @Synchronized fun beforeRetry(): BudgetPauseReason? = before { usage = budget.consumeRetry(usage) }
+    /** Record model usage once a response is available; callers may persist [usage] across runs. */
+    @Synchronized fun recordModelUsage(tokens: Long, costMicros: Long = 0L): BudgetPauseReason? {
+        usage = budget.consumeCost(budget.consumeTokens(usage, tokens), costMicros)
+        return budget.guard(usage, clock.nowMs())
+    }
     fun check(): BudgetPauseReason? = budget.guard(usage, clock.nowMs())
     private fun before(consume: () -> Unit): BudgetPauseReason? {
         val reason = budget.guard(usage, clock.nowMs())

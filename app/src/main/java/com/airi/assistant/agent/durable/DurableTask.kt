@@ -467,6 +467,37 @@ data class DurableTask(
         }
     )
 
+    /** Explicit user stop: retain the checkpoint and keep the task resumable. */
+    fun pauseForUser(
+        reason: String = "user-stop",
+        nowMs: Long = System.currentTimeMillis()
+    ): DurableTask? {
+        if (status != DurableTaskStatus.RUNNING) return null
+        return copy(
+            status = DurableTaskStatus.PAUSED,
+            pauseReason = TaskPauseReason.USER,
+            budgetPauseReason = null,
+            finishedAtMs = -1L,
+            updatedAtMs = nowMs,
+            progressMessage = "Paused by user",
+            plan = plan.map { step ->
+                if (step.id == currentStepId && step.status == TaskStepStatus.RUNNING) step.copy(status = TaskStepStatus.PAUSED) else step
+            },
+            runs = runs.map { run ->
+                if (run.id == currentRunId && run.status == TaskRunStatus.RUNNING) {
+                    run.copy(status = TaskRunStatus.PAUSED, finishedAtMs = nowMs, error = reason.take(120))
+                } else run
+            }
+        ).appendTimeline(TaskTimelineEvent(
+            type = TaskTimelineEventType.TASK_PAUSED,
+            summary = "Task paused by user",
+            detail = reason.take(120),
+            runId = currentRunId,
+            stepId = currentStepId,
+            recordedAtMs = nowMs,
+        ))
+    }
+
     /** Pause non-terminally when an extendable execution budget is exhausted. */
     fun pauseForBudget(
         reason: BudgetPauseReason,
@@ -958,9 +989,11 @@ enum class BudgetPauseReason {
     TASK_TOKEN_BUDGET_EXHAUSTED,
     TASK_COST_BUDGET_EXHAUSTED,
     RUN_BUDGET_EXHAUSTED,
+    TOOL_OPERATION_BUDGET_EXHAUSTED,
     TOOL_RETRY_BUDGET_EXHAUSTED,
     LOOP_STAGNATION,
     DUPLICATE_CALL_GUARD,
+    REPEATED_CALL_LOOP,
 }
 
 enum class TaskScope {

@@ -104,10 +104,12 @@ class AgentLoop(
     executionClock: ExecutionClock = SystemExecutionClock
 ) {
     private val budgetTracker = ExecutionBudgetTracker(executionBudget, executionClock, executionUsage)
+    // The configurable execution budget is the source of truth for model
+    // decision cycles; tools are accounted for separately by the tracker.
+    private val maxDecisionCycles = executionBudget.decisionCycles
+        .coerceAtMost(executionBudget.hardDecisionCycleCeiling)
     companion object {
         private const val TAG              = "AIRI_AgentLoop"
-        /** Model decision-cycle ceiling; tool operations have an independent budget. */
-        private const val MAX_STEPS        = 128
         // Timeout increased from 60s to 120s. Agent loops with tool calls
         // (file ops, web search, code execution) can easily exceed 60s on
         // local inference, especially with retries and multi-step reasoning.
@@ -550,6 +552,9 @@ the tool returns an actual error.
                 raw = emptyMap(),
             )
             val timeWasDispatched = timeValidation.isValid
+            if (timeWasDispatched) {
+                budgetTracker.beforeTool()?.let { throw BudgetPauseException(it) }
+            }
             val timeResult = if (!timeValidation.isValid) {
                 ToolDispatcher.ToolResult.Error(
                     timeValidation.failure?.message ?: "Invalid current_time arguments",
@@ -697,6 +702,8 @@ the tool returns an actual error.
                     stallMs = timeoutMs,
                     cancellationToken = cancellationToken,
                 )
+                budgetTracker.recordModelUsage(((response.length + 3) / 4).coerceAtLeast(1).toLong())
+                    ?.let { throw BudgetPauseException(it) }
                 runtimeTrace?.modelResponse(
                     executionId = executionId,
                     sessionId = sessionId,
@@ -714,7 +721,7 @@ the tool returns an actual error.
                 }
             }
 
-            while (stepsUsed < MAX_STEPS && coroutineContext.isActive) {
+            while (stepsUsed < maxDecisionCycles && coroutineContext.isActive) {
                 cancellationToken.throwIfCancelled()
                 if (executionClock.nowMs() - progressMs.get() >= timeoutMs) {
                     LoggingService.warn(TAG, "AgentLoop stalled after ${stepsUsed} steps")
@@ -785,6 +792,10 @@ the tool returns an actual error.
                         promptTokens = turnPromptEstimate,
                         reply = rawResponse,
                     )
+                    val estimatedOutputTokens = ((rawResponse.length + 3) / 4).coerceAtLeast(1)
+                    budgetTracker.recordModelUsage(
+                        tokens = turnPromptEstimate.toLong() + estimatedOutputTokens.toLong(),
+                    )?.let { throw BudgetPauseException(it) }
                 }
                 forceToolNextTurn = false
                 LoggingService.debug(TAG, "Agent step completed: step=$stepsUsed responseChars=${rawResponse.length}")
@@ -889,6 +900,9 @@ the tool returns an actual error.
                         nodeActions = listOf(batchRequests.joinToString(", ") { it.toolName }),
                         executionId = executionId,
                     )
+                    repeat(batchRequests.size) {
+                        budgetTracker.beforeTool()?.let { throw BudgetPauseException(it) }
+                    }
                     val batchResults = com.airi.assistant.agent.loop.tool.ToolCallBatchExecutor.execute(batchRequests) { request ->
                         when (val dependency = dependencyResolver.resolve(request.arguments)) {
                             is com.airi.assistant.agent.loop.tool.ToolCallDependencyResolver.Resolution.Unresolved ->
@@ -1077,7 +1091,7 @@ the tool returns an actual error.
                     }
                     ExecutionStatusBus.onNodeCompleted(batchStepId, stepsUsed, executionId)
                     progressMs.set(executionClock.nowMs())
-                    runtimeTrace?.continuation(executionId, sessionId, continued = stepsUsed < MAX_STEPS, terminalState = "PARALLEL_READ_BATCH")
+                    runtimeTrace?.continuation(executionId, sessionId, continued = stepsUsed < maxDecisionCycles, terminalState = "PARALLEL_READ_BATCH")
                     continue
                 }
                 if (parsedToolCalls.isNotEmpty()) {
@@ -1103,7 +1117,7 @@ the tool returns an actual error.
                 // only the JSON. This handles cases where the model wraps the JSON in
                 // prose or uses a slightly wrong format on the first attempt.
                 if (parseResult is com.airi.assistant.agent.loop.tool.TextToolCallProtocol.ParseResult.Invalid &&
-                    rawResponse.contains("tool_call") && stepsUsed < MAX_STEPS
+                    rawResponse.contains("tool_call") && stepsUsed < maxDecisionCycles
                 ) {
                     budgetTracker.beforeRetry()?.let { throw BudgetPauseException(it) }
                     LoggingService.warn(TAG, "AIRI TOOL_CALL_PARSE_RETRY step=$stepsUsed — response had 'tool_call' text but parse failed; retrying")
@@ -1199,7 +1213,7 @@ the tool returns an actual error.
                     var gateNotice: String? = null
                     if (codeGate != null) {
                         when (val verdict = codeGate.onFinalText(
-                            canContinue = stepsUsed < MAX_STEPS,
+                            canContinue = stepsUsed < maxDecisionCycles,
                             preferArabic = com.airi.assistant.agent.loop.verification.CodeTaskGate.looksArabic(rawResponse + input),
                         )) {
                             is com.airi.assistant.agent.loop.verification.CodeTaskGate.Verdict.Correct -> {
@@ -1225,7 +1239,7 @@ the tool returns an actual error.
                                 )
                         }
                     }
-                    if (actionGuard != null && stepsUsed < MAX_STEPS) {
+                    if (actionGuard != null && stepsUsed < maxDecisionCycles) {
                         val verdict = actionGuard.onFinalText(toolsInvoked)
                         if (verdict is com.airi.assistant.agent.loop.verification.ActionCompletionGuard.Verdict.Correct) {
                             history.add(ConversationTurn.Assistant(rawResponse))
@@ -1310,9 +1324,11 @@ the tool returns an actual error.
                     ),
                     parentStepId = stepId,
                 )
-                val duplicateToolCall = if (toolValidationError == null) {
-                    !loopGuard.observeCall("${toolName}:${toolFingerprint.argumentsHash}") ||
-                        !toolLedger.tryClaim(toolFingerprint)
+                val repeatedToolCall = if (toolValidationError == null) {
+                    !loopGuard.observeCall("${toolName}:${toolFingerprint.argumentsHash}")
+                } else false
+                val duplicateToolCall = if (toolValidationError == null && !repeatedToolCall) {
+                    !toolLedger.tryClaim(toolFingerprint)
                 } else {
                     false
                 }
@@ -1440,6 +1456,12 @@ the tool returns an actual error.
                         } else {
                             com.airi.assistant.agent.loop.tool.ToolErrorCodes.INVALID_ARGUMENT
                         },
+                    )
+                } else if (repeatedToolCall) {
+                    LoggingService.warn(TAG, "AIRI TOOL_REPEATED_CALL_BLOCKED execution=$executionId tool=$toolName step=$toolStepId")
+                    ToolDispatcher.ToolResult.Error(
+                        "Repeated tool-call loop blocked for this execution.",
+                        code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.REPEATED_CALL_LOOP,
                     )
                 } else if (duplicateToolCall) {
                     LoggingService.warn(TAG, "AIRI TOOL_DUPLICATE_BLOCKED execution=$executionId tool=$toolName step=$toolStepId")
@@ -1867,11 +1889,11 @@ the tool returns an actual error.
                     "returned_to_model_context",
                 )
                 progressMs.set(executionClock.nowMs())
-                runtimeTrace?.continuation(executionId, sessionId, continued = stepsUsed < MAX_STEPS, terminalState = "TOOL_RESULT_RETURNED")
+                runtimeTrace?.continuation(executionId, sessionId, continued = stepsUsed < maxDecisionCycles, terminalState = "TOOL_RESULT_RETURNED")
                 runtimeTrace?.capabilityStage(
                     executionId, sessionId, toolName,
                     com.airi.assistant.core.CapabilityRuntimeStage.MODEL_CONTINUED,
-                    if (stepsUsed < MAX_STEPS) "continued" else "terminal",
+                    if (stepsUsed < maxDecisionCycles) "continued" else "terminal",
                 )
                 val recoveryDecision = if (toolResult is ToolDispatcher.ToolResult.Error) {
                     SelfHealingExecutor.decision(
@@ -1884,7 +1906,7 @@ the tool returns an actual error.
                 if (toolResult is ToolDispatcher.ToolResult.Error &&
                     toolResult.retryable &&
                     recoveryDecision == SelfHealingExecutor.Decision.RETRY_PARAMETER_REPAIR &&
-                    stepsUsed < MAX_STEPS &&
+                    stepsUsed < maxDecisionCycles &&
                     repairAttempts < maxRepairAttempts
                 ) {
                     repairAttempts++
@@ -1910,38 +1932,14 @@ the tool returns an actual error.
                 }
             }
 
-            // Exhausted step budget — ask LLM to summarise what it has
-            LoggingService.warn(TAG, "AgentLoop exhausted $MAX_STEPS steps — asking LLM to summarise")
-            history.add(ConversationTurn.User("You have reached your step limit. Summarise what you have done and what the final answer is."))
-            val summary = callLLM(
-                prompt = "",
-                systemPrompt = systemPrompt +
-                    if (platformBlock.isBlank() || systemPrompt.contains("AIRI PLATFORM CAPABILITY SNAPSHOT")) "" else "\n\n$platformBlock" +
-                    "\n\nYou have no tools available for this final response. Synthesize the completed results and provide a complete answer at the natural length required by the user's request; do not compress useful context.",
-                history = history,
-                tools = emptyList(),
-                queryType = queryType,
-                modelId = modelId,
-                providerId = providerId,
-                visionParts = visionParts,
-                attachmentParts = attachmentParts,
-                attachmentTrace = attachmentTrace,
-                onToken = onToken,
-                identity = requestIdentity,
-                localHistoryStartIndex = priorHistoryCount,
-                progress = progressMs,
-                stallMs = timeoutMs,
-            )
-            if (summary.isBlank()) {
-                terminal.publish(TerminalStatus.FAILURE)
-                return@withTimeout LoopResult("", stepsUsed, toolsInvoked, terminalState = TerminalState.NO_RESPONSE, completionMetadata = completionMetadata)
-            }
-            terminal.publish(TerminalStatus.SUCCESS)
-            return@withTimeout LoopResult(summary, stepsUsed, toolsInvoked, terminalState = TerminalState.SUCCESS, completionMetadata = completionMetadata)
+            // A decision-cycle ceiling is a resumable budget boundary, not a
+            // license to spend an unaccounted-for summary request.
+            throw BudgetPauseException(BudgetPauseReason.RUN_BUDGET_EXHAUSTED)
             }
 
         } catch (e: BudgetPauseException) {
-            terminal.publish(TerminalStatus.FAILURE, e.reason.name)
+            // Budget exhaustion is resumable and therefore must not be published
+            // as a terminal failure or completion event.
             return LoopResult(
                 finalAnswer = "",
                 stepsUsed = stepsUsed,

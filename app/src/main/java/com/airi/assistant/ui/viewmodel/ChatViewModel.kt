@@ -16,6 +16,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.airi.assistant.agent.subagent.SubAgentContext
 import com.airi.assistant.agent.durable.DurableTask
+import com.airi.assistant.agent.durable.ChatTaskCommandBoundary
 import com.airi.assistant.agent.durable.TaskPlanStep
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -1332,6 +1333,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile private var activeGenerationJob: Job? = null
     /** Durable task identity owned by the current chat generation. */
     @Volatile private var activeDurableTaskId: String? = null
+    private val chatTaskCommands by lazy { ChatTaskCommandBoundary(ServiceLocator.durableTaskManager) }
     /** A replacement composer request waits for the old owner to reach terminal cleanup. */
     @Volatile private var queuedComposerRequest: QueuedComposerRequest? = null
     private val pendingGenerativeUiActions = com.airi.assistant.ui.generative.PendingGenerativeUiActionGate()
@@ -1427,11 +1429,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             if (executionId.isNotBlank()) {
                 ExecutionStatusBus.onGraphCancellationRequested(executionId)
             }
-            // Stop user-owned agent/tool work as well as the active model stream.
-            // This closes the gap where the UI became idle while a tool, terminal
-            // command, or durable execution continued in the background.
-            runCatching { ServiceLocator.activeWorkStopController.stopActiveUserWork() }
-                .onFailure { error -> Log.w("AIRI", "ACTIVE_WORK_STOP_FAILED: ${error.message}") }
+            // Stop only this chat task. A user Stop is resumable and must not
+            // cancel unrelated scheduled/production tasks or turn this task terminal.
+            activeDurableTaskId?.let { taskId ->
+                runCatching {
+                    chatTaskCommands.pauseForUser(taskId)
+                }.onFailure { error -> Log.w("AIRI", "CHAT_TASK_PAUSE_FAILED: ${error.message}") }
+            }
             hybridOrchestrator.cancel()
             // Vision runs directly through LlamaManager and therefore must receive
             // the same stop request as text generation.
@@ -2723,8 +2727,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 showNotification = false,
                 plan = listOf(TaskPlanStep(id = chatStepId, title = "AgentLoop execution")),
             )
-            ServiceLocator.durableTaskManager.registerInProcess(chatTask)
-            check(ServiceLocator.durableTaskManager.beginRun(chatTaskId, chatRunId, chatStepId)) {
+            check(chatTaskCommands.startNewMission(chatTask, chatRunId, chatStepId)) {
                 "Chat durable task could not start its run"
             }
             activeDurableTaskId = chatTaskId
@@ -3997,7 +4000,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             ExecutionTraceKind.CANCELLED,
                             ExecutionTraceKind.APPROVAL_CANCELLED,
                             ExecutionTraceKind.APPROVAL_TIMEOUT ->
-                                ServiceLocator.durableTaskManager.markWorkerInterrupted(taskId, "Chat generation cancelled")
+                                if (cancellationRequested.get()) {
+                                    chatTaskCommands.pauseForUser(taskId)
+                                } else {
+                                    ServiceLocator.durableTaskManager.markWorkerInterrupted(taskId, "Chat generation cancelled")
+                                }
                             else ->
                                 ServiceLocator.durableTaskManager.markFailed(taskId, "Chat generation ended without a successful result")
                         }

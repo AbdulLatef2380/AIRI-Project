@@ -51,6 +51,7 @@ class P0C1ToC4ContractTest {
             hardDecisionCycleCeiling = 200,
         )
         assertEquals(BudgetPauseReason.RUN_BUDGET_EXHAUSTED, budget.guard(ExecutionUsage(decisionCycles = 2), 0))
+        assertEquals(BudgetPauseReason.TOOL_OPERATION_BUDGET_EXHAUSTED, budget.guard(ExecutionUsage(toolOperations = 20), 0))
         assertEquals(BudgetPauseReason.TASK_TOKEN_BUDGET_EXHAUSTED, budget.guard(ExecutionUsage(tokens = 100), 0))
         assertEquals(BudgetPauseReason.TOOL_RETRY_BUDGET_EXHAUSTED, budget.guard(ExecutionUsage(retries = 20), 0))
     }

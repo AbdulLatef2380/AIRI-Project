@@ -96,6 +96,7 @@ class GenerativeUiCompilerTest {
 
         assertNotNull(rebuilt)
         assertEquals("[AIRI_UI_ACTION:approve] prompt=Approve the reviewed item", rebuilt?.prompt)
+        assertNull(GenerativeUiCompiler.rebuildAction(source, requested.copy(schemaVersion = 2)))
     }
 
     @Test

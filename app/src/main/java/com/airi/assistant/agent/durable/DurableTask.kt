@@ -139,6 +139,9 @@ data class DurableTask(
     /** Side-effect intents persisted before a connector is invoked. */
     val operations: List<DurableOperation> = emptyList(),
 
+    /** GenUI action identities and phases that must survive process recreation. */
+    val generativeUiActions: List<DurableUiActionState> = emptyList(),
+
     /** Typed reason when a budget pause is awaiting extension or replenishment. */
     val budgetPauseReason: BudgetPauseReason? = null,
 
@@ -990,6 +993,7 @@ data class DurableTask(
     /** Gson bypasses Kotlin constructor defaults; normalize fields added after legacy JSON was written. */
     fun withDeserializationDefaults(): DurableTask = copy(
         externalOperations = externalOperations.orEmpty(),
+        generativeUiActions = generativeUiActions.orEmpty(),
         checkpointSchemaVersion = checkpointSchemaVersion.takeIf { it > 0 } ?: CURRENT_CHECKPOINT_SCHEMA_VERSION
     )
 

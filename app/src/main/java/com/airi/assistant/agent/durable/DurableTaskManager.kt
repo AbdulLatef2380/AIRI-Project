@@ -303,6 +303,22 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
         return if (applied) TaskControlCommandResult.Applied else TaskControlCommandResult.PersistenceFailed
     }
 
+    /** Persist a GenUI source-action claim in the durable task aggregate. */
+    @Synchronized
+    fun stageGenerativeUiAction(action: DurableUiActionState): Boolean {
+        val task = taskCache[action.sourceTaskId] ?: return false
+        val updated = DurableUiActionStateGate.stage(task, action) ?: return false
+        return runCatching { putTask(updated) }.isSuccess
+    }
+
+    /** Move one exact source action forward; only STAGED -> CLAIMED -> terminal is legal. */
+    @Synchronized
+    fun transitionGenerativeUiAction(action: DurableUiActionState): Boolean {
+        val task = taskCache[action.sourceTaskId] ?: return false
+        val updated = DurableUiActionStateGate.transition(task, action) ?: return false
+        return runCatching { putTask(updated) }.isSuccess
+    }
+
     /** Persist a typed budget pause without converting it into a terminal failure. */
     @Synchronized
     fun pauseForBudget(

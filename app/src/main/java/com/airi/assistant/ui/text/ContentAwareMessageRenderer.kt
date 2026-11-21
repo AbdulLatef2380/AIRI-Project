@@ -51,7 +51,10 @@ fun ContentAwareMessageRenderer(
     onCopyResult: ((String) -> Boolean)? = null,
     onGenerativeUiAction: (GenerativeUiAction) -> Unit = {},
     generativeUiExecutionId: String? = null,
+    generativeUiTaskId: String? = null,
+    generativeUiRunId: String? = null,
     generativeUiStateStore: GenerativeUiStateStore? = null,
+    suppressInteractiveUi: Boolean = false,
 ) {
     // Streaming is deliberately a cheaper presentation mode. Stable complete
     // lines keep the normal Markdown renderer, while the incomplete tail is
@@ -73,7 +76,10 @@ fun ContentAwareMessageRenderer(
             onCopyResult = onCopyResult,
             onGenerativeUiAction = onGenerativeUiAction,
             generativeUiExecutionId = generativeUiExecutionId,
+            generativeUiTaskId = generativeUiTaskId,
+            generativeUiRunId = generativeUiRunId,
             generativeUiStateStore = generativeUiStateStore,
+            suppressInteractiveUi = true,
         )
         return
     }
@@ -88,7 +94,10 @@ fun ContentAwareMessageRenderer(
         AssistantResponsePresentationPolicy.plan(text, isStreaming, conversationContext)
     }
     val compiledUi = remember(text, isStreaming, presentation.composition) {
-        if (!presentation.composition.allowGenerativeUi) null
+        if (!presentation.composition.allowGenerativeUi || suppressInteractiveUi ||
+            generativeUiTaskId.isNullOrBlank() || generativeUiRunId.isNullOrBlank() ||
+            generativeUiExecutionId.isNullOrBlank() || resolvedMessageId.toLongOrNull() == null
+        ) null
         else GenerativeUiCompiler.compile(text)
     }
     Column(modifier = modifier.fillMaxWidth()) {
@@ -101,6 +110,8 @@ fun ContentAwareMessageRenderer(
                 onAction = onGenerativeUiAction,
                 sourceExecutionId = generativeUiExecutionId,
                 sourceMessageId = resolvedMessageId,
+                sourceTaskId = generativeUiTaskId,
+                sourceRunId = generativeUiRunId,
                 stateStore = generativeUiStateStore,
             )
         } else {

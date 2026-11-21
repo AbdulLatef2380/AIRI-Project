@@ -67,6 +67,8 @@ fun GenerativeUiRenderer(
     onAction: (GenerativeUiAction) -> Unit = {},
     sourceExecutionId: String? = null,
     sourceMessageId: String? = null,
+    sourceTaskId: String? = null,
+    sourceRunId: String? = null,
     stateStore: GenerativeUiStateStore? = null,
 ) {
     val effectiveStateStore = stateStore ?: remember { GenerativeUiStateStore() }
@@ -90,6 +92,7 @@ fun GenerativeUiRenderer(
             confirmButton = {
                 TextButton(onClick = {
                     pendingAction = null
+                    effectiveStateStore.setActionPhase(action.sourceMessageId, action.id, GenerativeUiStateStore.ActionPhase.STAGED)
                     onAction(action)
                 }) { Text(stringResource(R.string.generative_ui_action_preview_use)) }
             },
@@ -123,12 +126,12 @@ fun GenerativeUiRenderer(
                     is GenerativeUiBlock.LineChart -> LineChartBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id), effectiveStateStore)
                     is GenerativeUiBlock.PieChart -> PieChartBlock(block)
                     is GenerativeUiBlock.Image -> ImageBlock(block)
-                    is GenerativeUiBlock.Cards -> CardsBlock(block, requestAction, sourceExecutionId, sourceMessageId, effectiveStateStore)
+                    is GenerativeUiBlock.Cards -> CardsBlock(block, requestAction, sourceExecutionId, sourceMessageId, sourceTaskId, sourceRunId, document.version, effectiveStateStore)
                     is GenerativeUiBlock.Tabs -> TabsBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id), effectiveStateStore)
                     is GenerativeUiBlock.Timeline -> TimelineBlock(block)
                     is GenerativeUiBlock.Diagram -> DiagramBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id), effectiveStateStore)
-                    is GenerativeUiBlock.Form -> FormBlock(block, requestAction, sourceExecutionId, sourceMessageId, GenerativeUiStateStore.key(sourceMessageId, block.id), effectiveStateStore)
-                    is GenerativeUiBlock.Actions -> ActionsBlock(block, requestAction, sourceExecutionId, sourceMessageId, effectiveStateStore)
+                    is GenerativeUiBlock.Form -> FormBlock(block, requestAction, sourceExecutionId, sourceMessageId, sourceTaskId, sourceRunId, document.version, GenerativeUiStateStore.key(sourceMessageId, block.id), effectiveStateStore)
+                    is GenerativeUiBlock.Actions -> ActionsBlock(block, requestAction, sourceExecutionId, sourceMessageId, sourceTaskId, sourceRunId, document.version, effectiveStateStore)
                     is GenerativeUiBlock.Route -> RouteBlock(block)
                     is GenerativeUiBlock.Table -> TableBlock(block)
                     is GenerativeUiBlock.Checklist -> ChecklistBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id), effectiveStateStore)
@@ -302,7 +305,7 @@ private fun ImageBlock(block: GenerativeUiBlock.Image) {
 }
 
 @Composable
-private fun CardsBlock(block: GenerativeUiBlock.Cards, onAction: (GenerativeUiAction) -> Unit, executionId: String?, messageId: String?, stateStore: GenerativeUiStateStore) {
+private fun CardsBlock(block: GenerativeUiBlock.Cards, onAction: (GenerativeUiAction) -> Unit, executionId: String?, messageId: String?, taskId: String?, runId: String?, schemaVersion: Int, stateStore: GenerativeUiStateStore) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         block.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
         block.items.forEach { item ->
@@ -312,9 +315,8 @@ private fun CardsBlock(block: GenerativeUiBlock.Cards, onAction: (GenerativeUiAc
                     Text(item.body, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
                     item.actionId?.let { actionId ->
                         val phase = stateStore.actionPhase(messageId, actionId)
-                        TextButton(onClick = {
-                            stateStore.setActionPhase(messageId, actionId, GenerativeUiStateStore.ActionPhase.STAGED)
-                            onAction(GenerativeUiAction(actionId, sourceExecutionId = executionId, sourceMessageId = messageId))
+                        TextButton(enabled = phase == null, onClick = {
+                            onAction(GenerativeUiAction(actionId, sourceExecutionId = executionId, sourceMessageId = messageId, sourceTaskId = taskId, sourceRunId = runId, schemaVersion = schemaVersion))
                         }) { Text(stringResource(R.string.generative_ui_action_preview_use)) }
                         ActionPhaseText(phase)
                     }
@@ -398,7 +400,7 @@ private fun DiagramBlock(block: GenerativeUiBlock.Diagram, stateKey: String, sta
 }
 
 @Composable
-private fun FormBlock(block: GenerativeUiBlock.Form, onAction: (GenerativeUiAction) -> Unit, sourceExecutionId: String?, sourceMessageId: String?, stateKey: String, stateStore: GenerativeUiStateStore) {
+private fun FormBlock(block: GenerativeUiBlock.Form, onAction: (GenerativeUiAction) -> Unit, sourceExecutionId: String?, sourceMessageId: String?, sourceTaskId: String?, sourceRunId: String?, schemaVersion: Int, stateKey: String, stateStore: GenerativeUiStateStore) {
     var savedValues by rememberSaveable(stateKey) { mutableStateOf(stateStore.state(stateKey).formValues) }
     val values = remember(stateKey, savedValues) {
         mutableStateMapOf<String, String>().apply { putAll(savedValues) }
@@ -455,14 +457,13 @@ private fun FormBlock(block: GenerativeUiBlock.Form, onAction: (GenerativeUiActi
         }
         val phase = stateStore.actionPhase(sourceMessageId, block.actionId)
         Button(
-            enabled = phase != GenerativeUiStateStore.ActionPhase.RUNNING,
+            enabled = phase == null,
             onClick = {
                 if (missingRequired) {
                     submitted = true
                     stateStore.update(stateKey) { it.copy(submitted = true) }
                 } else {
-                    stateStore.setActionPhase(sourceMessageId, block.actionId, GenerativeUiStateStore.ActionPhase.STAGED)
-                    onAction(GenerativeUiAction(block.actionId, values.toMap(), sourceExecutionId, sourceMessageId))
+                    onAction(GenerativeUiAction(block.actionId, values.toMap(), sourceExecutionId, sourceMessageId, sourceTaskId, sourceRunId, schemaVersion = schemaVersion))
                 }
             },
             modifier = Modifier.align(Alignment.End),
@@ -473,21 +474,20 @@ private fun FormBlock(block: GenerativeUiBlock.Form, onAction: (GenerativeUiActi
 }
 
 @Composable
-private fun ActionsBlock(block: GenerativeUiBlock.Actions, onAction: (GenerativeUiAction) -> Unit, sourceExecutionId: String?, sourceMessageId: String?, stateStore: GenerativeUiStateStore) {
+private fun ActionsBlock(block: GenerativeUiBlock.Actions, onAction: (GenerativeUiAction) -> Unit, sourceExecutionId: String?, sourceMessageId: String?, sourceTaskId: String?, sourceRunId: String?, schemaVersion: Int, stateStore: GenerativeUiStateStore) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         block.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
         block.options.forEach { option ->
             val phase = stateStore.actionPhase(sourceMessageId, option.id)
             Button(
-                enabled = phase != GenerativeUiStateStore.ActionPhase.RUNNING,
+                enabled = phase == null,
                 onClick = {
                     if (option.local) {
                         // Local actions are intentionally limited to UI state transitions;
                         // they never execute connectors or mutate external data.
                         stateStore.setActionPhase(sourceMessageId, option.id, GenerativeUiStateStore.ActionPhase.SUCCEEDED)
                     } else {
-                        stateStore.setActionPhase(sourceMessageId, option.id, GenerativeUiStateStore.ActionPhase.STAGED)
-                        onAction(GenerativeUiAction(option.id, mapOf("prompt" to option.prompt), sourceExecutionId, sourceMessageId))
+                        onAction(GenerativeUiAction(option.id, mapOf("prompt" to option.prompt), sourceExecutionId, sourceMessageId, sourceTaskId, sourceRunId, schemaVersion = schemaVersion))
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),

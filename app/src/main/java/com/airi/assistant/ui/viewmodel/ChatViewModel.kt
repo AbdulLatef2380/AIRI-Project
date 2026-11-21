@@ -227,6 +227,9 @@ data class ChatMessage(
     val fileCards: List<AgentFileCard> = emptyList(),
     /** UI-only evidence that the cloud response used automatic continuation. */
     val continuationHops: Int = 0,
+    /** Durable provenance for replay-safe interactive response actions. */
+    val durableTaskId: String? = null,
+    val durableTaskRunId: String? = null,
 ) {
     val outputPresentation: AssistantOutputPresentation
         get() = AssistantOutputPresentation(
@@ -2141,7 +2144,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         return rows.map { msg ->
             val messageAttachments = attachmentPreviews(msg.attachmentJson)
             val archived = archivedTraces[msg.id].orEmpty()
-            ChatMessage(
+            val restored = ChatMessage(
                 text = attachmentBubbleText(msg.content, messageAttachments),
                 isUser = msg.role == "user",
                 id = msg.id,
@@ -2150,7 +2153,27 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 executionTraceId = archived.firstOrNull()?.executionId,
                 traceId = archived.firstOrNull()?.executionId?.let { "trace-$it" },
                 executionTraceSnapshot = archived,
+                durableTaskId = msg.taskId,
+                durableTaskRunId = msg.taskRunId,
             )
+            if (!msg.taskId.isNullOrBlank()) {
+                val actionStates = runCatching {
+                    ServiceLocator.durableTaskManager.getTask(msg.taskId)?.generativeUiActions.orEmpty()
+                        .filter { it.sourceMessageId == msg.id && it.sourceRunId == msg.taskRunId }
+                }.getOrDefault(emptyList())
+                actionStates.forEach { action ->
+                    generativeUiStateStore.setActionPhase(
+                        msg.id.toString(), action.actionId,
+                        when (action.phase) {
+                            com.airi.assistant.agent.durable.DurableUiActionPhase.STAGED -> GenerativeUiStateStore.ActionPhase.STAGED
+                            com.airi.assistant.agent.durable.DurableUiActionPhase.CLAIMED -> GenerativeUiStateStore.ActionPhase.RUNNING
+                            com.airi.assistant.agent.durable.DurableUiActionPhase.COMPLETED -> GenerativeUiStateStore.ActionPhase.SUCCEEDED
+                            com.airi.assistant.agent.durable.DurableUiActionPhase.FAILED -> GenerativeUiStateStore.ActionPhase.FAILED
+                        },
+                    )
+                }
+            }
+            restored
         }
     }
 
@@ -2389,12 +2412,39 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             recordRejectedGenerativeUiAction(action, source.executionTraceId, currentSession)
             return false
         }
+        val sourceIdentity = com.airi.assistant.ui.generative.GenerativeUiActionSourceIdentity(
+            taskId = source.durableTaskId,
+            runId = source.durableTaskRunId,
+            messageId = source.id,
+            executionId = source.executionTraceId,
+            isAssistantMessage = !source.isUser,
+        )
+        if (!com.airi.assistant.ui.generative.GenerativeUiActionSourceGate.matches(action, sourceIdentity)) {
+            recordRejectedGenerativeUiAction(action, source.executionTraceId, currentSession)
+            return false
+        }
         val verified = com.airi.assistant.ui.generative.GenerativeUiCompiler.rebuildAction(source.text, action)
             ?: run {
                 recordRejectedGenerativeUiAction(action, source.executionTraceId, currentSession)
                 return false
             }
         if (verified.prompt.isBlank()) {
+            recordRejectedGenerativeUiAction(action, source.executionTraceId, currentSession)
+            return false
+        }
+        val persisted = ServiceLocator.durableTaskManager.stageGenerativeUiAction(
+            com.airi.assistant.agent.durable.DurableUiActionState(
+                sourceTaskId = sourceIdentity.taskId!!,
+                sourceRunId = sourceIdentity.runId!!,
+                sourceMessageId = sourceIdentity.messageId,
+                sourceExecutionId = sourceIdentity.executionId!!,
+                actionId = verified.id,
+                source = com.airi.assistant.agent.durable.DurableUiActionSource.GENERATIVE_UI,
+                schemaVersion = verified.schemaVersion,
+                phase = com.airi.assistant.agent.durable.DurableUiActionPhase.STAGED,
+            ),
+        )
+        if (!persisted) {
             recordRejectedGenerativeUiAction(action, source.executionTraceId, currentSession)
             return false
         }
@@ -3259,7 +3309,27 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val fileCards = mutableListOf<AgentFileCard>()
             val requestStart = System.currentTimeMillis()
             val uiAction = pendingGenerativeUiActions.claim(trimmedInput)
+            var durableUiActionClaim: com.airi.assistant.agent.durable.DurableUiActionState? = null
             uiAction?.let { action ->
+                val executionTask = activeDurableTaskId?.let { ServiceLocator.durableTaskManager.getTask(it) }
+                val executionRunId = executionTask?.currentRunId
+                if (executionTask != null && !executionRunId.isNullOrBlank()) {
+                    val claim = com.airi.assistant.agent.durable.DurableUiActionState(
+                        sourceTaskId = action.sourceTaskId.orEmpty(),
+                        sourceRunId = action.sourceRunId.orEmpty(),
+                        sourceMessageId = action.sourceMessageId?.toLongOrNull() ?: 0L,
+                        sourceExecutionId = action.sourceExecutionId.orEmpty(),
+                        actionId = action.id,
+                        source = com.airi.assistant.agent.durable.DurableUiActionSource.GENERATIVE_UI,
+                        schemaVersion = action.schemaVersion,
+                        phase = com.airi.assistant.agent.durable.DurableUiActionPhase.CLAIMED,
+                        executionTaskId = executionTask.id,
+                        executionRunId = executionRunId,
+                    )
+                    if (ServiceLocator.durableTaskManager.transitionGenerativeUiAction(claim)) {
+                        durableUiActionClaim = claim
+                    }
+                }
                 generativeUiStateStore.setActionPhase(
                     action.sourceMessageId,
                     action.id,
@@ -3288,6 +3358,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 toolOutputs = toolOutputs.toList(),
                 fileCards = fileCards.toList(),
                 continuationHops = continuationHops,
+                durableTaskId = activeDurableTaskId,
+                durableTaskRunId = activeDurableTaskId?.let { ServiceLocator.durableTaskManager.getTask(it)?.currentRunId },
             )
 
             fun publishAssistantMessage(message: ChatMessage) {
@@ -3841,7 +3913,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         sessionId = sessionId,
                         role = "assistant",
                         content = normalizedAnswer,
-                        projectId = activeProjectId
+                        projectId = activeProjectId,
+                        taskId = activeDurableTaskId,
+                        taskRunId = activeDurableTaskId?.let { ServiceLocator.durableTaskManager.getTask(it)?.currentRunId },
                     )
                     recordUiProjection(normalizedAnswer, assistantMsg.id)
                     persistExecutionTrace(
@@ -4095,6 +4169,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             GenerativeUiStateStore.ActionPhase.FAILED
                         },
                     )
+                    durableUiActionClaim?.let { claimed ->
+                        ServiceLocator.durableTaskManager.transitionGenerativeUiAction(
+                            claimed.copy(
+                                phase = if (actionSucceeded) {
+                                    com.airi.assistant.agent.durable.DurableUiActionPhase.COMPLETED
+                                } else {
+                                    com.airi.assistant.agent.durable.DurableUiActionPhase.FAILED
+                                },
+                                updatedAtMs = System.currentTimeMillis(),
+                            ),
+                        )
+                    }
                     universalRuntimeTrace.uiInteraction(
                         executionId = traceExecutionId,
                         sessionId = sessionId,

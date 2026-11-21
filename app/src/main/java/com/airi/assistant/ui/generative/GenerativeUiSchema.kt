@@ -134,11 +134,16 @@ data class TabItem(val id: String, val label: String, val body: String)
 data class TimelineItem(val id: String, val label: String, val detail: String?, val status: String?)
 data class RouteStop(val id: String, val label: String, val location: String, val latitude: Double?, val longitude: Double?)
 data class ChecklistItem(val id: String, val label: String, val detail: String?, val initiallyChecked: Boolean)
+enum class GenerativeUiActionSourceKind { ASSISTANT_MESSAGE }
 data class GenerativeUiAction(
     val id: String,
     val fields: Map<String, String> = emptyMap(),
     val sourceExecutionId: String? = null,
     val sourceMessageId: String? = null,
+    val sourceTaskId: String? = null,
+    val sourceRunId: String? = null,
+    val sourceKind: GenerativeUiActionSourceKind = GenerativeUiActionSourceKind.ASSISTANT_MESSAGE,
+    val schemaVersion: Int = 1,
 ) {
     val prompt: String
         get() = buildString {
@@ -285,6 +290,7 @@ object GenerativeUiCompiler {
     /** Rebuild an action from its assistant source; callback data is untrusted. */
     fun rebuildAction(sourceText: String, requested: GenerativeUiAction): GenerativeUiAction? {
         val document = compile(sourceText)?.document ?: return null
+        if (requested.schemaVersion != document.version) return null
         document.blocks.forEach { block ->
             when (block) {
                 is GenerativeUiBlock.Form -> if (block.actionId == requested.id) {
@@ -292,18 +298,13 @@ object GenerativeUiCompiler {
                     if (requested.fields.keys.any { it !in allowed }) return null
                     if (block.fields.any { it.required && requested.fields[it.id].orEmpty().isBlank() }) return null
                     if (requested.fields.values.any { it.length > MAX_ACTION_FIELD_CHARS }) return null
-                    return GenerativeUiAction(block.actionId, requested.fields, requested.sourceExecutionId, requested.sourceMessageId)
+                    return requested.copy(id = block.actionId, fields = requested.fields)
                 }
                 is GenerativeUiBlock.Actions -> block.options.firstOrNull { it.id == requested.id }?.let { option ->
-                    return GenerativeUiAction(option.id, mapOf("prompt" to option.prompt), requested.sourceExecutionId, requested.sourceMessageId)
+                    return requested.copy(id = option.id, fields = mapOf("prompt" to option.prompt))
                 }
                 is GenerativeUiBlock.Cards -> block.items.firstOrNull { it.actionId == requested.id }?.let { item ->
-                    return GenerativeUiAction(
-                        requested.id,
-                        mapOf("prompt" to item.body),
-                        requested.sourceExecutionId,
-                        requested.sourceMessageId,
-                    )
+                    return requested.copy(id = requested.id, fields = mapOf("prompt" to item.body))
                 }
                 else -> Unit
             }

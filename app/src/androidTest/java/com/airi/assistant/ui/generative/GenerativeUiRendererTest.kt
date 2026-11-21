@@ -2,6 +2,7 @@ package com.airi.assistant.ui.generative
 
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -38,7 +39,9 @@ class GenerativeUiRendererTest {
                 GenerativeUiRenderer(
                     compiled = compiled,
                     sourceExecutionId = "execution-1",
-                    sourceMessageId = "message-1",
+                    sourceMessageId = "42",
+                    sourceTaskId = "task-1",
+                    sourceRunId = "run-1",
                     onAction = { received = it },
                 )
             }
@@ -54,8 +57,32 @@ class GenerativeUiRendererTest {
         assertNotNull(received)
         assertEquals("approve", received?.id)
         assertEquals("execution-1", received?.sourceExecutionId)
-        assertEquals("message-1", received?.sourceMessageId)
+        assertEquals("42", received?.sourceMessageId)
+        assertEquals("task-1", received?.sourceTaskId)
+        assertEquals("run-1", received?.sourceRunId)
+        assertEquals(1, received?.schemaVersion)
         assertEquals("[AIRI_UI_ACTION:approve] prompt=Approve the reviewed item", received?.prompt)
+    }
+
+    @Test
+    fun restoredConsumedActionCannotBeReactivated() {
+        val compiled = requireNotNull(GenerativeUiCompiler.compile(source))
+        val restoredStore = GenerativeUiStateStore().apply {
+            setActionPhase("42", "approve", GenerativeUiStateStore.ActionPhase.SUCCEEDED)
+        }
+        composeRule.setContent {
+            AiriTheme {
+                GenerativeUiRenderer(
+                    compiled = compiled,
+                    sourceExecutionId = "execution-1",
+                    sourceMessageId = "42",
+                    sourceTaskId = "task-1",
+                    sourceRunId = "run-1",
+                    stateStore = restoredStore,
+                )
+            }
+        }
+        composeRule.onNodeWithText("Approve").assertIsNotEnabled()
     }
 
     @Test

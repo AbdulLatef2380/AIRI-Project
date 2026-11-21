@@ -2518,6 +2518,8 @@ fun ChatMessageList(
                                 execOrigin      = msg.execOrigin,
                                 executionSource = msg.executionSource,
                                 executionTraceId = msg.executionTraceId,
+                                generativeUiTaskId = msg.durableTaskId,
+                                generativeUiRunId = msg.durableTaskRunId,
                                 executionTraceEntries = msg.executionTraceSnapshot.ifEmpty {
                                     if (msg.executionTraceId == inlineTraceExecutionId) inlineTraceEntries else emptyList()
                                 },
@@ -3090,6 +3092,8 @@ fun AiBubble(
     execOrigin: com.airi.assistant.execution.ExecOrigin = com.airi.assistant.execution.ExecOrigin.NONE,
     executionSource: String? = null,
     executionTraceId: String? = null,
+    generativeUiTaskId: String? = null,
+    generativeUiRunId: String? = null,
     executionTraceEntries: List<ExecutionTraceEvent> = emptyList(),
     executionActivityEvents: List<com.airi.assistant.ui.activity.ActivityEvent> = emptyList(),
     executionTraceWorking: Boolean = false,
@@ -3258,6 +3262,8 @@ fun AiBubble(
                                     },
                                     onGenerativeUiAction = onInteractiveAction,
                                     generativeUiExecutionId = executionTraceId,
+                                    generativeUiTaskId = generativeUiTaskId,
+                                    generativeUiRunId = generativeUiRunId,
                                     generativeUiStateStore = generativeUiStateStore,
                                 )
                             }

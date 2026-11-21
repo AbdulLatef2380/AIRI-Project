@@ -32,6 +32,9 @@ import androidx.compose.ui.unit.sp
 import com.airi.assistant.agent.durable.ApprovalGrantScope
 import com.airi.assistant.agent.durable.DurableTask
 import com.airi.assistant.agent.durable.DurableTaskStatus
+import com.airi.assistant.agent.durable.TaskControlCommand
+import com.airi.assistant.agent.durable.TaskControlCommandResult
+import com.airi.assistant.agent.durable.TaskControlRejection
 import com.airi.assistant.agent.durable.TaskApproval
 import com.airi.assistant.agent.durable.TaskTimelineEvent
 import com.airi.assistant.agent.scheduler.ManualRunRequestResult
@@ -48,6 +51,7 @@ import com.airi.assistant.ui.theme.CosmicAccent
 import com.airi.assistant.ui.theme.AiriTheme
 import com.airi.assistant.ui.theme.CosmicBlack
 import com.airi.assistant.ui.theme.AiriTheme.surface
+import com.airi.assistant.ui.activity.TaskTrackingCard
 import java.text.DateFormat
 import java.util.Date
 
@@ -260,7 +264,21 @@ fun AgentTasksScreen(
                     tasks = durableTasks,
                     focusedTaskId = focusedExecutionId,
                     onClearFocus = { focusedExecutionId = null },
-                    onCancel = { taskId -> durableTaskManager.cancel(taskId) }
+                    onCommand = { command ->
+                        when (val result = durableTaskManager.executeTaskControlCommand(command)) {
+                            TaskControlCommandResult.Applied -> errorMessage = null
+                            is TaskControlCommandResult.Rejected -> {
+                                errorMessage = context.getString(
+                                    if (result.reason == TaskControlRejection.STALE_STATE_VERSION) {
+                                        R.string.task_tracking_control_stale
+                                    } else R.string.task_tracking_control_unavailable
+                                )
+                            }
+                            TaskControlCommandResult.PersistenceFailed -> {
+                                errorMessage = context.getString(R.string.task_tracking_control_unavailable)
+                            }
+                        }
+                    }
                 )
                 else -> TrustCenterContent(
                     taskApprovals = taskApprovals,
@@ -480,7 +498,7 @@ private fun DurableExecutionContent(
     tasks: List<DurableTask>,
     focusedTaskId: String?,
     onClearFocus: () -> Unit,
-    onCancel: (String) -> Unit
+    onCommand: (TaskControlCommand) -> Unit
 ) {
     val focusedTask = focusedTaskId?.let { id -> tasks.firstOrNull { it.id == id } }
     if (focusedTaskId != null && focusedTask == null) {
@@ -533,57 +551,14 @@ private fun DurableExecutionContent(
             }
         }
         items(displayedTasks, key = { it.id }) { task ->
-            DurableExecutionCard(task = task, onCancel = { onCancel(task.id) })
+            DurableExecutionCard(task = task, onCommand = onCommand)
         }
     }
 }
 
 @Composable
-private fun DurableExecutionCard(task: DurableTask, onCancel: () -> Unit) {
-    val statusColor = when (task.status) {
-        DurableTaskStatus.RUNNING -> CosmicAccent
-        DurableTaskStatus.COMPLETED -> Color(0xFF4CAF50)
-        DurableTaskStatus.FAILED, DurableTaskStatus.CANCELLED -> Color(0xFFFF6B6B)
-        else -> Color(0xFFFFB74D)
-    }
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = AIRIShapes.md,
-        color = AiriTheme.surface,
-        border = androidx.compose.foundation.BorderStroke(1.dp, statusColor.copy(alpha = 0.22f))
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Timeline, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(task.title, color = AiriTheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Text(task.status.name.lowercase(), color = statusColor, fontSize = 11.sp)
-            }
-            if (task.progressMessage.isNotBlank()) {
-                Text(task.progressMessage, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
-            }
-            if (task.progressPercent in 0..100) {
-                LinearProgressIndicator(
-                    progress = { task.progressPercent / 100f },
-                    modifier = Modifier.fillMaxWidth(),
-                    color = statusColor,
-                    trackColor = AiriTheme.onSurface.copy(alpha = 0.08f)
-                )
-            }
-            val recent = task.timeline.takeLast(3)
-            if (recent.isNotEmpty()) {
-                Text(stringResource(R.string.execution_center_replay), color = CosmicAccent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                recent.forEach { event ->
-                    TimelineLine(event)
-                }
-            }
-            if (!task.isTerminal) {
-                TextButton(onClick = onCancel) {
-                    Text(stringResource(R.string.cancel), color = Color(0xFFFF6B6B))
-                }
-            }
-        }
-    }
+private fun DurableExecutionCard(task: DurableTask, onCommand: (TaskControlCommand) -> Unit) {
+    TaskTrackingCard(task = task, onCommand = onCommand)
 }
 
 @Composable

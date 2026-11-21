@@ -274,6 +274,35 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
         },
     )
 
+    /** Applies a task tracking control only against the exact rendered aggregate version. */
+    @Synchronized
+    fun executeTaskControlCommand(
+        command: TaskControlCommand,
+        runId: String = UUID.randomUUID().toString(),
+    ): TaskControlCommandResult {
+        val task = taskCache[command.taskId]
+        when (val decision = TaskControlCommandGate.decide(command, task)) {
+            is TaskControlDecision.Rejected -> return TaskControlCommandResult.Rejected(decision.reason)
+            TaskControlDecision.Accepted -> Unit
+        }
+        val applied = when (command) {
+            is TaskControlCommand.Pause -> pauseForUser(
+                taskId = command.taskId,
+                reason = "task-tracking-pause",
+            )
+            is TaskControlCommand.Resume -> resumeTask(
+                taskId = command.taskId,
+                expectedStateVersion = command.expectedStateVersion,
+                runId = runId,
+            )
+            is TaskControlCommand.Cancel -> cancelTask(
+                taskId = command.taskId,
+                expectedStateVersion = command.expectedStateVersion,
+            )
+        }
+        return if (applied) TaskControlCommandResult.Applied else TaskControlCommandResult.PersistenceFailed
+    }
+
     /** Persist a typed budget pause without converting it into a terminal failure. */
     @Synchronized
     fun pauseForBudget(
@@ -510,21 +539,29 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
      * Cancel a running or queued task.
      */
     fun cancel(taskId: String) {
-        updateTask(taskId) {
-            cancel().appendTimeline(
-                TaskTimelineEvent(
-                    type = TaskTimelineEventType.TASK_CANCELLED,
-                    summary = "Task cancelled by user or runtime",
-                    runId = currentRunId,
-                    stepId = currentStepId
-                )
+        cancelTask(taskId, expectedStateVersion = null)
+    }
+
+    @Synchronized
+    fun cancelTask(taskId: String, expectedStateVersion: Long?): Boolean {
+        val existing = taskCache[taskId] ?: return false
+        if (expectedStateVersion != null && existing.stateVersion != expectedStateVersion) return false
+        if (existing.isTerminal) return false
+        val cancelled = existing.cancel().appendTimeline(
+            TaskTimelineEvent(
+                type = TaskTimelineEventType.TASK_CANCELLED,
+                summary = "Task cancelled by user or runtime",
+                runId = existing.currentRunId,
+                stepId = existing.currentStepId,
             )
-        }
+        )
+        putTask(cancelled)
         // Commit the terminal state before stopping work. If a worker races
         // with cancellation, its database read observes CANCELLED and cannot
         // claim a new run. The tag covers all sequential run names.
         WorkManager.getInstance(context).cancelAllWorkByTag(BackgroundWorkNames.durableTaskTag(taskId))
         Log.i(TAG, "AIRI DURABLE_TASK_CANCELLED id=$taskId")
+        return true
     }
 
     /**

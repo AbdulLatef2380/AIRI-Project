@@ -309,6 +309,7 @@ data class ExecutionErrorProjection(
     val sessionId: String? = null,
     val replyToMessageId: Long? = null,
     val partialResponseSaved: Boolean = false,
+    val providerPauseActionRequired: Boolean = false,
 )
 
 enum class ExecutionStage {
@@ -1338,6 +1339,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile private var activeGenerationJob: Job? = null
     /** Durable task identity owned by the current chat generation. */
     @Volatile private var activeDurableTaskId: String? = null
+    private val providerPausePrefs by lazy {
+        appContext.getSharedPreferences("provider_pause_guard", Context.MODE_PRIVATE)
+    }
+    private fun recordProviderPause(providerId: String, modelId: String, code: String) {
+        providerPausePrefs.edit()
+            .putString("provider", providerId.take(80))
+            .putString("model", modelId.take(120))
+            .putString("code", code.take(60))
+            .putBoolean("configuration_changed_since_pause", false)
+            .apply()
+    }
+    private fun providerPauseBlocks(providerId: String, modelId: String): Boolean {
+        val pausedProvider = providerPausePrefs.getString("provider", null) ?: return false
+        val pausedModel = providerPausePrefs.getString("model", null).orEmpty()
+        return !providerPausePrefs.getBoolean("configuration_changed_since_pause", false) &&
+            providerId.equals(pausedProvider, ignoreCase = true) &&
+            modelId.equals(pausedModel, ignoreCase = true)
+    }
+    private fun markProviderConfigurationChanged() {
+        if (providerPausePrefs.contains("provider")) {
+            providerPausePrefs.edit().putBoolean("configuration_changed_since_pause", true).apply()
+        }
+    }
     private val chatTaskCommands by lazy { ChatTaskCommandBoundary(ServiceLocator.durableTaskManager) }
     /** A replacement composer request waits for the old owner to reach terminal cleanup. */
     @Volatile private var queuedComposerRequest: QueuedComposerRequest? = null
@@ -2527,6 +2551,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             selectedModelIdAtDispatch
         }
+        if (cloudProviderAtDispatch != null &&
+            providerPauseBlocks(requestedProviderIdAtDispatch, requestedModelIdAtDispatch)
+        ) {
+            _lastExecutionError.value = ExecutionErrorProjection(
+                executionId = "provider-paused-$requestedProviderIdAtDispatch",
+                message = "This provider/model is paused after a permanent configuration error. Change its credentials, provider, or model in Settings before sending again.",
+                stage = ExecutionFailureStage.PROVIDER,
+                sessionId = generationSessionId,
+                providerPauseActionRequired = true,
+            )
+            return false
+        }
         val traceExecutionId = java.util.UUID.randomUUID().toString()
         val cloudConfigured = RemoteModelRegistry.getActive() != null ||
             com.airi.assistant.execution.cloud.EmbeddedProviderConfig
@@ -2673,7 +2709,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             // message row and its execution owner can be recovered together.
             // A fresh accepted composer turn is explicitly a New Mission; a
             // continuation uses TaskContinuityCommand and never reuses this path.
-            val chatTaskId = java.util.UUID.randomUUID().toString()
+            val resumableProviderTask = ServiceLocator.durableTaskManager.activeTasks().firstOrNull { task ->
+                task.status == com.airi.assistant.agent.durable.DurableTaskStatus.PAUSED_PROVIDER &&
+                    task.input == trimmedInput && task.projectId == activeProjectId.takeIf { it.isNotBlank() } &&
+                    (providerPausePrefs.getBoolean("configuration_changed_since_pause", false) ||
+                        !task.providerPauseProviderId.equals(requestedProviderIdAtDispatch, ignoreCase = true) ||
+                        !task.providerPauseModelId.equals(requestedModelIdAtDispatch, ignoreCase = true))
+            }
+            val chatTaskId = resumableProviderTask?.id ?: java.util.UUID.randomUUID().toString()
             val chatRunId = java.util.UUID.randomUUID().toString()
             val userMessage = memoryManager.recordChatMessage(
                 sessionId = sessionId,
@@ -2688,21 +2731,34 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             // runtimes may create child tasks, but the chat task remains the
             // stable identity used by Continue/New Mission and recovery UI.
             val chatStepId = "agent-loop"
-            val chatTask = DurableTask(
-                id = chatTaskId,
-                missionId = chatTaskId,
-                sourceMessageId = userMessage.id,
-                projectId = activeProjectId.takeIf { it.isNotBlank() },
-                ownerId = "anonymous",
-                title = trimmedInput.replace(Regex("\\s+"), " ").take(120),
-                description = "Chat execution for message ${userMessage.id}",
-                agentId = "agent-loop",
-                input = trimmedInput,
-                showNotification = false,
-                plan = listOf(TaskPlanStep(id = chatStepId, title = "AgentLoop execution")),
-            )
-            check(chatTaskCommands.startNewMission(chatTask, chatRunId, chatStepId)) {
-                "Chat durable task could not start its run"
+            if (resumableProviderTask != null) {
+                check(ServiceLocator.durableTaskManager.resumeTask(
+                    taskId = resumableProviderTask.id,
+                    expectedStateVersion = resumableProviderTask.stateVersion,
+                    userInstruction = "Resume after changing provider or model configuration",
+                    providerId = requestedProviderIdAtDispatch.ifBlank { "local" },
+                    modelId = requestedModelIdAtDispatch,
+                    providerConfigurationChanged = providerPausePrefs.getBoolean("configuration_changed_since_pause", false),
+                    runId = chatRunId,
+                )) { "Provider-paused chat task could not resume" }
+                providerPausePrefs.edit().remove("configuration_changed_since_pause").apply()
+            } else {
+                val chatTask = DurableTask(
+                    id = chatTaskId,
+                    missionId = chatTaskId,
+                    sourceMessageId = userMessage.id,
+                    projectId = activeProjectId.takeIf { it.isNotBlank() },
+                    ownerId = "anonymous",
+                    title = trimmedInput.replace(Regex("\\s+"), " ").take(120),
+                    description = "Chat execution for message ${userMessage.id}",
+                    agentId = "agent-loop",
+                    input = trimmedInput,
+                    showNotification = false,
+                    plan = listOf(TaskPlanStep(id = chatStepId, title = "AgentLoop execution")),
+                )
+                check(chatTaskCommands.startNewMission(chatTask, chatRunId, chatStepId)) {
+                    "Chat durable task could not start its run"
+                }
             }
             activeDurableTaskId = chatTaskId
             // Re-check after every accepted user turn: the first turn may be
@@ -3668,6 +3724,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             rawMessage = loopResult.failureMessage,
                             responseStarted = firstTokenReceived
                         )
+                        val providerPauseRequired = ExecutionFailurePolicy.requiresProviderPause(classification.kind) &&
+                            requestedProviderIdAtDispatch.isNotBlank()
+                        if (providerPauseRequired) {
+                            recordProviderPause(requestedProviderIdAtDispatch, requestedModelIdAtDispatch, classification.kind.name)
+                            activeDurableTaskId?.let { taskId ->
+                                ServiceLocator.durableTaskManager.pauseForProvider(
+                                    taskId, requestedProviderIdAtDispatch, requestedModelIdAtDispatch, classification.kind.name
+                                )
+                            }
+                        }
                         val failureResId = when (classification.kind) {
                             ExecutionFailureKind.PROVIDER_CREDENTIALS -> R.string.err_cloud_credentials_invalid
                             ExecutionFailureKind.PROVIDER_MODEL_UNAVAILABLE -> R.string.err_cloud_model_unavailable
@@ -3688,7 +3754,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             stage = classification.stage,
                             sessionId = sessionId,
                             replyToMessageId = userMessage.id,
-                            partialResponseSaved = partialSaved
+                            partialResponseSaved = partialSaved,
+                            providerPauseActionRequired = providerPauseRequired,
                         )
                         persistExecutionOutcome(
                             kind = ExecutionTraceKind.FAILED,
@@ -3909,6 +3976,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         rawMessage = e.message,
                         responseStarted = firstTokenReceived
                     )
+                    val providerPauseRequired = ExecutionFailurePolicy.requiresProviderPause(classification.kind) &&
+                        requestedProviderIdAtDispatch.isNotBlank()
+                    if (providerPauseRequired) {
+                        recordProviderPause(requestedProviderIdAtDispatch, requestedModelIdAtDispatch, classification.kind.name)
+                        activeDurableTaskId?.let { taskId ->
+                            ServiceLocator.durableTaskManager.pauseForProvider(
+                                taskId, requestedProviderIdAtDispatch, requestedModelIdAtDispatch, classification.kind.name
+                            )
+                        }
+                    }
                     val messageResId = when (classification.kind) {
                         ExecutionFailureKind.PROVIDER_CREDENTIALS -> R.string.err_cloud_credentials_invalid
                         ExecutionFailureKind.PROVIDER_MODEL_UNAVAILABLE -> R.string.err_cloud_model_unavailable
@@ -3929,7 +4006,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         stage = classification.stage,
                         sessionId = sessionId,
                         replyToMessageId = userMessage.id,
-                        partialResponseSaved = partialSaved
+                        partialResponseSaved = partialSaved,
+                        providerPauseActionRequired = providerPauseRequired,
                     )
                     persistExecutionOutcome(
                         kind = ExecutionTraceKind.FAILED,
@@ -3968,6 +4046,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             ExecutionTraceKind.APPROVAL_TIMEOUT,
                         ) }?.kind
                     runCatching {
+                        if (ServiceLocator.durableTaskManager.getTask(taskId)?.status ==
+                            com.airi.assistant.agent.durable.DurableTaskStatus.PAUSED_PROVIDER
+                        ) return@runCatching
                         when (terminalKind) {
                             ExecutionTraceKind.COMPLETED ->
                                 ServiceLocator.durableTaskManager.markCompleted(taskId, streamAccumulator.toString().take(4_000))
@@ -4784,6 +4865,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
             Log.i("AIRI_CLOUD", "activateBuiltinProvider: bridged ${config.id} → RemoteModel ${remote.id} provider=${config.provider.name}")
         }
+        markProviderConfigurationChanged()
         // O-3: refreshCloudReadiness executes after all prefs writes above.
         refreshCloudReadiness()
         return true
@@ -4826,6 +4908,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             execModePrefs.executionMode = ExecutionMode.HYBRID
             _executionMode.value = ExecutionMode.HYBRID
         }
+        markProviderConfigurationChanged()
         // O-3: refreshCloudReadiness executes after all prefs writes above.
         refreshCloudReadiness()
         return true

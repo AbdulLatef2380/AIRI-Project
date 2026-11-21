@@ -65,6 +65,11 @@ data class DurableTask(
     /** Typed reason for a resumable pause; null for non-paused and legacy records. */
     val pauseReason: TaskPauseReason? = null,
 
+    /** Safe provider/model failure identity required before this task may resume. */
+    val providerPauseProviderId: String? = null,
+    val providerPauseModelId: String? = null,
+    val providerPauseCode: String? = null,
+
     /** Number of retry attempts so far. */
     val attemptCount: Int = 0,
 
@@ -206,9 +211,19 @@ data class DurableTask(
         runId: String,
         userInstruction: String = "",
         stepId: String? = currentStepId ?: plan.firstOrNull { it.status == TaskStepStatus.PENDING }?.id,
+        providerId: String? = null,
+        modelId: String? = null,
+        providerConfigurationChanged: Boolean = false,
         nowMs: Long = System.currentTimeMillis()
     ): DurableTask {
         require(status in RESUMABLE_STATUSES) { "Task is not resumable from $status" }
+        if (status == DurableTaskStatus.PAUSED_PROVIDER) {
+            require(providerConfigurationChanged || (!providerId.isNullOrBlank() &&
+                (!providerId.equals(providerPauseProviderId, ignoreCase = true) ||
+                    !modelId.equals(providerPauseModelId, ignoreCase = true)))) {
+                "Provider-paused task requires a changed provider or model before resume"
+            }
+        }
         require(runId.isNotBlank() && runs.none { it.id == runId }) {
             "Continuation run ID must be non-blank and unique within the task"
         }
@@ -222,6 +237,9 @@ data class DurableTask(
             status = DurableTaskStatus.RUNNING,
             pauseReason = null,
             budgetPauseReason = null,
+            providerPauseProviderId = null,
+            providerPauseModelId = null,
+            providerPauseCode = null,
             finishedAtMs = -1L,
             updatedAtMs = nowMs,
             currentRunId = runId,
@@ -532,6 +550,43 @@ data class DurableTask(
                 recordedAtMs = nowMs
             )
         )
+    }
+
+    /** Pause non-terminally when the provider/model configuration must be corrected. */
+    fun pauseForProvider(
+        providerId: String,
+        modelId: String,
+        safeCode: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): DurableTask? {
+        if (status != DurableTaskStatus.RUNNING || providerId.isBlank() || safeCode.isBlank()) return null
+        val provider = providerId.take(80)
+        val model = modelId.take(120)
+        val code = safeCode.take(60)
+        return copy(
+            status = DurableTaskStatus.PAUSED_PROVIDER,
+            pauseReason = TaskPauseReason.PROVIDER,
+            providerPauseProviderId = provider,
+            providerPauseModelId = model,
+            providerPauseCode = code,
+            finishedAtMs = -1L,
+            updatedAtMs = nowMs,
+            progressMessage = "Paused: provider configuration needs attention",
+            errorReason = code,
+            plan = plan.map { step -> if (step.id == currentStepId && step.status == TaskStepStatus.RUNNING) step.copy(status = TaskStepStatus.PAUSED) else step },
+            runs = runs.map { run ->
+                if (run.id == currentRunId && run.status == TaskRunStatus.RUNNING) {
+                    run.copy(status = TaskRunStatus.PAUSED, finishedAtMs = nowMs, error = code)
+                } else run
+            },
+        ).appendTimeline(TaskTimelineEvent(
+            type = TaskTimelineEventType.TASK_PAUSED,
+            summary = "Task paused because its provider needs attention",
+            detail = "$provider/$model:$code",
+            runId = currentRunId,
+            stepId = currentStepId,
+            recordedAtMs = nowMs,
+        ))
     }
 
     /** Yield the current run after an external job is accepted; never replay this run. */
@@ -944,6 +999,7 @@ data class DurableTask(
         const val CURRENT_CHECKPOINT_SCHEMA_VERSION = 1
         val RESUMABLE_STATUSES = setOf(
             DurableTaskStatus.PAUSED,
+            DurableTaskStatus.PAUSED_PROVIDER,
             DurableTaskStatus.PAUSED_BUDGET,
             DurableTaskStatus.READY_FOR_CONTINUATION
         )
@@ -966,6 +1022,7 @@ enum class DurableTaskStatus {
     QUEUED,
     RUNNING,
     PAUSED,
+    PAUSED_PROVIDER,
     PAUSED_BUDGET,
     WAITING_EXTERNAL,
     WAITING_TIMER,

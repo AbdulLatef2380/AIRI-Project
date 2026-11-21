@@ -215,13 +215,23 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
         taskId: String,
         expectedStateVersion: Long,
         userInstruction: String = "",
+        providerId: String? = null,
+        modelId: String? = null,
+        providerConfigurationChanged: Boolean = false,
         runId: String = UUID.randomUUID().toString(),
         nowMs: Long = System.currentTimeMillis()
     ): Boolean {
         val existing = taskCache[taskId] ?: return false
         if (existing.stateVersion != expectedStateVersion) return false
         val resumed = runCatching {
-            existing.resume(runId = runId, userInstruction = userInstruction, nowMs = nowMs)
+            existing.resume(
+                runId = runId,
+                userInstruction = userInstruction,
+                providerId = providerId,
+                modelId = modelId,
+                providerConfigurationChanged = providerConfigurationChanged,
+                nowMs = nowMs,
+            )
                 .appendTimeline(
                     TaskTimelineEvent(
                         type = TaskTimelineEventType.RECOVERY_ATTEMPTED,
@@ -255,7 +265,12 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
             runCatching { enqueue(task) }.isSuccess
         },
         resumeExistingTask = { taskId, expectedStateVersion, userInstruction ->
-            if (resumeTask(taskId, expectedStateVersion, userInstruction, runId)) runId else null
+            if (resumeTask(
+                    taskId = taskId,
+                    expectedStateVersion = expectedStateVersion,
+                    userInstruction = userInstruction,
+                    runId = runId,
+                )) runId else null
         },
     )
 
@@ -286,6 +301,24 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
         putTask(paused)
         return taskCache[taskId]?.let {
             it.status == DurableTaskStatus.PAUSED && it.pauseReason == TaskPauseReason.USER
+        } == true
+    }
+
+    /** Persist a provider configuration pause without converting the task to FAILED. */
+    @Synchronized
+    fun pauseForProvider(
+        taskId: String,
+        providerId: String,
+        modelId: String,
+        safeCode: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        val existing = taskCache[taskId] ?: return false
+        val paused = existing.pauseForProvider(providerId, modelId, safeCode, nowMs) ?: return false
+        putTask(paused)
+        return taskCache[taskId]?.let {
+            it.status == DurableTaskStatus.PAUSED_PROVIDER &&
+                it.pauseReason == TaskPauseReason.PROVIDER && it.providerPauseCode == safeCode.take(60)
         } == true
     }
 
@@ -970,6 +1003,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
         if (local.status == DurableTaskStatus.RUNNING) return ContinuityMergeResult.LocalExecutionActive
         if (
             snapshot.status in setOf(
+                DurableTaskStatus.PAUSED_PROVIDER,
                 DurableTaskStatus.PAUSED_BUDGET,
                 DurableTaskStatus.WAITING_EXTERNAL,
                 DurableTaskStatus.WAITING_TIMER,

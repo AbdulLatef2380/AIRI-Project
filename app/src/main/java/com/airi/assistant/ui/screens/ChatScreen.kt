@@ -3479,6 +3479,14 @@ private fun ExecutionErrorBubble(error: ExecutionErrorProjection) {
                     fontSize = 11.sp,
                     lineHeight = 15.sp
                 )
+                if (error.providerPauseActionRequired) {
+                    Text(
+                        text = "Action: open Settings → Models, fix credentials or select a valid provider/model, then resend the same request to resume this task.",
+                        color = AiriTheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                    )
+                }
                 if (error.partialResponseSaved) {
                     Text(
                         text = stringResource(R.string.chat_partial_response_saved),

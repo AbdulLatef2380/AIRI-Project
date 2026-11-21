@@ -31,20 +31,27 @@ data class ExecutionFailureClassification(
 
 /** Maps backend diagnostics to a safe, localized UI category without exposing provider prose. */
 object ExecutionFailurePolicy {
+    /** Only provider configuration/entitlement failures pause a task; prompt and transient failures do not. */
+    fun requiresProviderPause(kind: ExecutionFailureKind): Boolean = kind in setOf(
+        ExecutionFailureKind.PROVIDER_CREDENTIALS,
+        ExecutionFailureKind.PROVIDER_MODEL_UNAVAILABLE,
+        ExecutionFailureKind.PROVIDER_QUOTA_EXHAUSTED,
+    )
+
     fun classify(rawMessage: String?, responseStarted: Boolean): ExecutionFailureClassification {
         val message = rawMessage.orEmpty().lowercase(Locale.ROOT)
         return when {
-            listOf("invalid api key", "unauthorized", "http 401", "status 401")
+            listOf("invalid api key", "unauthorized", "http 401", "status 401", "authentication or permission failed", "check credentials")
                 .any(message::contains) -> ExecutionFailureClassification(
                 ExecutionFailureKind.PROVIDER_CREDENTIALS,
                 ExecutionFailureStage.PROVIDER
             )
-            listOf("model is not available", "model not found", "http 404", "status 404")
+            listOf("model is not available", "model not found", "http 404", "status 404", "model or provider endpoint was not found")
                 .any(message::contains) -> ExecutionFailureClassification(
                 ExecutionFailureKind.PROVIDER_MODEL_UNAVAILABLE,
                 ExecutionFailureStage.PROVIDER
             )
-            listOf("quota exhausted", "quota exceeded", "billing quota")
+            listOf("quota exhausted", "quota exceeded", "billing quota", "provider credits are exhausted", "provider spending limit reached")
                 .any(message::contains) -> ExecutionFailureClassification(
                 ExecutionFailureKind.PROVIDER_QUOTA_EXHAUSTED,
                 ExecutionFailureStage.PROVIDER

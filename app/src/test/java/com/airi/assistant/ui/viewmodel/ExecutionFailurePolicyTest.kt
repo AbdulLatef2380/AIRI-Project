@@ -47,6 +47,29 @@ class ExecutionFailurePolicyTest {
     }
 
     @Test
+    fun onlyPersistentProviderConfigurationFailuresPauseTheTask() {
+        assertEquals(true, ExecutionFailurePolicy.requiresProviderPause(ExecutionFailureKind.PROVIDER_CREDENTIALS))
+        assertEquals(true, ExecutionFailurePolicy.requiresProviderPause(ExecutionFailureKind.PROVIDER_MODEL_UNAVAILABLE))
+        assertEquals(true, ExecutionFailurePolicy.requiresProviderPause(ExecutionFailureKind.PROVIDER_QUOTA_EXHAUSTED))
+        assertEquals(false, ExecutionFailurePolicy.requiresProviderPause(ExecutionFailureKind.PROVIDER_REJECTED))
+        assertEquals(false, ExecutionFailurePolicy.requiresProviderPause(ExecutionFailureKind.PROVIDER_RATE_LIMIT))
+        assertEquals(false, ExecutionFailurePolicy.requiresProviderPause(ExecutionFailureKind.PROVIDER_TIMEOUT))
+    }
+
+    @Test
+    fun normalizedCloudErrorMessagesMapToPauseableCategories() {
+        val credential = ExecutionFailurePolicy.classify("Authentication or permission failed — check credentials", false)
+        val model = ExecutionFailurePolicy.classify("Model or provider endpoint was not found", false)
+        val quota = ExecutionFailurePolicy.classify("Provider spending limit reached", false)
+        assertEquals(ExecutionFailureKind.PROVIDER_CREDENTIALS, credential.kind)
+        assertEquals(ExecutionFailureKind.PROVIDER_MODEL_UNAVAILABLE, model.kind)
+        assertEquals(ExecutionFailureKind.PROVIDER_QUOTA_EXHAUSTED, quota.kind)
+        assertEquals(true, ExecutionFailurePolicy.requiresProviderPause(credential.kind))
+        assertEquals(true, ExecutionFailurePolicy.requiresProviderPause(model.kind))
+        assertEquals(true, ExecutionFailurePolicy.requiresProviderPause(quota.kind))
+    }
+
+    @Test
     fun genericFailureStageTracksWhetherTheModelStartedResponding() {
         val beforeResponse = ExecutionFailurePolicy.classify("unexpected local failure", false)
         val duringResponse = ExecutionFailurePolicy.classify("unexpected local failure", true)

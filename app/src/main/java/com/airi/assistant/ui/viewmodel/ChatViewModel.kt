@@ -1951,7 +1951,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         runCatching {
             val currentEvents = ExecutionStatusBus.traceSnapshot(executionId)
-            val events = if (terminalKind != null &&
+            val events = (if (terminalKind != null &&
                 currentEvents.lastOrNull { event ->
                     event.kind in setOf(
                         ExecutionTraceKind.COMPLETED,
@@ -1973,6 +1973,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 )
             } else {
                 currentEvents
+            }).map { event ->
+                if (event.messageId == messageId || messageId <= 0L) event
+                else event.copy(messageId = messageId)
             }
             if (events.isEmpty()) return
             if (messageId > 0L) ExecutionTraceArchive.put(messageId, events)

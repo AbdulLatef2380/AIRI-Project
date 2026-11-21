@@ -33,6 +33,10 @@ data class AgentEvent(
     val provenance: String? = null,
     /** Exact lifecycle source; [type] is the coarse compatibility projection. */
     val traceKind: ExecutionTraceKind? = null,
+    val taskId: String? = null,
+    val runId: String? = null,
+    val stepId: String? = null,
+    val messageId: Long? = null,
 ) {
     enum class Type {
         INTENT_RESOLVED,
@@ -54,6 +58,10 @@ data class AgentEvent(
             eventId = event.eventId,
             executionId = event.executionId,
             sessionId = event.sessionId,
+            taskId = event.taskId,
+            runId = event.runId,
+            stepId = event.stepId,
+            messageId = event.messageId,
             sequence = event.sequence,
             timestampMs = event.timestampMs,
             type = TraceEventContract.agentTypeFor(event.kind),

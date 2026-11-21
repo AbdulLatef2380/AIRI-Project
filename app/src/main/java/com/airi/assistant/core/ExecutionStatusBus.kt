@@ -110,6 +110,10 @@ object ExecutionStatusBus {
         totalNodes: Int,
         executionId: String,
         sessionId: String = "",
+        taskId: String? = null,
+        runId: String? = null,
+        stepId: String? = null,
+        messageId: Long? = null,
     ) {
         if (executionId.isBlank()) {
             safeLog { Log.w(TAG, "EXEC_STATUS_REJECTED missing executionId") }
@@ -128,7 +132,13 @@ object ExecutionStatusBus {
                     executionStage        = ExecutionStage.PLANNING
                 )
             }
-            traceBuffers[executionId] = ExecutionTraceBuffer(maxTraceEntries).also { it.begin(executionId, sessionId) }
+            traceBuffers[executionId] = ExecutionTraceBuffer(maxTraceEntries).also {
+                it.begin(
+                    executionId = executionId,
+                    sessionId = sessionId,
+                    identity = ExecutionTraceIdentity(taskId, runId, stepId, messageId),
+                )
+            }
             toolTraceLifecycles[executionId] = ExecutionToolTraceLifecycle().also { it.begin(executionId) }
             toolTraceContexts[executionId] = mutableMapOf()
             modelTurnStore.remove(executionId)

@@ -19,14 +19,20 @@ class ExecutionTraceBuffer(
     private var nextSequence = 1L
     private var activeExecutionId = ""
     private var activeSessionId = ""
+    private var activeIdentity = ExecutionTraceIdentity()
 
     @Synchronized
-    fun begin(executionId: String, sessionId: String = ""): List<ExecutionTraceEvent> {
+    fun begin(
+        executionId: String,
+        sessionId: String = "",
+        identity: ExecutionTraceIdentity = ExecutionTraceIdentity(),
+    ): List<ExecutionTraceEvent> {
         require(executionId.isNotBlank()) { "executionId is required" }
         entries.clear()
         nextSequence = 1L
         activeExecutionId = executionId.trim()
         activeSessionId = sessionId.trim().take(MAX_ID_CHARS)
+        activeIdentity = identity.normalized()
         return snapshot()
     }
 
@@ -36,6 +42,7 @@ class ExecutionTraceBuffer(
         nextSequence = 1L
         activeExecutionId = ""
         activeSessionId = ""
+        activeIdentity = ExecutionTraceIdentity()
     }
 
     @Synchronized
@@ -52,6 +59,10 @@ class ExecutionTraceBuffer(
         inputParams: Map<String, String> = emptyMap(),
         outputSummary: String? = null,
         provenance: String? = null,
+        taskId: String? = null,
+        runId: String? = null,
+        stepId: String? = null,
+        messageId: Long? = null,
         timestampMs: Long = System.currentTimeMillis(),
         status: ExecutionTraceStatus = kind.defaultStatus(),
     ): ExecutionTraceEvent? {
@@ -78,6 +89,16 @@ class ExecutionTraceBuffer(
             durationMs = durationMs?.coerceAtLeast(0L),
             errorCode = normalizeErrorCode(errorCode),
             sessionId = activeSessionId,
+            taskId = taskId ?: activeIdentity.taskId,
+            runId = runId ?: activeIdentity.runId,
+            stepId = stepId ?: activeIdentity.stepId ?: actionId?.takeIf {
+                kind in setOf(
+                    ExecutionTraceKind.STEP_STARTED,
+                    ExecutionTraceKind.STEP_COMPLETED,
+                    ExecutionTraceKind.RECOVERING,
+                )
+            },
+            messageId = messageId ?: activeIdentity.messageId,
             machineTag = machineTag?.trim()?.take(MAX_TAG_CHARS)?.takeIf { it.isNotBlank() },
             parentId = parentId?.trim()?.take(MAX_ID_CHARS)?.takeIf { it.isNotBlank() },
             inputParams = inputParams.entries
@@ -160,6 +181,14 @@ data class ExecutionTraceEvent(
     val errorCode: String? = null,
     /** Owning conversation session; blank for executions not attached to a chat. */
     val sessionId: String = "",
+    /** Durable task identity; optional for legacy direct executions. */
+    val taskId: String? = null,
+    /** Durable run identity; optional for legacy direct executions. */
+    val runId: String? = null,
+    /** Durable step identity; actionId remains the tool-level identity. */
+    val stepId: String? = null,
+    /** Owning chat message when the execution is persisted inline. */
+    val messageId: Long? = null,
     /** Stable semantic label used by the UI localization layer. */
     val machineTag: String? = null,
     /** Optional parent action used to render a step/tool execution tree. */
@@ -175,6 +204,21 @@ data class ExecutionTraceEvent(
     val eventId: String get() = "$executionId:event:$sequence"
     /** Stable terminal delivery key; non-terminal events still have a deterministic value. */
     val deliveryId: String get() = "$executionId:delivery:$sequence"
+}
+
+/** Correlation identity shared by live trace events and durable projections. */
+data class ExecutionTraceIdentity(
+    val taskId: String? = null,
+    val runId: String? = null,
+    val stepId: String? = null,
+    val messageId: Long? = null,
+) {
+    fun normalized(): ExecutionTraceIdentity = copy(
+        taskId = taskId?.trim()?.take(ExecutionTraceBuffer.MAX_ID_CHARS)?.takeIf { it.isNotBlank() },
+        runId = runId?.trim()?.take(ExecutionTraceBuffer.MAX_ID_CHARS)?.takeIf { it.isNotBlank() },
+        stepId = stepId?.trim()?.take(ExecutionTraceBuffer.MAX_ID_CHARS)?.takeIf { it.isNotBlank() },
+        messageId = messageId?.takeIf { it > 0L },
+    )
 }
 
 enum class ExecutionTraceKind {

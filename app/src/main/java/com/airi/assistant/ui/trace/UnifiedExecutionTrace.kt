@@ -47,6 +47,10 @@ data class UnifiedExecutionTraceEvent(
     val errorCode: String? = null,
     /** Activity compatibility event has no matching canonical trace identity. */
     val orphaned: Boolean = false,
+    val taskId: String? = null,
+    val runId: String? = null,
+    val stepId: String? = null,
+    val messageId: Long? = null,
 )
 
 /** Immutable execution tree node with a parent event and ordered child steps. */
@@ -417,6 +421,10 @@ internal object UnifiedExecutionTraceProjector {
                         provenance = source.provenance,
                         durationMs = source.durationMs,
                         errorCode = source.errorCode,
+                        taskId = source.taskId,
+                        runId = source.runId,
+                        stepId = source.stepId,
+                        messageId = source.messageId,
                     ),
                     dedupeKey = "action:${key.family.name.lowercase()}:${key.actionId}",
                     sourcePriority = 0,
@@ -494,6 +502,10 @@ internal object UnifiedExecutionTraceProjector {
                 inputParams = inputParams,
                 durationMs = durationMs,
                 errorCode = errorCode,
+                taskId = taskId,
+                runId = runId,
+                stepId = stepId,
+                messageId = messageId,
             ),
             dedupeKey = lifecycleDedupeKey(kind, summary),
             sourcePriority = 0,

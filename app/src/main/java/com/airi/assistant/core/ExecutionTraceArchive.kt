@@ -48,12 +48,14 @@ object ExecutionTraceArchive {
     /** Stores the trace for a message; no-op for an empty trace or before [attach]. */
     fun put(messageId: Long, events: List<ExecutionTraceEvent>) {
         if (events.isEmpty()) return
+        val canonicalEvents = canonicalize(events)
+        if (canonicalEvents.isEmpty()) return
         val snapshot = synchronized(lock) {
             val target = file ?: return
             if (!ensureLoaded(target)) return
             entries.remove(messageId)
-            entries[messageId] = events
-            evictOldestInSession(sessionOf(events))
+            entries[messageId] = canonicalEvents
+            evictOldestInSession(sessionOf(canonicalEvents))
             while (entries.size > maxMessages) entries.remove(entries.keys.first())
             writeGeneration += 1
             writeGeneration to entries.toMap()
@@ -193,9 +195,9 @@ object ExecutionTraceArchive {
                 for (i in 0 until array.length()) {
                     val item = array.getJSONObject(i)
                     val events = item.getJSONArray("events")
-                    loadedEntries[item.getLong("messageId")] = (0 until events.length()).map {
+                    loadedEntries[item.getLong("messageId")] = canonicalize((0 until events.length()).map {
                         eventFromJson(events.getJSONObject(it))
-                    }
+                    })
                 }
             }
         }.getOrNull()
@@ -223,6 +225,10 @@ object ExecutionTraceArchive {
         event.durationMs?.let { put("durationMs", it) }
         event.errorCode?.let { put("errorCode", it) }
         put("sessionId", event.sessionId)
+        event.taskId?.let { put("taskId", it) }
+        event.runId?.let { put("runId", it) }
+        event.stepId?.let { put("stepId", it) }
+        event.messageId?.let { put("messageId", it) }
         event.machineTag?.let { put("machineTag", it) }
         event.parentId?.let { put("parentId", it) }
         put("inputParams", JSONObject().also { params -> event.inputParams.forEach { (key, value) -> params.put(key, value) } })
@@ -244,6 +250,10 @@ object ExecutionTraceArchive {
         durationMs = if (json.has("durationMs")) json.getLong("durationMs") else null,
         errorCode = if (json.has("errorCode")) json.getString("errorCode") else null,
         sessionId = json.optString("sessionId"),
+        taskId = if (json.has("taskId")) json.getString("taskId") else null,
+        runId = if (json.has("runId")) json.getString("runId") else null,
+        stepId = if (json.has("stepId")) json.getString("stepId") else null,
+        messageId = if (json.has("messageId")) json.getLong("messageId") else null,
         machineTag = if (json.has("machineTag")) json.getString("machineTag") else null,
         parentId = if (json.has("parentId")) json.getString("parentId") else null,
         inputParams = json.optJSONObject("inputParams")?.let { params ->
@@ -252,6 +262,14 @@ object ExecutionTraceArchive {
         outputSummary = if (json.has("outputSummary")) json.getString("outputSummary") else null,
         provenance = if (json.has("provenance")) json.getString("provenance") else null,
     )
+
+    /** Canonical source ordering used after a restart and after repeated saves. */
+    internal fun canonicalize(events: List<ExecutionTraceEvent>): List<ExecutionTraceEvent> =
+        events.asSequence()
+            .filter { it.executionId.isNotBlank() && it.summary.isNotBlank() }
+            .distinctBy(ExecutionTraceEvent::eventId)
+            .sortedWith(compareBy<ExecutionTraceEvent> { it.sequence }.thenBy { it.timestampMs }.thenBy { it.eventId })
+            .toList()
 }
 
 private fun ExecutionTraceKind.defaultStatusForArchive(): ExecutionTraceStatus = when (this) {

@@ -23,8 +23,45 @@ class ExecutionTraceArchiveTest {
             machineTag = "tool_call",
             parentId = "p1",
             inputParams = mapOf("query" to "safe value"),
+            taskId = "task-1",
+            runId = "run-2",
+            stepId = "step-3",
+            messageId = 44L,
         )
         assertEquals(event, ExecutionTraceArchive.eventFromJson(ExecutionTraceArchive.eventToJson(event)))
+    }
+
+    @Test
+    fun archiveCanonicalizesDuplicateAndOutOfOrderEventsAfterProcessDeath() {
+        val file = File.createTempFile("execution_trace_archive_rebuild", ".json").apply { deleteOnExit() }
+        val duplicate = ExecutionTraceEvent(
+            executionId = "exec-rebuild",
+            sequence = 1,
+            timestampMs = 20L,
+            kind = ExecutionTraceKind.TOOL_COMPLETED,
+            summary = "completed",
+            taskId = "task-1",
+            runId = "run-1",
+            stepId = "step-1",
+            messageId = 9L,
+        )
+        val first = duplicate.copy(
+            sequence = 0,
+            timestampMs = 10L,
+            kind = ExecutionTraceKind.TOOL_STARTED,
+            summary = "started",
+        )
+
+        ExecutionTraceArchive.attach(file)
+        ExecutionTraceArchive.put(9L, listOf(duplicate, first, duplicate))
+        assertEquals(listOf(0L, 1L), ExecutionTraceArchive.getAll(listOf(9L)).getValue(9L).map { it.sequence })
+
+        // Reattach simulates a new process; the persisted source remains canonical.
+        ExecutionTraceArchive.attach(file)
+        val rebuilt = ExecutionTraceArchive.getAll(listOf(9L)).getValue(9L)
+        assertEquals(listOf("task-1", "task-1"), rebuilt.map { it.taskId })
+        assertEquals(listOf("step-1", "step-1"), rebuilt.map { it.stepId })
+        assertEquals(listOf(0L, 1L), rebuilt.map { it.sequence })
     }
 
     @Test

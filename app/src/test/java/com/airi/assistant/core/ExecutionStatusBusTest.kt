@@ -32,6 +32,32 @@ class ExecutionStatusBusTest {
     }
 
     @Test
+    fun traceIdentitySurvivesStartRunningAndSuccessLifecycle() {
+        val executionId = "identity-lifecycle-test"
+        ExecutionStatusBus.reset()
+        ExecutionStatusBus.onGraphStarted(
+            goalDescription = "identity",
+            totalNodes = 1,
+            executionId = executionId,
+            sessionId = "session-1",
+            taskId = "task-1",
+            runId = "run-1",
+            stepId = "step-1",
+            messageId = 77L,
+        )
+        ExecutionStatusBus.onToolStarted(executionId, "action-1", "read_file")
+        ExecutionStatusBus.onToolCompleted(executionId, "action-1", "read_file", 5L)
+        ExecutionStatusBus.onGraphCompleted(success = true, executionId = executionId)
+
+        val events = ExecutionStatusBus.traceSnapshot(executionId)
+        assertTrue(events.isNotEmpty())
+        assertTrue(events.all { it.taskId == "task-1" && it.runId == "run-1" && it.messageId == 77L })
+        assertEquals(listOf("action-1", "action-1"), events.filter { it.actionId == "action-1" }.map { it.actionId })
+        assertEquals(ExecutionTraceKind.COMPLETED, events.last().kind)
+        ExecutionStatusBus.reset()
+    }
+
+    @Test
     fun agentLoopStepLifecycleUsesOneStableActionIdAndMachineTags() {
         val executionId = "tree-integration-test"
         ExecutionStatusBus.reset()

@@ -40,10 +40,10 @@ class AgentLoopToolAdmissionTest {
             BuiltinTools.GENERATE_DOCUMENT,
             BuiltinTools.GENERATE_SPREADSHEET,
             BuiltinTools.GENERATE_PDF,
-            BuiltinTools.GENERATE_IMAGE,
+            BuiltinTools.PROCESS_IMAGE,
             BuiltinTools.GENERATE_IMAGE_FROM_PROMPT,
-            BuiltinTools.GENERATE_AUDIO,
-            BuiltinTools.GENERATE_VIDEO,
+            BuiltinTools.PROCESS_AUDIO,
+            BuiltinTools.PROCESS_VIDEO,
             BuiltinTools.COMPRESS_FILES,
         )
 

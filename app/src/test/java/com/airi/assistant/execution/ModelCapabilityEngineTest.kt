@@ -17,7 +17,47 @@ class ModelCapabilityEngineTest {
     @After
     fun clearUserProfiles() {
         ModelCapabilityEngine.clearRegisteredProfiles()
+        GenerationRouteCatalog.clearRegistered()
     }
+
+    private fun testBinding(routeId: String, providerId: String, requirement: GenerationRequirement) =
+        object : GenerationProviderBinding {
+            override val routeId = routeId
+            override val providerId = providerId
+            override val requirement = requirement
+            override val descriptor = ModelCapabilityEngine.fromProvider(
+                providerId,
+                "$providerId-fixture",
+                runtimeEvidence = mapOf(
+                    when (requirement) {
+                        GenerationRequirement.IMAGE -> Capability.IMAGE_GENERATION
+                        GenerationRequirement.AUDIO -> Capability.AUDIO_GENERATION
+                        GenerationRequirement.MUSIC -> Capability.MUSIC_GENERATION
+                        GenerationRequirement.VIDEO -> Capability.VIDEO_GENERATION
+                        GenerationRequirement.DOCUMENT -> Capability.DOCUMENT_GENERATION
+                        GenerationRequirement.FILE -> Capability.FILE_GENERATION
+                    } to CapabilityStatus.SUPPORTED
+                ),
+            ).copy(generationRoutes = mapOf(requirement to routeId))
+
+            override suspend fun generate(request: GenerationRequest) = GeneratedMediaPayload(
+                byteArrayOf(1, 2, 3), request.outputMimeType ?: "application/octet-stream"
+            )
+        }
+
+    private fun testRoute(
+        id: String,
+        requirement: GenerationRequirement,
+        providerId: String,
+        input: GenerationInputContract = GenerationInputContract(),
+        outputMime: String = "application/octet-stream",
+    ) = GenerationRoute(
+        id = id,
+        requirement = requirement,
+        providerId = providerId,
+        input = input,
+        output = GenerationOutputContract(setOf(outputMime)),
+    )
 
     @Test fun textOnlyBlocksImageAndAllowsText() {
         val d = ModelCapabilityEngine.fromLocal(local("llama-3.1-8b"), textCaps, mmprojLoaded = false)
@@ -217,6 +257,10 @@ class ModelCapabilityEngineTest {
                 generationRoutes = mapOf(GenerationRequirement.IMAGE to "image.pollinations.v1"),
             ),
         )
+        GenerationRouteCatalog.register(
+            testRoute("image.pollinations.v1", GenerationRequirement.IMAGE, "pollinations"),
+            testBinding("image.pollinations.v1", "pollinations", GenerationRequirement.IMAGE),
+        )
         val result = ModelCapabilityEngine.checkGeneration(
             ModelCapabilityEngine.fromProvider("future-provider", "image-model"),
             GenerationRequirement.IMAGE,
@@ -263,5 +307,176 @@ class ModelCapabilityEngineTest {
         )
         assertEquals(CompatibilityDecision.BLOCK, result.decision)
         assertTrue(result.reason.contains("not registered"))
+    }
+
+    @Test fun musicAndVideoRemainBlockedWithoutRealProviderBindings() {
+        listOf(
+            GenerationRequirement.MUSIC to Capability.MUSIC_GENERATION,
+            GenerationRequirement.VIDEO to Capability.VIDEO_GENERATION,
+        ).forEach { (requirement, capability) ->
+            val modelId = "model-${requirement.name.lowercase()}"
+            val routeId = "${requirement.name.lowercase()}.unbound"
+            ModelCapabilityEngine.registerProfile(
+                ModelCapabilityProfile(
+                    profileId = "profile-$modelId",
+                    providerId = "future-provider",
+                    modelIds = setOf(modelId),
+                    declared = mapOf(capability to CapabilityStatus.SUPPORTED),
+                    generationRoutes = mapOf(requirement to routeId),
+                ),
+            )
+            val compatibility = ModelCapabilityEngine.checkGeneration(
+                ModelCapabilityEngine.fromProvider("future-provider", modelId),
+                requirement,
+                GenerationRequest(prompt = "A test prompt", durationSeconds = 8),
+            )
+            assertEquals(CompatibilityDecision.BLOCK, compatibility.decision)
+            assertTrue(compatibility.reason.contains("binding"))
+        }
+    }
+
+    @Test fun musicAndVideoRequestsValidatePromptDurationMimeCodecAndSize() {
+        listOf(
+            Triple(GenerationRequirement.MUSIC, Capability.MUSIC_GENERATION, "audio/mpeg"),
+            Triple(GenerationRequirement.VIDEO, Capability.VIDEO_GENERATION, "video/mp4"),
+        ).forEach { (requirement, capability, mime) ->
+            val modelId = "fixture-${requirement.name.lowercase()}"
+            val routeId = "${requirement.name.lowercase()}.fixture.v1"
+            val providerId = "fixture-provider"
+            val contract = GenerationInputContract(
+                maxPromptChars = 40,
+                minDurationSeconds = 5,
+                maxDurationSeconds = 20,
+                supportedCodecs = setOf("aac", "h264"),
+                maxOutputBytes = 1_000L,
+            )
+            GenerationRouteCatalog.register(
+                testRoute(routeId, requirement, providerId, contract, mime),
+                testBinding(routeId, providerId, requirement),
+            )
+            ModelCapabilityEngine.registerProfile(
+                ModelCapabilityProfile(
+                    profileId = "profile-$modelId",
+                    providerId = "future-provider",
+                    modelIds = setOf(modelId),
+                    declared = mapOf(capability to CapabilityStatus.SUPPORTED),
+                    generationRoutes = mapOf(requirement to routeId),
+                ),
+            )
+            val descriptor = ModelCapabilityEngine.fromProvider("future-provider", modelId)
+            val invalid = ModelCapabilityEngine.checkGeneration(
+                descriptor,
+                requirement,
+                GenerationRequest(
+                    prompt = "x".repeat(41),
+                    outputMimeType = "application/x-unknown",
+                    durationSeconds = 21,
+                    codec = "unknown",
+                    maxOutputBytes = 1_001L,
+                ),
+            )
+            assertEquals(CompatibilityDecision.BLOCK, invalid.decision)
+            assertEquals(5, invalid.inputErrors.size)
+            val valid = ModelCapabilityEngine.checkGeneration(
+                descriptor,
+                requirement,
+                GenerationRequest(
+                    prompt = "A clear scene",
+                    outputMimeType = mime,
+                    durationSeconds = 8,
+                    codec = if (requirement == GenerationRequirement.MUSIC) "aac" else "h264",
+                    maxOutputBytes = 900L,
+                ),
+            )
+            assertEquals(CompatibilityDecision.ALLOW, valid.decision)
+        }
+    }
+
+    @Test fun providerOutputMustMatchMimeSizeAndCodecContract() {
+        val route = testRoute(
+            id = "video.output.fixture",
+            requirement = GenerationRequirement.VIDEO,
+            providerId = "fixture-provider",
+            input = GenerationInputContract(maxOutputBytes = 10L),
+            outputMime = "video/mp4",
+        ).copy(output = GenerationOutputContract(setOf("video/mp4"), setOf("h264")))
+
+        assertTrue(GenerationContractValidator.outputErrors(
+            route,
+            GeneratedMediaPayload(ByteArray(11), "video/mp4", "h264"),
+        ).contains("Provider output exceeds the route's maximum byte size."))
+        assertTrue(GenerationContractValidator.outputErrors(
+            route,
+            GeneratedMediaPayload(ByteArray(3), "video/mp4", "h264"),
+            requestedMaxOutputBytes = 2L,
+        ).contains("Provider output exceeds the route's maximum byte size."))
+        assertTrue(GenerationContractValidator.outputErrors(
+            route,
+            GeneratedMediaPayload(byteArrayOf(1), "video/webm", "vp9"),
+        ).containsAll(listOf(
+            "Provider output MIME type does not match the route contract.",
+            "Provider output codec does not match the route contract.",
+        )))
+        assertTrue(GenerationContractValidator.outputErrors(
+            route,
+            GeneratedMediaPayload(byteArrayOf(1), "video/mp4", null),
+        ).contains("Provider output omitted the codec required by the route contract."))
+    }
+
+    @Test fun imageInputsRequirePairedSupportedDimensionsAndNonBlankPrompt() {
+        val routeId = "image.dimensions.fixture"
+        val providerId = "image-fixture"
+        val requirement = GenerationRequirement.IMAGE
+        val contract = GenerationInputContract(
+            minWidth = 256,
+            maxWidth = 2048,
+            minHeight = 256,
+            maxHeight = 2048,
+            maxOutputBytes = 10_000L,
+        )
+        GenerationRouteCatalog.register(
+            testRoute(routeId, requirement, providerId, contract, "image/png"),
+            testBinding(routeId, providerId, requirement),
+        )
+        val descriptor = ModelCapabilityEngine.fromProvider(providerId, "image-test").copy(
+            generationRoutes = mapOf(requirement to routeId),
+        )
+        val missingDimension = ModelCapabilityEngine.checkGeneration(
+            descriptor, requirement, GenerationRequest(prompt = "image", width = 512),
+        )
+        assertEquals(CompatibilityDecision.BLOCK, missingDimension.decision)
+        assertTrue(missingDimension.inputErrors.any { it.contains("supplied together") })
+
+        val outOfRange = ModelCapabilityEngine.checkGeneration(
+            descriptor, requirement, GenerationRequest(prompt = "image", width = 128, height = 512),
+        )
+        assertEquals(CompatibilityDecision.BLOCK, outOfRange.decision)
+        assertTrue(outOfRange.inputErrors.any { it.contains("width") })
+
+        val blank = ModelCapabilityEngine.checkGeneration(
+            descriptor, requirement, GenerationRequest(prompt = "  ", width = 512, height = 512),
+        )
+        assertEquals(CompatibilityDecision.BLOCK, blank.decision)
+        assertTrue(blank.inputErrors.any { it.contains("non-empty prompt") })
+    }
+
+    @Test fun generationRejectsDurationWhenRouteDoesNotAcceptDuration() {
+        val requirement = GenerationRequirement.VIDEO
+        val routeId = "video.no-duration.fixture"
+        val providerId = "video-fixture"
+        GenerationRouteCatalog.register(
+            testRoute(routeId, requirement, providerId, outputMime = "video/mp4"),
+            testBinding(routeId, providerId, requirement),
+        )
+        val descriptor = ModelCapabilityEngine.fromProvider(providerId, "video-test").copy(
+            generationRoutes = mapOf(requirement to routeId),
+        )
+        val result = ModelCapabilityEngine.checkGeneration(
+            descriptor,
+            requirement,
+            GenerationRequest(prompt = "clip", durationSeconds = 8),
+        )
+        assertEquals(CompatibilityDecision.BLOCK, result.decision)
+        assertTrue(result.inputErrors.any { it.contains("does not accept a duration") })
     }
 }

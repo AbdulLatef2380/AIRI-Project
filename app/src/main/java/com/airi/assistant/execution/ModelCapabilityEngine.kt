@@ -39,32 +39,109 @@ enum class CapabilityProfileSource { BUILTIN, USER, RUNTIME }
 
 enum class AttachmentRequirement { TEXT, IMAGE, VIDEO, AUDIO, DOCUMENT, PDF }
 enum class GenerationRequirement { IMAGE, AUDIO, MUSIC, VIDEO, DOCUMENT, FILE }
+enum class GenerationExecutionMode { SYNCHRONOUS, ASYNC_JOB_POLL }
+
+data class GenerationInputContract(
+    val maxPromptChars: Int = 4_000,
+    val minWidth: Int? = null,
+    val maxWidth: Int? = null,
+    val minHeight: Int? = null,
+    val maxHeight: Int? = null,
+    val minDurationSeconds: Int? = null,
+    val maxDurationSeconds: Int? = null,
+    val supportedCodecs: Set<String> = emptySet(),
+    val maxOutputBytes: Long = 25L * 1024L * 1024L,
+)
+
+data class GenerationOutputContract(
+    val mimeTypes: Set<String>,
+    val codecs: Set<String> = emptySet(),
+)
+
+data class GenerationRequest(
+    val prompt: String,
+    val outputMimeType: String? = null,
+    val width: Int? = null,
+    val height: Int? = null,
+    val durationSeconds: Int? = null,
+    val codec: String? = null,
+    val maxOutputBytes: Long? = null,
+)
+
+data class GeneratedMediaPayload(
+    val bytes: ByteArray,
+    val mimeType: String,
+    val codec: String? = null,
+)
+
+/** A route is executable only while its concrete provider binding is registered. */
+interface GenerationProviderBinding {
+    val routeId: String
+    val providerId: String
+    val requirement: GenerationRequirement
+    val descriptor: ModelCapabilityDescriptor
+    suspend fun generate(request: GenerationRequest): GeneratedMediaPayload
+}
+
 data class GenerationRoute(
     val id: String,
     val requirement: GenerationRequirement,
     val providerId: String,
+    val input: GenerationInputContract = GenerationInputContract(),
+    val output: GenerationOutputContract,
+    val executionMode: GenerationExecutionMode = GenerationExecutionMode.SYNCHRONOUS,
+    /** Retained for serialized/source compatibility; never substitutes for a binding. */
     val executable: Boolean = true,
 )
 
 /** Central allow-list of routes that have an actual provider binding. */
 object GenerationRouteCatalog {
-    private val routes = linkedMapOf(
-        "image.pollinations.v1" to GenerationRoute(
-            id = "image.pollinations.v1",
-            requirement = GenerationRequirement.IMAGE,
-            providerId = "pollinations",
-        ),
-    )
+    private val routes = linkedMapOf<String, GenerationRoute>()
+    private val bindings = linkedMapOf<String, GenerationProviderBinding>()
 
     @Synchronized
-    fun register(route: GenerationRoute) {
+    fun register(route: GenerationRoute, binding: GenerationProviderBinding) {
         require(route.id.isNotBlank() && route.providerId.isNotBlank())
+        require(route.executable) { "A non-executable generation route cannot be registered" }
+        require(route.id == binding.routeId && route.requirement == binding.requirement && route.providerId == binding.providerId) {
+            "Generation route and provider binding identity must match exactly"
+        }
+        require(route.input.maxPromptChars in 1..32_000 && route.input.maxOutputBytes > 0L)
+        require((route.input.minWidth == null) == (route.input.maxWidth == null))
+        require((route.input.minHeight == null) == (route.input.maxHeight == null))
+        require(route.input.minWidth == null || route.input.minWidth > 0 && route.input.minWidth <= route.input.maxWidth!!)
+        require(route.input.minHeight == null || route.input.minHeight > 0 && route.input.minHeight <= route.input.maxHeight!!)
+        require((route.input.minDurationSeconds == null) == (route.input.maxDurationSeconds == null))
+        require(route.input.minDurationSeconds == null || route.input.minDurationSeconds >= 0 && route.input.minDurationSeconds <= route.input.maxDurationSeconds!!)
+        require(route.input.supportedCodecs.none { it.isBlank() })
+        require(route.output.mimeTypes.isNotEmpty() && route.output.mimeTypes.all { it.normalizeMime().isNotBlank() })
         routes[route.id] = route
+        bindings[route.id] = binding
     }
 
     @Synchronized
     fun resolve(id: String?, requirement: GenerationRequirement): GenerationRoute? =
-        routes[id]?.takeIf { it.requirement == requirement && it.executable }
+        routes[id]?.takeIf {
+            it.requirement == requirement && it.executable && bindings[id]?.let { binding ->
+                binding.routeId == it.id && binding.providerId == it.providerId && binding.requirement == it.requirement
+            } == true
+        }
+
+    @Synchronized
+    fun binding(id: String?, requirement: GenerationRequirement): GenerationProviderBinding? =
+        resolve(id, requirement)?.let { bindings[it.id] }
+
+    @Synchronized
+    fun unregister(id: String) {
+        bindings.remove(id)
+        routes.remove(id)
+    }
+
+    @Synchronized
+    fun clearRegistered() {
+        bindings.clear()
+        routes.clear()
+    }
 }
 
 enum class CompatibilityDecision { ALLOW, ALLOW_WITH_WARNING, BLOCK, ROUTE_TO_COMPATIBLE_MODEL }
@@ -170,6 +247,7 @@ data class GenerationCompatibility(
     val routeId: String?,
     val reason: String,
     val descriptor: ModelCapabilityDescriptor,
+    val inputErrors: List<String> = emptyList(),
 )
 
 /**
@@ -358,18 +436,26 @@ object ModelCapabilityEngine {
     fun checkGeneration(
         descriptor: ModelCapabilityDescriptor,
         requirement: GenerationRequirement,
+        request: GenerationRequest? = null,
     ): GenerationCompatibility {
         val capability = requirement.toCapability()
         val status = descriptor.status(capability)
         val route = descriptor.routeFor(requirement)
         val resolvedRoute = GenerationRouteCatalog.resolve(route, requirement)
+        val inputErrors = if (resolvedRoute != null && request != null) {
+            validateGenerationRequest(resolvedRoute, request)
+        } else {
+            emptyList()
+        }
         val reason = when {
             descriptor.readiness.availability != ModelAvailability.AVAILABLE -> "The active model is not available."
+            descriptor.readiness.feasibility == ModelFeasibility.INSUFFICIENT_RESOURCES -> "The active model does not have sufficient known resources."
             status == CapabilityStatus.UNKNOWN -> "AIRI has not verified this output capability."
             status == CapabilityStatus.UNSUPPORTED -> "The active model does not support this output type."
             route.isNullOrBlank() -> "The capability is declared but no generation route is registered."
-            resolvedRoute == null -> "The generation route is not registered or does not match this output type."
+            resolvedRoute == null -> "The generation route has no registered executable provider binding or does not match this output type."
             status == CapabilityStatus.TEMPORARILY_UNAVAILABLE -> "The generation route is temporarily unavailable."
+            inputErrors.isNotEmpty() -> inputErrors.joinToString(" ")
             else -> ""
         }
         val decision = when {
@@ -377,7 +463,58 @@ object ModelCapabilityEngine {
             status == CapabilityStatus.SUPPORTED_WITH_LIMITS -> CompatibilityDecision.ALLOW_WITH_WARNING
             else -> CompatibilityDecision.ALLOW
         }
-        return GenerationCompatibility(decision, status, capability, resolvedRoute?.id, reason, descriptor)
+        return GenerationCompatibility(decision, status, capability, resolvedRoute?.id, reason, descriptor, inputErrors)
+    }
+
+    private fun validateGenerationRequest(route: GenerationRoute, request: GenerationRequest): List<String> = buildList {
+        val contract = route.input
+        if (request.prompt.isBlank()) add("A non-empty prompt is required.")
+        if (request.prompt.length > contract.maxPromptChars) add("The prompt exceeds the route's ${contract.maxPromptChars}-character limit.")
+
+        val hasWidth = request.width != null
+        val hasHeight = request.height != null
+        if (hasWidth != hasHeight) add("Width and height must be supplied together.")
+        if (hasWidth && contract.minWidth == null) add("This route does not accept image dimensions.")
+        if (hasHeight && contract.minHeight == null) add("This route does not accept image dimensions.")
+        request.width?.let { width ->
+            val minimum = contract.minWidth
+            val maximum = contract.maxWidth
+            if (minimum != null && width < minimum || maximum != null && width > maximum) {
+                add("The requested width is outside the route's supported range.")
+            }
+        }
+        request.height?.let { height ->
+            val minimum = contract.minHeight
+            val maximum = contract.maxHeight
+            if (minimum != null && height < minimum || maximum != null && height > maximum) {
+                add("The requested height is outside the route's supported range.")
+            }
+        }
+
+        request.durationSeconds?.let { duration ->
+            val minimum = contract.minDurationSeconds
+            val maximum = contract.maxDurationSeconds
+            if (minimum == null || maximum == null) {
+                add("This route does not accept a duration parameter.")
+            } else if (duration < minimum || duration > maximum) {
+                add("The requested duration is outside the route's supported range.")
+            }
+        }
+        request.outputMimeType?.let { mime ->
+            if (route.output.mimeTypes.none { it.normalizeMime() == mime.normalizeMime() }) {
+                add("The requested output MIME type is not supported by this route.")
+            }
+        }
+        request.codec?.let { codec ->
+            if (contract.supportedCodecs.isEmpty() || contract.supportedCodecs.none { it.equals(codec, ignoreCase = true) }) {
+                add("The requested codec is not supported by this route.")
+            }
+        }
+        request.maxOutputBytes?.let { size ->
+            if (size <= 0L || size > contract.maxOutputBytes) {
+                add("The requested output size exceeds the route's safe limit.")
+            }
+        }
     }
 
     /** True only when the descriptor and its selected adapter transport agree. */
@@ -410,7 +547,8 @@ object ModelCapabilityEngine {
         val status = descriptor.status(capability)
         val limit = descriptor.limits
         val normalizedMime = mimeType.normalizeMime()
-        val tooLarge = limit.maxFileSizeBytes?.let { sizeBytes != null && sizeBytes > it } == true
+        val tooLarge = listOfNotNull(limit.maxFileSizeBytes, limit.maxInputBytes)
+            .minOrNull()?.let { sizeBytes != null && sizeBytes > it } == true
         val tooMany = requirement == AttachmentRequirement.IMAGE && limit.maxImages?.let { count > it } == true
         val unsupportedMime = limit.supportedMimeTypes.isNotEmpty() && normalizedMime.isNotBlank() && normalizedMime !in limit.supportedMimeTypes
         val reason = when {

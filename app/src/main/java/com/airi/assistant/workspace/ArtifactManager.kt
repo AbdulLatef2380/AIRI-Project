@@ -397,11 +397,24 @@ class ArtifactManager(
     suspend fun loadPersistedArtifacts() = withContext(Dispatchers.IO) {
         val dao = artifactDao ?: return@withContext
         runCatching {
+            val artifactsRoot = File(context.filesDir, "workspace/artifacts").canonicalFile
             dao.getAll().forEach { entity ->
-                if (File(entity.filePath).exists()) {
-                    val artifact = entity.toArtifact()
-                    artifacts[artifact.id] = artifact
+                val file = runCatching { File(entity.filePath).canonicalFile }.getOrNull() ?: return@forEach
+                if (!file.isFile || !file.canonicalPath.startsWith(artifactsRoot.canonicalPath + File.separator)) return@forEach
+                val actualSize = file.length()
+                if (actualSize > MAX_BINARY_ARTIFACT_BYTES) return@forEach
+                val actualHash = sha256(file.readBytes())
+                val storedHash = entity.contentHash.trim()
+                if (storedHash.isNotEmpty() && (entity.sizeBytes != actualSize || actualHash != storedHash)) return@forEach
+                val artifact = entity.toArtifact().let { restored ->
+                    if (storedHash.isEmpty()) {
+                        // Legacy rows predate integrity metadata: adopt the bounded file's actual
+                        // size and digest so subsequent verification is integrity-checked.
+                        restored.copy(sizeBytes = actualSize, contentHash = actualHash)
+                            .also { upgraded -> runCatching { dao.update(upgraded.toEntity()) } }
+                    } else restored
                 }
+                artifacts[artifact.id] = artifact
             }
             publishAll()
             Log.i(TAG, "Restored ${artifacts.size} artifact(s) from Room")

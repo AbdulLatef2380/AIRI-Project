@@ -636,7 +636,7 @@ class ToolDispatcher(
             }
 
             // ── Unified verified artifact generation ───────────────────────────
-            "generate_document", "generate_text_artifact", "generate_spreadsheet", "generate_pdf", "compress_files", "generate_image", "generate_image_from_prompt", "generate_audio", "generate_video" -> {
+            "generate_document", "generate_text_artifact", "generate_spreadsheet", "generate_pdf", "compress_files", "process_image", "generate_image", "generate_image_from_prompt", "process_audio", "generate_audio", "process_video", "generate_video" -> {
                 val manager = artifactManager ?: return ToolResult.Error("Artifact workspace is not available", code = ToolErrorCodes.NOT_CONNECTED)
                 val ownerSession = sessionId?.takeIf { it.isNotBlank() } ?: args["session_id"]?.takeIf { it.isNotBlank() }
                     ?: return ToolResult.Error("Missing artifact session scope", code = ToolErrorCodes.PERMISSION_DENIED)
@@ -649,11 +649,11 @@ class ToolDispatcher(
                         "generate_spreadsheet" -> GeneratedArtifactService(manager).generateSpreadsheet(ownerSession, args.getValue("filename"), args.getValue("content"), run, trace)
                         "generate_pdf" -> GeneratedArtifactService(manager).generatePdf(ownerSession, args.getValue("filename"), args.getValue("content"), run, trace)
                         "compress_files" -> GeneratedArtifactService(manager).compressFiles(ownerSession, args.getValue("artifact_ids").split(',').map(String::trim).filter(String::isNotBlank), args["filename"] ?: "airi-artifacts.zip", run, trace)
-                        "generate_image" -> MediaArtifactService(context, manager).processImage(ownerSession, Uri.parse(args.getValue("uri")), args["filename"] ?: "airi-image.jpg", runId = run, traceId = trace)
+                        "process_image", "generate_image" -> MediaArtifactService(context, manager).processImage(ownerSession, Uri.parse(args.getValue("uri")), args["filename"] ?: "airi-image.jpg", runId = run, traceId = trace)
                             .also { check(manager.verifyArtifact(it.artifactId)) { "Image artifact was not verified on disk" } }
                         "generate_image_from_prompt" -> MediaArtifactService(context, manager).generateImageFromPrompt(ownerSession, args.getValue("prompt"), outputName = args["filename"] ?: "airi-generated-image.jpg", runId = run, traceId = trace)
                             .also { check(manager.verifyArtifact(it.artifactId)) { "Generated image artifact was not verified on disk" } }
-                        "generate_audio" -> MediaArtifactService(context, manager).processAudio(ownerSession, Uri.parse(args.getValue("uri")), args["filename"] ?: "airi-audio.m4a", runId = run, traceId = trace)
+                        "process_audio", "generate_audio" -> MediaArtifactService(context, manager).processAudio(ownerSession, Uri.parse(args.getValue("uri")), args["filename"] ?: "airi-audio.m4a", runId = run, traceId = trace)
                             .also { check(manager.verifyArtifact(it.artifactId)) { "Audio artifact was not verified on disk" } }
                         else -> MediaArtifactService(context, manager).processVideo(ownerSession, Uri.parse(args.getValue("uri")), args["filename"] ?: "airi-video.mp4", run, trace)
                             .also { check(manager.verifyArtifact(it.artifactId)) { "Video artifact was not verified on disk" } }

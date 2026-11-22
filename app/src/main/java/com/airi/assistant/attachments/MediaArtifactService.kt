@@ -11,6 +11,19 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import com.airi.assistant.workspace.ArtifactManager
 import com.airi.assistant.workspace.ArtifactProvenance
+import com.airi.assistant.execution.Capability
+import com.airi.assistant.execution.CapabilityStatus
+import com.airi.assistant.execution.GenerationInputContract
+import com.airi.assistant.execution.GenerationOutputContract
+import com.airi.assistant.execution.GenerationProviderBinding
+import com.airi.assistant.execution.GenerationRequest
+import com.airi.assistant.execution.GenerationRequirement
+import com.airi.assistant.execution.GenerationRoute
+import com.airi.assistant.execution.GenerationRouteCatalog
+import com.airi.assistant.execution.GenerationContractValidator
+import com.airi.assistant.execution.GeneratedMediaPayload as ContractGeneratedMediaPayload
+import com.airi.assistant.execution.ModelCapabilityEngine
+import com.airi.assistant.execution.CompatibilityDecision
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -23,9 +36,30 @@ import java.util.concurrent.TimeUnit
 data class GeneratedImagePayload(val bytes: ByteArray, val mimeType: String)
 
 /** Provider boundary: network/provider policy stays outside artifact persistence. */
-interface ImageGenerationProvider {
-    val providerId: String
+interface ImageGenerationProvider : GenerationProviderBinding {
+    override val providerId: String
     suspend fun generate(prompt: String, width: Int, height: Int): GeneratedImagePayload
+
+    override val routeId: String get() = IMAGE_ROUTE_ID
+    override val requirement: GenerationRequirement get() = GenerationRequirement.IMAGE
+    override val descriptor
+        get() = ModelCapabilityEngine.fromProvider(
+            providerId = providerId,
+            modelId = "$providerId-image-v1",
+            runtimeEvidence = mapOf(Capability.IMAGE_GENERATION to CapabilityStatus.SUPPORTED),
+            runtimeId = providerId,
+        ).copy(generationRoutes = mapOf(GenerationRequirement.IMAGE to routeId))
+
+    override suspend fun generate(request: GenerationRequest): com.airi.assistant.execution.GeneratedMediaPayload {
+        require(request.width != null && request.height != null) { "Image generation requires width and height" }
+        val generated = generate(request.prompt, request.width, request.height)
+        return com.airi.assistant.execution.GeneratedMediaPayload(generated.bytes, generated.mimeType)
+    }
+
+    companion object {
+        const val IMAGE_ROUTE_ID = "image.pollinations.v1"
+        val OUTPUT_MIME_TYPES = setOf("image/jpeg", "image/png", "image/webp")
+    }
 }
 
 class PollinationsImageGenerationProvider(
@@ -44,8 +78,25 @@ class PollinationsImageGenerationProvider(
             require(response.isSuccessful) { "Image provider returned HTTP ${response.code}" }
             val body = response.body ?: throw IllegalStateException("Image provider returned no body")
             val mime = body.contentType()?.toString()?.substringBefore(';').orEmpty().lowercase()
-            require(mime.startsWith("image/")) { "Image provider returned unsupported content type" }
-            GeneratedImagePayload(body.bytes(), mime)
+            require(mime in ImageGenerationProvider.OUTPUT_MIME_TYPES) { "Image provider returned unsupported content type" }
+            val bytes = java.io.ByteArrayOutputStream().use { output ->
+                body.byteStream().use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        if (read == 0) continue
+                        total += read
+                        require(total <= ArtifactManager.MAX_BINARY_ARTIFACT_BYTES) {
+                            "Generated image exceeds the binary artifact safety limit"
+                        }
+                        output.write(buffer, 0, read)
+                    }
+                }
+                output.toByteArray()
+            }
+            GeneratedImagePayload(bytes, mime)
         }
     }
 }
@@ -55,6 +106,26 @@ class MediaArtifactService(
     private val artifactManager: ArtifactManager,
     private val imageGenerationProvider: ImageGenerationProvider = PollinationsImageGenerationProvider(),
 ) {
+    init {
+        GenerationRouteCatalog.register(
+            GenerationRoute(
+                id = ImageGenerationProvider.IMAGE_ROUTE_ID,
+                requirement = GenerationRequirement.IMAGE,
+                providerId = imageGenerationProvider.providerId,
+                input = GenerationInputContract(
+                    maxPromptChars = MAX_GENERATION_PROMPT_CHARS,
+                    minWidth = 256,
+                    maxWidth = 2048,
+                    minHeight = 256,
+                    maxHeight = 2048,
+                    maxOutputBytes = ArtifactManager.MAX_BINARY_ARTIFACT_BYTES,
+                ),
+                output = GenerationOutputContract(ImageGenerationProvider.OUTPUT_MIME_TYPES),
+            ),
+            imageGenerationProvider,
+        )
+    }
+
     data class MediaArtifactLink(
         val artifactId: String,
         val fileName: String,
@@ -125,20 +196,57 @@ class MediaArtifactService(
         runId: String? = null,
         traceId: String? = null,
     ): MediaArtifactLink {
-        require(prompt.isNotBlank()) { "Image prompt is required" }
-        require(width in 256..2048 && height in 256..2048) { "Image dimensions are outside the safe range" }
-        val generated = imageGenerationProvider.generate(prompt, width, height)
+        val request = GenerationRequest(
+            prompt = prompt,
+            width = width,
+            height = height,
+            maxOutputBytes = ArtifactManager.MAX_BINARY_ARTIFACT_BYTES,
+        )
+        val admission = ModelCapabilityEngine.checkGeneration(
+            imageGenerationProvider.descriptor,
+            GenerationRequirement.IMAGE,
+            request,
+        )
+        require(admission.decision != CompatibilityDecision.BLOCK) {
+            admission.reason.ifBlank { "Image generation is not compatible with the configured provider" }
+        }
+        val registeredBinding = GenerationRouteCatalog.binding(admission.routeId, GenerationRequirement.IMAGE)
+        require(registeredBinding === imageGenerationProvider) {
+            "The image route is not bound to the configured provider instance"
+        }
+        val generated = imageGenerationProvider.generate(request)
         val bytes = generated.bytes
         val mime = generated.mimeType.substringBefore(';').lowercase()
-        require(mime.startsWith("image/")) { "Image provider returned unsupported content type" }
-        require(bytes.isNotEmpty()) { "Image provider returned an empty body" }
-        require(bytes.size <= ArtifactManager.MAX_BINARY_ARTIFACT_BYTES) { "Generated image exceeds the 25MB safety limit" }
-        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        val route = GenerationRouteCatalog.resolve(admission.routeId, GenerationRequirement.IMAGE)
+            ?: throw IllegalStateException("The image generation route became unavailable")
+        GenerationContractValidator.requireValidOutput(
+            route,
+            ContractGeneratedMediaPayload(bytes, mime),
+            request.maxOutputBytes,
+        )
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        require(bounds.outWidth in 1..4096 && bounds.outHeight in 1..4096) {
+            "Generated image dimensions are outside the supported range"
+        }
+        var sampleSize = 1
+        while (bounds.outWidth / sampleSize > 1024 || bounds.outHeight / sampleSize > 1024) sampleSize *= 2
+        val decoded = BitmapFactory.decodeByteArray(
+            bytes,
+            0,
+            bytes.size,
+            BitmapFactory.Options().apply { inSampleSize = sampleSize },
+        )
         require(decoded != null) { "Generated bytes are not a decodable image" }
-        decoded.recycle()
+        try {
+            require(decoded.width in 1..4096 && decoded.height in 1..4096) { "Generated image dimensions are outside the supported range" }
+        } finally {
+            decoded.recycle()
+        }
+        val providerModelId = imageGenerationProvider.descriptor.modelId
         val artifact = artifactManager.createBinaryArtifact(
             sessionId = sessionId,
-            name = outputName.substringAfterLast('/').ifBlank { "airi-generated-image.jpg" },
+            name = imageFileNameForMime(outputName, mime),
             type = ArtifactManager.ArtifactType.IMAGE,
             bytes = bytes,
             mimeType = mime,
@@ -147,7 +255,8 @@ class MediaArtifactService(
             provenance = ArtifactProvenance(
                 projectId = sessionId,
                 toolId = "image_generator",
-                summary = "provider=${imageGenerationProvider.providerId}; run=${runId?.take(40) ?: "none"}; trace=${traceId?.take(40) ?: "none"}",
+                modelId = providerModelId,
+                summary = "provider=${imageGenerationProvider.providerId}; route=${route.id}; run=${runId?.take(40) ?: "none"}; trace=${traceId?.take(40) ?: "none"}",
             ),
         )
         check(artifactManager.verifyArtifact(artifact.id)) { "Generated image artifact was not verified on disk" }
@@ -303,4 +412,20 @@ class MediaArtifactService(
         runId = runId,
         traceId = traceId,
     )
+
+    private fun imageFileNameForMime(requestedName: String, mimeType: String): String {
+        val extension = when (mimeType) {
+            "image/jpeg" -> "jpg"
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            else -> throw IllegalArgumentException("Unsupported generated image MIME type")
+        }
+        val name = requestedName.substringAfterLast('/').substringAfterLast('\\').ifBlank { "airi-generated-image" }
+        val stem = name.substringBeforeLast('.', name).ifBlank { "airi-generated-image" }
+        return "$stem.$extension"
+    }
+
+    companion object {
+        const val MAX_GENERATION_PROMPT_CHARS = 4_000
+    }
 }

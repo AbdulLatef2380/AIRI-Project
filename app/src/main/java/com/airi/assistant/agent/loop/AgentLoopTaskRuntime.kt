@@ -118,8 +118,8 @@ class AgentLoopTaskRuntime(
         const val WRITE_FILE = "write_file"
         val ARTIFACT_TOOLS = setOf(
             "generate_document", "generate_text_artifact", "generate_spreadsheet", "generate_pdf",
-            "generate_image", "generate_image_from_prompt", "generate_audio",
-            "generate_video", "compress_files",
+            "process_image", "generate_image", "generate_image_from_prompt", "process_audio", "generate_audio",
+            "process_video", "generate_video", "compress_files",
         )
         val DURABLE_TOOLS = setOf(
             CALENDAR_CREATE, TERMINAL_EXECUTE, WRITE_FILE,

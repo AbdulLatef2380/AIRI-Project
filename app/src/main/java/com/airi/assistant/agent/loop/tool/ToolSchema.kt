@@ -236,8 +236,8 @@ object BuiltinTools {
         parameters = mapOf("filename" to ARTIFACT_NAME, "content" to ARTIFACT_CONTENT), category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
     )
-    val GENERATE_IMAGE = ToolSchema(
-        name = "generate_image", description = "Save a supplied image URI as a verified AIRI image artifact.",
+    val PROCESS_IMAGE = ToolSchema(
+        name = "process_image", description = "Process a supplied image URI and save a verified AIRI image artifact. This does not generate an image from a prompt.",
         parameters = mapOf("uri" to ToolSchema.Param("string", "Android content URI", minLength = 1, maxLength = 4096), "filename" to ARTIFACT_NAME), category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
     )
@@ -249,13 +249,13 @@ object BuiltinTools {
         ), category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
     )
-    val GENERATE_AUDIO = ToolSchema(
-        name = "generate_audio", description = "Trim and save audio as a verified AIRI audio artifact.",
+    val PROCESS_AUDIO = ToolSchema(
+        name = "process_audio", description = "Trim/remux a supplied audio URI and save a verified AIRI audio artifact. This does not generate audio from a prompt.",
         parameters = mapOf("uri" to ToolSchema.Param("string", "Android content URI", minLength = 1, maxLength = 4096), "filename" to ARTIFACT_NAME), category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
     )
-    val GENERATE_VIDEO = ToolSchema(
-        name = "generate_video", description = "Save/remux a supplied video URI as a verified AIRI video artifact.",
+    val PROCESS_VIDEO = ToolSchema(
+        name = "process_video", description = "Remux a supplied video URI and save a verified AIRI video artifact. This does not generate video from a prompt.",
         parameters = mapOf("uri" to ToolSchema.Param("string", "Android content URI", minLength = 1, maxLength = 4096), "filename" to ARTIFACT_NAME), category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
     )
@@ -341,15 +341,15 @@ object BuiltinTools {
         WEB_SEARCH, FETCH_URL, MEMORY_RECALL,
         CALENDAR_READ, CURRENT_TIME, FLASHLIGHT, CALENDAR_CREATE, SET_ALARM, CREATE_NOTE, TERMINAL_EXECUTE, WRITE_FILE,
         ASK_CONFIRMATION, RENDER_UI, CREATE_SKILL_PROPOSAL, IMPORT_SKILL_PROPOSAL, LOAD_SKILL,
-        GENERATE_DOCUMENT, GENERATE_TEXT_ARTIFACT, GENERATE_SPREADSHEET, GENERATE_PDF, GENERATE_IMAGE, GENERATE_IMAGE_FROM_PROMPT,
-        GENERATE_AUDIO, GENERATE_VIDEO, COMPRESS_FILES
+        GENERATE_DOCUMENT, GENERATE_TEXT_ARTIFACT, GENERATE_SPREADSHEET, GENERATE_PDF, PROCESS_IMAGE, GENERATE_IMAGE_FROM_PROMPT,
+        PROCESS_AUDIO, PROCESS_VIDEO, COMPRESS_FILES
     )
 
     /** Minimal set for plain chat (no accessibility, no calendar write). */
     val CHAT_ONLY: List<ToolSchema> = listOf(
         WEB_SEARCH, FETCH_URL, MEMORY_RECALL, CALENDAR_READ, CURRENT_TIME, CREATE_NOTE, TERMINAL_EXECUTE, WRITE_FILE,
         RENDER_UI, CREATE_SKILL_PROPOSAL, IMPORT_SKILL_PROPOSAL, LOAD_SKILL,
-        GENERATE_DOCUMENT, GENERATE_TEXT_ARTIFACT, GENERATE_SPREADSHEET, GENERATE_PDF, GENERATE_IMAGE, GENERATE_IMAGE_FROM_PROMPT,
-        GENERATE_AUDIO, GENERATE_VIDEO, COMPRESS_FILES
+        GENERATE_DOCUMENT, GENERATE_TEXT_ARTIFACT, GENERATE_SPREADSHEET, GENERATE_PDF, PROCESS_IMAGE, GENERATE_IMAGE_FROM_PROMPT,
+        PROCESS_AUDIO, PROCESS_VIDEO, COMPRESS_FILES
     )
 }

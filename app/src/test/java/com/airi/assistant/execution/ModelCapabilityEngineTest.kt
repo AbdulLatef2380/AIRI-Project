@@ -348,6 +348,7 @@ class ModelCapabilityEngineTest {
                 minDurationSeconds = 5,
                 maxDurationSeconds = 20,
                 supportedCodecs = setOf("aac", "h264"),
+                supportedAspectRatios = if (requirement == GenerationRequirement.VIDEO) setOf("16:9", "9:16") else emptySet(),
                 maxOutputBytes = 1_000L,
             )
             GenerationRouteCatalog.register(
@@ -373,10 +374,11 @@ class ModelCapabilityEngineTest {
                     durationSeconds = 21,
                     codec = "unknown",
                     maxOutputBytes = 1_001L,
+                    aspectRatio = "4:3",
                 ),
             )
             assertEquals(CompatibilityDecision.BLOCK, invalid.decision)
-            assertEquals(5, invalid.inputErrors.size)
+            assertEquals(6, invalid.inputErrors.size)
             val valid = ModelCapabilityEngine.checkGeneration(
                 descriptor,
                 requirement,
@@ -386,6 +388,7 @@ class ModelCapabilityEngineTest {
                     durationSeconds = 8,
                     codec = if (requirement == GenerationRequirement.MUSIC) "aac" else "h264",
                     maxOutputBytes = 900L,
+                    aspectRatio = if (requirement == GenerationRequirement.VIDEO) "9:16" else null,
                 ),
             )
             assertEquals(CompatibilityDecision.ALLOW, valid.decision)

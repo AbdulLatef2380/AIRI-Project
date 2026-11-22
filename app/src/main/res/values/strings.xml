@@ -3275,4 +3275,16 @@
     <string name="task_tracking_wait_concurrency">Waiting for an available execution slot</string>
     <string name="task_tracking_wait_project_lock">Waiting for another task to release the project lock</string>
     <string name="task_tracking_wait_priority">Waiting for a higher-priority queued task</string>
+    <string name="media_generation_cloud_disabled">Media creation is paused because cloud access is off. Enable a cloud execution mode and internet permission in AIRI settings; no request was sent.</string>
+    <string name="media_kind_music">music</string>
+    <string name="media_kind_video">video</string>
+    <string name="media_generation_key_missing">No API key is saved for %1$s. Add it in Model Settings; AIRI will keep using the key stored securely on this device.</string>
+    <string name="media_generation_unsupported">Prompt-based %1$s generation is not available through %2$s. For music, select Google Gemini and add a Gemini API key. For video, select Google Gemini or OpenRouter and add that provider’s key. Your prompt has not been sent.</string>
+    <string name="media_generation_cost_notice">This request is sent to %1$s and may incur provider charges or use your quota.</string>
+    <string name="media_creation_settings_title">Music, video &amp; promo creation</string>
+    <string name="media_creation_settings_gemini">Google Gemini is selected. AIRI can use Google’s dedicated music and video media models with this stored key, separately from your chat model. Provider charges may apply.</string>
+    <string name="media_creation_settings_openrouter">OpenRouter is selected. Video models are discovered from OpenRouter’s live catalogue; music creation requires Google Gemini.</string>
+    <string name="media_creation_settings_missing_key">The selected provider is %1$s, but AIRI has no saved API key for it. Add the key in Model Settings to enable supported media creation.</string>
+    <string name="media_creation_settings_unsupported">%1$s does not currently provide an enabled music/video generation route in AIRI. Use Google Gemini for music and video, or OpenRouter for video.</string>
+    <string name="media_creation_settings_unselected">Choose Google Gemini for music or video, or OpenRouter for video, then save that provider’s API key. AIRI will use the active provider’s own encrypted key.</string>
 </resources>

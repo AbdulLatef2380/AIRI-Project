@@ -50,6 +50,7 @@ data class GenerationInputContract(
     val minDurationSeconds: Int? = null,
     val maxDurationSeconds: Int? = null,
     val supportedCodecs: Set<String> = emptySet(),
+    val supportedAspectRatios: Set<String> = emptySet(),
     val maxOutputBytes: Long = 25L * 1024L * 1024L,
 )
 
@@ -66,6 +67,7 @@ data class GenerationRequest(
     val durationSeconds: Int? = null,
     val codec: String? = null,
     val maxOutputBytes: Long? = null,
+    val aspectRatio: String? = null,
 )
 
 data class GeneratedMediaPayload(
@@ -114,6 +116,7 @@ object GenerationRouteCatalog {
         require((route.input.minDurationSeconds == null) == (route.input.maxDurationSeconds == null))
         require(route.input.minDurationSeconds == null || route.input.minDurationSeconds >= 0 && route.input.minDurationSeconds <= route.input.maxDurationSeconds!!)
         require(route.input.supportedCodecs.none { it.isBlank() })
+        require(route.input.supportedAspectRatios.none { it.isBlank() })
         require(route.output.mimeTypes.isNotEmpty() && route.output.mimeTypes.all { it.normalizeMime().isNotBlank() })
         routes[route.id] = route
         bindings[route.id] = binding
@@ -508,6 +511,11 @@ object ModelCapabilityEngine {
         request.codec?.let { codec ->
             if (contract.supportedCodecs.isEmpty() || contract.supportedCodecs.none { it.equals(codec, ignoreCase = true) }) {
                 add("The requested codec is not supported by this route.")
+            }
+        }
+        request.aspectRatio?.let { aspectRatio ->
+            if (contract.supportedAspectRatios.isEmpty() || aspectRatio !in contract.supportedAspectRatios) {
+                add("The requested aspect ratio is not supported by this route.")
             }
         }
         request.maxOutputBytes?.let { size ->

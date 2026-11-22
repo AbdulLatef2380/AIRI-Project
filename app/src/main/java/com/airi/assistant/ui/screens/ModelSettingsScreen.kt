@@ -65,6 +65,10 @@ import com.airi.assistant.ui.viewmodel.ChatViewModel
 import com.airi.assistant.ui.viewmodel.LoadErrorType
 import com.airi.assistant.ui.viewmodel.ModelImportStage
 import com.airi.assistant.ui.viewmodel.ModelUiState
+import com.airi.assistant.execution.CloudProvider
+import com.airi.assistant.execution.ExecutionMode
+import com.airi.assistant.execution.prefs.ExecModePreferences
+import com.airi.assistant.execution.security.SecureApiKeyStore
 import com.google.gson.Gson
 import java.io.File
 import java.util.UUID
@@ -355,6 +359,8 @@ fun ModelSettingsScreen(
                     viewModel  = viewModel,
                     modelState = modelState
                 )
+                Spacer(Modifier.height(12.dp))
+                MediaCreationReadinessCard(modelState.activeCloudProvider)
             }
 
             // : Embedding model picker — enables semantic memory search.
@@ -454,6 +460,59 @@ fun ModelSettingsScreen(
         )
     }
 }
+
+@Composable
+private fun MediaCreationReadinessCard(activeProvider: CloudProvider?) {
+    val context = LocalContext.current
+    val provider = activeProvider ?: remember(context) { ExecModePreferences(context).preferredProvider }
+    val keyPresent = SecureApiKeyStore(context).hasKey(provider)
+    val cloudEnabled = ExecModePreferences(context).effectiveMode != ExecutionMode.LOCAL_ONLY
+    val message = when {
+        provider != CloudProvider.GEMINI && provider != CloudProvider.OPENROUTER ->
+            stringResource(R.string.media_creation_settings_unsupported, provider.displayName)
+        !keyPresent -> stringResource(R.string.media_creation_settings_missing_key, provider.displayName)
+        !cloudEnabled -> stringResource(R.string.media_generation_cloud_disabled)
+        provider == CloudProvider.GEMINI -> stringResource(R.string.media_creation_settings_gemini)
+        else -> stringResource(R.string.media_creation_settings_openrouter)
+    }
+    val ready = keyPresent && cloudEnabled && provider in setOf(CloudProvider.GEMINI, CloudProvider.OPENROUTER)
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, (if (ready) CosmicAccent else AiriTheme.outline).copy(alpha = 0.45f)),
+        colors = CardDefaults.cardColors(containerColor = AiriTheme.surface.copy(alpha = 0.92f)),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.AutoAwesome,
+                contentDescription = null,
+                tint = if (ready) CosmicAccent else AiriTheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    stringResource(R.string.media_creation_settings_title),
+                    color = AiriTheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(message, color = AiriTheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    if (provider == CloudProvider.GEMINI || provider == CloudProvider.OPENROUTER) {
+                        provider.displayName
+                    } else stringResource(R.string.media_creation_settings_unselected),
+                    color = if (provider == CloudProvider.GEMINI || provider == CloudProvider.OPENROUTER) CosmicAccent else AiriTheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
+    }
+}
+
 // Exact match to airi-custom ModelAccordion.tsx
 // height: 55dp, title 14sp, gap 8dp
 

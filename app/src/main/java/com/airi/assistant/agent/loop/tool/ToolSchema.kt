@@ -254,10 +254,36 @@ object BuiltinTools {
         parameters = mapOf("uri" to ToolSchema.Param("string", "Android content URI", minLength = 1, maxLength = 4096), "filename" to ARTIFACT_NAME), category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
     )
+    val GENERATE_MUSIC_FROM_PROMPT = ToolSchema(
+        name = "generate_music_from_prompt",
+        description = "Create original music from a prompt using the active provider's supported music API. Describe genre, mood, instruments, intended use, and optional lyric direction. This may incur provider charges and requires explicit user approval; it does not imitate a named artist.",
+        parameters = mapOf(
+            "prompt" to ToolSchema.Param("string", "Original music brief: genre, mood, instruments, tempo, use case, and optional lyric theme", minLength = 1, maxLength = 4_000),
+            "filename" to ARTIFACT_NAME,
+        ),
+        category = ToolSchema.Category.PRODUCTIVITY,
+        dangerous = true,
+        sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
+        actionClass = ToolSchema.ActionClass.APPROVAL_REQUIRED,
+    )
     val PROCESS_VIDEO = ToolSchema(
         name = "process_video", description = "Remux a supplied video URI and save a verified AIRI video artifact. This does not generate video from a prompt.",
         parameters = mapOf("uri" to ToolSchema.Param("string", "Android content URI", minLength = 1, maxLength = 4096), "filename" to ARTIFACT_NAME), category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
+    )
+    val GENERATE_VIDEO_FROM_PROMPT = ToolSchema(
+        name = "generate_video_from_prompt",
+        description = "Create an original video clip or promotional concept from a prompt using the active provider's supported video API. For ads include brand, audience, product benefit, visual direction, and call to action. This may incur provider charges and requires explicit user approval.",
+        parameters = mapOf(
+            "prompt" to ToolSchema.Param("string", "Video or ad brief (brand, audience, key message, visual style, and CTA for promotions)", minLength = 1, maxLength = 4_000),
+            "filename" to ARTIFACT_NAME,
+            "duration_seconds" to ToolSchema.Param("int", "Requested clip duration in seconds", required = false, minInt = 3, maxInt = 15, defaultValue = "5"),
+            "aspect_ratio" to ToolSchema.Param("string", "Video orientation", required = false, allowedValues = setOf("16:9", "9:16"), defaultValue = "16:9"),
+        ),
+        category = ToolSchema.Category.PRODUCTIVITY,
+        dangerous = true,
+        sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
+        actionClass = ToolSchema.ActionClass.APPROVAL_REQUIRED,
     )
     val COMPRESS_FILES = ToolSchema(
         name = "compress_files", description = "Package project-owned AIRI artifacts into a verified ZIP artifact.",
@@ -342,7 +368,7 @@ object BuiltinTools {
         CALENDAR_READ, CURRENT_TIME, FLASHLIGHT, CALENDAR_CREATE, SET_ALARM, CREATE_NOTE, TERMINAL_EXECUTE, WRITE_FILE,
         ASK_CONFIRMATION, RENDER_UI, CREATE_SKILL_PROPOSAL, IMPORT_SKILL_PROPOSAL, LOAD_SKILL,
         GENERATE_DOCUMENT, GENERATE_TEXT_ARTIFACT, GENERATE_SPREADSHEET, GENERATE_PDF, PROCESS_IMAGE, GENERATE_IMAGE_FROM_PROMPT,
-        PROCESS_AUDIO, PROCESS_VIDEO, COMPRESS_FILES
+        PROCESS_AUDIO, GENERATE_MUSIC_FROM_PROMPT, PROCESS_VIDEO, GENERATE_VIDEO_FROM_PROMPT, COMPRESS_FILES
     )
 
     /** Minimal set for plain chat (no accessibility, no calendar write). */
@@ -350,6 +376,6 @@ object BuiltinTools {
         WEB_SEARCH, FETCH_URL, MEMORY_RECALL, CALENDAR_READ, CURRENT_TIME, CREATE_NOTE, TERMINAL_EXECUTE, WRITE_FILE,
         RENDER_UI, CREATE_SKILL_PROPOSAL, IMPORT_SKILL_PROPOSAL, LOAD_SKILL,
         GENERATE_DOCUMENT, GENERATE_TEXT_ARTIFACT, GENERATE_SPREADSHEET, GENERATE_PDF, PROCESS_IMAGE, GENERATE_IMAGE_FROM_PROMPT,
-        PROCESS_AUDIO, PROCESS_VIDEO, COMPRESS_FILES
+        PROCESS_AUDIO, GENERATE_MUSIC_FROM_PROMPT, PROCESS_VIDEO, GENERATE_VIDEO_FROM_PROMPT, COMPRESS_FILES
     )
 }

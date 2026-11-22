@@ -3210,4 +3210,16 @@
     <string name="task_tracking_wait_concurrency">بانتظار توفر خانة تنفيذ</string>
     <string name="task_tracking_wait_project_lock">بانتظار تحرير قفل المشروع من مهمة أخرى</string>
     <string name="task_tracking_wait_priority">بانتظار تنفيذ مهمة ذات أولوية أعلى</string>
+    <string name="media_generation_cloud_disabled">إنشاء الوسائط متوقف لأن الوصول السحابي معطّل. فعّل وضعًا سحابيًا وإذن الإنترنت من إعدادات AIRI؛ لم يُرسل أي طلب.</string>
+    <string name="media_kind_music">الموسيقى</string>
+    <string name="media_kind_video">الفيديو</string>
+    <string name="media_generation_key_missing">لا يوجد مفتاح API محفوظ لـ %1$s. أضفه من إعدادات النماذج؛ وسيستخدم AIRI المفتاح المحفوظ بأمان على هذا الجهاز.</string>
+    <string name="media_generation_unsupported">إنشاء %1$s من وصف نصي غير متاح عبر %2$s. للموسيقى اختر Google Gemini وأضف مفتاح Gemini. للفيديو اختر Google Gemini أو OpenRouter وأضف مفتاح المزود. لم يُرسل وصفك.</string>
+    <string name="media_generation_cost_notice">سيُرسل هذا الطلب إلى %1$s وقد يستهلك حصتك أو يترتب عليه رسم من المزود.</string>
+    <string name="media_creation_settings_title">إنشاء الموسيقى والفيديو والإعلانات</string>
+    <string name="media_creation_settings_gemini">Google Gemini هو المزود المحدد. يستطيع AIRI استخدام نماذج Google المخصصة للموسيقى والفيديو بالمفتاح المحفوظ، بمعزل عن نموذج المحادثة. قد تُطبق رسوم من المزود.</string>
+    <string name="media_creation_settings_openrouter">OpenRouter هو المزود المحدد. يكتشف AIRI نماذج الفيديو من قائمته المباشرة؛ ويتطلب إنشاء الموسيقى اختيار Google Gemini.</string>
+    <string name="media_creation_settings_missing_key">المزود المحدد هو %1$s، لكن لا يوجد مفتاح API محفوظ له في AIRI. أضف المفتاح من إعدادات النماذج لتفعيل التوليد المدعوم.</string>
+    <string name="media_creation_settings_unsupported">لا يوفّر %1$s حاليًا مسارًا مفعّلًا لتوليد الموسيقى أو الفيديو في AIRI. استخدم Google Gemini للموسيقى والفيديو، أو OpenRouter للفيديو.</string>
+    <string name="media_creation_settings_unselected">اختر Google Gemini للموسيقى أو الفيديو، أو OpenRouter للفيديو، ثم احفظ مفتاح ذلك المزود. سيستخدم AIRI مفتاح المزود النشط المشفر على الجهاز.</string>
 </resources>

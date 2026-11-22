@@ -68,6 +68,8 @@ class ToolDispatcher(
     companion object {
         private const val TAG = "AIRI_ToolDispatcher"
         private const val TOOL_TIMEOUT_MS = 120_000L
+        private const val MEDIA_GENERATION_TIMEOUT_MS = 600_000L
+        private val PROMPT_MEDIA_TOOLS = setOf("generate_music_from_prompt", "generate_video_from_prompt")
     }
 
     sealed class ToolResult {
@@ -119,7 +121,7 @@ class ToolDispatcher(
         cancellationToken: CancellationToken = CancellationToken.NONE,
     ): ToolResult = try {
         cancellationToken.throwIfCancelled()
-        withTimeout(TOOL_TIMEOUT_MS) {
+        withTimeout(if (toolName in PROMPT_MEDIA_TOOLS) MEDIA_GENERATION_TIMEOUT_MS else TOOL_TIMEOUT_MS) {
             executeWithinDeadline(
                 toolName = toolName,
                 args = args,
@@ -139,7 +141,7 @@ class ToolDispatcher(
     } catch (timeout: TimeoutCancellationException) {
         currentCoroutineContext().ensureActive()
         ToolResult.Error(
-            message = "Tool exceeded its ${TOOL_TIMEOUT_MS / 1_000}s execution deadline.",
+            message = "Tool exceeded its ${(if (toolName in PROMPT_MEDIA_TOOLS) MEDIA_GENERATION_TIMEOUT_MS else TOOL_TIMEOUT_MS) / 1_000}s execution deadline.",
             code = ToolErrorCodes.TIMEOUT,
             retryable = true,
         )
@@ -636,7 +638,7 @@ class ToolDispatcher(
             }
 
             // ── Unified verified artifact generation ───────────────────────────
-            "generate_document", "generate_text_artifact", "generate_spreadsheet", "generate_pdf", "compress_files", "process_image", "generate_image", "generate_image_from_prompt", "process_audio", "generate_audio", "process_video", "generate_video" -> {
+            "generate_document", "generate_text_artifact", "generate_spreadsheet", "generate_pdf", "compress_files", "process_image", "generate_image", "generate_image_from_prompt", "process_audio", "generate_audio", "process_video", "generate_video", "generate_music_from_prompt", "generate_video_from_prompt" -> {
                 val manager = artifactManager ?: return ToolResult.Error("Artifact workspace is not available", code = ToolErrorCodes.NOT_CONNECTED)
                 val ownerSession = sessionId?.takeIf { it.isNotBlank() } ?: args["session_id"]?.takeIf { it.isNotBlank() }
                     ?: return ToolResult.Error("Missing artifact session scope", code = ToolErrorCodes.PERMISSION_DENIED)
@@ -653,6 +655,17 @@ class ToolDispatcher(
                             .also { check(manager.verifyArtifact(it.artifactId)) { "Image artifact was not verified on disk" } }
                         "generate_image_from_prompt" -> MediaArtifactService(context, manager).generateImageFromPrompt(ownerSession, args.getValue("prompt"), outputName = args["filename"] ?: "airi-generated-image.jpg", runId = run, traceId = trace)
                             .also { check(manager.verifyArtifact(it.artifactId)) { "Generated image artifact was not verified on disk" } }
+                        "generate_music_from_prompt" -> MediaArtifactService(context, manager).generateMusicFromPrompt(ownerSession, args.getValue("prompt"), args["filename"] ?: "airi-generated-music.mp3", run, trace)
+                            .also { check(manager.verifyArtifact(it.artifactId)) { "Generated music artifact was not verified on disk" } }
+                        "generate_video_from_prompt" -> MediaArtifactService(context, manager).generateVideoFromPrompt(
+                            ownerSession,
+                            args.getValue("prompt"),
+                            args["filename"] ?: "airi-generated-video.mp4",
+                            args["duration_seconds"]?.toIntOrNull() ?: 5,
+                            args["aspect_ratio"] ?: "16:9",
+                            run,
+                            trace,
+                        ).also { check(manager.verifyArtifact(it.artifactId)) { "Generated video artifact was not verified on disk" } }
                         "process_audio", "generate_audio" -> MediaArtifactService(context, manager).processAudio(ownerSession, Uri.parse(args.getValue("uri")), args["filename"] ?: "airi-audio.m4a", runId = run, traceId = trace)
                             .also { check(manager.verifyArtifact(it.artifactId)) { "Audio artifact was not verified on disk" } }
                         else -> MediaArtifactService(context, manager).processVideo(ownerSession, Uri.parse(args.getValue("uri")), args["filename"] ?: "airi-video.mp4", run, trace)

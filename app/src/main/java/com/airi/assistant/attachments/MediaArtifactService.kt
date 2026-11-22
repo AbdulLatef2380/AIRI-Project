@@ -24,6 +24,11 @@ import com.airi.assistant.execution.GenerationContractValidator
 import com.airi.assistant.execution.GeneratedMediaPayload as ContractGeneratedMediaPayload
 import com.airi.assistant.execution.ModelCapabilityEngine
 import com.airi.assistant.execution.CompatibilityDecision
+import com.airi.assistant.execution.CloudProvider
+import com.airi.assistant.execution.ExecutionMode
+import com.airi.assistant.execution.prefs.ExecModePreferences
+import com.airi.assistant.execution.security.SecureApiKeyStore
+import com.airi.assistant.R
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -136,6 +141,7 @@ class MediaArtifactService(
         val sha256: String = "",
         val runId: String? = null,
         val traceId: String? = null,
+        val notice: String? = null,
     ) {
         fun markdown(): String = "[$fileName]($link)"
         fun structured(): String = JSONObject().apply {
@@ -143,6 +149,7 @@ class MediaArtifactService(
             put("size", size); put("sha256", sha256); put("preview", link)
             put("download", downloadUri ?: JSONObject.NULL); put("runId", runId ?: JSONObject.NULL)
             put("traceId", traceId ?: JSONObject.NULL)
+            put("notice", notice ?: JSONObject.NULL)
             put("shareState", if (downloadUri == null) "unavailable" else "available"); put("verified", true)
         }.toString()
     }
@@ -261,6 +268,122 @@ class MediaArtifactService(
         )
         check(artifactManager.verifyArtifact(artifact.id)) { "Generated image artifact was not verified on disk" }
         return link(artifact, mime, runId, traceId)
+    }
+
+    /** Creates a music file only through the currently selected, credentialed cloud provider. */
+    suspend fun generateMusicFromPrompt(
+        sessionId: String,
+        prompt: String,
+        outputName: String = "airi-generated-music.mp3",
+        runId: String? = null,
+        traceId: String? = null,
+    ): MediaArtifactLink = generatePromptMedia(
+        sessionId = sessionId,
+        prompt = prompt,
+        outputName = outputName,
+        requirement = GenerationRequirement.MUSIC,
+        durationSeconds = null,
+        aspectRatio = null,
+        runId = runId,
+        traceId = traceId,
+    )
+
+    /** Creates an MP4 clip through the selected provider's video-generation API. */
+    suspend fun generateVideoFromPrompt(
+        sessionId: String,
+        prompt: String,
+        outputName: String = "airi-generated-video.mp4",
+        durationSeconds: Int = 5,
+        aspectRatio: String = "16:9",
+        runId: String? = null,
+        traceId: String? = null,
+    ): MediaArtifactLink = generatePromptMedia(
+        sessionId = sessionId,
+        prompt = prompt,
+        outputName = outputName,
+        requirement = GenerationRequirement.VIDEO,
+        durationSeconds = durationSeconds,
+        aspectRatio = aspectRatio,
+        runId = runId,
+        traceId = traceId,
+    )
+
+    private suspend fun generatePromptMedia(
+        sessionId: String,
+        prompt: String,
+        outputName: String,
+        requirement: GenerationRequirement,
+        durationSeconds: Int?,
+        aspectRatio: String?,
+        runId: String?,
+        traceId: String?,
+    ): MediaArtifactLink {
+        val preferences = ExecModePreferences(context)
+        if (preferences.effectiveMode == ExecutionMode.LOCAL_ONLY) {
+            throw IllegalStateException(context.getString(R.string.media_generation_cloud_disabled))
+        }
+        val activeProvider = preferences.preferredProvider
+        if (!PromptMediaGenerationProviders.supports(activeProvider, requirement)) {
+            throw IllegalStateException(context.getString(
+                R.string.media_generation_unsupported,
+                if (requirement == GenerationRequirement.MUSIC) context.getString(R.string.media_kind_music) else context.getString(R.string.media_kind_video),
+                localizedProviderName(activeProvider),
+            ))
+        }
+        val key = SecureApiKeyStore(context).getKey(activeProvider)
+            ?: throw IllegalStateException(context.getString(R.string.media_generation_key_missing, localizedProviderName(activeProvider)))
+        val binding = PromptMediaGenerationProviders.create(activeProvider, key, requirement)
+            ?: throw IllegalStateException("The selected media provider route is unavailable.")
+        PromptMediaGenerationProviders.register(binding)
+        val request = GenerationRequest(
+            prompt = prompt,
+            durationSeconds = durationSeconds,
+            maxOutputBytes = ArtifactManager.MAX_BINARY_ARTIFACT_BYTES,
+            aspectRatio = aspectRatio,
+        )
+        val admission = ModelCapabilityEngine.checkGeneration(binding.descriptor, requirement, request)
+        require(admission.decision != CompatibilityDecision.BLOCK) {
+            admission.reason.ifBlank { "The active provider cannot satisfy this media request." }
+        }
+        val routeId = admission.routeId ?: throw IllegalStateException("No media generation route is registered.")
+        require(GenerationRouteCatalog.binding(routeId, requirement) === binding) {
+            "The media route is not bound to the selected provider instance."
+        }
+        val route = GenerationRouteCatalog.resolve(routeId, requirement)
+            ?: throw IllegalStateException("The media generation route became unavailable.")
+        val generated = binding.generate(request)
+        GenerationContractValidator.requireValidOutput(
+            route,
+            ContractGeneratedMediaPayload(generated.bytes, generated.mimeType),
+            request.maxOutputBytes,
+        )
+        val isMusic = requirement == GenerationRequirement.MUSIC
+        val type = if (isMusic) ArtifactManager.ArtifactType.AUDIO else ArtifactManager.ArtifactType.VIDEO
+        val expectedMime = if (isMusic) generated.mimeType else "video/mp4"
+        val name = mediaFileName(outputName, if (isMusic) expectedMime else "video/mp4")
+        val artifact = artifactManager.createBinaryArtifact(
+            sessionId = sessionId,
+            name = name,
+            type = type,
+            bytes = generated.bytes,
+            mimeType = expectedMime,
+            description = if (isMusic) "AI-generated music" else "AI-generated video",
+            agentId = if (isMusic) "music_generator" else "video_generator",
+            provenance = ArtifactProvenance(
+                projectId = sessionId,
+                toolId = if (isMusic) "generate_music_from_prompt" else "generate_video_from_prompt",
+                modelId = binding.descriptor.modelId,
+                summary = "provider=${binding.providerId}; route=${route.id}; run=${runId?.take(40) ?: "none"}; trace=${traceId?.take(40) ?: "none"}",
+            ),
+        )
+        check(artifactManager.verifyArtifact(artifact.id)) { "Generated media artifact was not verified on disk." }
+        return link(
+            artifact,
+            expectedMime,
+            runId,
+            traceId,
+            context.getString(R.string.media_generation_cost_notice, localizedProviderName(activeProvider)),
+        )
     }
 
     suspend fun processAudio(
@@ -401,7 +524,7 @@ class MediaArtifactService(
         return Bitmap.createScaledBitmap(bitmap, (bitmap.width * ratio).toInt(), (bitmap.height * ratio).toInt(), true)
     }
 
-    private fun link(artifact: ArtifactManager.Artifact, mime: String, runId: String? = null, traceId: String? = null) = MediaArtifactLink(
+    private fun link(artifact: ArtifactManager.Artifact, mime: String, runId: String? = null, traceId: String? = null, notice: String? = null) = MediaArtifactLink(
         artifactId = artifact.id,
         fileName = artifact.name,
         mimeType = mime,
@@ -411,6 +534,7 @@ class MediaArtifactService(
         sha256 = artifact.contentHash,
         runId = runId,
         traceId = traceId,
+        notice = notice,
     )
 
     private fun imageFileNameForMime(requestedName: String, mimeType: String): String {
@@ -423,6 +547,30 @@ class MediaArtifactService(
         val name = requestedName.substringAfterLast('/').substringAfterLast('\\').ifBlank { "airi-generated-image" }
         val stem = name.substringBeforeLast('.', name).ifBlank { "airi-generated-image" }
         return "$stem.$extension"
+    }
+
+    private fun mediaFileName(requestedName: String, mimeType: String): String {
+        val extension = when (mimeType) {
+            "audio/mpeg" -> "mp3"
+            "audio/wav" -> "wav"
+            "video/mp4" -> "mp4"
+            else -> throw IllegalArgumentException("Unsupported generated media MIME type")
+        }
+        val name = requestedName.substringAfterLast('/').substringAfterLast('\\')
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .ifBlank { "airi-generated-media" }
+        val stem = name.substringBeforeLast('.', name).ifBlank { "airi-generated-media" }.take(80)
+        return "$stem.$extension"
+    }
+
+    private fun localizedProviderName(provider: CloudProvider): String = when (provider) {
+        CloudProvider.GEMINI -> "Google Gemini"
+        CloudProvider.OPENROUTER -> "OpenRouter"
+        CloudProvider.OPENAI -> "OpenAI"
+        CloudProvider.ANTHROPIC -> "Anthropic Claude"
+        CloudProvider.KIMI -> "Kimi"
+        CloudProvider.CUSTOM -> "مخصص"
+        CloudProvider.BRAVE -> "Brave Search"
     }
 
     companion object {

@@ -72,6 +72,14 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     // ── In-memory cache (source of truth for UI) ──────────────────────────────
 
     private val taskCache = ConcurrentHashMap<String, DurableTask>()
+    /** OS-managed leases enforce project exclusion and the run cap across process instances. */
+    private val activeExecutionLeases = ConcurrentHashMap<String, DurableTaskExecutionLease>()
+    private val executionLeaseDirectory = java.io.File(context.filesDir, "durable-project-locks")
+    private val executionRollout = TaskExecutionRollout(
+        SharedPreferencesTaskExecutionConfigMetricsStore(
+            context.getSharedPreferences("task_execution_rollout", Context.MODE_PRIVATE)
+        )
+    )
     private val _tasks = MutableStateFlow<List<DurableTask>>(emptyList())
     private var externalPollerChangeListener: AutoCloseable? = null
     private var persistenceBlockedReason: String? = null
@@ -107,6 +115,15 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     override fun close() {
         externalPollerChangeListener?.close()
         externalPollerChangeListener = null
+        activeExecutionLeases.keys.toList().forEach { taskId ->
+            runCatching {
+                updateTask(taskId) {
+                    if (status == DurableTaskStatus.RUNNING) pauseAfterWorkerStop("task-manager-closed") else this
+                }
+            }.onFailure { error -> Log.e(TAG, "Could not durably pause task before releasing its lease", error) }
+        }
+        activeExecutionLeases.values.forEach { runCatching { it.close() } }
+        activeExecutionLeases.clear()
     }
 
     /**
@@ -193,17 +210,95 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     override fun beginRun(taskId: String, runId: String, stepId: String?): Boolean {
         val existing = taskCache[taskId] ?: return false
         if (existing.status != DurableTaskStatus.QUEUED || existing.runs.any { it.id == runId }) return false
-        updateTask(taskId) {
-            beginRun(runId = runId, stepId = stepId).appendTimeline(
-                TaskTimelineEvent(
-                    type = TaskTimelineEventType.RUN_STARTED,
-                    summary = "Execution run started",
-                    runId = runId,
-                    stepId = stepId
+        if (!executionRollout.mayStartNewExecution()) {
+            markQueuedWait(existing, TaskQueueWaitReason.FEATURE_ROLLOUT_DISABLED)
+            return false
+        }
+        val firstQueued = DurableTaskSchedulingPolicy.order(taskCache.values.filter {
+            it.status == DurableTaskStatus.QUEUED
+        }).firstOrNull()
+        if (firstQueued != null && firstQueued.id != taskId) {
+            markQueuedWait(existing, TaskQueueWaitReason.HIGHER_PRIORITY_TASK)
+            return false
+        }
+        if (!DurableTaskSchedulingPolicy.mayStart(
+                taskCache.values.count { it.status == DurableTaskStatus.RUNNING },
+                DurableTaskSchedulingPolicy.CONCURRENCY_LIMIT
+            )) {
+            markQueuedWait(existing, TaskQueueWaitReason.CONCURRENCY_LIMIT)
+            return false
+        }
+        if (!acquireExecutionLease(existing, runId, acquireProjectWriteLock = true)) return false
+        try {
+            updateTask(taskId) {
+                beginRun(runId = runId, stepId = stepId).copy(queueWaitReason = null).appendTimeline(
+                    TaskTimelineEvent(
+                        type = TaskTimelineEventType.RUN_STARTED,
+                        summary = "Execution run started",
+                        runId = runId,
+                        stepId = stepId
+                    )
                 )
-            )
+            }
+        } catch (error: Throwable) {
+            releaseExecutionLease(taskId)
+            throw error
         }
         return taskCache[taskId]?.let { it.status == DurableTaskStatus.RUNNING && it.currentRunId == runId } == true
+    }
+
+    /** Change the durable queue priority without changing task identity or state. */
+    @Synchronized
+    fun updatePriority(taskId: String, priority: Int): Boolean {
+        val task = taskCache[taskId] ?: return false
+        if (task.status != DurableTaskStatus.QUEUED) return false
+        putTask(task.copy(priority = priority.coerceIn(-100, 100)))
+        return true
+    }
+
+    fun taskExecutionFlags(): TaskExecutionFlags = executionRollout.flags()
+    fun taskExecutionKillSwitchActive(): Boolean = executionRollout.isKillSwitchActive()
+    fun setTaskExecutionFlags(flags: TaskExecutionFlags) = executionRollout.setFlags(flags)
+    fun setTaskExecutionKillSwitch(active: Boolean) {
+        if (active) executionRollout.rollbackToDisabled() else executionRollout.setKillSwitch(false)
+    }
+    fun configureTaskExecutionRollout(stage: RolloutStage, percent: Int, health: RolloutHealth?): Boolean =
+        executionRollout.configureStage(stage, percent, health)
+
+    private fun markQueuedWait(task: DurableTask, reason: TaskQueueWaitReason) {
+        if (task.status == DurableTaskStatus.QUEUED && task.queueWaitReason != reason) {
+            putTask(task.copy(queueWaitReason = reason, progressMessage = when (reason) {
+                TaskQueueWaitReason.CONCURRENCY_LIMIT -> "Waiting for an execution slot"
+                TaskQueueWaitReason.PROJECT_RESOURCE_LOCK -> "Waiting for the project resource lock"
+                TaskQueueWaitReason.FEATURE_ROLLOUT_DISABLED -> "Waiting for task execution rollout to be enabled"
+                TaskQueueWaitReason.HIGHER_PRIORITY_TASK -> "Waiting for an earlier higher-priority task"
+            }))
+        }
+    }
+
+    private fun acquireExecutionLease(task: DurableTask, runId: String, acquireProjectWriteLock: Boolean): Boolean {
+        if (activeExecutionLeases.containsKey(task.id)) return true
+        return when (val attempt = DurableTaskExecutionLease.tryAcquire(
+            directory = executionLeaseDirectory,
+            task = task,
+            runId = runId,
+            maxConcurrentRuns = DurableTaskSchedulingPolicy.CONCURRENCY_LIMIT,
+            acquireProjectWriteLock = acquireProjectWriteLock,
+        )) {
+            is DurableTaskExecutionLease.Attempt.Waiting -> {
+                markQueuedWait(task, attempt.reason)
+                false
+            }
+            is DurableTaskExecutionLease.Attempt.Acquired -> {
+                val previous = activeExecutionLeases.putIfAbsent(task.id, attempt.lease)
+                if (previous != null) attempt.lease.close()
+                true
+            }
+        }
+    }
+
+    private fun releaseExecutionLease(taskId: String) {
+        activeExecutionLeases.remove(taskId)?.let { lease -> runCatching { lease.close() } }
     }
 
     /**
@@ -223,6 +318,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     ): Boolean {
         val existing = taskCache[taskId] ?: return false
         if (existing.stateVersion != expectedStateVersion) return false
+        if (!executionRollout.mayStartNewExecution()) return false
         val resumed = runCatching {
             existing.resume(
                 runId = runId,
@@ -242,7 +338,13 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
                     )
                 )
         }.getOrNull() ?: return false
-        putTask(resumed)
+        if (!acquireExecutionLease(existing, runId, acquireProjectWriteLock = true)) return false
+        try {
+            putTask(resumed.copy(queueWaitReason = null))
+        } catch (error: Throwable) {
+            releaseExecutionLease(taskId)
+            throw error
+        }
         return taskCache[taskId]?.let { it.status == DurableTaskStatus.RUNNING && it.currentRunId == runId } == true
     }
 
@@ -757,17 +859,25 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
         val now = System.currentTimeMillis()
         val claimedPair = task.claimApprovedContinuation(approvalId, now) ?: return null
         val (resumed, claimed) = claimedPair
-        putTask(
-            resumed.appendTimeline(
-                TaskTimelineEvent(
-                    type = TaskTimelineEventType.APPROVAL_RESUMED,
-                    summary = "Approved action claimed for exact-step resume",
-                    runId = claimed.runId,
-                    stepId = claimed.stepId,
-                    recordedAtMs = now
+        if (!executionRollout.mayStartNewExecution() ||
+            !acquireExecutionLease(resumed, claimed.runId, acquireProjectWriteLock = true)
+        ) return null
+        try {
+            putTask(
+                resumed.appendTimeline(
+                    TaskTimelineEvent(
+                        type = TaskTimelineEventType.APPROVAL_RESUMED,
+                        summary = "Approved action claimed for exact-step resume",
+                        runId = claimed.runId,
+                        stepId = claimed.stepId,
+                        recordedAtMs = now
+                    )
                 )
             )
-        )
+        } catch (error: Throwable) {
+            releaseExecutionLease(task.id)
+            throw error
+        }
         return claimed
     }
 
@@ -1207,7 +1317,35 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
             expectedStateVersion = previous?.stateVersion,
         )
         taskCache[normalized.id] = normalized
+        if (normalized.status != DurableTaskStatus.RUNNING) releaseExecutionLease(normalized.id)
+        recordExecutionSignals(previous, normalized)
         emitUpdate()
+    }
+
+    private fun recordExecutionSignals(previous: DurableTask?, current: DurableTask) {
+        val elapsed = (current.updatedAtMs - current.startedAtMs).coerceAtLeast(0L)
+        fun unknownOperationCount(task: DurableTask?): Int = task?.let {
+            it.externalOperations.count { operation -> operation.externalStatus == ExternalOperationStatus.UNKNOWN } +
+                it.operations.count { operation -> operation.status == DurableOperationStatus.UNKNOWN }
+        } ?: 0
+        val signals = buildList {
+            if (previous?.status == DurableTaskStatus.RUNNING && current.status in setOf(
+                    DurableTaskStatus.PAUSED, DurableTaskStatus.PAUSED_BUDGET,
+                    DurableTaskStatus.PAUSED_PROVIDER, DurableTaskStatus.WAITING_EXTERNAL,
+                    DurableTaskStatus.WAITING_TIMER
+                )) add(RolloutSignal.PAUSE)
+            if (current.timeline.size > (previous?.timeline?.size ?: 0) &&
+                current.timeline.lastOrNull()?.type == TaskTimelineEventType.RECOVERY_ATTEMPTED
+            ) add(RolloutSignal.RECOVERY)
+            if (previous != null && previous.currentRunId != current.currentRunId &&
+                previous.status != DurableTaskStatus.RUNNING && current.status == DurableTaskStatus.RUNNING
+            ) add(RolloutSignal.REPLAY)
+            if (unknownOperationCount(current) > unknownOperationCount(previous)) add(RolloutSignal.UNKNOWN)
+        }
+        signals.distinct().forEach { signal ->
+            runCatching { executionRollout.record(signal, elapsed) }
+                .onFailure { error -> Log.w(TAG, "Could not persist bounded execution metric $signal", error) }
+        }
     }
 
     @Synchronized
@@ -1217,9 +1355,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     }
 
     private fun emitUpdate() {
-        _tasks.value = taskCache.values
-            .sortedByDescending { it.queuedAtMs }
-            .toList()
+        _tasks.value = DurableTaskSchedulingPolicy.order(taskCache.values)
     }
 
     private fun submitToWorkManager(task: DurableTask) {
@@ -1289,7 +1425,10 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     /** Dispatch committed enqueue intents idempotently; WorkManager stays outside the DB transaction. */
     @Synchronized
     private fun drainTaskOutbox() {
-        taskStore.pendingOutbox().forEach { event ->
+        taskStore.pendingOutbox().sortedWith(
+            compareByDescending<DurableTaskOutboxEntity> { taskCache[it.taskId]?.priority ?: DurableTaskSchedulingPolicy.DEFAULT_PRIORITY }
+                .thenBy { taskCache[it.taskId]?.queuedAtMs ?: it.createdAtMs }
+        ).forEach { event ->
             if (event.command != DurableTaskOutboxEntity.COMMAND_SCHEDULE_TASK) return@forEach
             val task = taskCache[event.taskId]
             if (task == null || task.status != DurableTaskStatus.QUEUED) {
@@ -1374,6 +1513,12 @@ class DurableTaskWorker(
         val manager = com.airi.assistant.core.ServiceLocator.durableTaskManager
         val task = manager.getTask(taskId) ?: return Result.failure()
         if (task.status != DurableTaskStatus.QUEUED || task.isTerminal) return Result.success()
+        // Emergency stop blocks only new starts. Keep the durable task queued;
+        // WorkManager retry allows it to resume after the switch is released.
+        if (!com.airi.assistant.core.ServiceLocator.taskExecutionRollout.mayStartNewExecution()) {
+            com.airi.assistant.core.ServiceLocator.taskExecutionRollout.record(RolloutSignal.PAUSE, 0)
+            return Result.retry()
+        }
         // Existing scheduled work from an older app version may not include a
         // run key. Give that request a deterministic compatibility key. A
         // WorkManager retry is a distinct bounded execution run under the same
@@ -1395,7 +1540,7 @@ class DurableTaskWorker(
         }
         if (!manager.beginRun(taskId, lease.runId, lease.stepId)) {
             Log.w(TAG, "DurableTaskWorker declined non-queued or duplicate run taskId=$taskId")
-            return Result.success()
+            return if (manager.getTask(taskId)?.status == DurableTaskStatus.QUEUED) Result.retry() else Result.success()
         }
         manager.updateCheckpoint(taskId, lease.checkpointData, 0, "Starting step ${lease.stepId}…")
         var executionId = taskId

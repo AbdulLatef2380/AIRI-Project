@@ -278,7 +278,8 @@ fun AgentTasksScreen(
                                 errorMessage = context.getString(R.string.task_tracking_control_unavailable)
                             }
                         }
-                    }
+                    },
+                    onPriorityChange = { taskId, priority -> durableTaskManager.updatePriority(taskId, priority) }
                 )
                 else -> TrustCenterContent(
                     taskApprovals = taskApprovals,
@@ -498,7 +499,8 @@ private fun DurableExecutionContent(
     tasks: List<DurableTask>,
     focusedTaskId: String?,
     onClearFocus: () -> Unit,
-    onCommand: (TaskControlCommand) -> Unit
+    onCommand: (TaskControlCommand) -> Unit,
+    onPriorityChange: (String, Int) -> Unit,
 ) {
     val focusedTask = focusedTaskId?.let { id -> tasks.firstOrNull { it.id == id } }
     if (focusedTaskId != null && focusedTask == null) {
@@ -551,14 +553,18 @@ private fun DurableExecutionContent(
             }
         }
         items(displayedTasks, key = { it.id }) { task ->
-            DurableExecutionCard(task = task, onCommand = onCommand)
+            DurableExecutionCard(task = task, onCommand = onCommand, onPriorityChange = onPriorityChange)
         }
     }
 }
 
 @Composable
-private fun DurableExecutionCard(task: DurableTask, onCommand: (TaskControlCommand) -> Unit) {
-    TaskTrackingCard(task = task, onCommand = onCommand)
+private fun DurableExecutionCard(
+    task: DurableTask,
+    onCommand: (TaskControlCommand) -> Unit,
+    onPriorityChange: (String, Int) -> Unit,
+) {
+    TaskTrackingCard(task = task, onCommand = onCommand, onPriorityChange = { priority -> onPriorityChange(task.id, priority) })
 }
 
 @Composable

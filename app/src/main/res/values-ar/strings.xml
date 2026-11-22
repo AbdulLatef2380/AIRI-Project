@@ -3203,4 +3203,11 @@
     <string name="secret_skill_remove">إزالة بيانات الاعتماد</string>
     <string name="secret_skill_not_configured">غير مهيأة لهذه المعرّفات</string>
     <string name="secret_skill_configured">بيانات اعتماد مشفّرة ومهيأة</string>
+    <string name="task_tracking_priority">الأولوية: %1$d</string>
+    <string name="task_tracking_priority_raise">رفع الأولوية</string>
+    <string name="task_tracking_priority_lower">خفض الأولوية</string>
+    <string name="task_tracking_wait_rollout">بانتظار تفعيل إطلاق تنفيذ المهام</string>
+    <string name="task_tracking_wait_concurrency">بانتظار توفر خانة تنفيذ</string>
+    <string name="task_tracking_wait_project_lock">بانتظار تحرير قفل المشروع من مهمة أخرى</string>
+    <string name="task_tracking_wait_priority">بانتظار تنفيذ مهمة ذات أولوية أعلى</string>
 </resources>

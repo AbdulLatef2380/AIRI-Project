@@ -2914,4 +2914,11 @@
     <string name="secret_skill_remove">Eliminar credencial</string>
     <string name="secret_skill_not_configured">No configurada para estos ID</string>
     <string name="secret_skill_configured">Credencial cifrada configurada</string>
+    <string name="task_tracking_priority">Prioridad: %1$d</string>
+    <string name="task_tracking_priority_raise">Aumentar prioridad</string>
+    <string name="task_tracking_priority_lower">Reducir prioridad</string>
+    <string name="task_tracking_wait_rollout">En espera de habilitar el despliegue de ejecución de tareas</string>
+    <string name="task_tracking_wait_concurrency">Esperando un espacio de ejecución disponible</string>
+    <string name="task_tracking_wait_project_lock">Esperando a que otra tarea libere el bloqueo del proyecto</string>
+    <string name="task_tracking_wait_priority">Esperando una tarea en cola de mayor prioridad</string>
 </resources>

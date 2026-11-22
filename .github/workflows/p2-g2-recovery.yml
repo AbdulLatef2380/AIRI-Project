@@ -1,0 +1,54 @@
+name: P2-G2 deterministic recovery matrix
+
+on:
+  pull_request:
+    paths:
+      - 'app/src/main/java/com/airi/assistant/agent/durable/RecoveryFaultHarness.kt'
+      - 'app/src/test/java/com/airi/assistant/agent/durable/RecoveryFaultHarnessTest.kt'
+      - 'app/src/main/java/com/airi/assistant/agent/durable/DurableTaskExecutionLease.kt'
+      - 'app/src/main/java/com/airi/assistant/agent/durable/ProjectResourceLock.kt'
+      - 'app/src/main/java/com/airi/assistant/agent/durable/TaskExecutionRollout.kt'
+      - 'app/src/main/java/com/airi/assistant/agent/durable/SharedPreferencesTaskExecutionConfigMetricsStore.kt'
+      - 'app/src/test/java/com/airi/assistant/agent/durable/DurableTaskExecutionLeaseTest.kt'
+      - 'app/src/test/java/com/airi/assistant/agent/durable/DurableTaskSchedulingPolicyTest.kt'
+      - 'app/src/test/java/com/airi/assistant/agent/durable/ProjectResourceLockTest.kt'
+      - 'app/src/test/java/com/airi/assistant/agent/durable/TaskExecutionRolloutTest.kt'
+      - 'app/src/main/java/com/airi/assistant/agent/durable/DurableTaskManager.kt'
+      - 'app/src/main/java/com/airi/assistant/agent/durable/DurableTask.kt'
+      - 'app/src/main/java/com/airi/assistant/agent/durable/DurableTaskJsonCodec.kt'
+      - 'app/src/main/java/com/airi/assistant/workspace/ProjectFileEditRuntime.kt'
+      - 'app/src/main/java/com/airi/assistant/ui/activity/TaskTrackingCard.kt'
+      - 'app/src/main/java/com/airi/assistant/ui/screens/AgentTasksScreen.kt'
+      - 'app/src/main/res/values*/strings.xml'
+      - 'docs/P2-G2_RECOVERY_MATRIX.md'
+      - 'docs/product/P2_G1_MULTI_TASK_EXECUTION.md'
+      - 'docs/product/P2_G3_METRICS_AND_ROLLOUT.md'
+      - '.github/workflows/p2-g2-recovery.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  recovery-matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install project SDK, NDK, and CMake packages
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'platform-tools' 'ndk;25.2.9519653' 'cmake;3.22.1'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run deterministic task coordination, rollout, and recovery suites
+        run: >-
+          ./gradlew --no-daemon :app:testDebugUnitTest
+          --tests 'com.airi.assistant.agent.durable.DurableTaskExecutionLeaseTest'
+          --tests 'com.airi.assistant.agent.durable.DurableTaskSchedulingPolicyTest'
+          --tests 'com.airi.assistant.agent.durable.ProjectResourceLockTest'
+          --tests 'com.airi.assistant.agent.durable.RecoveryFaultHarnessTest'
+          --tests 'com.airi.assistant.agent.durable.TaskExecutionRolloutTest'

@@ -44,6 +44,15 @@ data class DurableTask(
     /** Epoch ms when the task was created/queued. */
     val queuedAtMs: Long = System.currentTimeMillis(),
 
+    /** Scheduling priority; legacy documents and omitted values default to normal (0). */
+    val priority: Int = 0,
+
+    /** Project access mode; legacy tasks are conservatively treated as writers. */
+    val resourceAccess: TaskResourceAccess = TaskResourceAccess.WRITE,
+
+    /** Typed queue explanation while the task remains QUEUED; null once a run begins. */
+    val queueWaitReason: TaskQueueWaitReason? = null,
+
     /** Epoch ms when the task first started running (-1 = not started). */
     val startedAtMs: Long = -1L,
 
@@ -992,6 +1001,8 @@ data class DurableTask(
 
     /** Gson bypasses Kotlin constructor defaults; normalize fields added after legacy JSON was written. */
     fun withDeserializationDefaults(): DurableTask = copy(
+        priority = priority.coerceIn(-100, 100),
+        resourceAccess = resourceAccess ?: TaskResourceAccess.WRITE,
         externalOperations = externalOperations.orEmpty(),
         generativeUiActions = generativeUiActions.orEmpty(),
         checkpointSchemaVersion = checkpointSchemaVersion.takeIf { it > 0 } ?: CURRENT_CHECKPOINT_SCHEMA_VERSION

@@ -3268,4 +3268,11 @@
     <string name="secret_skill_remove">Remove credential</string>
     <string name="secret_skill_not_configured">Not configured for these IDs</string>
     <string name="secret_skill_configured">Encrypted credential configured</string>
+    <string name="task_tracking_priority">Priority: %1$d</string>
+    <string name="task_tracking_priority_raise">Raise priority</string>
+    <string name="task_tracking_priority_lower">Lower priority</string>
+    <string name="task_tracking_wait_rollout">Waiting for task execution rollout to be enabled</string>
+    <string name="task_tracking_wait_concurrency">Waiting for an available execution slot</string>
+    <string name="task_tracking_wait_project_lock">Waiting for another task to release the project lock</string>
+    <string name="task_tracking_wait_priority">Waiting for a higher-priority queued task</string>
 </resources>

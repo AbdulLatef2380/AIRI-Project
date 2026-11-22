@@ -44,6 +44,7 @@ import com.airi.assistant.agent.durable.DurableTaskStatus
 import com.airi.assistant.agent.durable.ExternalOperationStatus
 import com.airi.assistant.agent.durable.TaskControlCommand
 import com.airi.assistant.agent.durable.TaskPauseReason
+import com.airi.assistant.agent.durable.TaskQueueWaitReason
 import com.airi.assistant.agent.durable.TaskStepStatus
 import com.airi.assistant.ui.theme.AiriTheme
 import com.airi.assistant.ui.theme.CosmicAccent
@@ -58,6 +59,7 @@ import java.util.Date
 fun TaskTrackingCard(
     task: DurableTask,
     onCommand: (TaskControlCommand) -> Unit,
+    onPriorityChange: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var confirmCancel by remember(task.id, task.stateVersion) { mutableStateOf(false) }
@@ -77,6 +79,10 @@ fun TaskTrackingCard(
             .format(Date(task.updatedAtMs))
     }
     val waitingReason = when {
+        task.queueWaitReason == TaskQueueWaitReason.CONCURRENCY_LIMIT -> stringResource(R.string.task_tracking_wait_concurrency)
+        task.queueWaitReason == TaskQueueWaitReason.PROJECT_RESOURCE_LOCK -> stringResource(R.string.task_tracking_wait_project_lock)
+        task.queueWaitReason == TaskQueueWaitReason.FEATURE_ROLLOUT_DISABLED -> stringResource(R.string.task_tracking_wait_rollout)
+        task.queueWaitReason == TaskQueueWaitReason.HIGHER_PRIORITY_TASK -> stringResource(R.string.task_tracking_wait_priority)
         task.pauseReason == TaskPauseReason.APPROVAL || task.approvalContinuations.any {
             it.status == ApprovalContinuationStatus.PENDING
         } -> stringResource(R.string.task_tracking_wait_approval)
@@ -147,6 +153,22 @@ fun TaskTrackingCard(
                         fontSize = 11.sp,
                         modifier = Modifier.testTag("task-status"),
                     )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.task_tracking_priority, task.priority),
+                        color = AiriTheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        modifier = Modifier.weight(1f).testTag("task-priority"),
+                    )
+                    if (task.status == DurableTaskStatus.QUEUED) {
+                        TextButton(onClick = { onPriorityChange(task.priority - 1) }) {
+                            Text(stringResource(R.string.task_tracking_priority_lower), fontSize = 10.sp)
+                        }
+                        TextButton(onClick = { onPriorityChange(task.priority + 1) }) {
+                            Text(stringResource(R.string.task_tracking_priority_raise), fontSize = 10.sp)
+                        }
+                    }
                 }
                 InfoLine(
                     label = stringResource(R.string.task_tracking_objective),

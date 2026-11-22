@@ -2897,4 +2897,11 @@
     <string name="secret_skill_remove">删除凭据</string>
     <string name="secret_skill_not_configured">这些 ID 尚未配置</string>
     <string name="secret_skill_configured">已配置加密凭据</string>
+    <string name="task_tracking_priority">优先级：%1$d</string>
+    <string name="task_tracking_priority_raise">提高优先级</string>
+    <string name="task_tracking_priority_lower">降低优先级</string>
+    <string name="task_tracking_wait_rollout">等待启用任务执行发布</string>
+    <string name="task_tracking_wait_concurrency">等待可用的执行名额</string>
+    <string name="task_tracking_wait_project_lock">等待其他任务释放项目锁</string>
+    <string name="task_tracking_wait_priority">等待更高优先级的排队任务</string>
 </resources>

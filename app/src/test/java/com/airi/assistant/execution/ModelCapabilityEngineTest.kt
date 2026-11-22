@@ -3,6 +3,7 @@ package com.airi.assistant.execution
 import com.airi.assistant.ai.ModelCapabilities
 import com.airi.assistant.ai.ModelInfo
 import com.airi.assistant.ai.ModelSource
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -12,6 +13,11 @@ class ModelCapabilityEngineTest {
     private fun local(name: String) = ModelInfo(name, "$name.gguf", 1L, "Q4", "/models/$name.gguf", ModelSource.LOCAL_FILE)
     private val textCaps = ModelCapabilities(true, false, false, true, "llama")
     private val visionCaps = ModelCapabilities(true, true, false, true, "llava")
+
+    @After
+    fun clearUserProfiles() {
+        ModelCapabilityEngine.clearRegisteredProfiles()
+    }
 
     @Test fun textOnlyBlocksImageAndAllowsText() {
         val d = ModelCapabilityEngine.fromLocal(local("llama-3.1-8b"), textCaps, mmprojLoaded = false)
@@ -57,7 +63,7 @@ class ModelCapabilityEngineTest {
             unknownOpenAi, AttachmentRequirement.IMAGE, "image/jpeg", 100,
         ).decision)
         assertEquals(CapabilityStatus.UNKNOWN, openRouter.status(Capability.IMAGE_UNDERSTANDING))
-        assertEquals(CapabilityStatus.UNSUPPORTED, kimi.status(Capability.IMAGE_UNDERSTANDING))
+        assertEquals(CapabilityStatus.UNKNOWN, kimi.status(Capability.IMAGE_UNDERSTANDING))
     }
 
     @Test fun geminiAdvertisesOnlyImplementedPdfAndImageRoutesButNotVideoOrGenericDocuments() {
@@ -143,5 +149,44 @@ class ModelCapabilityEngineTest {
         assertEquals(CapabilityStatus.UNSUPPORTED, anthropic.status(Capability.DOCUMENT_INPUT))
         assertEquals(CapabilityStatus.SUPPORTED_WITH_LIMITS, anthropic.status(Capability.PDF_INPUT))
         assertEquals(CapabilityStatus.SUPPORTED, anthropic.status(Capability.IMAGE_UNDERSTANDING))
+    }
+
+    @Test fun unknownFutureProviderFailsClosedUntilAProfileIsRegistered() {
+        val unknown = ModelCapabilityEngine.fromProvider("future-provider", "future-model-1")
+        assertEquals(CapabilityStatus.UNKNOWN, unknown.status(Capability.IMAGE_UNDERSTANDING))
+        assertEquals(CapabilityStatus.UNKNOWN, unknown.status(Capability.VIDEO_GENERATION))
+        assertEquals(
+            CompatibilityDecision.BLOCK,
+            ModelCapabilityEngine.check(unknown, AttachmentRequirement.IMAGE, "image/png", 100).decision,
+        )
+        assertFalse(ModelCapabilityEngine.hasNativeAttachmentTransport(unknown, AttachmentRequirement.IMAGE, "image/png"))
+    }
+
+    @Test fun userProfileAddsFutureModelWithoutEditingTheEngine() {
+        ModelCapabilityEngine.registerProfile(
+            ModelCapabilityProfile(
+                profileId = "user-future-vision-v1",
+                providerId = "future-provider",
+                modelIdPrefixes = setOf("future-vision-"),
+                declared = mapOf(
+                    Capability.IMAGE_UNDERSTANDING to CapabilityStatus.SUPPORTED,
+                    Capability.VISION to CapabilityStatus.SUPPORTED,
+                    Capability.MUSIC_GENERATION to CapabilityStatus.SUPPORTED,
+                    Capability.VIDEO_GENERATION to CapabilityStatus.SUPPORTED_WITH_LIMITS,
+                ),
+                limits = CapabilityLimit(
+                    maxImages = 2,
+                    maxFileSizeBytes = 8L * 1024L * 1024L,
+                    supportedMimeTypes = setOf("image/png", "image/jpeg"),
+                ),
+                nativeAttachmentRequirements = setOf(AttachmentRequirement.IMAGE),
+            ),
+        )
+
+        val descriptor = ModelCapabilityEngine.fromProvider("future-provider", "future-vision-2027")
+        assertEquals("user-future-vision-v1", descriptor.profileId)
+        assertEquals(CapabilityStatus.SUPPORTED, descriptor.status(Capability.MUSIC_GENERATION))
+        assertEquals(CapabilityStatus.SUPPORTED_WITH_LIMITS, descriptor.status(Capability.VIDEO_GENERATION))
+        assertTrue(ModelCapabilityEngine.hasNativeAttachmentTransport(descriptor, AttachmentRequirement.IMAGE, "image/png"))
     }
 }

@@ -214,7 +214,7 @@ class ModelCapabilityEngineTest {
                 providerId = "future-provider",
                 modelIds = setOf("image-model"),
                 declared = mapOf(Capability.IMAGE_GENERATION to CapabilityStatus.SUPPORTED),
-                generationRoutes = mapOf(GenerationRequirement.IMAGE to "image-provider-v1"),
+                generationRoutes = mapOf(GenerationRequirement.IMAGE to "image.pollinations.v1"),
             ),
         )
         val result = ModelCapabilityEngine.checkGeneration(
@@ -222,7 +222,7 @@ class ModelCapabilityEngineTest {
             GenerationRequirement.IMAGE,
         )
         assertEquals(CompatibilityDecision.ALLOW, result.decision)
-        assertEquals("image-provider-v1", result.routeId)
+        assertEquals("image.pollinations.v1", result.routeId)
     }
 
     @Test fun unknownAndUnsupportedGenerationRemainBlocked() {
@@ -245,5 +245,23 @@ class ModelCapabilityEngineTest {
             CompatibilityDecision.BLOCK,
             ModelCapabilityEngine.checkGeneration(unsupported, GenerationRequirement.VIDEO).decision,
         )
+    }
+
+    @Test fun unregisteredGenerationRouteIsBlockedEvenWhenCapabilityIsDeclared() {
+        ModelCapabilityEngine.registerProfile(
+            ModelCapabilityProfile(
+                profileId = "unregistered-route",
+                providerId = "future-provider",
+                modelIds = setOf("route-model"),
+                declared = mapOf(Capability.IMAGE_GENERATION to CapabilityStatus.SUPPORTED),
+                generationRoutes = mapOf(GenerationRequirement.IMAGE to "not-registered"),
+            ),
+        )
+        val result = ModelCapabilityEngine.checkGeneration(
+            ModelCapabilityEngine.fromProvider("future-provider", "route-model"),
+            GenerationRequirement.IMAGE,
+        )
+        assertEquals(CompatibilityDecision.BLOCK, result.decision)
+        assertTrue(result.reason.contains("not registered"))
     }
 }

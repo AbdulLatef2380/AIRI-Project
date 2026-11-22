@@ -39,6 +39,34 @@ enum class CapabilityProfileSource { BUILTIN, USER, RUNTIME }
 
 enum class AttachmentRequirement { TEXT, IMAGE, VIDEO, AUDIO, DOCUMENT, PDF }
 enum class GenerationRequirement { IMAGE, AUDIO, MUSIC, VIDEO, DOCUMENT, FILE }
+data class GenerationRoute(
+    val id: String,
+    val requirement: GenerationRequirement,
+    val providerId: String,
+    val executable: Boolean = true,
+)
+
+/** Central allow-list of routes that have an actual provider binding. */
+object GenerationRouteCatalog {
+    private val routes = linkedMapOf(
+        "image.pollinations.v1" to GenerationRoute(
+            id = "image.pollinations.v1",
+            requirement = GenerationRequirement.IMAGE,
+            providerId = "pollinations",
+        ),
+    )
+
+    @Synchronized
+    fun register(route: GenerationRoute) {
+        require(route.id.isNotBlank() && route.providerId.isNotBlank())
+        routes[route.id] = route
+    }
+
+    @Synchronized
+    fun resolve(id: String?, requirement: GenerationRequirement): GenerationRoute? =
+        routes[id]?.takeIf { it.requirement == requirement && it.executable }
+}
+
 enum class CompatibilityDecision { ALLOW, ALLOW_WITH_WARNING, BLOCK, ROUTE_TO_COMPATIBLE_MODEL }
 enum class ModelAvailability { AVAILABLE, UNAVAILABLE, UNKNOWN }
 enum class ModelFeasibility { FEASIBLE, INSUFFICIENT_RESOURCES, UNKNOWN }
@@ -334,11 +362,13 @@ object ModelCapabilityEngine {
         val capability = requirement.toCapability()
         val status = descriptor.status(capability)
         val route = descriptor.routeFor(requirement)
+        val resolvedRoute = GenerationRouteCatalog.resolve(route, requirement)
         val reason = when {
             descriptor.readiness.availability != ModelAvailability.AVAILABLE -> "The active model is not available."
             status == CapabilityStatus.UNKNOWN -> "AIRI has not verified this output capability."
             status == CapabilityStatus.UNSUPPORTED -> "The active model does not support this output type."
-            route.isNullOrBlank() -> "The capability is declared but no executable generation route is registered."
+            route.isNullOrBlank() -> "The capability is declared but no generation route is registered."
+            resolvedRoute == null -> "The generation route is not registered or does not match this output type."
             status == CapabilityStatus.TEMPORARILY_UNAVAILABLE -> "The generation route is temporarily unavailable."
             else -> ""
         }
@@ -347,7 +377,7 @@ object ModelCapabilityEngine {
             status == CapabilityStatus.SUPPORTED_WITH_LIMITS -> CompatibilityDecision.ALLOW_WITH_WARNING
             else -> CompatibilityDecision.ALLOW
         }
-        return GenerationCompatibility(decision, status, capability, route, reason, descriptor)
+        return GenerationCompatibility(decision, status, capability, resolvedRoute?.id, reason, descriptor)
     }
 
     /** True only when the descriptor and its selected adapter transport agree. */

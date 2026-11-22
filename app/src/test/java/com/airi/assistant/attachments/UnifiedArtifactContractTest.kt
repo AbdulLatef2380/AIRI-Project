@@ -11,6 +11,7 @@ class UnifiedArtifactContractTest {
         val names = BuiltinTools.ALL.map { it.name }.toSet()
         assertTrue(names.containsAll(setOf(
             "generate_document", "generate_spreadsheet", "generate_pdf",
+            "generate_text_artifact",
             "generate_image", "generate_audio", "generate_video", "compress_files",
         )))
     }
@@ -29,5 +30,15 @@ class UnifiedArtifactContractTest {
     @Test(expected = IllegalArgumentException::class)
     fun unsupportedDocumentFormatCannotReportSuccess() {
         DocumentGenerator.generate("missing-format.bin", "content")
+    }
+
+    @Test
+    fun textFormatsHaveCanonicalMimeAndUtf8Bytes() {
+        val json = DocumentGenerator.generate("data.json", "{\"ok\":true}")
+        val html = DocumentGenerator.generate("page.html", "<p>AIRI</p>")
+        assertEquals("application/json", json.mimeType)
+        assertEquals("text/html", html.mimeType)
+        assertTrue(json.bytes.toString(Charsets.UTF_8).contains("ok"))
+        assertTrue(html.bytes.toString(Charsets.UTF_8).contains("AIRI"))
     }
 }

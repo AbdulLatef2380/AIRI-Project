@@ -13,6 +13,22 @@ class DocumentGeneratorTest {
         assertEquals("# AIRI", generated.bytes.toString(Charsets.UTF_8))
     }
 
+    @Test fun generatesAllSupportedTextMimeTypesAsUtf8() {
+        val cases = mapOf(
+            "data.csv" to "text/csv",
+            "data.tsv" to "text/tab-separated-values",
+            "data.json" to "application/json",
+            "page.html" to "text/html",
+            "notes.txt" to "text/plain",
+            "config.yaml" to "application/yaml",
+        )
+        cases.forEach { (name, mime) ->
+            val generated = DocumentGenerator.generate(name, "AIRI مرحبا")
+            assertEquals(mime, generated.mimeType)
+            assertEquals("AIRI مرحبا", generated.bytes.toString(Charsets.UTF_8))
+        }
+    }
+
     @Test fun generatedOdtAndEpubAreReadableBySharedExtractor() {
         val odt = DocumentGenerator.generate("report.odt", "ODF content")
         val odtFile = File.createTempFile("airi-generated-", ".odt")

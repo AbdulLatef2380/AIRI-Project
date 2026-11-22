@@ -201,7 +201,7 @@ fun ArtifactPreviewScreen(
             when (artifactType.uppercase()) {
                 "HTML", "CODE_HTML", "WEBSITE" -> HtmlArtifactView(html = artifactContent.orEmpty())
                 "MARKDOWN", "PRESENTATION", "REPORT" -> MarkdownArtifactView(markdown = artifactContent.orEmpty())
-                "CODE", "CODE_KOTLIN", "CODE_PYTHON", "CODE_JS", "SHELL_SCRIPT" -> CodeArtifactView(code = artifactContent.orEmpty())
+                "CODE", "CODE_KOTLIN", "CODE_PYTHON", "CODE_JS", "SHELL_SCRIPT", "TEXT", "JSON" -> CodeArtifactView(code = artifactContent.orEmpty())
                 else -> UnsupportedArtifactView(
                     type = artifactType,
                     uri = artifact?.let { artifactManager.downloadUriForProject(it.id, activeProjectId) },
@@ -229,6 +229,14 @@ private fun isTextPreviewType(type: com.airi.assistant.workspace.ArtifactManager
     )
 
 private fun artifactMimeType(artifact: com.airi.assistant.workspace.ArtifactManager.Artifact): String = when (artifact.type) {
+    com.airi.assistant.workspace.ArtifactManager.ArtifactType.CODE_HTML,
+    com.airi.assistant.workspace.ArtifactManager.ArtifactType.WEBSITE -> "text/html"
+    com.airi.assistant.workspace.ArtifactManager.ArtifactType.MARKDOWN,
+    com.airi.assistant.workspace.ArtifactManager.ArtifactType.PRESENTATION,
+    com.airi.assistant.workspace.ArtifactManager.ArtifactType.REPORT -> "text/markdown"
+    com.airi.assistant.workspace.ArtifactManager.ArtifactType.JSON,
+    com.airi.assistant.workspace.ArtifactManager.ArtifactType.AUTOMATION -> "application/json"
+    com.airi.assistant.workspace.ArtifactManager.ArtifactType.TEXT -> "text/plain"
     com.airi.assistant.workspace.ArtifactManager.ArtifactType.DOCX -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     com.airi.assistant.workspace.ArtifactManager.ArtifactType.XLSX -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     com.airi.assistant.workspace.ArtifactManager.ArtifactType.PDF -> "application/pdf"

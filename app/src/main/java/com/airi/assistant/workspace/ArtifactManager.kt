@@ -123,6 +123,7 @@ class ArtifactManager(
         name:        String,
         type:        ArtifactType,
         content:     String,
+        physicalExtension: String = type.ext,
         description: String = "",
         agentId:     String = "",
         provenance: ArtifactProvenance = ArtifactProvenance(projectId = sessionId)
@@ -131,7 +132,14 @@ class ArtifactManager(
         val id      = UUID.randomUUID().toString().take(8)
         val dir     = File(context.filesDir, "workspace/artifacts/$sessionId").also { it.mkdirs() }
         val safeName = safeArtifactName(name)
-        val file    = File(dir, "$id-$safeName.${type.ext}")
+        val safeExtension = physicalExtension.trim().lowercase().removePrefix(".")
+        require(safeExtension.matches(Regex("[a-z0-9]{1,10}"))) { "Invalid artifact extension" }
+        val physicalName = if (safeName.substringAfterLast('.', "").equals(safeExtension, ignoreCase = true)) {
+            "$id-$safeName"
+        } else {
+            "$id-$safeName.$safeExtension"
+        }
+        val file    = File(dir, physicalName)
         file.writeText(content, Charsets.UTF_8)
 
         val artifact = Artifact(

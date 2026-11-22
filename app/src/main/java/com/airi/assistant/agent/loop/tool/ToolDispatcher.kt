@@ -636,7 +636,7 @@ class ToolDispatcher(
             }
 
             // ── Unified verified artifact generation ───────────────────────────
-            "generate_document", "generate_spreadsheet", "generate_pdf", "compress_files", "generate_image", "generate_image_from_prompt", "generate_audio", "generate_video" -> {
+            "generate_document", "generate_text_artifact", "generate_spreadsheet", "generate_pdf", "compress_files", "generate_image", "generate_image_from_prompt", "generate_audio", "generate_video" -> {
                 val manager = artifactManager ?: return ToolResult.Error("Artifact workspace is not available", code = ToolErrorCodes.NOT_CONNECTED)
                 val ownerSession = sessionId?.takeIf { it.isNotBlank() } ?: args["session_id"]?.takeIf { it.isNotBlank() }
                     ?: return ToolResult.Error("Missing artifact session scope", code = ToolErrorCodes.PERMISSION_DENIED)
@@ -645,6 +645,7 @@ class ToolDispatcher(
                 val result = try {
                     when (toolName) {
                         "generate_document" -> GeneratedArtifactService(manager).generateDocument(ownerSession, args.getValue("filename"), args.getValue("content"), runId = run, traceId = trace)
+                        "generate_text_artifact" -> GeneratedArtifactService(manager).generateTextArtifact(ownerSession, args.getValue("filename"), args.getValue("content"), run, trace)
                         "generate_spreadsheet" -> GeneratedArtifactService(manager).generateSpreadsheet(ownerSession, args.getValue("filename"), args.getValue("content"), run, trace)
                         "generate_pdf" -> GeneratedArtifactService(manager).generatePdf(ownerSession, args.getValue("filename"), args.getValue("content"), run, trace)
                         "compress_files" -> GeneratedArtifactService(manager).compressFiles(ownerSession, args.getValue("artifact_ids").split(',').map(String::trim).filter(String::isNotBlank), args["filename"] ?: "airi-artifacts.zip", run, trace)

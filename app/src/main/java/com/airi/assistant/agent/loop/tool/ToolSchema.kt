@@ -216,7 +216,13 @@ object BuiltinTools {
     private val ARTIFACT_NAME = ToolSchema.Param("string", "Output file name", minLength = 1, maxLength = 96)
 
     val GENERATE_DOCUMENT = ToolSchema(
-        name = "generate_document", description = "Create and register a verified DOCX/ODF/EPUB document artifact.",
+        name = "generate_document", description = "Create and register a verified document or text artifact (DOCX, ODF, EPUB, Markdown, CSV, JSON, HTML, or TXT).",
+        parameters = mapOf("filename" to ARTIFACT_NAME, "content" to ARTIFACT_CONTENT), category = ToolSchema.Category.PRODUCTIVITY,
+        dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
+    )
+    val GENERATE_TEXT_ARTIFACT = ToolSchema(
+        name = "generate_text_artifact",
+        description = "Create, store, and verify a UTF-8 CSV, TSV, JSON, Markdown, HTML, XML, YAML, TXT, or LOG artifact.",
         parameters = mapOf("filename" to ARTIFACT_NAME, "content" to ARTIFACT_CONTENT), category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
     )
@@ -335,7 +341,7 @@ object BuiltinTools {
         WEB_SEARCH, FETCH_URL, MEMORY_RECALL,
         CALENDAR_READ, CURRENT_TIME, FLASHLIGHT, CALENDAR_CREATE, SET_ALARM, CREATE_NOTE, TERMINAL_EXECUTE, WRITE_FILE,
         ASK_CONFIRMATION, RENDER_UI, CREATE_SKILL_PROPOSAL, IMPORT_SKILL_PROPOSAL, LOAD_SKILL,
-        GENERATE_DOCUMENT, GENERATE_SPREADSHEET, GENERATE_PDF, GENERATE_IMAGE, GENERATE_IMAGE_FROM_PROMPT,
+        GENERATE_DOCUMENT, GENERATE_TEXT_ARTIFACT, GENERATE_SPREADSHEET, GENERATE_PDF, GENERATE_IMAGE, GENERATE_IMAGE_FROM_PROMPT,
         GENERATE_AUDIO, GENERATE_VIDEO, COMPRESS_FILES
     )
 
@@ -343,7 +349,7 @@ object BuiltinTools {
     val CHAT_ONLY: List<ToolSchema> = listOf(
         WEB_SEARCH, FETCH_URL, MEMORY_RECALL, CALENDAR_READ, CURRENT_TIME, CREATE_NOTE, TERMINAL_EXECUTE, WRITE_FILE,
         RENDER_UI, CREATE_SKILL_PROPOSAL, IMPORT_SKILL_PROPOSAL, LOAD_SKILL,
-        GENERATE_DOCUMENT, GENERATE_SPREADSHEET, GENERATE_PDF, GENERATE_IMAGE, GENERATE_IMAGE_FROM_PROMPT,
+        GENERATE_DOCUMENT, GENERATE_TEXT_ARTIFACT, GENERATE_SPREADSHEET, GENERATE_PDF, GENERATE_IMAGE, GENERATE_IMAGE_FROM_PROMPT,
         GENERATE_AUDIO, GENERATE_VIDEO, COMPRESS_FILES
     )
 }

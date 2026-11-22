@@ -18,7 +18,7 @@ class DocumentGenerationSkill(private val context: Context) : AiriSkill {
     override val skillId = "document_generator"
     override val name = skillId
     override val displayName = "Document Generator"
-    override val description = "Generate downloadable DOCX, XLSX, ODT, ODS, ODP, EPUB, Markdown, CSV, JSON, HTML, or text files"
+    override val description = "Generate downloadable verified DOCX, XLSX, ODT, ODS, ODP, EPUB, Markdown, CSV, TSV, JSON, HTML, XML, YAML, or text artifacts"
     override val version = "1.0.0"
     override val author = "AIRI Official"
     override val category = "DOCUMENTS"
@@ -36,7 +36,7 @@ class DocumentGenerationSkill(private val context: Context) : AiriSkill {
             name = "generate_document",
             description = "Create a real downloadable document artifact",
             parameters = mapOf(
-                "fileName" to SkillParamDef("string", "Output name: report.docx, data.xlsx, report.odt, book.epub, etc."),
+                "fileName" to SkillParamDef("string", "Output name: report.docx, data.csv, data.json, page.html, report.md, or notes.txt"),
                 "content" to SkillParamDef("string", "Content to put in the document"),
                 "sessionId" to SkillParamDef("string", "Workspace session", required = false),
             ),
@@ -45,7 +45,7 @@ class DocumentGenerationSkill(private val context: Context) : AiriSkill {
 
     override fun score(input: String, context: SkillContext): Int {
         val lower = input.lowercase()
-        val format = listOf(".docx", ".xlsx", ".odt", ".ods", ".odp", ".epub", "markdown file", "csv file", "generate a document")
+        val format = listOf(".docx", ".xlsx", ".odt", ".ods", ".odp", ".epub", ".md", ".csv", ".tsv", ".json", ".html", ".txt", "markdown file", "csv file", "generate a document")
         return (format.count(lower::contains) * 35).coerceAtMost(100)
     }
 
@@ -67,7 +67,7 @@ class DocumentGenerationSkill(private val context: Context) : AiriSkill {
                 success = true,
                 data = "Generated ${result.markdown()}\nDownload: ${result.downloadUri ?: result.link}",
                 skillName = skillId,
-                metadata = mapOf("artifactId" to result.artifactId, "mimeType" to result.mimeType, "link" to result.link),
+                metadata = mapOf("artifactId" to result.artifactId, "mimeType" to result.mimeType, "link" to result.link, "download" to (result.downloadUri ?: ""), "sha256" to result.sha256, "verified" to "true"),
             )
         }.getOrElse { error ->
             SkillResult(false, "", "Document generation failed: ${error.message ?: "unknown error"}", skillId)

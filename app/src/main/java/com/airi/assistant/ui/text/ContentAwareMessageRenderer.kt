@@ -37,6 +37,8 @@ import com.airi.assistant.ui.generative.GenerativeUiAction
 import com.airi.assistant.ui.generative.GenerativeUiCompiler
 import com.airi.assistant.ui.generative.GenerativeUiRenderer
 import com.airi.assistant.ui.generative.GenerativeUiStateStore
+import com.airi.assistant.memory.entity.ChatMessagePart
+import com.airi.assistant.memory.entity.ChatMessagePartsCodec
 
 /** Routes assistant content to shared presentation primitives across all providers. */
 @Composable
@@ -46,6 +48,7 @@ fun ContentAwareMessageRenderer(
     isStreaming: Boolean = false,
     messageId: String = "",
     toolOutputs: List<AssistantToolOutput> = emptyList(),
+    messageParts: List<ChatMessagePart> = emptyList(),
     conversationContext: AssistantConversationContext = AssistantConversationContext(),
     onContentAction: (ContentTarget, ContentUnitAction) -> Unit,
     onCopyResult: ((String) -> Boolean)? = null,
@@ -71,6 +74,7 @@ fun ContentAwareMessageRenderer(
             isStreaming = false,
             messageId = messageId,
             toolOutputs = toolOutputs,
+            messageParts = messageParts,
             conversationContext = conversationContext,
             onContentAction = onContentAction,
             onCopyResult = onCopyResult,
@@ -86,19 +90,20 @@ fun ContentAwareMessageRenderer(
     val resolvedMessageId = messageId.ifBlank {
         remember { "message-${text.hashCode().toUInt().toString(16)}" }
     }
+    val rendererText = ChatMessagePartsCodec.textForRenderer(messageParts, text)
     val contentSession = remember(resolvedMessageId) { AdaptiveContentSession(resolvedMessageId) }
-    val plan = remember(text, isStreaming, resolvedMessageId, toolOutputs) {
-        contentSession.plan(text, isStreaming, toolOutputs)
+    val plan = remember(rendererText, isStreaming, resolvedMessageId, toolOutputs) {
+        contentSession.plan(rendererText, isStreaming, toolOutputs)
     }
-    val presentation = remember(text, isStreaming, conversationContext) {
-        AssistantResponsePresentationPolicy.plan(text, isStreaming, conversationContext)
+    val presentation = remember(rendererText, isStreaming, conversationContext) {
+        AssistantResponsePresentationPolicy.plan(rendererText, isStreaming, conversationContext)
     }
-    val compiledUi = remember(text, isStreaming, presentation.composition) {
+    val compiledUi = remember(rendererText, isStreaming, presentation.composition) {
         if (!presentation.composition.allowGenerativeUi || suppressInteractiveUi ||
             generativeUiTaskId.isNullOrBlank() || generativeUiRunId.isNullOrBlank() ||
             generativeUiExecutionId.isNullOrBlank() || resolvedMessageId.toLongOrNull() == null
         ) null
-        else GenerativeUiCompiler.compile(text)
+        else GenerativeUiCompiler.compile(rendererText)
     }
     Column(modifier = modifier.fillMaxWidth()) {
         if (compiledUi != null) {

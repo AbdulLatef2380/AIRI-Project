@@ -2507,6 +2507,7 @@ fun ChatMessageList(
                                 // the UI-only uid is intentionally not accepted at the trust boundary.
                                 messageId       = msg.id.toString(),
                                 toolOutputs     = msg.outputPresentation.toolOutputs,
+                                messageParts    = msg.messageParts,
                                 fileCards       = msg.fileCards,
                                 artifactReferences = artifactReferences,
                                 agentTag        = msg.agentTag,
@@ -3080,6 +3081,7 @@ fun AiBubble(
     text: String,
     messageId: String = "",
     toolOutputs: List<AssistantToolOutput> = emptyList(),
+    messageParts: List<com.airi.assistant.memory.entity.ChatMessagePart> = emptyList(),
     fileCards: List<AgentFileCard> = emptyList(),
     artifactReferences: List<com.airi.assistant.workspace.ArtifactManager.Artifact> = emptyList(),
     unresolvedArtifactReferenceCount: Int = 0,
@@ -3249,6 +3251,7 @@ fun AiBubble(
                                     modifier = Modifier.fillMaxWidth(),
                                     messageId = messageId,
                                     toolOutputs = toolOutputs,
+                                    messageParts = messageParts,
                                     conversationContext = conversationContext,
                                     onContentAction = handleContentAction,
                                     onCopyResult = { payload ->

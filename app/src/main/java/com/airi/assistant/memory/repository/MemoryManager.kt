@@ -12,6 +12,8 @@ import com.airi.assistant.memory.dao.ChatSessionSummary
 import com.airi.assistant.memory.entity.MemorySyncMutationEntity
 import com.airi.assistant.memory.embedding.EmbeddingService
 import com.airi.assistant.memory.entity.ChatMessage
+import com.airi.assistant.memory.entity.ChatMessagePartsCodec
+import com.airi.assistant.memory.entity.TextMessagePart
 import com.airi.assistant.memory.entity.ChatSession
 import com.airi.assistant.memory.entity.UserPreference
 import kotlinx.coroutines.CoroutineScope
@@ -179,7 +181,12 @@ class MemoryManager(context: Context, private val applicationScope: CoroutineSco
         projectId: String = "",
         taskId: String? = null,
         taskRunId: String? = null,
+        partsJson: String? = null,
     ): ChatMessage {
+        val safePartsJson = partsJson?.takeIf { runCatching { ChatMessagePartsCodec.decode(it) }.isSuccess }
+            ?: ChatMessagePartsCodec.encode(
+                listOf(TextMessagePart(id = "text-${UUID.randomUUID()}", order = 0, text = content))
+            )
         val draft = ChatMessage(
             sessionId = sessionId,
             role = role,
@@ -189,6 +196,7 @@ class MemoryManager(context: Context, private val applicationScope: CoroutineSco
             attachmentJson = attachmentJson,
             taskId = taskId,
             taskRunId = taskRunId,
+            partsJson = safePartsJson,
             projectId = projectId,
             memorySource = "CHAT_CONTEXT",
             provenance = "Conversation context",

@@ -33,7 +33,7 @@ class AiriDatabaseMigrationTest {
     }
 
     @Test
-    fun migratesVersionOneDataToVersionFourteenWithoutLossOrIndexDrift() = runBlocking {
+    fun migratesVersionOneDataToVersionSeventeenWithoutLossOrIndexDrift() = runBlocking {
         createVersionOneDatabase()
 
         database = Room.databaseBuilder(context, AiriDatabase::class.java, DATABASE_NAME)
@@ -49,6 +49,7 @@ class AiriDatabaseMigrationTest {
         assertEquals("default", migrated.single().sessionId)
         assertEquals(0, migrated.single().feedback)
         assertNull(migrated.single().attachmentJson)
+        assertNull(migrated.single().partsJson)
 
         val defaultSession = database!!.sessionDao().getSession("default")
         assertNotNull(defaultSession)
@@ -73,7 +74,11 @@ class AiriDatabaseMigrationTest {
         assertTrue("durable_task_events" in tables)
         assertTrue("durable_task_outbox" in tables)
         assertTrue("durable_task_imports" in tables)
-        assertEquals(14, database!!.openHelper.writableDatabase.version)
+        assertEquals(17, database!!.openHelper.writableDatabase.version)
+        val messageColumns = database!!.openHelper.writableDatabase.query(
+            "PRAGMA table_info('episodic_memory')"
+        ).use { cursor -> buildSet { while (cursor.moveToNext()) add(cursor.getString(cursor.getColumnIndexOrThrow("name"))) } }
+        assertTrue("partsJson" in messageColumns)
         val durableTaskColumns = database!!.openHelper.writableDatabase.query(
             "PRAGMA table_info('durable_tasks')"
         ).use { cursor ->

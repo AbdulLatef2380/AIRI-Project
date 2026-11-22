@@ -56,6 +56,8 @@ import java.io.File
      *   v12 → v13: Added optimistic stateVersion CAS for durable task writes.
  *   v13 → v14: Added durable event source and idempotency keys.
  *   v14 → v15: Added durable side-effect operation ledger projection.
+ *   v15 → v16: Added task/run references to episodic messages.
+ *   v16 → v17: Added optional typed message parts; legacy content remains authoritative.
 
  *
  * [exportBackup] copies the live database file to a destination [File] using
@@ -82,7 +84,7 @@ import java.io.File
         DurableTaskEventEntity::class,
         DurableOperationEntity::class
     ],
-    version = 16,
+    version = 17,
     exportSchema = true
 )
 @TypeConverters(AuditLogTypeConverters::class)
@@ -423,6 +425,12 @@ abstract class AiriDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE episodic_memory ADD COLUMN partsJson TEXT")
+            }
+        }
+
         internal fun migrations(): Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -438,7 +446,8 @@ abstract class AiriDatabase : RoomDatabase() {
             MIGRATION_12_13,
             MIGRATION_13_14,
             MIGRATION_14_15,
-            MIGRATION_15_16
+            MIGRATION_15_16,
+            MIGRATION_16_17
         )
 
         fun getDatabase(context: Context): AiriDatabase {

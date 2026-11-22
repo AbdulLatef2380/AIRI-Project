@@ -47,7 +47,9 @@ data class ChatMessage(
     /** Durable execution owner for messages that start or continue an agent task. */
     val taskId: String? = null,
     /** Run created for this message; null for legacy/non-executing messages. */
-    val taskRunId: String? = null
+    val taskRunId: String? = null,
+    /** Versioned typed transcript parts; null means render the legacy [content] as text. */
+    val partsJson: String? = null
 ) {
     @Ignore
     val sender: String = role

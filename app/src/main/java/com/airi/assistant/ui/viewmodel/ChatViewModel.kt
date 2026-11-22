@@ -160,6 +160,12 @@ import com.airi.assistant.ui.text.AssistantToolOutput
 import com.airi.assistant.agent.loop.tool.AgentFileCard
 import com.airi.assistant.agent.loop.tool.AgentFileCards
 import com.airi.assistant.agent.loop.tool.AgentFileWriter
+import com.airi.assistant.memory.entity.ChatMessagePart
+import com.airi.assistant.memory.entity.ChatMessagePartsCodec
+import com.airi.assistant.memory.entity.TraceMessagePart
+import com.airi.assistant.memory.entity.ToolMessagePart
+import com.airi.assistant.memory.entity.ArtifactMessagePart
+import com.airi.assistant.memory.entity.FinalMessagePart
 
 private const val MAX_TOOL_OUTPUT_TRACE_CHARS = 4_000
 private const val CHAT_HISTORY_PAGE_SIZE = 40
@@ -230,10 +236,12 @@ data class ChatMessage(
     /** Durable provenance for replay-safe interactive response actions. */
     val durableTaskId: String? = null,
     val durableTaskRunId: String? = null,
+    /** Ordered structured transcript metadata; legacy messages decode to a text part. */
+    val messageParts: List<ChatMessagePart> = emptyList(),
 ) {
     val outputPresentation: AssistantOutputPresentation
         get() = AssistantOutputPresentation(
-            agentOutput = if (isUser) "" else text,
+            agentOutput = if (isUser) "" else ChatMessagePartsCodec.textForRenderer(messageParts, text),
             toolOutputs = if (isUser) emptyList() else toolOutputs,
         )
 }
@@ -2155,6 +2163,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 executionTraceSnapshot = archived,
                 durableTaskId = msg.taskId,
                 durableTaskRunId = msg.taskRunId,
+                messageParts = ChatMessagePartsCodec.decodeOrLegacy(
+                    json = msg.partsJson,
+                    legacyText = attachmentBubbleText(msg.content, messageAttachments),
+                    legacyId = "legacy-${msg.id}",
+                ),
             )
             if (!msg.taskId.isNullOrBlank()) {
                 val actionStates = runCatching {
@@ -3343,9 +3356,53 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             var lastPersistedAssistantMessageId: Long? = null
             var completionMetadata = com.airi.assistant.execution.CompletionMetadata()
 
+            fun assistantMessageParts(messageKey: String, content: String): List<ChatMessagePart> {
+                val parts = mutableListOf<ChatMessagePart>()
+                var order = 0
+                if (traceExecutionId.isNotBlank()) {
+                    parts += TraceMessagePart(
+                        id = "$messageKey:trace",
+                        order = order++,
+                        executionId = traceExecutionId,
+                        summary = "Execution trace available",
+                        taskId = activeDurableTaskId,
+                        runId = activeDurableTaskId?.let { ServiceLocator.durableTaskManager.getTask(it)?.currentRunId },
+                    )
+                }
+                toolOutputs.forEachIndexed { index, output ->
+                    parts += ToolMessagePart(
+                        id = "$messageKey:tool-$index",
+                        order = order++,
+                        toolName = output.toolName,
+                        step = output.step,
+                        outputAvailable = true,
+                    )
+                }
+                fileCards.forEachIndexed { index, card ->
+                    parts += ArtifactMessagePart(
+                        id = "$messageKey:artifact-$index",
+                        order = order++,
+                        artifactId = card.fileName,
+                        displayName = card.fileName,
+                        mediaType = card.downloadMimeType,
+                    )
+                }
+                parts += FinalMessagePart(
+                    id = "$messageKey:final",
+                    order = order,
+                    text = content,
+                )
+                return parts
+            }
+
             // One construction path for the visible assistant message, shared by the
             // partial-response and the final-response branches so they cannot drift.
-            fun assistantChatMessage(id: Long, text: String, continuationHops: Int = 0) = ChatMessage(
+            fun assistantChatMessage(
+                id: Long,
+                text: String,
+                continuationHops: Int = 0,
+                messageParts: List<ChatMessagePart> = assistantMessageParts(id.toString(), text),
+            ) = ChatMessage(
                 text = text,
                 isUser = false,
                 id = id,
@@ -3357,6 +3414,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 executionActivitySnapshot = AgentActivityBus.recentEvents.value.filter { it.executionId == traceExecutionId },
                 toolOutputs = toolOutputs.toList(),
                 fileCards = fileCards.toList(),
+                messageParts = messageParts,
                 continuationHops = continuationHops,
                 durableTaskId = activeDurableTaskId,
                 durableTaskRunId = activeDurableTaskId?.let { ServiceLocator.durableTaskManager.getTask(it)?.currentRunId },
@@ -3449,10 +3507,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 val safeContent = ReasoningStreamParser.extractAnswer(content).ifBlank { content }.trim()
                 if (safeContent.isBlank()) return false
                 return try {
+                    val parts = assistantMessageParts("pending-${java.util.UUID.randomUUID()}", safeContent)
                     val saved = memoryManager.recordChatMessage(
                         sessionId = sessionId,
                         role = "assistant",
                         content = safeContent,
+                        partsJson = ChatMessagePartsCodec.encode(parts),
                         projectId = activeProjectId
                     )
                     lastPersistedAssistantMessageId = saved.id
@@ -3477,7 +3537,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         firstVisibleTokenLatencyMs = firstVisibleTokenLatencyMs,
                     )
                     if (SessionGenerationPolicy.mayPublishToVisibleSession(sessionId, _currentSessionId.value)) {
-                        publishAssistantMessage(assistantChatMessage(saved.id, safeContent))
+                        publishAssistantMessage(assistantChatMessage(saved.id, safeContent, messageParts = parts))
                     }
                     true
                 } catch (cancelled: CancellationException) {
@@ -3909,6 +3969,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 AnalyticsService.responseGenerated(elapsedMs, tps, _modelState.value.selectedModelName, false)
 
                 if (normalizedAnswer.isNotBlank()) {
+                    val assistantParts = assistantMessageParts(
+                        "pending-${java.util.UUID.randomUUID()}",
+                        normalizedAnswer,
+                    )
                     val assistantMsg = memoryManager.recordChatMessage(
                         sessionId = sessionId,
                         role = "assistant",
@@ -3916,6 +3980,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         projectId = activeProjectId,
                         taskId = activeDurableTaskId,
                         taskRunId = activeDurableTaskId?.let { ServiceLocator.durableTaskManager.getTask(it)?.currentRunId },
+                        partsJson = ChatMessagePartsCodec.encode(assistantParts),
                     )
                     recordUiProjection(normalizedAnswer, assistantMsg.id)
                     persistExecutionTrace(
@@ -3943,6 +4008,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 id = assistantMsg.id,
                                 text = normalizedAnswer,
                                 continuationHops = loopResult.completionMetadata.continuationHops,
+                                messageParts = assistantParts,
                             ),
                         )
                     }

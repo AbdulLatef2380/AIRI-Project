@@ -189,4 +189,61 @@ class ModelCapabilityEngineTest {
         assertEquals(CapabilityStatus.SUPPORTED_WITH_LIMITS, descriptor.status(Capability.VIDEO_GENERATION))
         assertTrue(ModelCapabilityEngine.hasNativeAttachmentTransport(descriptor, AttachmentRequirement.IMAGE, "image/png"))
     }
+
+    @Test fun generationDeclarationWithoutRouteIsBlocked() {
+        ModelCapabilityEngine.registerProfile(
+            ModelCapabilityProfile(
+                profileId = "declared-image-only",
+                providerId = "future-provider",
+                modelIds = setOf("image-model"),
+                declared = mapOf(Capability.IMAGE_GENERATION to CapabilityStatus.SUPPORTED),
+            ),
+        )
+        val result = ModelCapabilityEngine.checkGeneration(
+            ModelCapabilityEngine.fromProvider("future-provider", "image-model"),
+            GenerationRequirement.IMAGE,
+        )
+        assertEquals(CompatibilityDecision.BLOCK, result.decision)
+        assertTrue(result.reason.contains("route"))
+    }
+
+    @Test fun generationRouteAllowsVerifiedCapability() {
+        ModelCapabilityEngine.registerProfile(
+            ModelCapabilityProfile(
+                profileId = "routed-image",
+                providerId = "future-provider",
+                modelIds = setOf("image-model"),
+                declared = mapOf(Capability.IMAGE_GENERATION to CapabilityStatus.SUPPORTED),
+                generationRoutes = mapOf(GenerationRequirement.IMAGE to "image-provider-v1"),
+            ),
+        )
+        val result = ModelCapabilityEngine.checkGeneration(
+            ModelCapabilityEngine.fromProvider("future-provider", "image-model"),
+            GenerationRequirement.IMAGE,
+        )
+        assertEquals(CompatibilityDecision.ALLOW, result.decision)
+        assertEquals("image-provider-v1", result.routeId)
+    }
+
+    @Test fun unknownAndUnsupportedGenerationRemainBlocked() {
+        val unknown = ModelCapabilityEngine.fromProvider("future-provider", "unknown-model")
+        assertEquals(
+            CompatibilityDecision.BLOCK,
+            ModelCapabilityEngine.checkGeneration(unknown, GenerationRequirement.MUSIC).decision,
+        )
+        ModelCapabilityEngine.registerProfile(
+            ModelCapabilityProfile(
+                profileId = "no-video",
+                providerId = "future-provider",
+                modelIds = setOf("text-model"),
+                declared = mapOf(Capability.VIDEO_GENERATION to CapabilityStatus.UNSUPPORTED),
+                generationRoutes = mapOf(GenerationRequirement.VIDEO to "video-route"),
+            ),
+        )
+        val unsupported = ModelCapabilityEngine.fromProvider("future-provider", "text-model")
+        assertEquals(
+            CompatibilityDecision.BLOCK,
+            ModelCapabilityEngine.checkGeneration(unsupported, GenerationRequirement.VIDEO).decision,
+        )
+    }
 }

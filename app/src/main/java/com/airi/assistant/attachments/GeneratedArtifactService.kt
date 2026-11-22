@@ -57,9 +57,8 @@ class GeneratedArtifactService(private val artifactManager: ArtifactManager) {
         require(DocumentFormatRegistry.generatable(extension)) { "Unsupported text artifact extension: .$extension" }
         require(content.isNotBlank()) { "Artifact content must not be blank" }
         when (extension) {
-            "json" -> runCatching { JSONTokener(content).nextValue() }
-                .getOrElse { throw IllegalArgumentException("Content is not valid JSON", it) }
-            "csv", "tsv" -> require(content.lineSequence().any { it.isNotBlank() }) { "CSV/TSV content must not be empty" }
+            "json" -> validateJson(content)
+            "csv", "tsv" -> validateDelimited(content, if (extension == "tsv") '\t' else ',')
             "html", "htm" -> require(Regex("(?is)<(?:!doctype\\s+html|html\\b|head\\b|body\\b|main\\b|section\\b|article\\b|h[1-6]\\b|p\\b|div\\b|span\\b|table\\b|ul\\b|ol\\b)").containsMatchIn(content)) {
                 "HTML content must contain a document or content element"
             }
@@ -71,6 +70,35 @@ class GeneratedArtifactService(private val artifactManager: ArtifactManager) {
             else -> ArtifactManager.ArtifactType.TEXT
         }
         return storeText(sessionId, generated.fileName, generated.mimeType, type, content, "Generated text artifact", "text_artifact_generator", extension, runId, traceId)
+    }
+
+    private fun validateJson(content: String) {
+        val parser = JSONTokener(content)
+        runCatching { parser.nextValue() }
+            .getOrElse { throw IllegalArgumentException("Content is not valid JSON", it) }
+        require(parser.nextClean() == 0.toChar()) { "JSON artifact contains trailing content" }
+    }
+
+    /** Validates balanced quotes and a stable column count for every non-empty row. */
+    private fun validateDelimited(content: String, delimiter: Char) {
+        val rows = content.lineSequence().filter { it.isNotBlank() }.toList()
+        require(rows.isNotEmpty()) { "CSV/TSV content must not be empty" }
+        val widths = rows.map { line ->
+            var quoted = false
+            var cells = 1
+            var index = 0
+            while (index < line.length) {
+                when {
+                    line[index] == '"' && index + 1 < line.length && line[index + 1] == '"' -> index++
+                    line[index] == '"' -> quoted = !quoted
+                    line[index] == delimiter && !quoted -> cells++
+                }
+                index++
+            }
+            require(!quoted) { "Delimited artifact contains an unterminated quoted field" }
+            cells
+        }
+        require(widths.distinct().size == 1) { "Delimited artifact rows have inconsistent column counts" }
     }
 
     suspend fun compressFiles(sessionId: String, artifactIds: List<String>, fileName: String = "airi-artifacts.zip", runId: String? = null, traceId: String? = null): GeneratedArtifactLink {

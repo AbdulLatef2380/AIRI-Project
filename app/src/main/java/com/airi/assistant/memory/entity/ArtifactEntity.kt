@@ -37,6 +37,8 @@ data class ArtifactEntity(
     val provenanceSummary: String,
     val contentHash:    String,
     val name:           String,
+    val mimeType:       String,
+    val physicalExtension: String,
     val typeName:       String,   // ArtifactType.name()
     val filePath:       String,
     val sizeBytes:      Long,

@@ -38,6 +38,7 @@ enum class CapabilityConfidence { VERIFIED, DECLARED, INFERRED, UNKNOWN }
 enum class CapabilityProfileSource { BUILTIN, USER, RUNTIME }
 
 enum class AttachmentRequirement { TEXT, IMAGE, VIDEO, AUDIO, DOCUMENT, PDF }
+enum class GenerationRequirement { IMAGE, AUDIO, MUSIC, VIDEO, DOCUMENT, FILE }
 enum class CompatibilityDecision { ALLOW, ALLOW_WITH_WARNING, BLOCK, ROUTE_TO_COMPATIBLE_MODEL }
 enum class ModelAvailability { AVAILABLE, UNAVAILABLE, UNKNOWN }
 enum class ModelFeasibility { FEASIBLE, INSUFFICIENT_RESOURCES, UNKNOWN }
@@ -71,6 +72,8 @@ data class ModelCapabilityProfile(
     val modelIdPrefixes: Set<String> = emptySet(),
     val modelIdPatterns: List<Regex> = emptyList(),
     val declared: Map<Capability, CapabilityStatus>,
+    /** A concrete runtime route is required before an output capability can run. */
+    val generationRoutes: Map<GenerationRequirement, String> = emptyMap(),
     val limits: CapabilityLimit = CapabilityLimit(),
     val nativeAttachmentRequirements: Set<AttachmentRequirement> = emptySet(),
     val confidence: CapabilityConfidence = CapabilityConfidence.DECLARED,
@@ -111,6 +114,7 @@ data class ModelCapabilityDescriptor(
     val profileSource: CapabilityProfileSource? = null,
     /** Transport declarations are separate from model modality declarations. */
     val nativeAttachmentRequirements: Set<AttachmentRequirement> = emptySet(),
+    val generationRoutes: Map<GenerationRequirement, String> = emptyMap(),
 ) {
     fun status(capability: Capability): CapabilityStatus =
         runtime[capability] ?: declared[capability] ?: CapabilityStatus.UNKNOWN
@@ -118,12 +122,24 @@ data class ModelCapabilityDescriptor(
     fun isReady(capability: Capability): Boolean =
         status(capability) == CapabilityStatus.SUPPORTED ||
             status(capability) == CapabilityStatus.SUPPORTED_WITH_LIMITS
+
+    fun routeFor(requirement: GenerationRequirement): String? = generationRoutes[requirement]
 }
 
 data class AttachmentCompatibility(
     val decision: CompatibilityDecision,
     val status: CapabilityStatus,
     val capability: Capability,
+    val reason: String,
+    val descriptor: ModelCapabilityDescriptor,
+)
+
+/** Output-generation admission result. A declaration alone never proves a usable route. */
+data class GenerationCompatibility(
+    val decision: CompatibilityDecision,
+    val status: CapabilityStatus,
+    val capability: Capability,
+    val routeId: String?,
     val reason: String,
     val descriptor: ModelCapabilityDescriptor,
 )
@@ -239,6 +255,7 @@ object ModelCapabilityEngine {
             profileId = profile?.profileId,
             profileSource = profile?.source,
             nativeAttachmentRequirements = profile?.nativeAttachmentRequirements.orEmpty(),
+            generationRoutes = profile?.generationRoutes.orEmpty(),
         )
     }
 
@@ -305,7 +322,32 @@ object ModelCapabilityEngine {
             profileId = profile?.profileId,
             profileSource = profile?.source,
             nativeAttachmentRequirements = profile?.nativeAttachmentRequirements.orEmpty(),
+            generationRoutes = profile?.generationRoutes.orEmpty(),
         )
+    }
+
+    /** A declaration alone never proves that an executable generation route exists. */
+    fun checkGeneration(
+        descriptor: ModelCapabilityDescriptor,
+        requirement: GenerationRequirement,
+    ): GenerationCompatibility {
+        val capability = requirement.toCapability()
+        val status = descriptor.status(capability)
+        val route = descriptor.routeFor(requirement)
+        val reason = when {
+            descriptor.readiness.availability != ModelAvailability.AVAILABLE -> "The active model is not available."
+            status == CapabilityStatus.UNKNOWN -> "AIRI has not verified this output capability."
+            status == CapabilityStatus.UNSUPPORTED -> "The active model does not support this output type."
+            route.isNullOrBlank() -> "The capability is declared but no executable generation route is registered."
+            status == CapabilityStatus.TEMPORARILY_UNAVAILABLE -> "The generation route is temporarily unavailable."
+            else -> ""
+        }
+        val decision = when {
+            reason.isNotBlank() -> CompatibilityDecision.BLOCK
+            status == CapabilityStatus.SUPPORTED_WITH_LIMITS -> CompatibilityDecision.ALLOW_WITH_WARNING
+            else -> CompatibilityDecision.ALLOW
+        }
+        return GenerationCompatibility(decision, status, capability, route, reason, descriptor)
     }
 
     /** True only when the descriptor and its selected adapter transport agree. */
@@ -456,6 +498,15 @@ object ModelCapabilityEngine {
         source = CapabilityProfileSource.BUILTIN,
         explanation = "Reviewed provider/model profile with native image/PDF transport support.",
     )
+
+    private fun GenerationRequirement.toCapability(): Capability = when (this) {
+        GenerationRequirement.IMAGE -> Capability.IMAGE_GENERATION
+        GenerationRequirement.AUDIO -> Capability.AUDIO_GENERATION
+        GenerationRequirement.MUSIC -> Capability.MUSIC_GENERATION
+        GenerationRequirement.VIDEO -> Capability.VIDEO_GENERATION
+        GenerationRequirement.DOCUMENT -> Capability.DOCUMENT_GENERATION
+        GenerationRequirement.FILE -> Capability.FILE_GENERATION
+    }
 
     private fun ModelCapabilityProfile.declaredVision(): Boolean =
         declared[Capability.VISION] in setOf(CapabilityStatus.SUPPORTED, CapabilityStatus.SUPPORTED_WITH_LIMITS) ||

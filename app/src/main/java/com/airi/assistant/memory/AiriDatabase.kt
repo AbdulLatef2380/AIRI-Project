@@ -84,7 +84,7 @@ import java.io.File
         DurableTaskEventEntity::class,
         DurableOperationEntity::class
     ],
-    version = 17,
+    version = 18,
     exportSchema = true
 )
 @TypeConverters(AuditLogTypeConverters::class)
@@ -431,6 +431,13 @@ abstract class AiriDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE workspace_artifact ADD COLUMN mimeType TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE workspace_artifact ADD COLUMN physicalExtension TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         internal fun migrations(): Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -447,7 +454,8 @@ abstract class AiriDatabase : RoomDatabase() {
             MIGRATION_13_14,
             MIGRATION_14_15,
             MIGRATION_15_16,
-            MIGRATION_16_17
+            MIGRATION_16_17,
+            MIGRATION_17_18
         )
 
         fun getDatabase(context: Context): AiriDatabase {

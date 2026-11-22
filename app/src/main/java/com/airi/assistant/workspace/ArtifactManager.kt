@@ -100,6 +100,10 @@ class ArtifactManager(
         /** SHA-256 of written content, used only for integrity/evidence comparison. */
         val contentHash: String = "",
         val name:        String,
+        /** MIME persisted independently from the coarse UI artifact type. */
+        val mimeType:    String = "",
+        /** Physical extension persisted so CSV/TSV/etc. do not become .txt after restore. */
+        val physicalExtension: String = "",
         val type:        ArtifactType,
         val filePath:    String,
         val sizeBytes:   Long = 0L,
@@ -154,6 +158,8 @@ class ArtifactManager(
             provenanceSummary = validatedProvenance.summary,
             contentHash    = sha256(content),
             name           = safeName,
+            mimeType       = mimeTypeForExtension(safeExtension),
+            physicalExtension = safeExtension,
             type           = type,
             filePath       = file.absolutePath,
             sizeBytes      = file.length(),
@@ -199,6 +205,8 @@ class ArtifactManager(
             taskId = validatedProvenance.taskId, runId = validatedProvenance.runId, stepId = validatedProvenance.stepId,
             toolId = validatedProvenance.toolId, modelId = validatedProvenance.modelId,
             provenanceSummary = validatedProvenance.summary, contentHash = sha256(bytes), name = safeName,
+            mimeType = mimeType.trim().substringBefore(';').lowercase().ifBlank { "application/octet-stream" },
+            physicalExtension = safeName.substringAfterLast('.', type.ext).lowercase(),
             type = type, filePath = file.absolutePath, sizeBytes = file.length(), description = "$description [$mimeType]",
             agentId = agentId, previewSnippet = null,
         )
@@ -239,6 +247,7 @@ class ArtifactManager(
         file.writeText(newContent, Charsets.UTF_8)
         val updated = existing.copy(
             sizeBytes      = file.length(),
+            contentHash    = sha256(newContent),
             updatedAtMs    = System.currentTimeMillis(),
             version        = existing.version + 1,
             previewSnippet = newContent.take(512)
@@ -432,7 +441,7 @@ class ArtifactManager(
         File(File(artifact.filePath).parentFile, ".history/${artifact.id}")
 
     private fun historyFile(artifact: Artifact, version: Int): File =
-        File(historyDirectory(artifact), "version-$version.${artifact.type.ext}")
+        File(historyDirectory(artifact), "version-$version.${artifact.physicalExtension.ifBlank { artifact.type.ext }}")
 
     private fun safeArtifactName(value: String): String {
         val normalized = value.trim()
@@ -460,6 +469,8 @@ class ArtifactManager(
         provenanceSummary = provenanceSummary,
         contentHash    = contentHash,
         name           = name,
+        mimeType       = mimeType,
+        physicalExtension = physicalExtension,
         typeName       = type.name,
         filePath       = filePath,
         sizeBytes      = sizeBytes,
@@ -483,6 +494,8 @@ class ArtifactManager(
         provenanceSummary = provenanceSummary,
         contentHash    = contentHash,
         name           = name,
+        mimeType       = mimeType.ifBlank { mimeTypeForExtension(name.substringAfterLast('.', typeName.lowercase())) },
+        physicalExtension = physicalExtension.ifBlank { name.substringAfterLast('.', "").ifBlank { type.ext } },
         type           = runCatching { ArtifactType.valueOf(typeName) }.getOrDefault(ArtifactType.UNKNOWN),
         filePath       = filePath,
         sizeBytes      = sizeBytes,
@@ -498,5 +511,29 @@ class ArtifactManager(
         const val MAX_ARTIFACT_NAME_CHARS = 80
         const val MAX_BINARY_ARTIFACT_BYTES = 25L * 1024L * 1024L
         val VERSION_PATTERN = Regex("version-(\\d+)\\.[A-Za-z0-9]+")
+
+        private fun mimeTypeForExtension(extension: String): String = when (extension.lowercase().removePrefix(".")) {
+            "md" -> "text/markdown"
+            "csv" -> "text/csv"
+            "tsv" -> "text/tab-separated-values"
+            "json" -> "application/json"
+            "xml" -> "application/xml"
+            "html", "htm" -> "text/html"
+            "yaml", "yml" -> "application/yaml"
+            "log", "txt", "kt", "py", "js", "sh" -> "text/plain"
+            "pdf" -> "application/pdf"
+            "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            "odt" -> "application/vnd.oasis.opendocument.text"
+            "ods" -> "application/vnd.oasis.opendocument.spreadsheet"
+            "odp" -> "application/vnd.oasis.opendocument.presentation"
+            "epub" -> "application/epub+zip"
+            "zip" -> "application/zip"
+            "png" -> "image/png"
+            "jpg", "jpeg" -> "image/jpeg"
+            "mp3", "m4a", "wav", "ogg" -> "audio/*"
+            "mp4", "webm", "mov" -> "video/*"
+            else -> "application/octet-stream"
+        }
     }
 }

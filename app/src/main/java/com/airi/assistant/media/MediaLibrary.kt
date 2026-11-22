@@ -165,9 +165,9 @@ class MediaLibrary(private val context: Context) {
                 Log.d(TAG, "addFromArtifact: already indexed id=${existing.id}")
             }
             val item = MediaItem(
-                name        = "${artifact.name}.${artifact.type.ext}",
+                name        = artifact.name,
                 type        = MediaType.GENERATED,
-                mimeType    = mimeTypeForArtifact(artifact.type),
+                mimeType    = artifact.mimeType.ifBlank { mimeTypeForArtifact(artifact.type) },
                 filePath    = artifact.filePath,
                 sizeBytes   = artifact.sizeBytes,
                 sessionId   = artifact.sessionId,

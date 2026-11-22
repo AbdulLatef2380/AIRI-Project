@@ -16,6 +16,7 @@
 | pairing/remote control | `IMPLEMENTED` Android/core | `BUILD_VERIFIED` | `BUILD_VERIFIED` | `PLANNED` | الأوامر مقيدة بالجلسة والتسلسل وموافقة محلية للنص | `PairedDesktopControl.kt`, `core-domain` remote tests |
 | scheduling | `IMPLEMENTED` عبر WorkManager | `PLANNED` | `PLANNED` | `PLANNED` | retries/constraints/persistence موثقة؛ Doze/reboot/timezone/notification تحتاج جهازاً | `AIRI_SCHEDULE_ACCEPTANCE_MATRIX.md` |
 | realtime cloud voice | `PLANNED` / contract only | `PLANNED` | `PLANNED` | `PLANNED` | لا يظهر كمسار cloud نشط؛ المسار النشط محلي Vosk + Android TTS | `app/src/main/java/com/airi/assistant/voice/README.md` |
+| إنشاء الموسيقى والفيديو من prompt | `EXTERNAL_VERIFICATION_REQUIRED` (المصدر مضاف؛ build/runtime غير متحققين) | `PLANNED` | `PLANNED` | `PLANNED` | Gemini للموسيقى والفيديو، وOpenRouter للفيديو؛ المزود غير المدعوم يُرفض برسالة عربية/إنجليزية واضحة | `docs/MEDIA_GENERATION_PROVIDER_SUPPORT_AR.md`, `PromptMediaGenerationProviders.kt` |
 
 ## قواعد الواجهة
 

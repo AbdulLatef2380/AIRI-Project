@@ -1,6 +1,6 @@
 # سجل التحقق الخارجي لـ AIRI
 
-**آخر تحديث:** 13 نوفمبر 2026
+**آخر تحديث:** 23 نوفمبر 2026
 
 > أغلقت الشفرة وبوابات البناء المحلية: API 36، Debug، lint، JVM، Release، AAB، R8، وJNI. العناصر الآتية هي تحقق ميداني أو عملية نشر سرية لا يمكن تنفيذها داخل بيئة البناء المحلية.
 
@@ -20,6 +20,7 @@
 | FV-12 | حذف الحساب والمسح المحلي | `DataDeletionCoordinator` يميز بوضوح بين `eraseLocalData()` وحذف الحساب، ويعيد `PartialSuccess` عند فشل خطوة محلية. | اختبار جهاز بعد تكرار المسح وقتل العملية، وفشل Room/filesystem/keystore منفردًا. |
 | FV-13 | التحديث والرجوع | التحديث التلقائي محجوب fail-closed عبر `UpdateAvailabilityPolicy`; لا يوجد ادعاء بوجود catalog أو installer مصادق. | catalog موقع، تحقق hash/signature، installer hand-off، وrollback على جهاز حقيقي. |
 | FV-14 | الأداء والحرارة | `RuntimeProfiler` و`ThermalProfiler` وواجهات الأداء موجودة للتشخيص؛ لا توجد أرقام قبول ميدانية مدعاة. | Perfetto/Macrobenchmark وdumpsys/batterystats عبر أجهزة منخفضة ومتوسطة وعالية. |
+| FV-15 | إنشاء الموسيقى والفيديو | أضيف توجيه المصدر إلى Gemini للموسيقى/الفيديو وOpenRouter للفيديو، مع فشل مغلق للمزود غير المدعوم، حفظ artifact والتحقق من مخرجات الوسائط. لم يُتحقق من تجميع Android أو اتصال مزود حي في بيئة هذه الدفعة. | توفير Android SDK وتشغيل اختبارات JVM والبناء، ثم اختبار بمفتاح مزود صالح محفوظ داخل التطبيق والتحقق من artifact الفعلي والتكلفة المعروضة. |
 
 ## سلسلة التحقق المحلية
 
@@ -35,7 +36,7 @@
 
 ## مراجع
 
-التفاصيل التشغيلية الجديدة موجودة في [مصفوفة قدرات المنتج](product/AIRI_PRODUCT_CAPABILITY_MATRIX.md)، و[دليل Desktop للمرحلة 8](multiplatform/DESKTOP_PHASE8_EVIDENCE.md)، و[مصفوفة قبول الجدولة](product/AIRI_SCHEDULE_ACCEPTANCE_MATRIX.md)، و[سجل جاهزية المرحلة 8](product/AIRI_PHASE8_RELEASE_READINESS.md).
+التفاصيل التشغيلية الجديدة موجودة في [مصفوفة قدرات المنتج](product/AIRI_PRODUCT_CAPABILITY_MATRIX.md)، و[تقرير دعم توليد الموسيقى والفيديو](MEDIA_GENERATION_PROVIDER_SUPPORT_AR.md)، و[دليل Desktop للمرحلة 8](multiplatform/DESKTOP_PHASE8_EVIDENCE.md)، و[مصفوفة قبول الجدولة](product/AIRI_SCHEDULE_ACCEPTANCE_MATRIX.md)، و[سجل جاهزية المرحلة 8](product/AIRI_PHASE8_RELEASE_READINESS.md).
 
 [1]: https://developer.android.com/about/versions/16/setup-sdk "إعداد Android 16 SDK"
 [2]: https://developer.android.com/google/play/requirements/target-sdk "متطلب target API في Google Play"

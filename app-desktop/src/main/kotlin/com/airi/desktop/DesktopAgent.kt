@@ -123,6 +123,7 @@ class DesktopAgent(
     private val attachmentStore: DesktopAttachmentStore = DesktopAttachmentStore(),
     private val models: List<ModelDescriptor> = DesktopCapabilities.models,
     private val skills: List<SkillDescriptor> = DesktopCapabilities.skills,
+    private val taskScheduler: DesktopTaskScheduler? = null,
     private val clock: () -> Long = System::currentTimeMillis
 ) {
     private val stagedAttachments = mutableListOf<DesktopAttachment>()
@@ -130,6 +131,11 @@ class DesktopAgent(
     private var selectedSkillId: String? = null
 
     fun history(): List<DesktopMessage> = conversationStore.load()
+
+    /** Close process-local task execution before the owning desktop application exits. */
+    fun shutdown() {
+        taskScheduler?.shutdown()
+    }
 
     fun availableModels(): List<ModelDescriptor> = ModelRegistry.ordered(models)
 

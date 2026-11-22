@@ -12,6 +12,7 @@ kotlin {
 
 dependencies {
     implementation(project(":core-domain"))
+    implementation(libs.sqlite.jdbc)
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)

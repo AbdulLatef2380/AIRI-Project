@@ -57,7 +57,11 @@ import java.awt.Frame
 import java.nio.file.Path
 
 fun main() = application {
-    val agent = remember { DesktopAgent() }
+    val taskScheduler = remember {
+        val database = Path.of(System.getProperty("user.home"), ".airi-desktop", "tasks.sqlite")
+        DesktopTaskScheduler(SQLiteDesktopTaskStore(database), runner = null).also { it.start() }
+    }
+    val agent = remember { DesktopAgent(taskScheduler = taskScheduler) }
     val preferencesStore = remember { DesktopPreferencesStore() }
     var preferences by remember { mutableStateOf(preferencesStore.load()) }
     var messages by remember { mutableStateOf(agent.history()) }
@@ -65,7 +69,10 @@ fun main() = application {
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
     Window(
-        onCloseRequest = ::exitApplication,
+        onCloseRequest = {
+            agent.shutdown()
+            exitApplication()
+        },
         title = "AIRI Desktop",
         state = rememberWindowState(width = 1240.dp, height = 820.dp)
     ) {

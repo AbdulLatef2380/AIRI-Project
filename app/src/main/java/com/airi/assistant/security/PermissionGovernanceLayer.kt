@@ -2,9 +2,9 @@ package com.airi.assistant.security
 
 import android.util.Base64
 import com.airi.assistant.core.ExecutionTraceGateway
+import com.airi.assistant.core.ExecutionGovernanceAudit
+import com.airi.assistant.core.GovernanceAuditType
 import android.util.Log
-import com.airi.assistant.ui.activity.ActivityCategory
-import com.airi.assistant.ui.activity.ActivitySeverity
 import com.airi.assistant.agent.durable.ApprovalGrantScope
 import com.airi.assistant.agent.durable.DurableTaskManager
 import com.airi.assistant.agent.durable.TaskApprovalStatus
@@ -89,7 +89,8 @@ class PermissionGovernanceLayer(
         val sourceSessionId: String? = null,
         val taskId: String? = null,
         val runId: String? = null,
-        val stepId: String? = null
+        val stepId: String? = null,
+        val grantScope: ApprovalGrantScope? = null
     )
 
     // ── Evaluation ────────────────────────────────────────────────────────────
@@ -107,17 +108,19 @@ class PermissionGovernanceLayer(
         actionType: String,
         actionDesc: String,
         agentId:    String = "unknown",
-        payload:    String = ""
+        payload:    String = "",
+        executionId: String? = null,
+        sessionId: String? = null,
+        taskId: String? = null,
+        runId: String? = null,
+        stepId: String? = null,
     ): GovernanceDecision {
+        val decisionActionId = java.util.UUID.randomUUID().toString()
         // Rate-limit check: deny if the agent has exceeded RATE_LIMIT_MAX
         // governance evaluations within the past RATE_WINDOW_MS.
         if (!checkRateLimit(agentId)) {
             Log.w(TAG, "AIRI GOVERNANCE_RATE_LIMITED agent=$agentId action=$actionType")
-            ExecutionTraceGateway.emit(
-                "Rate limit exceeded [$agentId]: $actionDesc — pausing autonomous actions",
-                ActivityCategory.SYSTEM,
-                ActivitySeverity.WARN
-            )
+            emitPolicyDecision(false, agentId, actionType, "rate_limited", decisionActionId, executionId, sessionId, taskId, runId, stepId)
             return GovernanceDecision(
                 allowed   = false,
                 riskLevel = RiskLevel.HIGH,
@@ -134,11 +137,7 @@ class PermissionGovernanceLayer(
                 riskLevel = RiskLevel.CRITICAL,
                 reason    = "Action '${actionType}' is blocked by governance policy"
             )
-            ExecutionTraceGateway.emit(
-                "Blocked [$agentId]: $actionDesc",
-                ActivityCategory.SYSTEM,
-                ActivitySeverity.ERROR
-            )
+            emitPolicyDecision(false, agentId, actionType, "dangerous_action", decisionActionId, executionId, sessionId, taskId, runId, stepId)
             Log.w(TAG, "Blocked action: type=$actionType agent=$agentId payloadChars=${payload.length}")
             return decision
         }
@@ -148,37 +147,31 @@ class PermissionGovernanceLayer(
         // An exception here means the firewall is in an unexpected state; granting
         // access in that condition would silently bypass the entire security model.
         val firewallPass = runCatching {
-            firewall.allows(agentId, actionType)
+            firewall.allows(agentId, actionType) { allowed, reasonCode ->
+                emitPolicyDecision(allowed, agentId, actionType, reasonCode, decisionActionId, executionId, sessionId, taskId, runId, stepId)
+            }
         }.getOrElse { ex ->
             Log.e(TAG, "FIREWALL_EXCEPTION agent=$agentId action=$actionType decision=DENY causeType=${ex::class.simpleName}")
-            ExecutionTraceGateway.emit(
-                "Firewall exception — action denied [$agentId]: $actionDesc",
-                ActivityCategory.SYSTEM,
-                ActivitySeverity.ERROR
-            )
+            emitPolicyDecision(false, agentId, actionType, "firewall_exception", decisionActionId, executionId, sessionId, taskId, runId, stepId)
             false   // fail-closed: exceptions deny, never grant
         }
 
         if (!firewallPass) {
-            ExecutionTraceGateway.emit(
-                "Firewall blocked [$agentId]: $actionDesc",
-                ActivityCategory.SYSTEM,
-                ActivitySeverity.WARN
-            )
             return GovernanceDecision(false, risk, "ExecutionFirewall policy violation")
-        }
-
-        // High-risk actions are allowed but logged with WARNING
-        if (risk == RiskLevel.HIGH) {
-            ExecutionTraceGateway.emit(
-                "High-risk action [$agentId]: $actionDesc",
-                ActivityCategory.SYSTEM,
-                ActivitySeverity.WARN
-            )
         }
 
         return GovernanceDecision(allowed = true, riskLevel = risk, reason = "Permitted")
     }
+
+    private fun emitPolicyDecision(
+        allowed: Boolean, actorId: String, scope: String, reasonCode: String, actionId: String,
+        executionId: String?, sessionId: String?, taskId: String?, runId: String?, stepId: String?,
+    ) = ExecutionTraceGateway.emitGovernance(ExecutionGovernanceAudit(
+        type = GovernanceAuditType.POLICY_DECISION,
+        decision = if (allowed) "ALLOW" else "DENY",
+        actorId = actorId, reasonCode = reasonCode, actionId = actionId, executionId = executionId,
+        sessionId = sessionId, taskId = taskId, runId = runId, stepId = stepId, scope = scope,
+    ))
 
     // ── Risk scoring ──────────────────────────────────────────────────────────
 
@@ -330,7 +323,8 @@ class PermissionGovernanceLayer(
         )
         pending[approval.id] = approval
         publishPending()
-        ExecutionTraceGateway.emit("Awaiting approval: $description", ActivityCategory.SYSTEM, ActivitySeverity.WARN)
+        emitApproval(GovernanceAuditType.APPROVAL_REQUESTED, approval, "REQUESTED", "explicit_consent_required")
+        emitApproval(GovernanceAuditType.APPROVAL_WAITING, approval, "WAITING", "awaiting_user")
         return approval.id
     }
 
@@ -338,7 +332,7 @@ class PermissionGovernanceLayer(
         approvalId: String,
         grantScope: ApprovalGrantScope = ApprovalGrantScope.ONCE
     ): Boolean {
-        val approval = pending.remove(approvalId)
+        val approval = pending.remove(approvalId)?.copy(grantScope = grantScope)
         val approved = if (approval == null) {
             durableTaskManager?.decideApproval(
                 approvalId = approvalId,
@@ -355,8 +349,32 @@ class PermissionGovernanceLayer(
             } ?: true
         }
         publishPending()
-        val message = if (approved) "Action approved: $approvalId" else "Approval expired or unavailable: $approvalId"
-        ExecutionTraceGateway.emit(message, ActivityCategory.SYSTEM, if (approved) ActivitySeverity.INFO else ActivitySeverity.WARN)
+        val expired = !approved && (
+            approval?.expiresAtMs?.let { it <= System.currentTimeMillis() }
+                ?: durableTaskManager?.findApproval(approvalId)?.second?.let {
+                    it.status == TaskApprovalStatus.EXPIRED || it.expiresAtMs <= System.currentTimeMillis()
+                }
+                ?: false
+            )
+        emitApproval(
+            when {
+                approved -> GovernanceAuditType.APPROVAL_APPROVED
+                expired -> GovernanceAuditType.APPROVAL_EXPIRED
+                else -> GovernanceAuditType.APPROVAL_DECISION_UNAVAILABLE
+            },
+            approval,
+            when {
+                approved -> "APPROVED"
+                expired -> "EXPIRED"
+                else -> "UNAVAILABLE"
+            },
+            when {
+                approved -> "user_approved"
+                expired -> "approval_timeout"
+                else -> "approval_decision_unavailable"
+            },
+            approvalId,
+        )
         return approved
     }
 
@@ -378,8 +396,41 @@ class PermissionGovernanceLayer(
             } ?: true
         }
         publishPending()
-        if (denied) ExecutionTraceGateway.emit("Action denied: $approvalId", ActivityCategory.SYSTEM, ActivitySeverity.WARN)
+        if (denied) emitApproval(GovernanceAuditType.APPROVAL_REJECTED, approval, "REJECTED", "user_rejected", approvalId)
         return denied
+    }
+
+    private fun emitApproval(
+        type: GovernanceAuditType,
+        approval: PendingApproval?,
+        decision: String,
+        reasonCode: String,
+        approvalId: String? = approval?.id,
+    ) {
+        val id = approvalId ?: return
+        ExecutionTraceGateway.emitGovernance(ExecutionGovernanceAudit(
+            type = type,
+            decision = decision,
+            actorId = if (type == GovernanceAuditType.APPROVAL_REQUESTED || type == GovernanceAuditType.APPROVAL_WAITING) "agent" else currentUserActorId(),
+            reasonCode = reasonCode,
+            actionId = id,
+            sessionId = approval?.sourceSessionId,
+            taskId = approval?.taskId,
+            runId = approval?.runId,
+            stepId = approval?.stepId,
+            approvalId = id,
+            scope = approval?.grantScope?.name ?: approval?.action,
+            expiresAtMs = approval?.expiresAtMs,
+            timestampMs = approval?.let { if (decision == "REQUESTED" || decision == "WAITING") it.timestampMs else System.currentTimeMillis() } ?: System.currentTimeMillis(),
+        ))
+    }
+
+    private fun currentUserActorId(): String {
+        val uid = runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+            ?: return "local-user"
+        val fingerprint = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(uid.toByteArray(Charsets.UTF_8)).take(12).joinToString("") { "%02x".format(it) }
+        return "user:$fingerprint"
     }
 
     private fun publishPending(nowMs: Long = System.currentTimeMillis()) {
@@ -392,6 +443,7 @@ class PermissionGovernanceLayer(
                     reason = "Approval expired"
                 )
             }
+            emitApproval(GovernanceAuditType.APPROVAL_EXPIRED, approval, "EXPIRED", "approval_timeout")
             true
         }
         _pendingApprovals.value = pending.values.sortedBy { it.timestampMs }

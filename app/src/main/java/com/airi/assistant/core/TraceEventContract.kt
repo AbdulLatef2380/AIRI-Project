@@ -21,6 +21,14 @@ object TraceEventContract {
         ExecutionTraceKind.TOOL_CANCELLED -> AgentEvent.Type.TOOL_RESULT
 
         ExecutionTraceKind.WAITING_FOR_APPROVAL,
+        ExecutionTraceKind.POLICY_DECISION,
+        ExecutionTraceKind.APPROVAL_REQUESTED,
+        ExecutionTraceKind.APPROVAL_WAITING,
+        ExecutionTraceKind.APPROVAL_APPROVED,
+        ExecutionTraceKind.APPROVAL_REJECTED,
+        ExecutionTraceKind.APPROVAL_EXPIRED,
+        ExecutionTraceKind.APPROVAL_EXECUTED,
+        ExecutionTraceKind.APPROVAL_DECISION_UNAVAILABLE,
         ExecutionTraceKind.APPROVAL_CANCELLED,
         ExecutionTraceKind.APPROVAL_TIMEOUT -> AgentEvent.Type.APPROVAL
 

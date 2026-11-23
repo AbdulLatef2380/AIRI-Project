@@ -135,6 +135,19 @@ class AIRIApplication : Application() {
                     }
                 }
                 com.airi.assistant.core.ExecutionTraceArchive.attach(File(filesDir, "execution_trace_archive.json"))
+                com.airi.assistant.core.ExecutionAuditLog.attach(
+                    File(filesDir, "execution_audit_log.jsonl"),
+                    com.airi.assistant.core.AndroidKeystoreAuditAuthenticator(),
+                )
+                applicationScope.launch {
+                    val verification = com.airi.assistant.core.ExecutionAuditLog.verify()
+                    if (!verification.valid) {
+                        LoggingService.error(
+                            TAG,
+                            "Execution audit integrity check failed code=${verification.failureCode ?: "corrupt_chain"}",
+                        )
+                    }
+                }
                 com.airi.assistant.core.TraceRetention.apply(com.airi.assistant.core.TraceRetention.levelFrom(applicationContext))
             }
 

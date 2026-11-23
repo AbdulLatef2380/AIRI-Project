@@ -2,6 +2,7 @@ package com.airi.assistant.ui.trace
 
 import com.airi.assistant.core.ExecutionTraceEvent
 import com.airi.assistant.core.ExecutionTraceKind
+import com.airi.assistant.core.ExecutionTraceStatus
 import com.airi.assistant.execution.privacy.PrivacyGuard
 import com.airi.assistant.security.CommandRedactor
 import com.airi.assistant.ui.activity.ActivityCategory
@@ -408,7 +409,7 @@ internal object UnifiedExecutionTraceProjector {
                         sequence = first.sequence,
                         timestampMs = displayTimestamp,
                         title = safeTraceText(titleResolver(if (key.family == ActionFamily.STEP) "agent_step" else source.machineTag, title)),
-                        status = source.kind.toTaskStatus(),
+                        status = source.kind.toTaskStatus(source.status),
                         // File tool details can contain extracted document or archive
                         // contents. Keep the count/title evidence, never the payload.
                         detailLog = details?.let(::safeTraceText),
@@ -484,7 +485,7 @@ internal object UnifiedExecutionTraceProjector {
                 sequence = sequence,
                 timestampMs = timestampMs,
                 title = titleResolver(machineTag, localizeLifecycleSummary(summary, planningTaskLabel, executionCompletedLabel)),
-                status = kind.toTaskStatus(),
+                status = kind.toTaskStatus(status),
                 detailLog = buildList {
                     if (eventCategory != UnifiedTraceCategory.FILE) {
                         detail?.takeIf(String::isNotBlank)?.let { add(safeTraceText(it)) }
@@ -586,6 +587,14 @@ internal object UnifiedExecutionTraceProjector {
         ExecutionTraceKind.TOOL_FAILED,
         ExecutionTraceKind.TOOL_CANCELLED,
         ExecutionTraceKind.WAITING_FOR_APPROVAL,
+        ExecutionTraceKind.POLICY_DECISION,
+        ExecutionTraceKind.APPROVAL_REQUESTED,
+        ExecutionTraceKind.APPROVAL_WAITING,
+        ExecutionTraceKind.APPROVAL_APPROVED,
+        ExecutionTraceKind.APPROVAL_REJECTED,
+        ExecutionTraceKind.APPROVAL_EXPIRED,
+        ExecutionTraceKind.APPROVAL_EXECUTED,
+        ExecutionTraceKind.APPROVAL_DECISION_UNAVAILABLE,
         ExecutionTraceKind.APPROVAL_CANCELLED,
         ExecutionTraceKind.APPROVAL_TIMEOUT,
         ExecutionTraceKind.VERIFICATION_STARTED,
@@ -694,17 +703,24 @@ internal object UnifiedExecutionTraceProjector {
         }
     }
 
-    private fun ExecutionTraceKind.toTaskStatus(): TaskStatus = when (this) {
+    private fun ExecutionTraceKind.toTaskStatus(traceStatus: ExecutionTraceStatus? = null): TaskStatus = when (this) {
         ExecutionTraceKind.EXECUTION_STARTED, ExecutionTraceKind.PLAN_CREATED,
         ExecutionTraceKind.REASONING_NOTE, ExecutionTraceKind.PLANNING, ExecutionTraceKind.STEP_STARTED,
         ExecutionTraceKind.TOOL_REQUESTED, ExecutionTraceKind.TOOL_STARTED, ExecutionTraceKind.TOOL_OUTPUT,
         ExecutionTraceKind.VERIFICATION_STARTED,
-        ExecutionTraceKind.RECOVERING, ExecutionTraceKind.REFLECTING -> TaskStatus.RUNNING
-        ExecutionTraceKind.WAITING_FOR_APPROVAL -> TaskStatus.WAITING
+        ExecutionTraceKind.RECOVERING, ExecutionTraceKind.REFLECTING,
+        ExecutionTraceKind.POLICY_DECISION -> TaskStatus.RUNNING
+        ExecutionTraceKind.WAITING_FOR_APPROVAL,
+        ExecutionTraceKind.APPROVAL_REQUESTED, ExecutionTraceKind.APPROVAL_WAITING -> TaskStatus.WAITING
+        ExecutionTraceKind.APPROVAL_APPROVED -> TaskStatus.COMPLETED
+        ExecutionTraceKind.APPROVAL_EXECUTED -> if (traceStatus == ExecutionTraceStatus.FAILED) TaskStatus.FAILED else TaskStatus.COMPLETED
         ExecutionTraceKind.STEP_COMPLETED, ExecutionTraceKind.TOOL_COMPLETED,
         ExecutionTraceKind.VERIFICATION_PASSED, ExecutionTraceKind.COMPLETED -> TaskStatus.COMPLETED
         ExecutionTraceKind.TOOL_FAILED, ExecutionTraceKind.VERIFICATION_FAILED,
-        ExecutionTraceKind.FAILED, ExecutionTraceKind.TIMED_OUT, ExecutionTraceKind.APPROVAL_TIMEOUT -> TaskStatus.FAILED
+        ExecutionTraceKind.FAILED, ExecutionTraceKind.TIMED_OUT, ExecutionTraceKind.APPROVAL_TIMEOUT,
+        ExecutionTraceKind.APPROVAL_EXPIRED,
+        ExecutionTraceKind.APPROVAL_REJECTED,
+        ExecutionTraceKind.APPROVAL_DECISION_UNAVAILABLE -> TaskStatus.FAILED
         ExecutionTraceKind.TOOL_CANCELLED, ExecutionTraceKind.CANCELLED, ExecutionTraceKind.APPROVAL_CANCELLED -> TaskStatus.CANCELLED
     }
 

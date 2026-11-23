@@ -2109,10 +2109,18 @@ the tool returns an actual error.
                         com.airi.assistant.ai.agent.trace.ModelTurnRecord.TOOL_CHOICE_AUTO
                     },
                     finishReason = (metadata?.reason ?: CompletionReason.UNKNOWN).name,
-                    promptTokens = metadata?.promptTokens ?: promptTokens,
-                    outputTokens = metadata?.completionTokens ?: (reply.length + 3) / 4,
+                    promptTokens = metadata?.promptTokens ?: if (metadata?.usageSource == CompletionMetadata.USAGE_ESTIMATED_LOCAL) promptTokens else 0,
+                    outputTokens = metadata?.completionTokens ?: if (metadata?.usageSource == CompletionMetadata.USAGE_ESTIMATED_LOCAL) (reply.length + 3) / 4 else 0,
                     fallbackReason = metadata?.fallbackReason,
                     usageSource = metadata?.usageSource ?: CompletionMetadata.USAGE_UNAVAILABLE,
+                    cost = com.airi.assistant.ai.agent.trace.CostRecord.estimate(
+                        promptTokens = metadata?.promptTokens?.takeIf { metadata?.usageSource == CompletionMetadata.USAGE_EXACT_PROVIDER }
+                            ?: promptTokens.takeIf { metadata?.usageSource == CompletionMetadata.USAGE_ESTIMATED_LOCAL },
+                        completionTokens = metadata?.completionTokens?.takeIf { metadata?.usageSource == CompletionMetadata.USAGE_EXACT_PROVIDER }
+                            ?: ((reply.length + 3) / 4).takeIf { metadata?.usageSource == CompletionMetadata.USAGE_ESTIMATED_LOCAL },
+                        usageSource = metadata?.usageSource ?: CompletionMetadata.USAGE_UNAVAILABLE,
+                        rate = null,
+                    ),
                 ),
             )
         }

@@ -2,6 +2,8 @@ package com.airi.assistant.connector
 
 import com.airi.assistant.agent.durable.DurableTaskManager
 import com.airi.assistant.core.ExecutionTraceGateway
+import com.airi.assistant.core.ExecutionGovernanceAudit
+import com.airi.assistant.core.GovernanceAuditType
 import com.airi.assistant.ui.activity.ActivityCategory
 import com.airi.assistant.ui.activity.ActivitySeverity
 
@@ -63,6 +65,18 @@ class ApprovalContinuationRuntime(
             outcome = outcome,
             succeeded = succeeded
         )
+        ExecutionTraceGateway.emitGovernance(ExecutionGovernanceAudit(
+            type = GovernanceAuditType.APPROVAL_EXECUTED,
+            decision = if (succeeded) "EXECUTED" else "FAILED",
+            actorId = "agent-runtime",
+            reasonCode = if (succeeded) "connector_succeeded" else "connector_failed",
+            actionId = continuation.id,
+            taskId = continuation.taskId,
+            runId = continuation.runId,
+            stepId = continuation.stepId,
+            approvalId = approvalId,
+            scope = invocation.action,
+        ))
         if (succeeded) {
             durableTaskManager.markStepCompleted(continuation.taskId, continuation.stepId)
             ExecutionTraceGateway.emit(

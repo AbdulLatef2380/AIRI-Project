@@ -81,6 +81,15 @@ object ExecutionStatusBus {
             if (executionId.isBlank()) emptyList() else modelTurnStore[executionId]?.toList().orEmpty()
         }
 
+    /** Per-execution total with billed and estimated amounts kept in separate currency buckets. */
+    fun executionCost(executionId: String): com.airi.assistant.ai.agent.trace.ExecutionCostSummary {
+        val turns = modelTurns(executionId)
+        return com.airi.assistant.ai.agent.trace.aggregateExecutionCosts(
+            turns,
+            historyTruncated = turns.size >= com.airi.assistant.ai.agent.trace.ModelTurnSteps.MAX_TURNS,
+        )
+    }
+
     /**
      * Records one model call of an open execution. Kept outside [trace] on purpose: the plan panel
      * and the older log screens render every raw trace event, and a model call is not a step there.
@@ -930,6 +939,30 @@ object ExecutionStatusBus {
         }
     }
 
+    fun recordGovernanceAudit(audit: ExecutionGovernanceAudit, kind: ExecutionTraceKind): Boolean {
+        val safe = audit.redacted()
+        val executionId = safe.executionId?.takeIf { it.isNotBlank() } ?: return false
+        return appendTrace(
+            executionId = executionId,
+            kind = kind,
+            summary = kind.name,
+            actionId = safe.actionId,
+            governance = safe,
+            timestampMs = safe.timestampMs,
+            status = when (kind) {
+                ExecutionTraceKind.POLICY_DECISION -> if (safe.decision == "ALLOW") ExecutionTraceStatus.COMPLETED else ExecutionTraceStatus.FAILED
+                ExecutionTraceKind.APPROVAL_WAITING -> ExecutionTraceStatus.WAITING
+                ExecutionTraceKind.APPROVAL_APPROVED -> ExecutionTraceStatus.COMPLETED
+                ExecutionTraceKind.APPROVAL_EXECUTED -> if (safe.decision == "EXECUTED") ExecutionTraceStatus.COMPLETED else ExecutionTraceStatus.FAILED
+                ExecutionTraceKind.APPROVAL_REJECTED,
+                ExecutionTraceKind.APPROVAL_EXPIRED,
+                ExecutionTraceKind.APPROVAL_DECISION_UNAVAILABLE -> ExecutionTraceStatus.FAILED
+                else -> ExecutionTraceStatus.PENDING
+            },
+            machineTag = "governance:${safe.type.name.lowercase()}",
+        )
+    }
+
     private fun appendTrace(
         executionId: String,
         kind: ExecutionTraceKind,
@@ -944,11 +977,14 @@ object ExecutionStatusBus {
         outputSummary: String? = null,
         provenance: String? = null,
         allowTerminal: Boolean = false,
-    ) {
+        governance: ExecutionGovernanceAudit? = null,
+        timestampMs: Long = System.currentTimeMillis(),
+        status: ExecutionTraceStatus? = null,
+    ): Boolean {
         val normalizedErrorCode = ExecutionTraceBuffer.normalizeErrorCode(errorCode)
         val event = synchronized(traceLock) {
-            val buffer = traceBuffers[executionId] ?: return
-            if (executionId in terminalExecutions && !allowTerminal) return
+            val buffer = traceBuffers[executionId] ?: return false
+            if (executionId in terminalExecutions && !allowTerminal) return false
             val appended = buffer.append(
                 executionId = executionId,
                 kind = kind,
@@ -966,7 +1002,10 @@ object ExecutionStatusBus {
                 inputParams = inputParams.mapValues { "[OMITTED]" },
                 outputSummary = outputSummary?.let { "Output omitted (${it.length.coerceAtLeast(0)} chars)" },
                 provenance = provenance?.let { PrivacyGuard.redactForTrace(it, ExecutionTraceBuffer.MAX_TAG_CHARS) },
-            ) ?: return
+                governance = governance,
+                timestampMs = timestampMs,
+                status = status ?: kind.defaultStatus(),
+            ) ?: return false
             val currentSnapshot = buffer.snapshot()
             traceHistory[executionId] = currentSnapshot
             while (traceHistory.size > maxTraceHistory) {
@@ -979,8 +1018,10 @@ object ExecutionStatusBus {
             }
             appended
         }
+        if (event.governance == null) ExecutionAuditLog.enqueue(event)
         AgentEventBus.emit(AgentEvent.fromTrace(event))
         safeLog { Log.d(TAG, "TRACE kind=${event.kind} seq=${event.sequence} execution=${event.executionId.take(8)}") }
+        return true
     }
 
     private fun safeTraceSummary(summary: String, kind: ExecutionTraceKind): String {

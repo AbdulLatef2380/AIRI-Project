@@ -4,6 +4,8 @@ import com.airi.assistant.ui.activity.ActivityCategory
 import com.airi.assistant.ui.activity.ActivityEvent
 import com.airi.assistant.ui.activity.ActivityMetadata
 import com.airi.assistant.ui.activity.ActivityPhase
+import com.airi.assistant.ui.activity.ActivityStatus
+import com.airi.assistant.ui.activity.GovernanceActivityMetadata
 import com.airi.assistant.ui.activity.ActivitySeverity
 import com.airi.assistant.ui.activity.AgentActivityBus
 import java.util.LinkedHashSet
@@ -21,6 +23,65 @@ object ExecutionTraceGateway {
     private const val MAX_DEDUPE_KEYS = 4_096
     private val lock = Any()
     private val emittedKeys = LinkedHashSet<String>()
+
+    /** Records a policy/approval transition as bounded typed evidence, never as action content. */
+    fun emitGovernance(audit: ExecutionGovernanceAudit): Boolean {
+        val safe = audit.redacted()
+        val kind = when (safe.type) {
+            GovernanceAuditType.POLICY_DECISION -> ExecutionTraceKind.POLICY_DECISION
+            GovernanceAuditType.APPROVAL_REQUESTED -> ExecutionTraceKind.APPROVAL_REQUESTED
+            GovernanceAuditType.APPROVAL_WAITING -> ExecutionTraceKind.APPROVAL_WAITING
+            GovernanceAuditType.APPROVAL_APPROVED -> ExecutionTraceKind.APPROVAL_APPROVED
+            GovernanceAuditType.APPROVAL_REJECTED -> ExecutionTraceKind.APPROVAL_REJECTED
+            GovernanceAuditType.APPROVAL_EXPIRED -> ExecutionTraceKind.APPROVAL_EXPIRED
+            GovernanceAuditType.APPROVAL_EXECUTED -> ExecutionTraceKind.APPROVAL_EXECUTED
+            GovernanceAuditType.APPROVAL_DECISION_UNAVAILABLE -> ExecutionTraceKind.APPROVAL_DECISION_UNAVAILABLE
+        }
+        val status = when (kind) {
+            ExecutionTraceKind.POLICY_DECISION -> if (safe.decision == "ALLOW") ActivityStatus.COMPLETED else ActivityStatus.FAILED
+            ExecutionTraceKind.APPROVAL_REQUESTED -> ActivityStatus.PENDING
+            ExecutionTraceKind.APPROVAL_WAITING -> ActivityStatus.WAITING
+            ExecutionTraceKind.APPROVAL_APPROVED -> ActivityStatus.COMPLETED
+            ExecutionTraceKind.APPROVAL_EXECUTED -> if (safe.decision == "EXECUTED") ActivityStatus.COMPLETED else ActivityStatus.FAILED
+            ExecutionTraceKind.APPROVAL_REJECTED -> ActivityStatus.CANCELLED
+            ExecutionTraceKind.APPROVAL_EXPIRED -> ActivityStatus.FAILED
+            ExecutionTraceKind.APPROVAL_DECISION_UNAVAILABLE -> ActivityStatus.FAILED
+            else -> ActivityStatus.RUNNING
+        }
+        // The independent audit stream is authoritative evidence, not a fallback
+        // for the execution-scoped trace. Both stores receive every transition.
+        ExecutionAuditLog.enqueueGovernance(safe)
+        ExecutionStatusBus.recordGovernanceAudit(safe, kind)
+        return emitActivity(
+            ActivityEvent(
+                timestampMs = safe.timestampMs,
+                message = "${safe.type.name.lowercase().replace('_', ' ')}: ${safe.decision.lowercase()}",
+                executionId = safe.executionId,
+                category = ActivityCategory.SYSTEM,
+            severity = if (safe.decision in setOf("DENY", "REJECTED", "EXPIRED", "UNAVAILABLE")) ActivitySeverity.WARN else ActivitySeverity.INFO,
+                machineTag = "governance:${safe.type.name.lowercase()}",
+                metadata = ActivityMetadata(
+                    phase = ActivityPhase.GOVERNANCE,
+                    status = status,
+                    actionId = safe.actionId,
+                    governance = GovernanceActivityMetadata(
+                        eventType = safe.type.name,
+                        decision = safe.decision,
+                        policyVersion = safe.policyVersion,
+                        actorId = safe.actorId,
+                        reasonCode = safe.reasonCode,
+                        approvalId = safe.approvalId,
+                        scope = safe.scope,
+                        expiresAtMs = safe.expiresAtMs,
+                        taskId = safe.taskId,
+                        runId = safe.runId,
+                        stepId = safe.stepId,
+                    ),
+                ),
+            ),
+            dedupeKey = "${safe.actionId}\u0000${safe.type.name}\u0000${safe.timestampMs}",
+        )
+    }
 
     /**
      * Compatibility surface for legacy producers. Keeping the old call shape

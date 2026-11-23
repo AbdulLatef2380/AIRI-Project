@@ -10,6 +10,9 @@ import com.airi.assistant.agent.durable.TaskApprovalStatus
 import com.airi.assistant.agent.durable.TaskStepStatus
 import com.airi.assistant.agent.loop.AgentLoopExecutionContext
 import com.airi.assistant.core.ExecutionStatusBus
+import com.airi.assistant.core.ExecutionGovernanceAudit
+import com.airi.assistant.core.ExecutionTraceGateway
+import com.airi.assistant.core.GovernanceAuditType
 import com.airi.assistant.tools.execution.CalendarTool
 import com.airi.assistant.workspace.ArtifactManager
 import com.airi.assistant.workspace.ArtifactProvenance
@@ -234,6 +237,8 @@ class CalendarCreateRuntime(
             deletePayload(proposal.id)
             return ProposalResult.Failed("The exact calendar step could not be paused for approval")
         }
+        emitApprovalAudit(GovernanceAuditType.APPROVAL_REQUESTED, "REQUESTED", "explicit_consent_required", approval.id, pending)
+        emitApprovalAudit(GovernanceAuditType.APPROVAL_WAITING, "WAITING", "awaiting_user", approval.id, pending)
         return ProposalResult.ApprovalPending(pending)
     }
 
@@ -314,6 +319,7 @@ class CalendarCreateRuntime(
                     outcome = "Approved calendar event created",
                     succeeded = true
                 )
+                emitApprovalAudit(GovernanceAuditType.APPROVAL_EXECUTED, "EXECUTED", "calendar_create_completed", approvalId, applied)
                 durableTaskManager.markCompleted(applied.taskId, "Approved calendar event created")
                 ProposalResult.Applied(applied, evidence.id)
             }
@@ -478,9 +484,32 @@ class CalendarCreateRuntime(
             outcome = reason,
             succeeded = false
         )
+        emitApprovalAudit(GovernanceAuditType.APPROVAL_EXECUTED, "FAILED", "calendar_create_failed", continuation.approvalId, proposal)
         durableTaskManager.markStepFailed(continuation.taskId, continuation.stepId, reason)
         durableTaskManager.markFailed(continuation.taskId, reason)
         return ProposalResult.Failed(reason)
+    }
+
+    private fun emitApprovalAudit(
+        type: GovernanceAuditType,
+        decision: String,
+        reasonCode: String,
+        approvalId: String,
+        proposal: Proposal?,
+    ) {
+        ExecutionTraceGateway.emitGovernance(ExecutionGovernanceAudit(
+            type = type,
+            decision = decision,
+            actorId = if (type == GovernanceAuditType.APPROVAL_REQUESTED || type == GovernanceAuditType.APPROVAL_WAITING) "agent" else "agent-runtime",
+            reasonCode = reasonCode,
+            actionId = approvalId,
+            taskId = proposal?.taskId,
+            runId = proposal?.runId,
+            stepId = proposal?.stepId,
+            approvalId = approvalId,
+            scope = "CALENDAR_CREATE",
+            expiresAtMs = proposal?.approvalId?.let { durableTaskManager.findApproval(it)?.second?.expiresAtMs },
+        ))
     }
 
     private fun payloadMatches(proposal: Proposal, payload: PrivatePayload): Boolean =

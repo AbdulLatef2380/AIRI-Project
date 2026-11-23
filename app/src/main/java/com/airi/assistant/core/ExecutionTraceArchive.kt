@@ -234,6 +234,16 @@ object ExecutionTraceArchive {
         put("inputParams", JSONObject().also { params -> event.inputParams.forEach { (key, value) -> params.put(key, value) } })
         event.outputSummary?.let { put("outputSummary", it) }
         event.provenance?.let { put("provenance", it) }
+        event.governance?.let { audit -> put("governance", JSONObject().apply {
+            put("type", audit.type.name); put("decision", audit.decision)
+            put("policyVersion", audit.policyVersion); put("actorId", audit.actorId)
+            put("reasonCode", audit.reasonCode); put("actionId", audit.actionId)
+            audit.executionId?.let { put("executionId", it) }; audit.sessionId?.let { put("sessionId", it) }
+            audit.taskId?.let { put("taskId", it) }; audit.runId?.let { put("runId", it) }
+            audit.stepId?.let { put("stepId", it) }; audit.approvalId?.let { put("approvalId", it) }
+            audit.scope?.let { put("scope", it) }; audit.expiresAtMs?.let { put("expiresAtMs", it) }
+            put("timestampMs", audit.timestampMs)
+        }) }
     }
 
     internal fun eventFromJson(json: JSONObject): ExecutionTraceEvent = ExecutionTraceEvent(
@@ -261,6 +271,17 @@ object ExecutionTraceArchive {
         }.orEmpty(),
         outputSummary = if (json.has("outputSummary")) json.getString("outputSummary") else null,
         provenance = if (json.has("provenance")) json.getString("provenance") else null,
+        governance = json.optJSONObject("governance")?.let { audit -> ExecutionGovernanceAudit(
+            type = runCatching { GovernanceAuditType.valueOf(audit.getString("type")) }.getOrDefault(GovernanceAuditType.POLICY_DECISION),
+            decision = audit.optString("decision"), policyVersion = audit.optString("policyVersion"),
+            actorId = audit.optString("actorId"), reasonCode = audit.optString("reasonCode"),
+            actionId = audit.optString("actionId"), executionId = audit.optString("executionId").takeIf { it.isNotBlank() },
+            sessionId = audit.optString("sessionId").takeIf { it.isNotBlank() }, taskId = audit.optString("taskId").takeIf { it.isNotBlank() },
+            runId = audit.optString("runId").takeIf { it.isNotBlank() }, stepId = audit.optString("stepId").takeIf { it.isNotBlank() },
+            approvalId = audit.optString("approvalId").takeIf { it.isNotBlank() }, scope = audit.optString("scope").takeIf { it.isNotBlank() },
+            expiresAtMs = if (audit.has("expiresAtMs")) audit.optLong("expiresAtMs") else null,
+            timestampMs = audit.optLong("timestampMs", json.optLong("timestampMs")),
+        ).redacted() },
     )
 
     /** Canonical source ordering used after a restart and after repeated saves. */
@@ -273,14 +294,20 @@ object ExecutionTraceArchive {
 }
 
 private fun ExecutionTraceKind.defaultStatusForArchive(): ExecutionTraceStatus = when (this) {
-    ExecutionTraceKind.TOOL_REQUESTED -> ExecutionTraceStatus.PENDING
-    ExecutionTraceKind.WAITING_FOR_APPROVAL -> ExecutionTraceStatus.WAITING
+    ExecutionTraceKind.TOOL_REQUESTED,
+    ExecutionTraceKind.POLICY_DECISION,
+    ExecutionTraceKind.APPROVAL_REQUESTED -> ExecutionTraceStatus.PENDING
+    ExecutionTraceKind.WAITING_FOR_APPROVAL,
+    ExecutionTraceKind.APPROVAL_WAITING -> ExecutionTraceStatus.WAITING
     ExecutionTraceKind.TOOL_FAILED, ExecutionTraceKind.FAILED, ExecutionTraceKind.TIMED_OUT,
-    ExecutionTraceKind.VERIFICATION_FAILED, ExecutionTraceKind.APPROVAL_TIMEOUT -> ExecutionTraceStatus.FAILED
+    ExecutionTraceKind.VERIFICATION_FAILED, ExecutionTraceKind.APPROVAL_TIMEOUT,
+    ExecutionTraceKind.APPROVAL_REJECTED, ExecutionTraceKind.APPROVAL_EXPIRED,
+    ExecutionTraceKind.APPROVAL_DECISION_UNAVAILABLE -> ExecutionTraceStatus.FAILED
     ExecutionTraceKind.TOOL_CANCELLED, ExecutionTraceKind.CANCELLED, ExecutionTraceKind.APPROVAL_CANCELLED -> ExecutionTraceStatus.CANCELLED
     ExecutionTraceKind.TOOL_COMPLETED, ExecutionTraceKind.STEP_COMPLETED,
     ExecutionTraceKind.TOOL_OUTPUT, ExecutionTraceKind.VERIFICATION_PASSED,
-    ExecutionTraceKind.COMPLETED -> ExecutionTraceStatus.COMPLETED
+    ExecutionTraceKind.COMPLETED, ExecutionTraceKind.APPROVAL_APPROVED,
+    ExecutionTraceKind.APPROVAL_EXECUTED -> ExecutionTraceStatus.COMPLETED
     ExecutionTraceKind.RECOVERING -> ExecutionTraceStatus.RECOVERING
     else -> ExecutionTraceStatus.RUNNING
 }

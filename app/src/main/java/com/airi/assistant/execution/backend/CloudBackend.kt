@@ -324,14 +324,17 @@ class CloudBackend(
                     onComplete(
                         result.fullText,
                         result.latencyMs,
-                        result.completion.copy(
-                            providerId = provider.name.lowercase(),
-                            requestedModelId = request.requestedModelId,
-                            requestedProviderId = request.requestedProviderId,
-                            resolvedModelId = executedModel,
-                            resolvedProviderId = provider.name.lowercase(),
-                            fallbackReason = if (isFallback) lastError.take(160) else null,
-                        ),
+                            result.completion.copy(
+                                providerId = provider.name.lowercase(),
+                                requestedModelId = request.requestedModelId,
+                                requestedProviderId = request.requestedProviderId,
+                                resolvedModelId = executedModel,
+                                resolvedProviderId = provider.name.lowercase(),
+                                fallbackReason = if (isFallback) lastError.take(160) else null,
+                                promptTokens = promptTok,
+                                completionTokens = compTok,
+                                usageSource = CompletionMetadata.USAGE_EXACT_PROVIDER,
+                            ),
                     )
                     return   // Success — do NOT continue to next provider
                 }

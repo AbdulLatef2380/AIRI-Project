@@ -7,7 +7,7 @@ package com.airi.assistant.ai.agent.trace
  * trace pipeline (live bridge, final record, Room) as every other step.
  *
  * All text fields are short identifiers (never prompts, replies or credentials). Token counts are
- * estimates: the provider layer does not report usage per turn.
+ * exact when the provider reports usage and explicitly marked estimated otherwise.
  */
 data class ModelTurnRecord(
     /** 1-based position among the run's model calls. */
@@ -25,6 +25,7 @@ data class ModelTurnRecord(
     val finishReason: String = "UNKNOWN",
     val promptTokens: Int = 0,
     val outputTokens: Int = 0,
+    val usageSource: String = "unavailable",
     val fallbackReason: String? = null,
 ) {
     companion object {
@@ -44,6 +45,7 @@ data class ModelTurnView(
     val finishReason: String?,
     val promptTokens: Int?,
     val outputTokens: Int?,
+    val usageSource: String?,
     val durationMs: Long?,
     val fallbackReason: String?,
 ) {
@@ -73,6 +75,7 @@ object ModelTurnSteps {
     private const val K_FINISH = "finish_reason"
     private const val K_PROMPT = "prompt_tokens"
     private const val K_OUTPUT = "output_tokens"
+    private const val K_USAGE_SOURCE = "usage_source"
     private const val K_FALLBACK = "fallback_reason"
 
     fun isModelTurn(step: AgentStep): Boolean = step.type == AgentStepType.MODEL_TURN
@@ -86,6 +89,7 @@ object ModelTurnSteps {
             K_FINISH to record.finishReason,
             K_PROMPT to record.promptTokens.coerceAtLeast(0).toString(),
             K_OUTPUT to record.outputTokens.coerceAtLeast(0).toString(),
+            K_USAGE_SOURCE to record.usageSource.take(40),
         )
         if (record.requestedProviderId.isNotBlank()) params[K_REQ_PROVIDER] = record.requestedProviderId.take(60)
         if (record.requestedModelId.isNotBlank()) params[K_REQ_MODEL] = record.requestedModelId.take(80)
@@ -116,6 +120,7 @@ object ModelTurnSteps {
             finishReason = s(K_FINISH),
             promptTokens = s(K_PROMPT)?.toIntOrNull(),
             outputTokens = s(K_OUTPUT)?.toIntOrNull(),
+            usageSource = s(K_USAGE_SOURCE),
             durationMs = step.durationMs.takeIf { it > 0 },
             fallbackReason = s(K_FALLBACK),
         )

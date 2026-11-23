@@ -7,6 +7,8 @@ import org.junit.Test
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import com.airi.assistant.core.ExecutionTraceEvent
+import com.airi.assistant.core.ExecutionTraceKind
 
 class AgentTraceStoreTest {
 
@@ -69,5 +71,28 @@ class AgentTraceStoreTest {
         assertEquals("local-model", restored.resolvedModel)
         assertEquals("local", restored.resolvedProvider)
         assertEquals("cloud unavailable", restored.fallbackReason)
+    }
+
+    @Test
+    fun reconstructionTimelineAndAgentIdentityRoundTrip() {
+        val file = File.createTempFile("agent-traces-reconstruction", ".json").apply { deleteOnExit() }
+        val store = AgentTraceStore(file)
+        val events = listOf(
+            ExecutionTraceEvent("exec-1", 1, 100, ExecutionTraceKind.EXECUTION_STARTED, summary = "started"),
+            ExecutionTraceEvent("exec-1", 2, 110, ExecutionTraceKind.TOOL_COMPLETED, summary = "tool", actionId = "a"),
+            ExecutionTraceEvent("exec-1", 3, 120, ExecutionTraceKind.COMPLETED, summary = "done"),
+        )
+        store.save(listOf(trace("reconstruct").copy(
+            executionId = "exec-1",
+            agentId = "chat_agent",
+            agentVersion = "7.2.1",
+            timeline = events,
+        )))
+
+        val restored = store.load().single()
+        assertEquals("chat_agent", restored.agentId)
+        assertEquals("7.2.1", restored.agentVersion)
+        assertEquals(3, restored.timeline.size)
+        assertTrue(restored.isReconstructable)
     }
 }

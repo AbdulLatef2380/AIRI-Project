@@ -1,8 +1,12 @@
 package com.airi.assistant.ai.agent.trace
 
+import com.airi.assistant.core.ExecutionTraceEvent
+import com.airi.assistant.core.ExecutionTraceStatus
 import java.util.UUID
 
 data class AgentTrace(
+    /** Version of the persisted reconstruction contract, not the app version. */
+    val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     val id: String = UUID.randomUUID().toString(),
     /** Stable log identity. Legacy traces use [id] as their trace identity. */
     val traceId: String = id,
@@ -17,6 +21,10 @@ data class AgentTrace(
     val messageId: Long? = null,
     /** Chat session that owns the execution; blank when unknown. */
     val sessionId: String = "",
+    /** Stable logical agent identity that owned this execution. */
+    val agentId: String = DEFAULT_AGENT_ID,
+    /** Build/release version of the owning agent implementation. */
+    val agentVersion: String = DEFAULT_AGENT_VERSION,
     /** [SOURCE_CHAT] or [SOURCE_SKILL]. */
     val source: String = SOURCE_SKILL,
     /** Model selected at dispatch; a runtime fallback may have served another model. */
@@ -51,7 +59,26 @@ data class AgentTrace(
      * the final record (same [id]) when the run ends.
      */
     val inProgress: Boolean = false,
+    /** Ordered, redacted source events retained independently of the UI step projection. */
+    val timeline: List<ExecutionTraceEvent> = emptyList(),
+    /** True when the source event buffer indicates that part of the timeline was evicted. */
+    val timelineTruncated: Boolean = false,
 ) {
+    /** Whether this record contains enough source evidence for deterministic replay analysis. */
+    val isReconstructable: Boolean
+        get() {
+            if (timeline.isEmpty() || timelineTruncated) return false
+            val ordered = timeline.sortedBy { it.sequence }
+            val terminal = ordered.lastOrNull { it.kind.name in TERMINAL_KINDS }
+            if (terminal == null || terminal.status !in TERMINAL_STATUSES) return false
+            return ordered.map { it.sequence } ==
+                (ordered.first().sequence..ordered.last().sequence).toList()
+        }
+
+    val terminalEventId: String?
+        get() = timeline.maxByOrNull { it.sequence }
+            ?.takeIf { it.kind.name in TERMINAL_KINDS }?.eventId
+
     /** Stable hierarchical view of the flat persisted steps. */
     val hierarchy: List<AgentTraceNode>
         get() {
@@ -93,8 +120,17 @@ data class AgentTrace(
     }
 
     companion object {
+        const val CURRENT_SCHEMA_VERSION = 2
+        const val DEFAULT_AGENT_ID = "chat_agent"
+        const val DEFAULT_AGENT_VERSION = "unknown"
         const val SOURCE_SKILL = "skill"
         const val SOURCE_CHAT = "chat"
+        private val TERMINAL_KINDS = setOf("COMPLETED", "FAILED", "CANCELLED", "TIMED_OUT", "APPROVAL_CANCELLED", "APPROVAL_TIMEOUT")
+        private val TERMINAL_STATUSES = setOf(
+            ExecutionTraceStatus.COMPLETED,
+            ExecutionTraceStatus.FAILED,
+            ExecutionTraceStatus.CANCELLED,
+        )
     }
 }
 

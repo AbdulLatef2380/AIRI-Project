@@ -73,4 +73,40 @@ class ChatExecutionTraceHierarchyTest {
         ))
         assertEquals(false, trace.success)
     }
+
+    @Test
+    fun `mapper persists reconstruction timeline and agent identity`() {
+        val trace = requireNotNull(ChatExecutionTraceMapper.toAgentTrace(
+            executionId = "exec-rebuild",
+            sessionId = "session",
+            messageId = 4L,
+            userInput = "run",
+            agentId = "chat_agent",
+            agentVersion = "7.2.1",
+            events = listOf(
+                ExecutionTraceEvent("exec-rebuild", 1, 101, ExecutionTraceKind.EXECUTION_STARTED, summary = "started"),
+                ExecutionTraceEvent("exec-rebuild", 2, 102, ExecutionTraceKind.TOOL_COMPLETED, summary = "tool", actionId = "a"),
+                ExecutionTraceEvent("exec-rebuild", 3, 103, ExecutionTraceKind.COMPLETED, summary = "done"),
+            ),
+            answerText = "done",
+        ))
+
+        assertEquals("chat_agent", trace.agentId)
+        assertEquals("7.2.1", trace.agentVersion)
+        assertEquals(listOf(1L, 2L, 3L), trace.timeline.map { it.sequence })
+        assertTrue(trace.isReconstructable)
+    }
+
+    @Test
+    fun `mapper marks a sequence gap as non reconstructable`() {
+        val trace = requireNotNull(ChatExecutionTraceMapper.toAgentTrace(
+            executionId = "exec-gap", sessionId = "s", messageId = 5L, userInput = "run",
+            events = listOf(
+                ExecutionTraceEvent("exec-gap", 1, 101, ExecutionTraceKind.EXECUTION_STARTED, summary = "started"),
+                ExecutionTraceEvent("exec-gap", 3, 103, ExecutionTraceKind.COMPLETED, summary = "done"),
+            ), answerText = "done",
+        ))
+        assertTrue(trace.timelineTruncated)
+        assertTrue(!trace.isReconstructable)
+    }
 }

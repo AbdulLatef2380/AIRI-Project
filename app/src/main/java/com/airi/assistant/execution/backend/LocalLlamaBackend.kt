@@ -238,6 +238,9 @@ class LocalLlamaBackend(
                         CompletionMetadata(
                             providerId = id,
                             rawReason = "local_native_complete",
+                            promptTokens = request.estimatedPromptTokens.takeIf { it > 0 },
+                            completionTokens = ((event.text.length + 3) / 4).coerceAtLeast(1),
+                            usageSource = CompletionMetadata.USAGE_ESTIMATED_LOCAL,
                         ),
                     )
                 }

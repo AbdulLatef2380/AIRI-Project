@@ -1,6 +1,9 @@
 package com.airi.assistant.ai.agent.trace
 
 import com.airi.assistant.domain.logging.LoggingService
+import com.airi.assistant.core.ExecutionTraceEvent
+import com.airi.assistant.core.ExecutionTraceKind
+import com.airi.assistant.core.ExecutionTraceStatus
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -76,6 +79,7 @@ class AgentTraceStore(private val file: File) {
 
     internal companion object {
         fun traceToJson(trace: AgentTrace): JSONObject = JSONObject().apply {
+            put("schemaVersion", trace.schemaVersion)
             put("id", trace.id)
             put("traceId", trace.traceId)
             put("originalInput", trace.originalInput)
@@ -85,6 +89,8 @@ class AgentTraceStore(private val file: File) {
             put("executionId", trace.executionId)
             trace.messageId?.let { put("messageId", it) }
             put("sessionId", trace.sessionId)
+            put("agentId", trace.agentId)
+            put("agentVersion", trace.agentVersion)
             put("source", trace.source)
             trace.model?.let { put("model", it) }
             trace.provider?.let { put("provider", it) }
@@ -98,12 +104,15 @@ class AgentTraceStore(private val file: File) {
             put("truncated", trace.truncated)
             put("droppedSteps", trace.droppedSteps)
             put("droppedAtIndex", trace.droppedAtIndex)
+            put("timelineTruncated", trace.timelineTruncated)
+            put("timeline", JSONArray().also { events -> trace.timeline.forEach { events.put(eventToJson(it)) } })
             put("steps", JSONArray().also { steps -> trace.steps.forEach { steps.put(stepToJson(it)) } })
         }
 
         fun traceFromJson(json: JSONObject): AgentTrace {
             val stepsJson = json.optJSONArray("steps") ?: JSONArray()
             return AgentTrace(
+                schemaVersion = json.optInt("schemaVersion", 1),
                 id = json.getString("id"),
                 traceId = json.optString("traceId", json.optString("id")),
                 originalInput = json.optString("originalInput"),
@@ -114,6 +123,8 @@ class AgentTraceStore(private val file: File) {
                 executionId = json.optString("executionId"),
                 messageId = if (json.has("messageId")) json.getLong("messageId") else null,
                 sessionId = json.optString("sessionId"),
+                agentId = json.optString("agentId", AgentTrace.DEFAULT_AGENT_ID),
+                agentVersion = json.optString("agentVersion", AgentTrace.DEFAULT_AGENT_VERSION),
                 source = json.optString("source", AgentTrace.SOURCE_SKILL),
                 model = if (json.has("model")) json.getString("model") else null,
                 provider = if (json.has("provider")) json.getString("provider") else null,
@@ -127,8 +138,64 @@ class AgentTraceStore(private val file: File) {
                 truncated = json.optBoolean("truncated", false),
                 droppedSteps = json.optInt("droppedSteps", 0),
                 droppedAtIndex = json.optInt("droppedAtIndex", 0),
+                timeline = (json.optJSONArray("timeline") ?: JSONArray()).let { events ->
+                    (0 until events.length()).mapNotNull { index ->
+                        runCatching { eventFromJson(events.getJSONObject(index)) }.getOrNull()
+                    }
+                },
+                timelineTruncated = json.optBoolean("timelineTruncated", false),
             )
         }
+
+        private fun eventToJson(event: ExecutionTraceEvent): JSONObject = JSONObject().apply {
+            put("executionId", event.executionId)
+            put("sequence", event.sequence)
+            put("timestampMs", event.timestampMs)
+            put("kind", event.kind.name)
+            put("status", event.status.name)
+            put("summary", event.summary)
+            event.detail?.let { put("detail", it) }
+            event.actionId?.let { put("actionId", it) }
+            event.durationMs?.let { put("durationMs", it) }
+            event.errorCode?.let { put("errorCode", it) }
+            put("sessionId", event.sessionId)
+            event.taskId?.let { put("taskId", it) }
+            event.runId?.let { put("runId", it) }
+            event.stepId?.let { put("stepId", it) }
+            event.messageId?.let { put("messageId", it) }
+            event.machineTag?.let { put("machineTag", it) }
+            event.parentId?.let { put("parentId", it) }
+            put("inputParams", JSONObject().also { params -> event.inputParams.forEach { (k, v) -> params.put(k, v) } })
+            event.outputSummary?.let { put("outputSummary", it) }
+            event.provenance?.let { put("provenance", it) }
+        }
+
+        private fun eventFromJson(json: JSONObject): ExecutionTraceEvent = ExecutionTraceEvent(
+            executionId = json.optString("executionId"),
+            sequence = json.optLong("sequence"),
+            timestampMs = json.optLong("timestampMs"),
+            kind = runCatching { ExecutionTraceKind.valueOf(json.optString("kind")) }
+                .getOrDefault(ExecutionTraceKind.REASONING_NOTE),
+            status = runCatching { ExecutionTraceStatus.valueOf(json.optString("status")) }
+                .getOrDefault(ExecutionTraceStatus.RUNNING),
+            summary = json.optString("summary"),
+            detail = json.optString("detail").takeIf { it.isNotBlank() },
+            actionId = json.optString("actionId").takeIf { it.isNotBlank() },
+            durationMs = if (json.has("durationMs")) json.optLong("durationMs") else null,
+            errorCode = json.optString("errorCode").takeIf { it.isNotBlank() },
+            sessionId = json.optString("sessionId"),
+            taskId = json.optString("taskId").takeIf { it.isNotBlank() },
+            runId = json.optString("runId").takeIf { it.isNotBlank() },
+            stepId = json.optString("stepId").takeIf { it.isNotBlank() },
+            messageId = if (json.has("messageId")) json.optLong("messageId") else null,
+            machineTag = json.optString("machineTag").takeIf { it.isNotBlank() },
+            parentId = json.optString("parentId").takeIf { it.isNotBlank() },
+            inputParams = json.optJSONObject("inputParams")?.let { params ->
+                params.keys().asSequence().associateWith { params.optString(it) }
+            }.orEmpty(),
+            outputSummary = json.optString("outputSummary").takeIf { it.isNotBlank() },
+            provenance = json.optString("provenance").takeIf { it.isNotBlank() },
+        )
 
         private fun stepToJson(step: AgentStep): JSONObject = JSONObject().apply {
             put("stepIndex", step.stepIndex)

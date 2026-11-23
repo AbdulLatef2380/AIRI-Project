@@ -72,6 +72,8 @@ class AgentTraceManager internal constructor() {
         executionId: String = "",
         sessionId: String = "",
         messageId: Long? = null,
+        agentId: String = AgentTrace.DEFAULT_AGENT_ID,
+        agentVersion: String = AgentTrace.DEFAULT_AGENT_VERSION,
     ): String {
         pruneStale()
         val traceId = UUID.randomUUID().toString()
@@ -82,6 +84,8 @@ class AgentTraceManager internal constructor() {
                 executionId = executionId,
                 sessionId = sessionId,
                 messageId = messageId,
+                agentId = agentId.trim().takeIf { it.isNotBlank() } ?: AgentTrace.DEFAULT_AGENT_ID,
+                agentVersion = agentVersion.trim().takeIf { it.isNotBlank() } ?: AgentTrace.DEFAULT_AGENT_VERSION,
             )
         )
         return traceId
@@ -115,8 +119,8 @@ class AgentTraceManager internal constructor() {
                 steps = steps,
                 finalResult = PrivacyGuard.redactForTrace(finalResult, RESULT_CHARS),
                 success = success,
-                executionId = executionId,
-                sessionId = sessionId,
+                executionId = executionId.ifBlank { builder.base.executionId },
+                sessionId = sessionId.ifBlank { builder.base.sessionId },
                 truncated = dropped > 0,
                 droppedSteps = dropped,
             )

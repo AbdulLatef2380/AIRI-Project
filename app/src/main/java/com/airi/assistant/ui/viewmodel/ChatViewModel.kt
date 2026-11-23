@@ -1,6 +1,7 @@
 package com.airi.assistant.ui.viewmodel
 
 import com.airi.assistant.R
+import com.airi.assistant.BuildConfig
 
 import android.Manifest
 import android.app.Application
@@ -1998,6 +1999,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 userInput = userInput,
                 events = events,
                 answerText = answer,
+                agentId = "chat_agent",
+                agentVersion = BuildConfig.VERSION_NAME,
                 model = model,
                 provider = provider,
                 requestedModel = requestedModel,

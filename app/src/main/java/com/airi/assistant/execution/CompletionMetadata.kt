@@ -34,8 +34,18 @@ data class CompletionMetadata(
     val resolvedProviderId: String = "",
     /** Redacted, bounded reason for changing the requested execution target. */
     val fallbackReason: String? = null,
+    /** Provider-reported input token count for this single request, when available. */
+    val promptTokens: Int? = null,
+    /** Provider-reported output token count for this single request, when available. */
+    val completionTokens: Int? = null,
+    /** exact_provider, estimated_local, or unavailable. */
+    val usageSource: String = USAGE_UNAVAILABLE,
 ) {
     companion object {
+        const val USAGE_EXACT_PROVIDER = "exact_provider"
+        const val USAGE_ESTIMATED_LOCAL = "estimated_local"
+        const val USAGE_UNAVAILABLE = "unavailable"
+
         fun fromProvider(providerId: String, rawReason: String?): CompletionMetadata {
             val normalized = rawReason?.trim()?.uppercase().orEmpty()
             val reason = when (normalized) {

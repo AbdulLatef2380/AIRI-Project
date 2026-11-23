@@ -17,6 +17,8 @@ object ChatExecutionTraceMapper {
         userInput: String,
         events: List<ExecutionTraceEvent>,
         answerText: String,
+        agentId: String = AgentTrace.DEFAULT_AGENT_ID,
+        agentVersion: String = AgentTrace.DEFAULT_AGENT_VERSION,
         model: String? = null,
         provider: String? = null,
         requestedModel: String? = null,
@@ -33,6 +35,21 @@ object ChatExecutionTraceMapper {
         if (executionId.isBlank() || events.isEmpty()) return null
 
         val ordered = events.sortedWith(compareBy<ExecutionTraceEvent> { it.sequence }.thenBy { it.eventId })
+        val timeline = ordered.map { event ->
+            event.copy(
+                summary = PrivacyGuard.redactForTrace(event.summary, AgentTraceManager.STEP_OUTPUT_CHARS),
+                detail = event.detail?.let { PrivacyGuard.redactForTrace(it, AgentTraceManager.STEP_OUTPUT_CHARS) },
+                inputParams = event.inputParams.mapValues { (key, value) ->
+                    PrivacyGuard.redactTraceField(key, value)
+                },
+                outputSummary = event.outputSummary?.let {
+                    PrivacyGuard.redactForTrace(it, AgentTraceManager.STEP_OUTPUT_CHARS)
+                },
+            )
+        }
+        val timelineTruncated = ordered.map { it.sequence }.let { sequence ->
+            sequence.firstOrNull() != 1L || sequence.zipWithNext().any { (a, b) -> b != a + 1L }
+        }
         val terminal = ordered.lastOrNull {
                 it.kind == ExecutionTraceKind.COMPLETED ||
                 it.kind == ExecutionTraceKind.FAILED ||
@@ -127,6 +144,8 @@ object ChatExecutionTraceMapper {
             executionId = executionId,
             messageId = messageId,
             sessionId = sessionId,
+            agentId = agentId.trim().takeIf { it.isNotBlank() } ?: AgentTrace.DEFAULT_AGENT_ID,
+            agentVersion = agentVersion.trim().takeIf { it.isNotBlank() } ?: AgentTrace.DEFAULT_AGENT_VERSION,
             source = AgentTrace.SOURCE_CHAT,
             model = model,
             provider = provider,
@@ -142,6 +161,8 @@ object ChatExecutionTraceMapper {
             truncated = allSteps.size > kept.size,
             droppedSteps = allSteps.size - kept.size,
             droppedAtIndex = gapIndex,
+            timeline = timeline,
+            timelineTruncated = timelineTruncated,
         )
     }
 

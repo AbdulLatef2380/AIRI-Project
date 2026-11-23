@@ -363,6 +363,7 @@ the tool returns an actual error.
         }.toMutableList()
         val priorHistoryCount = history.size
         var stepsUsed    = 0
+        var modelCalls = 0
         var repairAttempts = 0
         val maxRepairAttempts = 2
         val executionId   = requestedExecutionId?.takeIf(String::isNotBlank) ?: UUID.randomUUID().toString()
@@ -683,6 +684,9 @@ the tool returns an actual error.
             return withTimeout(HARD_CAP_MS) {
             // If no tools provided, single-pass inference.
             if (effectiveTools.isEmpty()) {
+                val turnStartedMs = executionClock.nowMs()
+                var turnPromptEstimate = 0
+                var turnMetadata: CompletionMetadata? = null
                 val response = callLLM(
                     prompt = input,
                     systemPrompt = promptWithPlatformSnapshot,
@@ -697,10 +701,23 @@ the tool returns an actual error.
                     onToken = onToken,
                     identity = requestIdentity,
                     localHistoryStartIndex = priorHistoryCount,
-                    onCompletionMetadata = { completionMetadata = it },
+                    onCompletionMetadata = { completionMetadata = it; turnMetadata = it },
+                    onPromptEstimate = { turnPromptEstimate = it },
                     progress = progressMs,
                     stallMs = timeoutMs,
                     cancellationToken = cancellationToken,
+                )
+                modelCalls++
+                recordModelTurn(
+                    executionId = executionId,
+                    turn = modelCalls,
+                    startedMs = turnStartedMs,
+                    requestedProviderId = providerId,
+                    requestedModelId = modelId,
+                    toolChoice = ExecutionRequest.ToolChoice.AUTO,
+                    metadata = turnMetadata,
+                    promptTokens = turnPromptEstimate,
+                    reply = response,
                 )
                 budgetTracker.recordModelUsage(((response.length + 3) / 4).coerceAtLeast(1).toLong())
                     ?.let { throw BudgetPauseException(it) }
@@ -781,9 +798,10 @@ the tool returns an actual error.
                 }
 
                 if (queuedToolCall == null) {
+                    modelCalls++
                     recordModelTurn(
                         executionId = executionId,
-                        turn = stepsUsed,
+                        turn = modelCalls,
                         startedMs = turnStartedMs,
                         requestedProviderId = providerId,
                         requestedModelId = modelId,
@@ -1128,6 +1146,9 @@ the tool returns an actual error.
                         it.add(ConversationTurn.Assistant(rawResponse))
                         it.add(ConversationTurn.User(retryPrompt))
                     }
+                    val retryStartedMs = executionClock.nowMs()
+                    var retryPromptEstimate = 0
+                    var retryMetadata: CompletionMetadata? = null
                     val retryResponse = try {
                         callLLM(
                             prompt       = "",
@@ -1143,7 +1164,8 @@ the tool returns an actual error.
                             onToken        = {},   // don't stream retry to UI
                             identity       = requestIdentity,
                             localHistoryStartIndex = priorHistoryCount,
-                            onCompletionMetadata = { completionMetadata = it },
+                            onCompletionMetadata = { completionMetadata = it; retryMetadata = it },
+                            onPromptEstimate = { retryPromptEstimate = it },
                             progress       = progressMs,
                             stallMs        = timeoutMs,
                             cancellationToken = cancellationToken,
@@ -1154,6 +1176,18 @@ the tool returns an actual error.
                         LoggingService.warn(TAG, "Tool call retry failed type=${e.javaClass.simpleName}")
                         ""
                     }
+                    modelCalls++
+                    recordModelTurn(
+                        executionId = executionId,
+                        turn = modelCalls,
+                        startedMs = retryStartedMs,
+                        requestedProviderId = providerId,
+                        requestedModelId = modelId,
+                        toolChoice = turnToolChoice,
+                        metadata = retryMetadata,
+                        promptTokens = retryPromptEstimate,
+                        reply = retryResponse,
+                    )
                     if (retryResponse.isNotBlank()) {
                         val nativeRetryCalls = com.airi.assistant.execution.cloud.NativeToolCallWire.decode(retryResponse)
                         parseResult = if (nativeRetryCalls.isNotEmpty()) {
@@ -2015,9 +2049,8 @@ the tool returns an actual error.
     }
 
     /**
-     * Part 5 §3.4: publishes one model call to [ExecutionStatusBus]. Output size is an estimate
-     * (about four characters per token) because the providers report no per-turn usage. Never
-     * throws: a trace failure must not affect the run.
+     * Part 5 §3.4: publishes one model call to [ExecutionStatusBus]. Provider usage is preferred
+     * when available; local backends provide a labelled estimate. Never throws.
      */
     private fun recordModelTurn(
         executionId: String,
@@ -2051,9 +2084,10 @@ the tool returns an actual error.
                         com.airi.assistant.ai.agent.trace.ModelTurnRecord.TOOL_CHOICE_AUTO
                     },
                     finishReason = (metadata?.reason ?: CompletionReason.UNKNOWN).name,
-                    promptTokens = promptTokens,
-                    outputTokens = (reply.length + 3) / 4,
+                    promptTokens = metadata?.promptTokens ?: promptTokens,
+                    outputTokens = metadata?.completionTokens ?: (reply.length + 3) / 4,
                     fallbackReason = metadata?.fallbackReason,
+                    usageSource = metadata?.usageSource ?: CompletionMetadata.USAGE_UNAVAILABLE,
                 ),
             )
         }

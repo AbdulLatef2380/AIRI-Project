@@ -242,7 +242,7 @@ object BuiltinTools {
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
     )
     val GENERATE_IMAGE_FROM_PROMPT = ToolSchema(
-        name = "generate_image_from_prompt", description = "Generate an image from a user-approved prompt and save it as a verified AIRI image artifact.",
+        name = "generate_image_from_prompt", description = "Generate a polished contemporary image from a user-approved prompt, preserve the requested subject/style, and save it as a verified AIRI image artifact.",
         parameters = mapOf(
             "prompt" to ToolSchema.Param("string", "Image description sent to the configured image provider", minLength = 1, maxLength = 4_000),
             "filename" to ARTIFACT_NAME,

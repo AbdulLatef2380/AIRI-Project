@@ -40,9 +40,39 @@ import java.util.concurrent.TimeUnit
 /** Local, bounded image/audio transforms. No media bytes are logged or uploaded. */
 data class GeneratedImagePayload(val bytes: ByteArray, val mimeType: String)
 
+/**
+ * Keeps the user's subject intact while supplying contemporary art direction
+ * when the user did not provide one. This is a prompt contract, not a claim
+ * that every provider will produce identical artistic results.
+ */
+object ImagePromptEnhancer {
+    private const val DEFAULT_ART_DIRECTION =
+        "contemporary masterwork, polished digital painting, intentional composition, " +
+            "cinematic but natural lighting, rich yet controlled color palette, " +
+            "beautiful material detail, clear focal point, refined edges, professional " +
+            "editorial art direction, high detail, balanced negative space"
+    private const val DEFAULT_NEGATIVE_DIRECTION =
+        "Avoid blurry details, muddy colors, deformed anatomy, duplicated subjects, " +
+            "random text, watermarks, logos, and unnecessary borders."
+
+    fun enhance(userPrompt: String): String {
+        val subject = userPrompt.trim()
+        require(subject.isNotEmpty()) { "Image prompt must not be blank" }
+        return buildString {
+            append(subject)
+            append("\n\nArt direction: ")
+            append(DEFAULT_ART_DIRECTION)
+            append(". Honor any medium, mood, composition, aspect ratio, and style explicitly requested above.")
+            append("\nQuality constraints: ")
+            append(DEFAULT_NEGATIVE_DIRECTION)
+        }
+    }
+}
+
 /** Provider boundary: network/provider policy stays outside artifact persistence. */
 interface ImageGenerationProvider : GenerationProviderBinding {
     override val providerId: String
+    val modelId: String get() = "$providerId-image-v1"
     suspend fun generate(prompt: String, width: Int, height: Int): GeneratedImagePayload
 
     override val routeId: String get() = IMAGE_ROUTE_ID
@@ -50,7 +80,7 @@ interface ImageGenerationProvider : GenerationProviderBinding {
     override val descriptor
         get() = ModelCapabilityEngine.fromProvider(
             providerId = providerId,
-            modelId = "$providerId-image-v1",
+            modelId = modelId,
             runtimeEvidence = mapOf(Capability.IMAGE_GENERATION to CapabilityStatus.SUPPORTED),
             runtimeId = providerId,
         ).copy(generationRoutes = mapOf(GenerationRequirement.IMAGE to routeId))
@@ -74,10 +104,12 @@ class PollinationsImageGenerationProvider(
         .build(),
 ) : ImageGenerationProvider {
     override val providerId: String = "pollinations"
+    override val modelId: String = "black-forest-labs/flux.1.1-pro"
 
     override suspend fun generate(prompt: String, width: Int, height: Int): GeneratedImagePayload {
-        val encoded = java.net.URLEncoder.encode(prompt, "UTF-8")
-        val url = "https://image.pollinations.ai/prompt/$encoded?width=$width&height=$height&nologo=true"
+        val encoded = java.net.URLEncoder.encode(ImagePromptEnhancer.enhance(prompt), "UTF-8")
+        val encodedModel = java.net.URLEncoder.encode(modelId, "UTF-8")
+        val url = "https://gen.pollinations.ai/image/$encoded?model=$encodedModel&width=$width&height=$height&nologo=true"
         val request = Request.Builder().url(url).get().build()
         return client.newCall(request).execute().use { response ->
             require(response.isSuccessful) { "Image provider returned HTTP ${response.code}" }
@@ -257,7 +289,7 @@ class MediaArtifactService(
             type = ArtifactManager.ArtifactType.IMAGE,
             bytes = bytes,
             mimeType = mime,
-            description = "AI-generated image downloaded from provider",
+            description = "AI-generated image with contemporary art direction downloaded from provider",
             agentId = "image_generator",
             provenance = ArtifactProvenance(
                 projectId = sessionId,

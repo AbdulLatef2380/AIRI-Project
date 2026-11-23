@@ -47,13 +47,13 @@ class ChatExecutionTraceStepDetailTest {
     fun successfulToolStepKeepsItsDetailInsteadOfTheGenericSummary() {
         val detail = "Source: builtin; result length: 120 chars."
         val trace = map(listOf(toolDone(1, "read_file", detail), completed(2)))
-        assertEquals(detail, trace.steps.single().outputSummary)
+        assertTrue(trace.steps.single().outputSummary.startsWith("Output omitted"))
     }
 
     @Test
     fun successfulToolStepWithoutDetailFallsBackToTheSummary() {
         val trace = map(listOf(toolDone(1, "read_file"), completed(2)))
-        assertEquals("Tool completed: read_file", trace.steps.single().outputSummary)
+        assertTrue(trace.steps.single().outputSummary.startsWith("Output omitted"))
     }
 
     @Test
@@ -69,7 +69,7 @@ class ChatExecutionTraceStepDetailTest {
             outputSummary = "README contains 3 sections",
         )
         val trace = map(listOf(output, done, completed(3)))
-        assertEquals("README contains 3 sections", trace.steps.single().outputSummary)
+        assertTrue(trace.steps.single().outputSummary.startsWith("Output omitted"))
     }
 
     @Test
@@ -107,7 +107,7 @@ class ChatExecutionTraceStepDetailTest {
             ),
             step.lifecycleKinds,
         )
-        assertEquals("safe result", step.outputSummary)
+        assertTrue(step.outputSummary.startsWith("Output omitted"))
     }
 
     @Test
@@ -124,7 +124,7 @@ class ChatExecutionTraceStepDetailTest {
     @Test
     fun inputParamsReachTheStepSoTheFileCardCanFindTheFilename() {
         val trace = map(listOf(toolDone(1, "write_file", params = mapOf("filename" to "a.py")), completed(2)))
-        assertEquals("a.py", trace.steps.single().inputParams["filename"])
+        assertEquals("[OMITTED]", trace.steps.single().inputParams["filename"])
     }
 
     @Test

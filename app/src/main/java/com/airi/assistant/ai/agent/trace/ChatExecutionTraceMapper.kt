@@ -37,14 +37,19 @@ object ChatExecutionTraceMapper {
         val ordered = events.sortedWith(compareBy<ExecutionTraceEvent> { it.sequence }.thenBy { it.eventId })
         val timeline = ordered.map { event ->
             event.copy(
-                summary = PrivacyGuard.redactForTrace(event.summary, AgentTraceManager.STEP_OUTPUT_CHARS),
-                detail = event.detail?.let { PrivacyGuard.redactForTrace(it, AgentTraceManager.STEP_OUTPUT_CHARS) },
-                inputParams = event.inputParams.mapValues { (key, value) ->
-                    PrivacyGuard.redactTraceField(key, value)
-                },
-                outputSummary = event.outputSummary?.let {
-                    PrivacyGuard.redactForTrace(it, AgentTraceManager.STEP_OUTPUT_CHARS)
-                },
+                executionId = safeIdentifier(event.executionId),
+                sessionId = safeIdentifier(event.sessionId),
+                taskId = event.taskId?.let(::safeIdentifier),
+                runId = event.runId?.let(::safeIdentifier),
+                stepId = event.stepId?.let(::safeIdentifier),
+                actionId = event.actionId?.let(::safeIdentifier),
+                parentId = event.parentId?.let(::safeIdentifier),
+                machineTag = event.machineTag?.let(::safeIdentifier),
+                summary = "${event.kind.name} event",
+                detail = null,
+                inputParams = event.inputParams.mapValues { "[OMITTED]" },
+                outputSummary = event.outputSummary?.let { "Output omitted (${it.length} chars)" },
+                errorCode = event.errorCode?.takeIf { it.matches(Regex("[A-Za-z0-9_.:-]{1,80}")) },
             )
         }
         val timelineTruncated = ordered.map { it.sequence }.let { sequence ->
@@ -118,44 +123,53 @@ object ChatExecutionTraceMapper {
         val turnSteps = modelTurns
             .sortedBy { it.turn }
             .take(ModelTurnSteps.MAX_TURNS)
-            .map { ModelTurnSteps.toStep(it) { text -> PrivacyGuard.redactForTrace(text, AgentTraceManager.STEP_OUTPUT_CHARS) } }
+            .map { turn ->
+                ModelTurnSteps.toStep(turn.copy(
+                    providerId = safeIdentifier(turn.providerId),
+                    modelId = safeIdentifier(turn.modelId),
+                    requestedProviderId = safeIdentifier(turn.requestedProviderId),
+                    requestedModelId = safeIdentifier(turn.requestedModelId),
+                    fallbackReason = null,
+                ))
+            }
         // Model turns do not carry execution sequence; retain their timestamp interleaving with
         // work steps while the execution-only path above remains sequence/eventId ordered.
         val merged = if (turnSteps.isEmpty()) kept else (kept + turnSteps).sortedWith(
             compareBy<AgentStep> { it.timestampMs }.thenBy { it.eventId }
         )
-        val steps = merged.mapIndexed { index, step -> step.copy(stepIndex = index) }
+        val steps = merged.mapIndexed { index, step -> step.copy(
+            stepIndex = index,
+            name = safeIdentifier(step.name),
+            inputParams = step.inputParams.mapValues { "[OMITTED]" },
+            outputSummary = if (step.outputSummary.isBlank()) "" else "Output omitted (${step.outputSummary.length} chars)",
+            error = step.error?.let { "Error omitted" },
+        ) }
         // The gap marker belongs right after the first work step, wherever turns landed around it.
         val gapIndex = if (allSteps.size > kept.size) {
             kept.getOrNull(1)?.let { second -> merged.indexOfFirst { it === second } }?.takeIf { it >= 0 } ?: 1
         } else 0
 
         return AgentTrace(
-            id = traceId?.takeIf { it.isNotBlank() } ?: executionId,
-            traceId = traceId?.takeIf { it.isNotBlank() } ?: executionId,
-            originalInput = PrivacyGuard.redactForTrace(userInput, AgentTraceManager.INPUT_CHARS),
+            id = safeIdentifier(traceId?.takeIf { it.isNotBlank() } ?: executionId),
+            traceId = safeIdentifier(traceId?.takeIf { it.isNotBlank() } ?: executionId),
+            originalInput = "User request omitted (${userInput.length} chars)",
             steps = steps,
-            finalResult = PrivacyGuard.redactForTrace(
-                terminal?.takeIf { !success }?.summary?.takeIf { it.isNotBlank() } ?: answerText,
-                AgentTraceManager.RESULT_CHARS,
-            ),
+            finalResult = "Assistant response omitted (${answerText.length} chars)",
             success = success,
             timestamp = ordered.first().timestampMs,
-            executionId = executionId,
+            executionId = safeIdentifier(executionId),
             messageId = messageId,
-            sessionId = sessionId,
-            agentId = agentId.trim().takeIf { it.isNotBlank() } ?: AgentTrace.DEFAULT_AGENT_ID,
-            agentVersion = agentVersion.trim().takeIf { it.isNotBlank() } ?: AgentTrace.DEFAULT_AGENT_VERSION,
+            sessionId = safeIdentifier(sessionId),
+            agentId = safeIdentifier(agentId).takeIf { it != "unknown" } ?: AgentTrace.DEFAULT_AGENT_ID,
+            agentVersion = safeIdentifier(agentVersion).takeIf { it != "unknown" } ?: AgentTrace.DEFAULT_AGENT_VERSION,
             source = AgentTrace.SOURCE_CHAT,
-            model = model,
-            provider = provider,
-            requestedModel = requestedModel?.takeIf { it.isNotBlank() },
-            requestedProvider = requestedProvider?.takeIf { it.isNotBlank() },
-            resolvedModel = resolvedModel?.takeIf { it.isNotBlank() },
-            resolvedProvider = resolvedProvider?.takeIf { it.isNotBlank() },
-            fallbackReason = fallbackReason?.let {
-                PrivacyGuard.redactForTrace(it, AgentTraceManager.STEP_OUTPUT_CHARS)
-            },
+            model = model?.let(::safeIdentifier),
+            provider = provider?.let(::safeIdentifier),
+            requestedModel = requestedModel?.let(::safeIdentifier),
+            requestedProvider = requestedProvider?.let(::safeIdentifier),
+            resolvedModel = resolvedModel?.let(::safeIdentifier),
+            resolvedProvider = resolvedProvider?.let(::safeIdentifier),
+            fallbackReason = fallbackReason?.let { "Fallback details omitted" },
             estimatedOutputTokens = estimatedOutputTokens,
             firstVisibleTokenLatencyMs = firstVisibleTokenLatencyMs,
             truncated = allSteps.size > kept.size,
@@ -286,6 +300,9 @@ object ChatExecutionTraceMapper {
             sequence = event.sequence,
         )
     }
+
+    private fun safeIdentifier(value: String): String = value.trim().take(80)
+        .takeIf { it.matches(Regex("[A-Za-z0-9_.:-]{1,80}")) } ?: "unknown"
 
     /** Tool name from a tool lifecycle summary such as "Tool completed: write_file", or null. */
     internal fun toolNameFrom(summary: String): String? =

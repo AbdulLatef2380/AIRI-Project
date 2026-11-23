@@ -92,10 +92,21 @@ object ExecutionStatusBus {
             if (!isOpenExecutionLocked(executionId)) return
             val list = modelTurnStore.getOrPut(executionId) { mutableListOf() }
             if (list.size >= com.airi.assistant.ai.agent.trace.ModelTurnSteps.MAX_TURNS) return
-            list += record
+            val safeRecord = record.copy(
+                providerId = safeIdentifier(record.providerId),
+                modelId = safeIdentifier(record.modelId),
+                requestedProviderId = safeIdentifier(record.requestedProviderId),
+                requestedModelId = safeIdentifier(record.requestedModelId),
+                toolChoice = record.toolChoice.takeIf { it in setOf("auto", "required") } ?: "auto",
+                finishReason = safeIdentifier(record.finishReason).uppercase(),
+                usageSource = safeIdentifier(record.usageSource),
+                fallbackReason = record.fallbackReason?.let { PrivacyGuard.redactForTrace(it, 120) },
+            )
+            list += safeRecord
             accepted = true
+            // Bridge only the sanitized copy, never the caller-owned record.
+            if (accepted) AgentEventBus.emit(AgentEvent.modelTurn(executionId, _status.value.sessionId, safeRecord))
         }
-        if (accepted) AgentEventBus.emit(AgentEvent.modelTurn(executionId, _status.value.sessionId, record))
         _modelTurnTicks.update { it + 1 }
     }
 
@@ -121,16 +132,16 @@ object ExecutionStatusBus {
         }
         synchronized(traceLock) {
             _status.update {
-                AgentState(
+                sanitizeAgentState(AgentState(
                     isWorking             = true,
-                    currentAction         = goalDescription.take(80),
+                    currentAction         = "Planning",
                     totalSteps            = totalNodes,
-                    activeGoalDescription = goalDescription,
+                    activeGoalDescription = "Task details omitted (${goalDescription.length} chars)",
                     executionId           = executionId,
                     sessionId             = sessionId,
                     nodesTotal            = totalNodes,
                     executionStage        = ExecutionStage.PLANNING
-                )
+                ))
             }
             traceBuffers[executionId] = ExecutionTraceBuffer(maxTraceEntries).also {
                 it.begin(
@@ -233,13 +244,13 @@ object ExecutionStatusBus {
             approvalOwners[interruptId] = executionId
             if (_status.value.executionId == executionId) {
                 _status.update { current ->
-                    if (!belongsToActiveExecution(current, executionId)) current else current.copy(
+                    sanitizeAgentState(if (!belongsToActiveExecution(current, executionId)) current else current.copy(
                         isWorking = false,
                         currentAction = "Waiting for approval",
                         waitingForApproval = true,
                         approvalInterruptId = interruptId,
                         activeNodeAction = actionDescription.take(120),
-                    )
+                    ))
                 }
             }
             val closedToolAction = toolTraceLifecycles[executionId]?.admitTerminal(executionId, actionId) == true
@@ -267,12 +278,12 @@ object ExecutionStatusBus {
             approvalOwners.remove(interruptId)
             if (_status.value.executionId == executionId) {
                 _status.update { current ->
-                    if (!belongsToActiveExecution(current, executionId) || current.approvalInterruptId != interruptId) current else current.copy(
+                    sanitizeAgentState(if (!belongsToActiveExecution(current, executionId) || current.approvalInterruptId != interruptId) current else current.copy(
                         isWorking = true,
                         currentAction = "Resuming approved action",
                         waitingForApproval = false,
                         approvalInterruptId = "",
-                    )
+                    ))
                 }
             }
         }
@@ -292,13 +303,13 @@ object ExecutionStatusBus {
             terminalExecutions += executionId
             if (_status.value.executionId == executionId) {
                 _status.update { current ->
-                    if (!belongsToActiveExecution(current, executionId) || current.approvalInterruptId != interruptId) current else current.copy(
+                    sanitizeAgentState(if (!belongsToActiveExecution(current, executionId) || current.approvalInterruptId != interruptId) current else current.copy(
                         isWorking = false,
                         executionStage = ExecutionStage.CANCELLED,
                         currentAction = "Approval cancelled",
                         waitingForApproval = false,
                         approvalInterruptId = "",
-                    )
+                    ))
                 }
             }
             appendTrace(
@@ -327,13 +338,13 @@ object ExecutionStatusBus {
             terminalExecutions += executionId
             if (_status.value.executionId == executionId) {
                 _status.update { current ->
-                    if (!belongsToActiveExecution(current, executionId) || current.approvalInterruptId != interruptId) current else current.copy(
+                    sanitizeAgentState(if (!belongsToActiveExecution(current, executionId) || current.approvalInterruptId != interruptId) current else current.copy(
                         isWorking = false,
                         executionStage = ExecutionStage.FAILED,
                         currentAction = "Approval expired",
                         waitingForApproval = false,
                         approvalInterruptId = "",
-                    )
+                    ))
                 }
             }
             appendTrace(
@@ -382,7 +393,7 @@ object ExecutionStatusBus {
                 safeLog { Log.w(TAG, "TRACE_TOOL_START_REJECTED owner=${executionId.take(8)}") }
                 return
             }
-            val redactedParams = inputParams.mapValues { (key, value) -> PrivacyGuard.redactTraceField(key, value) }
+            val redactedParams = inputParams.mapValues { "[OMITTED]" }
             toolTraceContexts[executionId]?.set(
                 actionId,
                 ToolTraceContext(redactedParams, parentId?.takeIf { it.isNotBlank() })
@@ -404,7 +415,7 @@ object ExecutionStatusBus {
     ) {
         synchronized(traceLock) {
             if (!isOpenExecution(executionId) || actionId.isBlank()) return
-            val redactedParams = inputParams.mapValues { (key, value) -> PrivacyGuard.redactTraceField(key, value) }
+            val redactedParams = inputParams.mapValues { "[OMITTED]" }
             appendTrace(
                 executionId = executionId,
                 kind = ExecutionTraceKind.TOOL_REQUESTED,
@@ -941,18 +952,19 @@ object ExecutionStatusBus {
             val appended = buffer.append(
                 executionId = executionId,
                 kind = kind,
-                summary = PrivacyGuard.redactForTrace(summary),
+                summary = safeTraceSummary(summary, kind),
                 detail = if (normalizedErrorCode != null || detail != null) {
+                    val omittedLength = detail?.length?.coerceAtLeast(0) ?: 0
                     val typed = normalizedErrorCode?.let { "code=$it; " }.orEmpty()
-                    PrivacyGuard.redactForTrace(typed + detail.orEmpty())
+                    "${typed}Details omitted (${omittedLength} chars)"
                 } else null,
                 actionId = actionId,
                 durationMs = durationMs,
                 errorCode = normalizedErrorCode,
                 machineTag = machineTag,
                 parentId = parentId,
-                inputParams = inputParams,
-                outputSummary = outputSummary?.let { PrivacyGuard.redactForTrace(it, ExecutionTraceBuffer.MAX_DETAIL_CHARS) },
+                inputParams = inputParams.mapValues { "[OMITTED]" },
+                outputSummary = outputSummary?.let { "Output omitted (${it.length.coerceAtLeast(0)} chars)" },
                 provenance = provenance?.let { PrivacyGuard.redactForTrace(it, ExecutionTraceBuffer.MAX_TAG_CHARS) },
             ) ?: return
             val currentSnapshot = buffer.snapshot()
@@ -971,10 +983,44 @@ object ExecutionStatusBus {
         safeLog { Log.d(TAG, "TRACE kind=${event.kind} seq=${event.sequence} execution=${event.executionId.take(8)}") }
     }
 
+    private fun safeTraceSummary(summary: String, kind: ExecutionTraceKind): String {
+        val toolLabel = summary.substringAfter(": ", "").trim()
+            .takeIf { it.matches(Regex("[A-Za-z0-9_.:-]{1,80}")) }
+        return if (toolLabel != null && kind in setOf(
+                ExecutionTraceKind.TOOL_REQUESTED, ExecutionTraceKind.TOOL_STARTED,
+                ExecutionTraceKind.TOOL_OUTPUT, ExecutionTraceKind.TOOL_COMPLETED,
+                ExecutionTraceKind.TOOL_FAILED, ExecutionTraceKind.TOOL_CANCELLED,
+            )) "${kind.name.lowercase().replace('_', ' ')}: $toolLabel"
+        else kind.name.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase)
+    }
+
     /** Serialize status transitions with trace ownership updates. */
     private inline fun statusUpdate(crossinline transform: (AgentState) -> AgentState) {
-        synchronized(traceLock) { _status.update(transform) }
+        synchronized(traceLock) { _status.update { sanitizeAgentState(transform(it)) } }
     }
+
+    private fun sanitizeAgentState(state: AgentState): AgentState = state.copy(
+        currentAction = state.currentAction.takeIf { it in SAFE_STATUS_LABELS } ?: "Progress updated",
+        activeGoalDescription = state.activeGoalDescription.takeIf { it.isBlank() }
+            ?: "Task details omitted",
+        activeNodeAction = state.activeNodeAction.takeIf { it.isBlank() } ?: "Action details omitted",
+        recoveryReason = state.recoveryReason.takeIf { it.isBlank() } ?: "Recovery details omitted",
+        confirmationRequest = state.confirmationRequest?.copy(
+            actionDisplayName = "Approval required",
+            actionDescription = "Approval details omitted",
+        ),
+        finalAnswerVerification = state.finalAnswerVerification?.copy(
+            details = state.finalAnswerVerification.details.map { "Verification details omitted" },
+        ),
+    )
+
+    private val SAFE_STATUS_LABELS = setOf(
+        "Planning", "Waiting for approval", "Resuming approved action", "Approval cancelled",
+        "Approval expired", "Execution failed", "Execution timed out", "Cancelled", "Done", "Stopping…",
+    )
+
+    private fun safeIdentifier(value: String): String = value.trim().take(80)
+        .takeIf { it.matches(Regex("[A-Za-z0-9_.:-]{1,80}")) } ?: "unknown"
 
     // ── Internal helper ───────────────────────────────────────────────────────
 

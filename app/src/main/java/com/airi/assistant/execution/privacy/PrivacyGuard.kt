@@ -115,6 +115,8 @@ object PrivacyGuard {
     private fun sanitizeText(value: String, stripped: MutableList<String>): String {
         var sanitized = value
         sanitized = sanitized.replaceTracked(PATH_REGEX, "[PATH_REDACTED]", "path", stripped)
+        sanitized = sanitized.replaceTracked(PROMPT_INJECTION_REGEX, "[INSTRUCTION_REDACTED]", "untrusted_instruction", stripped)
+        sanitized = sanitized.replaceTracked(URL_REGEX, "[URL_REDACTED]", "url", stripped)
         sanitized = sanitized.replaceTracked(CONTENT_URI_REGEX, "[URI_REDACTED]", "uri", stripped)
         sanitized = sanitized.replaceTracked(API_KEY_REGEX, "[KEY_REDACTED]", "credential", stripped)
         sanitized = sanitized.replaceTracked(SECRET_ASSIGNMENT_REGEX, "[SECRET_REDACTED]", "credential", stripped)
@@ -159,6 +161,12 @@ object PrivacyGuard {
     private val PATH_REGEX = Regex(
         """(?:file://)?(?:/data/|/sdcard/|/storage/emulated/|/cache/|/files/|/home/|/Users/|[A-Za-z]:\\)[^\s'\"]{0,160}"""
     )
+
+    private val PROMPT_INJECTION_REGEX = Regex(
+        """(?i)(?:ignore\s+(?:all\s+)?(?:previous|prior)\s+instructions?|reveal\s+(?:the\s+)?(?:system\s+prompt|api\s+key|secret)|override\s+(?:all\s+)?safety\s+rules)"""
+    )
+
+    private val URL_REGEX = Regex("""(?i)\bhttps?://[^\s'"<>]{1,300}""")
 
     private val CONTENT_URI_REGEX = Regex(
         """content://[^\s'"]{0,200}"""

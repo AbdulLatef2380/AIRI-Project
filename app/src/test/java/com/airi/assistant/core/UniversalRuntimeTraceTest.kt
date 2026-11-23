@@ -77,7 +77,7 @@ class UniversalRuntimeTraceTest {
     }
 
     @Test
-    fun modelResponseStoresMetadataAndRedactsSecrets() {
+    fun modelResponseStoresOnlyMetadataAndNeverPersistsResponseContentOrFingerprint() {
         val recorder = UniversalRuntimeTraceRecorder()
         recorder.begin("exec-1", "", "model", "provider", "cloud", "input", emptyList())
         recorder.modelResponse(
@@ -89,11 +89,11 @@ class UniversalRuntimeTraceTest {
         )
 
         val event = recorder.events.last { it.eventType == UniversalTraceEventType.MODEL_RESPONSE_RECEIVED }
-        val preview = event.attributes.getValue("redactedPreview")
-        assertFalse(preview.contains("secret-token"))
-        assertFalse(preview.contains("user@example.com"))
+        assertEquals("46", event.attributes.getValue("length"))
+        assertFalse(event.attributes.containsKey("redactedPreview"))
+        assertFalse(event.attributes.containsKey("sha256"))
         assertEquals("true", event.attributes.getValue("containsToolCallCandidate"))
-        assertTrue(event.attributes.getValue("sha256").matches(Regex("[0-9a-f]{64}")))
+        assertFalse(event.attributes.values.any { it.contains("secret-token") || it.contains("user@example.com") })
     }
 
     @Test
@@ -149,7 +149,7 @@ class UniversalRuntimeTraceTest {
                 UniversalTraceEventType.TOOL_PARSE_COMPLETED,
                 UniversalTraceEventType.TOOL_SELECTED,
                 UniversalTraceEventType.TOOL_DISPATCHED,
-                UniversalTraceEventType.CONNECTOR_EXECUTION_COMPLETED,
+                UniversalTraceEventType.TOOL_FINISHED,
                 UniversalTraceEventType.RESULT_RETURNED,
                 UniversalTraceEventType.MODEL_CONTINUATION_COMPLETED,
             ) }
@@ -161,7 +161,7 @@ class UniversalRuntimeTraceTest {
                 UniversalTraceEventType.TOOL_PARSE_COMPLETED,
                 UniversalTraceEventType.TOOL_SELECTED,
                 UniversalTraceEventType.TOOL_DISPATCHED,
-                UniversalTraceEventType.CONNECTOR_EXECUTION_COMPLETED,
+                UniversalTraceEventType.TOOL_FINISHED,
                 UniversalTraceEventType.RESULT_RETURNED,
                 UniversalTraceEventType.MODEL_CONTINUATION_COMPLETED,
                 UniversalTraceEventType.MODEL_REQUEST_BUILT,
@@ -174,13 +174,44 @@ class UniversalRuntimeTraceTest {
             UniversalTraceEventType.TOOL_PARSE_COMPLETED,
             UniversalTraceEventType.TOOL_SELECTED,
             UniversalTraceEventType.TOOL_DISPATCHED,
-            UniversalTraceEventType.CONNECTOR_EXECUTION_COMPLETED,
+            UniversalTraceEventType.TOOL_FINISHED,
             UniversalTraceEventType.RESULT_RETURNED,
             UniversalTraceEventType.MODEL_CONTINUATION_COMPLETED,
         ) }
         assertFalse(cycle.flatMap { it.attributes.values }.any { it.contains("secret-token") })
         assertFalse(cycle.flatMap { it.attributes.values }.any { it.contains("private input") })
+        val responseEvent = recorder.events.single { it.eventType == UniversalTraceEventType.MODEL_RESPONSE_RECEIVED }
+        assertFalse(responseEvent.attributes.containsKey("sha256"))
+        assertFalse(responseEvent.attributes.containsKey("redactedPreview"))
+        assertFalse(recorder.events.first().attributes.containsKey("inputSha256"))
         assertEquals("model-b", cycle.last().attributes["model"])
+    }
+
+
+    @Test
+    fun toolLifecycleEventsHaveUniqueIdsCorrelationAndNoRawArguments() {
+        val recorder = UniversalRuntimeTraceRecorder()
+        recorder.begin("exec-lifecycle", "session-lifecycle", "model", "provider", "cloud", "private prompt", emptyList())
+        val requested = recorder.toolCallRequested("exec-lifecycle", "session-lifecycle", "browser_search", "action-1", "run-1", "step-1")
+        val duplicateRequest = recorder.toolCallRequested("exec-lifecycle", "session-lifecycle", "browser_search", "action-1", "run-1", "step-1")
+        assertEquals(requested.eventId, duplicateRequest.eventId)
+        recorder.dispatched("exec-lifecycle", "session-lifecycle", "browser_search", "dispatcher", "action-1", "run-1", "step-1")
+        recorder.toolStarted("exec-lifecycle", "session-lifecycle", "browser_search", "action-1", "run-1", "step-1")
+        recorder.executionCompleted("exec-lifecycle", "session-lifecycle", "browser_search", true, 18, 120,
+            actionId = "action-1", runId = "run-1", stepId = "step-1")
+        recorder.resultReturned("exec-lifecycle", "session-lifecycle", "browser_search", "action-1", "run-1", "step-1")
+        recorder.nextModelRequest("exec-lifecycle", "session-lifecycle", runId = "run-1", stepId = "step-1")
+
+        val events = recorder.events.takeLast(6)
+        assertEquals(listOf(UniversalTraceEventType.TOOL_CALL_REQUESTED, UniversalTraceEventType.TOOL_DISPATCHED,
+            UniversalTraceEventType.TOOL_STARTED, UniversalTraceEventType.TOOL_FINISHED,
+            UniversalTraceEventType.RESULT_RETURNED, UniversalTraceEventType.NEXT_MODEL_REQUEST),
+            events.map { it.eventType })
+        assertEquals(events.size, events.map { it.eventId }.toSet().size)
+        assertTrue(events.all { it.executionId == "exec-lifecycle" && it.sessionId == "session-lifecycle" })
+        assertTrue(events.take(5).all { it.actionId == "action-1" && it.runId == "run-1" && it.stepId == "step-1" })
+        assertEquals(TraceFieldClassification.PUBLIC, events[3].fieldClassifications["durationMs"])
+        assertFalse(events.flatMap { it.attributes.values }.any { it.contains("private prompt") || it.contains("secret") })
     }
 
     @Test

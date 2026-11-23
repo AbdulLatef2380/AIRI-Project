@@ -62,7 +62,7 @@ class AgentTraceManager internal constructor() {
         persistExecutor.execute {
             val saved = newStore.load()
             if (saved.isNotEmpty()) {
-                _traces.update { current -> mergeTraces(saved, current) }
+                _traces.update { current -> mergeTraces(saved.map(::redactTrace), current) }
             }
         }
     }
@@ -80,7 +80,7 @@ class AgentTraceManager internal constructor() {
         activeBuilders[traceId] = ActiveTrace(
             base = AgentTrace(
                 id = traceId,
-                originalInput = PrivacyGuard.redactForTrace(originalInput, INPUT_CHARS),
+                originalInput = "User request omitted (${originalInput.length} chars)",
                 executionId = executionId,
                 sessionId = sessionId,
                 messageId = messageId,
@@ -117,7 +117,7 @@ class AgentTraceManager internal constructor() {
         publish(
             builder.base.copy(
                 steps = steps,
-                finalResult = PrivacyGuard.redactForTrace(finalResult, RESULT_CHARS),
+                finalResult = "Assistant response omitted (${finalResult.length} chars)",
                 success = success,
                 executionId = executionId.ifBlank { builder.base.executionId },
                 sessionId = sessionId.ifBlank { builder.base.sessionId },
@@ -137,7 +137,7 @@ class AgentTraceManager internal constructor() {
      * A trace with the same id replaces the earlier one, so re-recording is safe.
      */
     fun recordChatExecution(trace: AgentTrace) {
-        publish(trace)
+        publish(redactTrace(trace))
     }
 
     /**
@@ -147,16 +147,17 @@ class AgentTraceManager internal constructor() {
      * memory only; abandoned ones older than [STALE_TRACE_MS] are dropped.
      */
     fun publishLive(trace: AgentTrace) {
+        val safeTrace = redactTrace(trace)
         val cutoff = System.currentTimeMillis() - STALE_TRACE_MS
         var applied = false
         _traces.update { current ->
-            val existing = current.firstOrNull { it.id == trace.id }
+            val existing = current.firstOrNull { it.id == safeTrace.id }
             if (existing != null && !existing.inProgress && existing.messageId != null) {
                 applied = false
                 return@update current
             }
-            if (existing != null && existing.inProgress && trace.inProgress &&
-                liveProgress(trace) < liveProgress(existing)
+            if (existing != null && existing.inProgress && safeTrace.inProgress &&
+                liveProgress(safeTrace) < liveProgress(existing)
             ) {
                 // Flow collectors and event producers may complete out of order. A late snapshot
                 // must never regress the visible lifecycle to an older sequence.
@@ -164,10 +165,10 @@ class AgentTraceManager internal constructor() {
                 return@update current
             }
             applied = true
-            val kept = current.filterNot { it.id == trace.id || (it.inProgress && it.timestamp < cutoff) }
-            (kept + trace).takeLast(maxTraces)
+            val kept = current.filterNot { it.id == safeTrace.id || (it.inProgress && it.timestamp < cutoff) }
+            (kept + safeTrace).takeLast(maxTraces)
         }
-        if (applied && !trace.inProgress) persistSnapshot()
+        if (applied && !safeTrace.inProgress) persistSnapshot()
     }
 
     /** Drops a live snapshot that never turned into a record; a finished trace with this id is kept. */
@@ -263,12 +264,54 @@ class AgentTraceManager internal constructor() {
     }
 
     private fun publish(trace: AgentTrace) {
+        val safeTrace = redactTrace(trace)
         _traces.update { current ->
-            (current.filterNot { it.id == trace.id } + trace).takeLast(maxTraces)
+            (current.filterNot { it.id == safeTrace.id } + safeTrace).takeLast(maxTraces)
         }
-        if (!trace.inProgress) runCatching { onTraceFinalized?.invoke(trace) }
+        if (!safeTrace.inProgress) runCatching { onTraceFinalized?.invoke(safeTrace) }
         persistSnapshot()
     }
+
+    /** Final privacy boundary shared by live bridges, final records, and durable stores. */
+    private fun redactTrace(trace: AgentTrace): AgentTrace = trace.copy(
+        id = safeIdentifier(trace.id) ?: "unknown",
+        originalInput = "User request omitted (${trace.originalInput.length} chars)",
+        finalResult = "Assistant response omitted (${trace.finalResult.length} chars)",
+        traceId = safeIdentifier(trace.traceId) ?: "unknown",
+        executionId = safeIdentifier(trace.executionId) ?: "unknown",
+        sessionId = safeIdentifier(trace.sessionId) ?: "unknown",
+        agentId = safeIdentifier(trace.agentId) ?: "unknown",
+        agentVersion = safeIdentifier(trace.agentVersion) ?: "unknown",
+        model = safeIdentifier(trace.model),
+        provider = safeIdentifier(trace.provider),
+        requestedModel = safeIdentifier(trace.requestedModel),
+        requestedProvider = safeIdentifier(trace.requestedProvider),
+        resolvedModel = safeIdentifier(trace.resolvedModel),
+        resolvedProvider = safeIdentifier(trace.resolvedProvider),
+        fallbackReason = trace.fallbackReason?.let { "Fallback details omitted" },
+        steps = trace.steps.map { step -> step.copy(
+            inputParams = step.inputParams.mapValues { "[OMITTED]" },
+            outputSummary = if (step.outputSummary.isBlank()) "" else "Output omitted (${step.outputSummary.length} chars)",
+            error = step.error?.let { "Error omitted" },
+            name = safeIdentifier(step.name) ?: "unknown",
+            actionId = safeIdentifier(step.actionId),
+            parentId = safeIdentifier(step.parentId),
+        ) },
+        timeline = trace.timeline.map { event -> event.copy(
+            executionId = safeIdentifier(event.executionId) ?: "unknown",
+            summary = "${event.kind.name} event",
+            detail = null,
+            actionId = safeIdentifier(event.actionId),
+            errorCode = safeIdentifier(event.errorCode),
+            sessionId = safeIdentifier(event.sessionId) ?: "unknown",
+            taskId = safeIdentifier(event.taskId), runId = safeIdentifier(event.runId),
+            stepId = safeIdentifier(event.stepId), machineTag = safeIdentifier(event.machineTag),
+            parentId = safeIdentifier(event.parentId),
+            inputParams = event.inputParams.mapValues { "[OMITTED]" },
+            outputSummary = event.outputSummary?.let { "Output omitted (${it.length} chars)" },
+            provenance = safeIdentifier(event.provenance),
+        ) },
+    )
 
     private fun persistSnapshot() {
         val target = store ?: return
@@ -290,12 +333,13 @@ class AgentTraceManager internal constructor() {
     }
 
     private fun redactStep(step: AgentStep): AgentStep = step.copy(
-        inputParams = step.inputParams.mapValues { (key, value) ->
-            PrivacyGuard.redactTraceField(key, value)
-        },
-        outputSummary = PrivacyGuard.redactForTrace(step.outputSummary, STEP_OUTPUT_CHARS),
-        error = step.error?.let { PrivacyGuard.redactForTrace(it, STEP_OUTPUT_CHARS) },
+        inputParams = step.inputParams.mapValues { "[OMITTED]" },
+        outputSummary = if (step.outputSummary.isBlank()) "" else "Output omitted (${step.outputSummary.length} chars)",
+        error = step.error?.let { "Error omitted" },
     )
+
+    private fun safeIdentifier(value: String?): String? = value?.trim()?.take(80)
+        ?.takeIf { it.matches(Regex("[A-Za-z0-9_.:-]{1,80}")) }
 
     private fun liveProgress(trace: AgentTrace): Long = trace.steps.maxOfOrNull { step ->
         step.sequence.takeIf { it > 0L } ?: step.stepIndex.toLong()

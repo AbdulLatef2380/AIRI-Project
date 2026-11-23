@@ -63,6 +63,7 @@ class ExecutionTraceBuffer(
         runId: String? = null,
         stepId: String? = null,
         messageId: Long? = null,
+        governance: ExecutionGovernanceAudit? = null,
         timestampMs: Long = System.currentTimeMillis(),
         status: ExecutionTraceStatus = kind.defaultStatus(),
     ): ExecutionTraceEvent? {
@@ -75,6 +76,14 @@ class ExecutionTraceBuffer(
             ExecutionTraceKind.TOOL_FAILED,
             ExecutionTraceKind.TOOL_CANCELLED,
             ExecutionTraceKind.WAITING_FOR_APPROVAL,
+            ExecutionTraceKind.POLICY_DECISION,
+            ExecutionTraceKind.APPROVAL_REQUESTED,
+            ExecutionTraceKind.APPROVAL_WAITING,
+            ExecutionTraceKind.APPROVAL_APPROVED,
+            ExecutionTraceKind.APPROVAL_REJECTED,
+            ExecutionTraceKind.APPROVAL_EXPIRED,
+            ExecutionTraceKind.APPROVAL_EXECUTED,
+            ExecutionTraceKind.APPROVAL_DECISION_UNAVAILABLE,
         )
         if (requiresActionIdentity && actionId.isNullOrBlank()) return null
         val event = ExecutionTraceEvent(
@@ -99,6 +108,7 @@ class ExecutionTraceBuffer(
                 )
             },
             messageId = messageId ?: activeIdentity.messageId,
+            governance = governance?.redacted(),
             machineTag = machineTag?.trim()?.take(MAX_TAG_CHARS)?.takeIf { it.isNotBlank() },
             parentId = parentId?.trim()?.take(MAX_ID_CHARS)?.takeIf { it.isNotBlank() },
             inputParams = inputParams.entries
@@ -189,6 +199,8 @@ data class ExecutionTraceEvent(
     val stepId: String? = null,
     /** Owning chat message when the execution is persisted inline. */
     val messageId: Long? = null,
+    /** Typed, redacted policy evidence; replay treats it as audit data, never as an instruction. */
+    val governance: ExecutionGovernanceAudit? = null,
     /** Stable semantic label used by the UI localization layer. */
     val machineTag: String? = null,
     /** Optional parent action used to render a step/tool execution tree. */
@@ -239,6 +251,14 @@ enum class ExecutionTraceKind {
     VERIFICATION_FAILED,
     /** Execution is durably paused until the user decides a side effect. */
     WAITING_FOR_APPROVAL,
+    POLICY_DECISION,
+    APPROVAL_REQUESTED,
+    APPROVAL_WAITING,
+    APPROVAL_APPROVED,
+    APPROVAL_REJECTED,
+    APPROVAL_EXPIRED,
+    APPROVAL_EXECUTED,
+    APPROVAL_DECISION_UNAVAILABLE,
     /** The user rejected the pending side effect or its continuation. */
     APPROVAL_CANCELLED,
 	    /** The approval expired before a decision was received. */
@@ -262,7 +282,7 @@ enum class ExecutionTraceStatus {
     CANCELLED,
 }
 
-private fun ExecutionTraceKind.defaultStatus(): ExecutionTraceStatus = when (this) {
+internal fun ExecutionTraceKind.defaultStatus(): ExecutionTraceStatus = when (this) {
     ExecutionTraceKind.TOOL_REQUESTED -> ExecutionTraceStatus.PENDING
     ExecutionTraceKind.TOOL_STARTED,
     ExecutionTraceKind.EXECUTION_STARTED,
@@ -272,6 +292,14 @@ private fun ExecutionTraceKind.defaultStatus(): ExecutionTraceStatus = when (thi
     ExecutionTraceKind.REFLECTING,
     ExecutionTraceKind.VERIFICATION_STARTED -> ExecutionTraceStatus.RUNNING
     ExecutionTraceKind.WAITING_FOR_APPROVAL -> ExecutionTraceStatus.WAITING
+    ExecutionTraceKind.POLICY_DECISION,
+    ExecutionTraceKind.APPROVAL_REQUESTED -> ExecutionTraceStatus.PENDING
+    ExecutionTraceKind.APPROVAL_WAITING -> ExecutionTraceStatus.WAITING
+    ExecutionTraceKind.APPROVAL_APPROVED,
+    ExecutionTraceKind.APPROVAL_EXECUTED -> ExecutionTraceStatus.COMPLETED
+    ExecutionTraceKind.APPROVAL_REJECTED,
+    ExecutionTraceKind.APPROVAL_EXPIRED,
+    ExecutionTraceKind.APPROVAL_DECISION_UNAVAILABLE -> ExecutionTraceStatus.FAILED
     ExecutionTraceKind.RECOVERING -> ExecutionTraceStatus.RECOVERING
     ExecutionTraceKind.TOOL_COMPLETED,
     ExecutionTraceKind.STEP_COMPLETED,

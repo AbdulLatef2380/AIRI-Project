@@ -62,8 +62,7 @@ class ChatExecutionTracePrivacyTest {
             trace.finalResult,
         ).joinToString("\n")
 
-        assertTrue(flattened.contains("[SECRET_REDACTED]") || flattened.contains("[KEY_REDACTED]"))
-        assertTrue(flattened.contains("[PATH_REDACTED]"))
+        assertTrue(flattened.contains("omitted"))
         assertFalse(flattened.contains(bearer))
         assertFalse(flattened.contains(cookie))
         assertFalse(flattened.contains("unsafe-value"))
@@ -73,6 +72,28 @@ class ChatExecutionTracePrivacyTest {
         assertTrue(trace.steps.any { it.error != null })
         assertEquals("gpt-4.1", trace.model)
         assertEquals("openai", trace.provider)
+    }
+
+
+    @Test
+    fun managerOmitsRawPromptReplyToolArgumentsAndFallbackPayloadFromAllPublishedFields() {
+        val rawPrompt = "find patient Alice Example at alice@example.com"
+        val rawReply = "Open https://internal.example/private?token=fixture-secret-value"
+        val rawArgument = "/home/alice/private.txt"
+        val trace = AgentTrace(
+            id = "privacy-all-fields", originalInput = rawPrompt,
+            steps = listOf(AgentStep(stepIndex = 1, type = AgentStepType.TOOL, name = "file_read",
+                inputParams = mapOf("path" to rawArgument), outputSummary = rawReply, error = rawReply)),
+            finalResult = rawReply, success = false, fallbackReason = rawReply,
+        )
+        val manager = AgentTraceManager()
+        manager.recordChatExecution(trace)
+        val emitted = requireNotNull(manager.getTrace("privacy-all-fields"))
+        val serialized = emitted.toString()
+        listOf(rawPrompt, "alice@example.com", rawReply, rawArgument, "fixture-secret-value").forEach {
+            assertFalse(serialized.contains(it))
+        }
+        assertTrue(serialized.contains("[OMITTED]"))
     }
 
     @Test
@@ -171,7 +192,7 @@ class ChatExecutionTracePrivacyTest {
         )
 
         val step = requireNotNull(mapped).steps.single()
-        assertEquals(mapOf("path" to "/safe/README.md"), step.inputParams)
+        assertEquals(mapOf("path" to "[OMITTED]"), step.inputParams)
         assertEquals("step-1", step.parentId)
     }
 
@@ -207,7 +228,7 @@ class ChatExecutionTracePrivacyTest {
         assertEquals("requested-provider", trace.requestedProvider)
         assertEquals("local-model", trace.resolvedModel)
         assertEquals("local", trace.resolvedProvider)
-        assertEquals("cloud provider unavailable", trace.fallbackReason)
+        assertEquals("Fallback details omitted", trace.fallbackReason)
         assertEquals("requested-model", trace.model)
         assertEquals("requested-provider", trace.provider)
     }

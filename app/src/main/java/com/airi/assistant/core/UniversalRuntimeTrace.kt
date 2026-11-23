@@ -15,6 +15,7 @@ class UniversalRuntimeTraceRecorder(
         val traceId: String,
         var sequence: Long = 0L,
         val events: MutableList<UniversalRuntimeTraceEvent> = mutableListOf(),
+        val lifecycleEvents: MutableMap<String, UniversalRuntimeTraceEvent> = mutableMapOf(),
     )
 
     private val traces = linkedMapOf<String, TraceState>()
@@ -40,7 +41,8 @@ class UniversalRuntimeTraceRecorder(
         permissionProfile: AgentPermissionProfile? = null,
         requestedTraceId: String? = null,
     ): String {
-        val traceId = requestedTraceId?.trim()?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+        val traceId = requestedTraceId?.trim()?.takeIf { it.matches(Regex("[A-Za-z0-9_.:-]{1,80}")) }
+            ?: UUID.randomUUID().toString()
         synchronized(lock) {
             traces.remove(executionId)
             traces[executionId] = TraceState(traceId)
@@ -58,7 +60,6 @@ class UniversalRuntimeTraceRecorder(
             outcome = "accepted",
             attributes = mapOf(
                 "inputLength" to input.length.toString(),
-                "inputSha256" to RuntimeTraceRedaction.sha256(input),
                 "intent" to "agent_loop",
             )
         )
@@ -124,6 +125,8 @@ class UniversalRuntimeTraceRecorder(
                 "schema.${tool.name}.sha256" to RuntimeTraceRedaction.schemaHash(tool)
             } + tools.associate { tool ->
                 "schema.${tool.name}.size" to RuntimeTraceRedaction.schemaSize(tool).toString()
+            } + tools.associate { tool ->
+                "schema.${tool.name}.hashAlgorithmVersion" to "sha256-v1"
             }
         )
         tools.forEach { tool ->
@@ -162,8 +165,6 @@ class UniversalRuntimeTraceRecorder(
         outcome = "received",
         attributes = mapOf(
             "length" to response.length.toString(),
-            "sha256" to RuntimeTraceRedaction.sha256(response),
-            "redactedPreview" to RuntimeTraceRedaction.preview(response),
             "containsToolCallCandidate" to containsToolCallCandidate.toString(),
             "parserInputClassification" to parserInputClassification,
         )
@@ -228,15 +229,39 @@ class UniversalRuntimeTraceRecorder(
         attributes = mapOf("schemaValidation" to if (valid) "passed" else "failed")
     )
 
-    fun dispatched(executionId: String, sessionId: String, toolName: String, path: String) = record(
-        eventType = UniversalTraceEventType.TOOL_DISPATCHED,
-        executionId = executionId,
-        sessionId = sessionId,
-        component = "ToolDispatcher",
-        outcome = "dispatched",
-        toolNames = listOf(toolName),
-        attributes = mapOf("executionPath" to path)
-    )
+    fun toolCallRequested(executionId: String, sessionId: String, toolName: String, actionId: String,
+        runId: String? = null, stepId: String? = null) = lifecycleEvent(
+        UniversalTraceEventType.TOOL_CALL_REQUESTED, executionId, sessionId, toolName, actionId, runId, stepId, "requested")
+
+    fun toolStarted(executionId: String, sessionId: String, toolName: String, actionId: String,
+        runId: String? = null, stepId: String? = null) = lifecycleEvent(
+        UniversalTraceEventType.TOOL_STARTED, executionId, sessionId, toolName, actionId, runId, stepId, "started")
+
+    fun dispatched(executionId: String, sessionId: String, toolName: String, path: String,
+        actionId: String? = null, runId: String? = null, stepId: String? = null) = record(
+        eventType = UniversalTraceEventType.TOOL_DISPATCHED, executionId = executionId,
+        sessionId = sessionId, component = "ToolDispatcher", outcome = "dispatched",
+        toolNames = listOf(toolName), actionId = actionId, runId = runId, stepId = stepId,
+        attributes = mapOf("executionPath" to path, "status" to "dispatched"))
+
+    fun toolCancelled(executionId: String, sessionId: String, toolName: String, actionId: String,
+        durationMs: Long, runId: String? = null, stepId: String? = null) = record(
+        eventType = UniversalTraceEventType.TOOL_CANCELLED, executionId = executionId,
+        sessionId = sessionId, component = "ToolDispatcher", outcome = "cancelled",
+        toolNames = listOf(toolName), actionId = actionId, runId = runId, stepId = stepId,
+        attributes = mapOf("status" to "cancelled", "durationMs" to durationMs.coerceAtLeast(0).toString()))
+
+    fun nextModelRequest(executionId: String, sessionId: String, actionId: String? = null,
+        runId: String? = null, stepId: String? = null) = record(
+        eventType = UniversalTraceEventType.NEXT_MODEL_REQUEST, executionId = executionId,
+        sessionId = sessionId, component = "AgentLoop", outcome = "requested",
+        actionId = actionId, runId = runId, stepId = stepId)
+
+    private fun lifecycleEvent(type: UniversalTraceEventType, executionId: String, sessionId: String,
+        toolName: String, actionId: String, runId: String?, stepId: String?, outcome: String) = record(
+        eventType = type, executionId = executionId, sessionId = sessionId,
+        component = "AgentLoop", outcome = outcome, toolNames = listOf(toolName),
+        actionId = actionId, runId = runId, stepId = stepId, attributes = mapOf("status" to outcome))
 
     fun pathResolved(
         executionId: String,
@@ -252,7 +277,7 @@ class UniversalRuntimeTraceRecorder(
         attributes = buildMap {
             put("expectedPath", route.expectedPath.name)
             put("actualPath", route.actualPath.name)
-            route.connectorId?.let { put("connectorId", it) }
+            route.connectorId?.let { put("connectorId", RuntimeTraceRedaction.token(it)) }
         }
     )
 
@@ -268,17 +293,21 @@ class UniversalRuntimeTraceRecorder(
         evidenceExitCode: Int? = null,
         changedFiles: List<String> = emptyList(),
         evidenceUntrusted: Boolean = false,
+        actionId: String? = null,
+        runId: String? = null,
+        stepId: String? = null,
     ) = record(
-        eventType = UniversalTraceEventType.CONNECTOR_EXECUTION_COMPLETED,
+        eventType = if (success) UniversalTraceEventType.TOOL_FINISHED else UniversalTraceEventType.TOOL_FAILED,
         executionId = executionId,
         sessionId = sessionId,
         component = "ToolDispatcher",
         outcome = if (success) "success" else "failure",
-        toolNames = listOf(toolName),
+        toolNames = listOf(toolName), actionId = actionId, runId = runId, stepId = stepId,
         attributes = buildMap {
             put("durationMs", durationMs.coerceAtLeast(0L).toString())
-            put("resultLength", resultLength.toString())
-            errorCategory?.let { put("errorCategory", RuntimeTraceRedaction.safeReason(it)) }
+            put("resultLength", resultLength.coerceAtLeast(0).toString())
+            put("status", if (success) "finished" else "failed")
+            errorCategory?.let { put("errorCode", RuntimeTraceRedaction.safeReason(it)) }
             evidenceKind?.let { put("evidenceKind", RuntimeTraceRedaction.safeReason(it)) }
             evidenceExitCode?.let { put("evidenceExitCode", it.toString()) }
             if (changedFiles.isNotEmpty()) {
@@ -289,14 +318,12 @@ class UniversalRuntimeTraceRecorder(
         }
     )
 
-    fun resultReturned(executionId: String, sessionId: String, toolName: String) = record(
-        eventType = UniversalTraceEventType.RESULT_RETURNED,
-        executionId = executionId,
-        sessionId = sessionId,
-        component = "AgentLoop",
-        outcome = "returned",
-        toolNames = listOf(toolName)
-    )
+    fun resultReturned(executionId: String, sessionId: String, toolName: String, actionId: String? = null,
+        runId: String? = null, stepId: String? = null) = record(
+        eventType = UniversalTraceEventType.RESULT_RETURNED, executionId = executionId,
+        sessionId = sessionId, component = "AgentLoop", outcome = "returned",
+        toolNames = listOf(toolName), actionId = actionId, runId = runId, stepId = stepId,
+        attributes = mapOf("status" to "returned"))
 
     fun continuation(executionId: String, sessionId: String, continued: Boolean, terminalState: String) = record(
         eventType = UniversalTraceEventType.MODEL_CONTINUATION_COMPLETED,
@@ -338,7 +365,7 @@ class UniversalRuntimeTraceRecorder(
         component = "CapabilitySurface",
         outcome = RuntimeTraceRedaction.safeReason(outcome),
         toolNames = listOf(capabilityId),
-        attributes = mapOf("capabilityId" to capabilityId, "stage" to stage.name),
+        attributes = mapOf("capabilityId" to RuntimeTraceRedaction.token(capabilityId), "stage" to stage.name),
     )
 
     /**
@@ -464,33 +491,95 @@ class UniversalRuntimeTraceRecorder(
         toolNames: List<String> = emptyList(),
         capabilities: List<CapabilitySnapshotEntry> = emptyList(),
         attributes: Map<String, String> = emptyMap(),
+        actionId: String? = null,
+        runId: String? = null,
+        stepId: String? = null,
     ): UniversalRuntimeTraceEvent {
+        var duplicate = false
         val event = synchronized(lock) {
             val state = traces[executionId]
+            val lifecycleKey = state?.let { lifecycleDeduplicationKey(eventType, actionId) }
+            val previousLifecycleEvent = lifecycleKey?.let { state?.lifecycleEvents?.get(it) }
+            if (previousLifecycleEvent != null) {
+                duplicate = true
+                return@synchronized previousLifecycleEvent
+            }
             val resolvedTraceId = traceId ?: state?.traceId ?: "unbound"
             UniversalRuntimeTraceEvent(
-                traceId = resolvedTraceId,
-                executionId = executionId,
-                sessionId = sessionId.takeIf { it.isNotBlank() },
+                traceId = RuntimeTraceRedaction.token(resolvedTraceId),
+                executionId = RuntimeTraceRedaction.token(executionId),
+                sessionId = sessionId.takeIf { it.isNotBlank() }?.let(RuntimeTraceRedaction::token),
                 sequence = state?.let { ++it.sequence } ?: ++unboundSequence,
                 timestampMs = System.currentTimeMillis(),
                 eventType = eventType,
-                component = component,
-                outcome = outcome,
+                eventId = UUID.randomUUID().toString(),
+                component = RuntimeTraceRedaction.token(component),
+                outcome = RuntimeTraceRedaction.safeReason(outcome),
+                actionId = actionId?.let(RuntimeTraceRedaction::token),
+                runId = runId?.let(RuntimeTraceRedaction::token),
+                stepId = stepId?.let(RuntimeTraceRedaction::token),
                 toolNames = toolNames.map(RuntimeTraceRedaction::token),
-                capabilities = capabilities,
-                attributes = attributes.mapValues { (_, value) -> RuntimeTraceRedaction.attribute(value) },
+                capabilities = capabilities.map { capability -> capability.copy(
+                    id = RuntimeTraceRedaction.token(capability.id),
+                    kind = RuntimeTraceRedaction.safeReason(capability.kind),
+                ) },
+                attributes = attributes.mapValues { (key, value) ->
+                    if (key.endsWith(".sha256") || key.endsWith(".fingerprint")) value.take(64)
+                    else RuntimeTraceRedaction.attribute(value)
+                },
+                fieldClassifications = buildMap {
+                    putAll(mapOf(
+                        "traceId" to TraceFieldClassification.PUBLIC,
+                        "eventId" to TraceFieldClassification.PUBLIC,
+                        "sequence" to TraceFieldClassification.PUBLIC,
+                        "timestampMs" to TraceFieldClassification.PUBLIC,
+                        "executionId" to TraceFieldClassification.PUBLIC,
+                        "sessionId" to TraceFieldClassification.PUBLIC,
+                        "runId" to TraceFieldClassification.PUBLIC,
+                        "stepId" to TraceFieldClassification.PUBLIC,
+                        "actionId" to TraceFieldClassification.PUBLIC,
+                        "component" to TraceFieldClassification.PUBLIC,
+                        "outcome" to TraceFieldClassification.PUBLIC,
+                        "toolNames" to TraceFieldClassification.REDACTED,
+                        "capabilities" to TraceFieldClassification.REDACTED,
+                        "rawPrompt" to TraceFieldClassification.FORBIDDEN,
+                        "rawReply" to TraceFieldClassification.FORBIDDEN,
+                        "rawToolArguments" to TraceFieldClassification.FORBIDDEN,
+                        "providerPayload" to TraceFieldClassification.FORBIDDEN,
+                    ))
+                    attributes.keys.forEach { key -> put(key, when {
+                        key.endsWith(".sha256") || key.endsWith(".fingerprint") -> TraceFieldClassification.HASHED
+                        key in setOf("inputLength", "length", "promptTokens", "historyTurns", "toolCount", "durationMs", "resultLength", "model", "provider", "requestedModel", "requestedProvider") -> TraceFieldClassification.PUBLIC
+                        else -> TraceFieldClassification.REDACTED
+                    }) }
+                },
             ).also { event ->
+                if (lifecycleKey != null && state != null) state.lifecycleEvents[lifecycleKey] = event
                 state?.events?.let { events ->
                     events += event
                     if (events.size > MAX_EVENTS_PER_EXECUTION) {
                         events.subList(0, events.size - MAX_EVENTS_PER_EXECUTION).clear()
                     }
                 }
+                // Keep event-bridge delivery serialized with sequence assignment.
+                sink(event)
             }
         }
-        sink(event)
         return event
+    }
+
+    private fun lifecycleDeduplicationKey(eventType: UniversalTraceEventType, actionId: String?): String? {
+        if (actionId.isNullOrBlank()) return null
+        return when (eventType) {
+            UniversalTraceEventType.TOOL_CALL_REQUESTED,
+            UniversalTraceEventType.TOOL_DISPATCHED,
+            UniversalTraceEventType.TOOL_STARTED,
+            UniversalTraceEventType.RESULT_RETURNED -> "$actionId:${eventType.name}"
+            UniversalTraceEventType.TOOL_FINISHED,
+            UniversalTraceEventType.TOOL_FAILED,
+            UniversalTraceEventType.TOOL_CANCELLED -> "$actionId:TOOL_TERMINAL"
+            else -> null
+        }
     }
 
     private companion object {
@@ -516,7 +605,13 @@ enum class UniversalTraceEventType {
     MODEL_RESPONSE_RECEIVED,
     TOOL_PARSE_COMPLETED,
     TOOL_SELECTED,
+    TOOL_CALL_REQUESTED,
     TOOL_DISPATCHED,
+    TOOL_STARTED,
+    TOOL_FINISHED,
+    TOOL_FAILED,
+    TOOL_CANCELLED,
+    NEXT_MODEL_REQUEST,
     EXECUTION_PATH_RESOLVED,
     CONNECTOR_EXECUTION_COMPLETED,
     RESULT_RETURNED,
@@ -568,12 +663,19 @@ data class UniversalRuntimeTraceEvent(
     val sequence: Long,
     val timestampMs: Long = System.currentTimeMillis(),
     val eventType: UniversalTraceEventType,
+    val eventId: String = UUID.randomUUID().toString(),
     val component: String,
     val outcome: String,
+    val actionId: String? = null,
+    val runId: String? = null,
+    val stepId: String? = null,
     val toolNames: List<String> = emptyList(),
     val capabilities: List<CapabilitySnapshotEntry> = emptyList(),
     val attributes: Map<String, String> = emptyMap(),
+    val fieldClassifications: Map<String, TraceFieldClassification> = emptyMap(),
 )
+
+enum class TraceFieldClassification { PUBLIC, REDACTED, HASHED, FORBIDDEN }
 
 object RuntimeTraceRedaction {
     private const val MAX_PREVIEW = 160
@@ -592,11 +694,32 @@ object RuntimeTraceRedaction {
         .trim()
         .take(MAX_PREVIEW)
 
-    fun safeReason(value: String): String = preview(value).ifBlank { "unspecified" }
+    /** Free-form diagnostics are never retained: only stable enum/code atoms cross this boundary. */
+    fun safeReason(value: String): String {
+        val atom = value.trim().take(80)
+        if (atom.matches(Regex("[A-Z][A-Z0-9_]{0,63}"))) return atom
+        if (atom.matches(Regex("-?\\d{1,12}")) || atom == "true" || atom == "false") return atom
+        val allowed = setOf(
+            "success", "failure", "returned", "dispatched", "started", "finished", "cancelled", "received", "completed", "accepted", "built", "tool", "capability",
+            "requested", "selected", "rejected", "resolved", "classified", "parsed", "not_parsed",
+            "continued", "terminal", "empty", "exposed", "blocked", "fallback", "requested",
+            "unknown", "unspecified", "intent", "agent_loop", "local", "cloud", "connector",
+            "tool_dispatcher", "text_json_tool_call", "native_tool_envelope", "single_pass",
+            "deterministic_success", "deterministic_failure", "returned_to_model_context",
+            "dispatch_started", "action_accepted", "action_rejected", "permission_denied",
+            "invalid_argument", "execution_failed", "timeout", "network_unavailable",
+            "permission_denied", "duplicate_call", "dependency_unresolved", "tool_not_found",
+            "schema_candidate", "action_accepted", "action_rejected",
+            "unsupported", "approval_required", "memory_unavailable", "memory_scope_unavailable",
+        )
+        return atom.takeIf { it in allowed } ?: "unspecified"
+    }
 
-    fun token(value: String): String = value.trim().take(80).ifBlank { "unknown" }
+    fun token(value: String): String = value.trim().take(80)
+        .takeIf { it.matches(Regex("[A-Za-z0-9_.:-]{1,80}")) } ?: "unknown"
 
-    fun attribute(value: String): String = value
+    fun attribute(value: String): String = com.airi.assistant.execution.privacy.PrivacyGuard
+        .redactForTrace(value, MAX_PREVIEW)
         .replace(secretPattern, "[REDACTED]")
         .replace(emailPattern, "[EMAIL]")
         .take(MAX_PREVIEW)

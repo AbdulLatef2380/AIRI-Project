@@ -8,6 +8,7 @@ enum class ActivityPhase {
     MODEL,
     ACTION,
     RESULT,
+    GOVERNANCE,
     LIFECYCLE,
     SYSTEM,
 }
@@ -34,6 +35,22 @@ data class ActivityMetadata(
     val status: ActivityStatus? = null,
     val parentId: String? = null,
     val actionId: String? = null,
+    val governance: GovernanceActivityMetadata? = null,
+)
+
+/** Redacted policy evidence attached to an activity event; never carries action payloads. */
+data class GovernanceActivityMetadata(
+    val eventType: String,
+    val decision: String,
+    val policyVersion: String,
+    val actorId: String,
+    val reasonCode: String,
+    val approvalId: String? = null,
+    val scope: String? = null,
+    val expiresAtMs: Long? = null,
+    val taskId: String? = null,
+    val runId: String? = null,
+    val stepId: String? = null,
 )
 
 data class ActivityEvent(

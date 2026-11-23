@@ -27,6 +27,7 @@ data class ModelTurnRecord(
     val outputTokens: Int = 0,
     val usageSource: String = "unavailable",
     val fallbackReason: String? = null,
+    val cost: CostRecord = CostRecord.unavailable("cost_not_calculated", usageSource),
 ) {
     companion object {
         const val TOOL_CHOICE_AUTO = "auto"
@@ -48,6 +49,7 @@ data class ModelTurnView(
     val usageSource: String?,
     val durationMs: Long?,
     val fallbackReason: String?,
+    val cost: CostRecord? = null,
 ) {
     /** True when a different provider or model than the requested one served this turn. */
     val switched: Boolean
@@ -63,8 +65,8 @@ data class ModelTurnView(
 /** Step encoding of a [ModelTurnRecord]; the keys are stable because Room and the JSON store keep them. */
 object ModelTurnSteps {
     const val NAME = "model_turn"
-    /** A run keeps at most this many turns (the newest are dropped once it is reached). */
-    const val MAX_TURNS = 64
+    /** Bounded protection for unusually long runs; execution summaries report truncation explicitly. */
+    const val MAX_TURNS = 4_096
 
     private const val K_TURN = "turn"
     private const val K_PROVIDER = "provider"
@@ -77,6 +79,12 @@ object ModelTurnSteps {
     private const val K_OUTPUT = "output_tokens"
     private const val K_USAGE_SOURCE = "usage_source"
     private const val K_FALLBACK = "fallback_reason"
+    private const val K_COST_STATE = "cost_state"
+    private const val K_COST_AMOUNT = "cost_amount"
+    private const val K_COST_CURRENCY = "cost_currency"
+    private const val K_COST_RATE_SOURCE = "cost_rate_source"
+    private const val K_COST_RATE_VERSION = "cost_rate_version"
+    private const val K_COST_REASON = "cost_reason"
 
     fun isModelTurn(step: AgentStep): Boolean = step.type == AgentStepType.MODEL_TURN
 
@@ -94,6 +102,13 @@ object ModelTurnSteps {
         if (record.requestedProviderId.isNotBlank()) params[K_REQ_PROVIDER] = record.requestedProviderId.take(60)
         if (record.requestedModelId.isNotBlank()) params[K_REQ_MODEL] = record.requestedModelId.take(80)
         record.fallbackReason?.takeIf { it.isNotBlank() }?.let { params[K_FALLBACK] = redact(it).take(160) }
+        params[K_COST_STATE] = record.cost.state.name
+        params["cost_usage_source"] = record.cost.usageSource.take(40)
+        record.cost.amount?.let { params[K_COST_AMOUNT] = it.take(40) }
+        record.cost.currency?.let { params[K_COST_CURRENCY] = it.take(8) }
+        record.cost.rateSource?.let { params[K_COST_RATE_SOURCE] = it.take(80) }
+        record.cost.rateVersion?.let { params[K_COST_RATE_VERSION] = it.take(80) }
+        record.cost.reasonCode?.let { params[K_COST_REASON] = it.take(64) }
         return AgentStep(
             stepIndex = 0,
             type = AgentStepType.MODEL_TURN,
@@ -110,6 +125,24 @@ object ModelTurnSteps {
         if (!isModelTurn(step)) return null
         val p = step.inputParams
         fun s(key: String) = p[key]?.takeIf { it.isNotBlank() }
+        val costState = s(K_COST_STATE)?.let { runCatching { CostState.valueOf(it) }.getOrNull() }
+        val cost = when (costState) {
+            CostState.BILLED, CostState.ESTIMATED -> s(K_COST_AMOUNT)?.let { amount ->
+                val currency = s(K_COST_CURRENCY) ?: return null
+                runCatching {
+                    CostRecord(
+                        state = costState,
+                        amount = amount,
+                        currency = currency,
+                        usageSource = s("cost_usage_source") ?: s(K_USAGE_SOURCE) ?: "unavailable",
+                        rateSource = s(K_COST_RATE_SOURCE),
+                        rateVersion = s(K_COST_RATE_VERSION),
+                    )
+                }.getOrNull()
+            }
+            CostState.UNAVAILABLE -> CostRecord.unavailable(s(K_COST_REASON) ?: "legacy_unavailable", s("cost_usage_source") ?: s(K_USAGE_SOURCE) ?: "unavailable")
+            null -> null
+        }
         return ModelTurnView(
             turn = s(K_TURN)?.toIntOrNull(),
             provider = s(K_PROVIDER),
@@ -123,6 +156,7 @@ object ModelTurnSteps {
             usageSource = s(K_USAGE_SOURCE),
             durationMs = step.durationMs.takeIf { it > 0 },
             fallbackReason = s(K_FALLBACK),
+            cost = cost,
         )
     }
 }

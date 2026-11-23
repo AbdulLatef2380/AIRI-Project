@@ -231,7 +231,7 @@ class AgentTraceManagerLifecycleTest {
         assertEquals(listOf(0, 1), trace.steps.map { it.stepIndex })
         assertEquals("step-parent", trace.steps[0].parentId)
         assertEquals(1_003L, trace.steps[0].timestampMs)
-        assertEquals(mapOf("query" to "safe"), trace.steps[0].inputParams)
+        assertEquals(mapOf("query" to "[OMITTED]"), trace.steps[0].inputParams)
         assertEquals("Here are your files", trace.finalResult)
     }
 

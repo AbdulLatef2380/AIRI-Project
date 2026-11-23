@@ -9,6 +9,9 @@ import com.airi.assistant.agent.durable.DurableTaskManager
 import com.airi.assistant.agent.durable.DurableTaskStatus
 import com.airi.assistant.agent.durable.ResumableProjectFileWrite
 import com.airi.assistant.agent.durable.TaskApprovalStatus
+import com.airi.assistant.core.ExecutionGovernanceAudit
+import com.airi.assistant.core.ExecutionTraceGateway
+import com.airi.assistant.core.GovernanceAuditType
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.Dispatchers
@@ -230,6 +233,8 @@ class ProjectFileEditRuntime(
             publish()
             return ProposalResult.Failed("The exact task step could not be paused for approval")
         }
+        emitApprovalAudit(GovernanceAuditType.APPROVAL_REQUESTED, "REQUESTED", "explicit_consent_required", approval.id, pending)
+        emitApprovalAudit(GovernanceAuditType.APPROVAL_WAITING, "WAITING", "awaiting_user", approval.id, pending)
         publish()
         return ProposalResult.ApprovalPending(pending)
     }
@@ -325,6 +330,7 @@ class ProjectFileEditRuntime(
                     outcome = "Approved project-file revision applied",
                     succeeded = true
                 )
+                emitApprovalAudit(GovernanceAuditType.APPROVAL_EXECUTED, "EXECUTED", "project_file_write_completed", approvalId, completed)
                 durableTaskManager.markStepCompleted(completed.taskId, completed.stepId)
                 publish()
                 ProposalResult.Applied(completed, evidence.id)
@@ -472,8 +478,31 @@ class ProjectFileEditRuntime(
             publish()
         }
         durableTaskManager.finishApprovalContinuation(continuation.id, safe, succeeded = false)
+        emitApprovalAudit(GovernanceAuditType.APPROVAL_EXECUTED, "FAILED", "project_file_write_failed", continuation.approvalId, proposal)
         durableTaskManager.markStepFailed(continuation.taskId, continuation.stepId, safe)
         return if (conflict) ProposalResult.Conflict(safe) else ProposalResult.Failed(safe)
+    }
+
+    private fun emitApprovalAudit(
+        type: GovernanceAuditType,
+        decision: String,
+        reasonCode: String,
+        approvalId: String,
+        proposal: Proposal?,
+    ) {
+        ExecutionTraceGateway.emitGovernance(ExecutionGovernanceAudit(
+            type = type,
+            decision = decision,
+            actorId = if (type == GovernanceAuditType.APPROVAL_REQUESTED || type == GovernanceAuditType.APPROVAL_WAITING) "agent" else "agent-runtime",
+            reasonCode = reasonCode,
+            actionId = approvalId,
+            taskId = proposal?.taskId,
+            runId = proposal?.runId,
+            stepId = proposal?.stepId,
+            approvalId = approvalId,
+            scope = "PROJECT_FILE_WRITE",
+            expiresAtMs = proposal?.approvalId?.let { durableTaskManager.findApproval(it)?.second?.expiresAtMs },
+        ))
     }
 
     private fun reconcileTerminalApprovals() {

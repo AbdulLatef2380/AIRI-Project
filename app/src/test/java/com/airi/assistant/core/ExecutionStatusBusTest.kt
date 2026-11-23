@@ -237,7 +237,7 @@ class ExecutionStatusBusTest {
         val events = ExecutionStatusBus.traceSnapshot(executionId)
         val waiting = events.single { it.kind == ExecutionTraceKind.WAITING_FOR_APPROVAL }
         assertEquals("step-1", waiting.parentId)
-        assertEquals("Review", waiting.inputParams["title"])
+        assertEquals("[OMITTED]", waiting.inputParams["title"])
         assertFalse(events.any {
             it.actionId == "tool-1" &&
                 it.kind in setOf(ExecutionTraceKind.TOOL_COMPLETED, ExecutionTraceKind.TOOL_FAILED)
@@ -352,6 +352,25 @@ class ExecutionStatusBusTest {
         ExecutionStatusBus.reset()
     }
 
+
+    @Test
+    fun liveStateTraceAndEventBridgeNeverExposePromptOrToolArgumentValues() {
+        val executionId = "trace-redaction-test"
+        val prompt = "private-user-prompt@example.com"
+        val argument = "/home/alice/private-document.txt"
+        ExecutionStatusBus.reset()
+        ExecutionStatusBus.onGraphStarted(prompt, 1, executionId)
+        ExecutionStatusBus.onToolRequested(executionId, "action-safe", "file_read", inputParams = mapOf("path" to argument))
+        ExecutionStatusBus.onToolStarted(executionId, "action-safe", "file_read", inputParams = mapOf("path" to argument))
+        ExecutionStatusBus.onToolCompleted(executionId, "action-safe", "file_read", 1L, detail = argument)
+        val serialized = ExecutionStatusBus.status.value.toString() + ExecutionStatusBus.traceSnapshot(executionId).toString()
+        assertFalse(serialized.contains(prompt))
+        assertFalse(serialized.contains(argument))
+        assertTrue(serialized.contains("[OMITTED]"))
+        assertTrue(serialized.contains("Task details omitted"))
+        ExecutionStatusBus.reset()
+    }
+
     @Test
     fun terminalToolEventCarriesStartedInputAndParent() {
         val executionId = "trace-input-parent-test"
@@ -368,7 +387,7 @@ class ExecutionStatusBusTest {
         ExecutionStatusBus.onToolCompleted(executionId, "tool-1", "read_file", 12L)
 
         val completed = ExecutionStatusBus.trace.value.single { it.kind == ExecutionTraceKind.TOOL_COMPLETED }
-        assertEquals(mapOf("path" to "/safe/README.md"), completed.inputParams)
+        assertEquals(mapOf("path" to "[OMITTED]"), completed.inputParams)
         assertEquals("step-1", completed.parentId)
         ExecutionStatusBus.reset()
     }

@@ -107,10 +107,18 @@ class ExecutionFirewall(
     /**
      * Non-throwing guard — returns false if denied or rate-limited instead of throwing.
      */
-    fun allows(agentId: String, toolName: String): Boolean {
-        if (!bucketFor(agentId).tryConsume()) return false
-        val permission = ToolPermissionPolicy.permissionFor(toolName) ?: return false
-        return registry.check(agentId, permission)
+    fun allows(agentId: String, toolName: String, onDecision: ((allowed: Boolean, reasonCode: String) -> Unit)? = null): Boolean {
+        if (!bucketFor(agentId).tryConsume()) {
+            onDecision?.invoke(false, "firewall_rate_limited")
+            return false
+        }
+        val permission = ToolPermissionPolicy.permissionFor(toolName) ?: run {
+            onDecision?.invoke(false, "unknown_tool")
+            return false
+        }
+        val allowed = registry.check(agentId, permission)
+        onDecision?.invoke(allowed, if (allowed) "firewall_allowed" else "permission_denied")
+        return allowed
     }
 
     /**

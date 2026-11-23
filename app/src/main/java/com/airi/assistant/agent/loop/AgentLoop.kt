@@ -451,6 +451,7 @@ the tool returns an actual error.
         var durableExecutionContext: AgentLoopExecutionContext? = null
         var activeToolTrace: ActiveToolTrace? = null
         val pendingToolCalls = ArrayDeque<com.airi.assistant.ai.intent.ToolCall>()
+        var toolResultAwaitingModelRequest = false
 
         // ChatViewModel supplies the broad registry snapshot, but this loop is
         // the final authority for request permission, runtime admission, and
@@ -534,12 +535,14 @@ the tool returns an actual error.
             val actionId = "tool_deterministic_current_time"
             val startedAtMs = executionClock.nowMs()
             activeToolTrace = ActiveToolTrace(executionId, actionId, "current_time", startedAtMs)
+            runtimeTrace?.toolCallRequested(executionId, sessionId, "current_time", actionId, traceId, "tool_deterministic_current_time")
             ExecutionStatusBus.onToolRequested(
                 executionId = executionId,
                 actionId = actionId,
                 toolName = "current_time",
                 detail = "Selected deterministic device-clock tool.",
             )
+            runtimeTrace?.dispatched(executionId, sessionId, "current_time", "intent_gated_deterministic_builtin", actionId, traceId, "tool_deterministic_current_time")
             ExecutionStatusBus.onToolStarted(
                 executionId = executionId,
                 actionId = actionId,
@@ -547,6 +550,7 @@ the tool returns an actual error.
                 detail = "Reading the device clock.",
                 inputParams = emptyMap(),
             )
+            runtimeTrace?.toolStarted(executionId, sessionId, "current_time", actionId, traceId, "tool_deterministic_current_time")
             val timeSchema = effectiveTools.first { it.name == "current_time" }
             val timeValidation = StrictArgumentValidator.validate(
                 spec = ToolSpecAdapter.fromSchema(timeSchema),
@@ -570,14 +574,10 @@ the tool returns an actual error.
                         runtimePath = com.airi.assistant.core.RuntimeExecutionPath.TOOL_DISPATCHER,
                     ),
                 )
-                runtimeTrace?.dispatched(
-                    executionId = executionId,
-                    sessionId = sessionId,
-                    toolName = "current_time",
-                    path = "intent_gated_deterministic_builtin",
-                )
                 dispatcher.execute("current_time", timeValidation.arguments!!.canonical, appContext, executionId, actionId = actionId, traceId = traceId, sessionId = sessionId, messageId = messageId, cancellationToken = cancellationToken)
             } catch (cancelled: CancellationException) {
+                runtimeTrace?.toolCancelled(executionId, sessionId, "current_time", actionId,
+                    executionClock.nowMs() - startedAtMs, traceId, "tool_deterministic_current_time")
                 ExecutionStatusBus.onToolCancelled(
                     executionId = executionId,
                     actionId = actionId,
@@ -600,8 +600,7 @@ the tool returns an actual error.
             }
             val durationMs = executionClock.nowMs() - startedAtMs
             val timeSucceeded = timeResult is ToolDispatcher.ToolResult.Success
-            if (timeWasDispatched) {
-                runtimeTrace?.executionCompleted(
+            runtimeTrace?.executionCompleted(
                     executionId = executionId,
                     sessionId = sessionId,
                     toolName = "current_time",
@@ -609,7 +608,11 @@ the tool returns an actual error.
                     durationMs = durationMs,
                     resultLength = timeText.length,
                     errorCategory = (timeResult as? ToolDispatcher.ToolResult.Error)?.code,
+                    actionId = actionId,
+                    runId = traceId,
+                    stepId = "tool_deterministic_current_time",
                 )
+            if (timeWasDispatched) {
                 runtimeTrace?.capabilityStage(
                     executionId,
                     sessionId,
@@ -665,8 +668,9 @@ the tool returns an actual error.
             activeToolTrace = null
             toolsInvoked += "current_time"
             history.add(ConversationTurn.ToolResult("current_time", timeText))
+            runtimeTrace?.resultReturned(executionId, sessionId, "current_time", actionId, traceId, "tool_deterministic_current_time")
+            toolResultAwaitingModelRequest = true
             if (timeWasDispatched) {
-                runtimeTrace?.resultReturned(executionId, sessionId, "current_time")
                 runtimeTrace?.capabilityStage(
                     executionId,
                     sessionId,
@@ -687,6 +691,10 @@ the tool returns an actual error.
                 val turnStartedMs = executionClock.nowMs()
                 var turnPromptEstimate = 0
                 var turnMetadata: CompletionMetadata? = null
+                if (toolResultAwaitingModelRequest) {
+                    runtimeTrace?.nextModelRequest(executionId, sessionId, runId = traceId, stepId = stepId)
+                    toolResultAwaitingModelRequest = false
+                }
                 val response = callLLM(
                     prompt = input,
                     systemPrompt = promptWithPlatformSnapshot,
@@ -758,6 +766,10 @@ the tool returns an actual error.
                 val turnStartedMs = System.currentTimeMillis()
                 var turnPromptEstimate = 0
                 var turnMetadata: CompletionMetadata? = null
+                if (queuedToolCall == null && toolResultAwaitingModelRequest) {
+                    runtimeTrace?.nextModelRequest(executionId, sessionId, runId = traceId, stepId = stepId)
+                    toolResultAwaitingModelRequest = false
+                }
                 var rawResponse = queuedToolCall?.let {
                     com.airi.assistant.agent.loop.tool.TextToolCallProtocol.encode(it)
                 } ?: callLLM(
@@ -932,6 +944,8 @@ the tool returns an actual error.
                         }
                         val actionId = batchActionIds.getValue(request.id)
                         val startedAtMs = executionClock.nowMs()
+                        runtimeTrace?.toolCallRequested(executionId, sessionId, request.toolName, actionId, traceId, batchStepId)
+                        runtimeTrace?.dispatched(executionId, sessionId, request.toolName, "parallel_read_batch", actionId, traceId, batchStepId)
                         ExecutionStatusBus.onToolRequested(
                             executionId = executionId,
                             actionId = actionId,
@@ -947,6 +961,7 @@ the tool returns an actual error.
                             inputParams = request.arguments,
                             parentId = batchStepId,
                         )
+                        runtimeTrace?.toolStarted(executionId, sessionId, request.toolName, actionId, traceId, batchStepId)
                         val result = try {
                             val validation = StrictArgumentValidator.validate(
                                 spec = ToolSpecAdapter.fromSchema(request.schema),
@@ -963,7 +978,6 @@ the tool returns an actual error.
                                         code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.DUPLICATE_CALL,
                                     )
                                 else -> {
-                                    runtimeTrace?.dispatched(executionId, sessionId, request.toolName, "parallel_read_batch")
                                     val sandbox = agentSandbox
                                     if (sandbox == null) {
                                         ToolDispatcher.ToolResult.Error(
@@ -990,6 +1004,8 @@ the tool returns an actual error.
                                 }
                             }
                         } catch (cancelled: CancellationException) {
+                            runtimeTrace?.toolCancelled(executionId, sessionId, request.toolName, actionId,
+                                executionClock.nowMs() - startedAtMs, traceId, batchStepId)
                             ExecutionStatusBus.onToolCancelled(
                                 executionId = executionId,
                                 actionId = actionId,
@@ -1037,6 +1053,9 @@ the tool returns an actual error.
                             durationMs = durationMs,
                             resultLength = resultText.length,
                             errorCategory = (result as? ToolDispatcher.ToolResult.Error)?.code,
+                            actionId = actionId,
+                            runId = traceId,
+                            stepId = batchStepId,
                         )
                         val traceDetail = when (result) {
                             is ToolDispatcher.ToolResult.Success ->
@@ -1097,15 +1116,8 @@ the tool returns an actual error.
                             )
                         )
                         dependencyResolver.registerResult(outcome.request.id, resultText)
-                        runtimeTrace?.dispatched(executionId, sessionId, outcome.request.toolName, "parallel_read_batch")
-                        runtimeTrace?.executionCompleted(
-                            executionId, sessionId, outcome.request.toolName,
-                            result is ToolDispatcher.ToolResult.Success,
-                            0L,
-                            resultText.length,
-                            (result as? ToolDispatcher.ToolResult.Error)?.code,
-                        )
-                        runtimeTrace?.resultReturned(executionId, sessionId, outcome.request.toolName)
+                        runtimeTrace?.resultReturned(executionId, sessionId, outcome.request.toolName, batchActionIds.getValue(outcome.request.id), traceId, batchStepId)
+                        toolResultAwaitingModelRequest = true
                     }
                     ExecutionStatusBus.onNodeCompleted(batchStepId, stepsUsed, executionId)
                     progressMs.set(executionClock.nowMs())
@@ -1385,6 +1397,8 @@ the tool returns an actual error.
                     executionId = executionId,
                 )
 
+                runtimeTrace?.toolCallRequested(executionId, sessionId, toolName, toolStepId, traceId, stepId)
+                runtimeTrace?.dispatched(executionId, sessionId, toolName, "agent_loop_tool_router", toolStepId, traceId, stepId)
                 ExecutionStatusBus.onToolRequested(
                     executionId = executionId,
                     actionId = toolStepId,
@@ -1401,6 +1415,7 @@ the tool returns an actual error.
                     inputParams = toolArgs,
                     parentId = stepId,
                 )
+                runtimeTrace?.toolStarted(executionId, sessionId, toolName, toolStepId, traceId, stepId)
                 activeToolTrace = ActiveToolTrace(
                     executionId = executionId,
                     actionId = toolStepId,
@@ -1613,7 +1628,7 @@ the tool returns an actual error.
                         }
                     }
                     AgentLoopSideEffectPolicy.Decision.ALLOW_TYPED_TERMINAL -> try {
-                        runtimeTrace?.dispatched(executionId, sessionId, toolName, "agent_sandbox_terminal")
+
                         if (agentSandbox != null) {
                             agentSandbox.execute(agentId = SANDBOX_AGENT_ID, goalId = durableExecutionContext?.taskId.orEmpty()) { ctx ->
                                 ctx.guardTool(toolName)
@@ -1648,7 +1663,7 @@ the tool returns an actual error.
                         )
                     }
                     AgentLoopSideEffectPolicy.Decision.ALLOW_TYPED_FILE_WRITE -> try {
-                        runtimeTrace?.dispatched(executionId, sessionId, toolName, "agent_sandbox_file_write")
+
                         if (agentSandbox != null) {
                             agentSandbox.execute(agentId = SANDBOX_AGENT_ID, goalId = durableExecutionContext?.taskId.orEmpty()) { ctx ->
                                 ctx.guardTool(toolName)
@@ -1727,7 +1742,7 @@ the tool returns an actual error.
                         )
                     }
                     AgentLoopSideEffectPolicy.Decision.ALLOW_READ -> try {
-                        runtimeTrace?.dispatched(executionId, sessionId, toolName, "agent_sandbox_or_tool_dispatcher")
+
                         runtimeTrace?.capabilityStage(
                             executionId, sessionId, toolName,
                             com.airi.assistant.core.CapabilityRuntimeStage.EXECUTED,
@@ -1817,7 +1832,7 @@ the tool returns an actual error.
                     is ToolDispatcher.ToolResult.Success -> toolResult.evidence
                     is ToolDispatcher.ToolResult.Error -> toolResult.evidence
                 }
-                if (!approvalPending) {
+                run {
                     runtimeTrace?.executionCompleted(
                         executionId = executionId,
                         sessionId = sessionId,
@@ -1830,6 +1845,9 @@ the tool returns an actual error.
                         evidenceExitCode = toolEvidence.exitCode,
                         changedFiles = toolEvidence.changedFiles,
                         evidenceUntrusted = toolEvidence.untrusted,
+                        actionId = toolStepId,
+                        runId = traceId,
+                        stepId = stepId,
                     )
                     runtimeTrace?.capabilityStage(
                         executionId, sessionId, toolName,
@@ -1916,7 +1934,8 @@ the tool returns an actual error.
                         nativeToolCallId,
                     )
                 )
-                runtimeTrace?.resultReturned(executionId, sessionId, toolName)
+                runtimeTrace?.resultReturned(executionId, sessionId, toolName, toolStepId, traceId, stepId)
+                toolResultAwaitingModelRequest = true
                 runtimeTrace?.capabilityStage(
                     executionId, sessionId, toolName,
                     com.airi.assistant.core.CapabilityRuntimeStage.RESULT_RETURNED,
@@ -1984,6 +2003,8 @@ the tool returns an actual error.
             )
         } catch (e: StallTimeoutException) {
             activeToolTrace?.let { active ->
+                runtimeTrace?.toolCancelled(active.executionId, sessionId, active.toolName, active.actionId,
+                    executionClock.nowMs() - active.startedAtMs, traceId, stepId)
                 ExecutionStatusBus.onToolCancelled(
                     executionId = active.executionId,
                     actionId = active.actionId,
@@ -2004,6 +2025,8 @@ the tool returns an actual error.
             )
         } catch (e: TimeoutCancellationException) {
             activeToolTrace?.let { active ->
+                runtimeTrace?.toolCancelled(active.executionId, sessionId, active.toolName, active.actionId,
+                    executionClock.nowMs() - active.startedAtMs, traceId, stepId)
                 ExecutionStatusBus.onToolCancelled(
                     executionId = active.executionId,
                     actionId = active.actionId,
@@ -2024,6 +2047,8 @@ the tool returns an actual error.
             )
         } catch (e: CancellationException) {
             activeToolTrace?.let { active ->
+                runtimeTrace?.toolCancelled(active.executionId, sessionId, active.toolName, active.actionId,
+                    executionClock.nowMs() - active.startedAtMs, traceId, stepId)
                 ExecutionStatusBus.onToolCancelled(
                     executionId = active.executionId,
                     actionId = active.actionId,
@@ -2084,10 +2109,18 @@ the tool returns an actual error.
                         com.airi.assistant.ai.agent.trace.ModelTurnRecord.TOOL_CHOICE_AUTO
                     },
                     finishReason = (metadata?.reason ?: CompletionReason.UNKNOWN).name,
-                    promptTokens = metadata?.promptTokens ?: promptTokens,
-                    outputTokens = metadata?.completionTokens ?: (reply.length + 3) / 4,
+                    promptTokens = metadata?.promptTokens ?: if (metadata?.usageSource == CompletionMetadata.USAGE_ESTIMATED_LOCAL) promptTokens else 0,
+                    outputTokens = metadata?.completionTokens ?: if (metadata?.usageSource == CompletionMetadata.USAGE_ESTIMATED_LOCAL) (reply.length + 3) / 4 else 0,
                     fallbackReason = metadata?.fallbackReason,
                     usageSource = metadata?.usageSource ?: CompletionMetadata.USAGE_UNAVAILABLE,
+                    cost = com.airi.assistant.ai.agent.trace.CostRecord.estimate(
+                        promptTokens = metadata?.promptTokens?.takeIf { metadata?.usageSource == CompletionMetadata.USAGE_EXACT_PROVIDER }
+                            ?: promptTokens.takeIf { metadata?.usageSource == CompletionMetadata.USAGE_ESTIMATED_LOCAL },
+                        completionTokens = metadata?.completionTokens?.takeIf { metadata?.usageSource == CompletionMetadata.USAGE_EXACT_PROVIDER }
+                            ?: ((reply.length + 3) / 4).takeIf { metadata?.usageSource == CompletionMetadata.USAGE_ESTIMATED_LOCAL },
+                        usageSource = metadata?.usageSource ?: CompletionMetadata.USAGE_UNAVAILABLE,
+                        rate = null,
+                    ),
                 ),
             )
         }

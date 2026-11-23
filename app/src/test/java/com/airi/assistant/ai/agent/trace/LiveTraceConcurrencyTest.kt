@@ -79,7 +79,7 @@ class LiveTraceConcurrencyTest {
 
         assertEquals(2, manager.traces.value.size)
         assertEquals(setOf("trace-exec-a", "trace-exec-b"), manager.traces.value.map { it.id }.toSet())
-        assertEquals(setOf("goal-exec-a", "goal-exec-b"), manager.traces.value.map { it.originalInput }.toSet())
+        assertTrue(manager.traces.value.all { it.originalInput.startsWith("User request omitted") })
     }
 
     @Test

@@ -2597,6 +2597,7 @@
     <string name="generative_ui_action_preview_title">Review action</string>
     <string name="generative_ui_action_preview_notice">This text will be placed in the composer. Nothing is sent until you press Send.</string>
     <string name="generative_ui_action_preview_use">Use in composer</string>
+    <string name="generative_ui_rating_submit">Submit rating</string>
     <string name="generative_ui_action_preview_cancel">Cancel</string>
     <string name="generative_ui_action_rejected">This action is no longer valid and was not added to the composer.</string>
     <string name="generative_ui_action_phase">Action status: %1$s</string>

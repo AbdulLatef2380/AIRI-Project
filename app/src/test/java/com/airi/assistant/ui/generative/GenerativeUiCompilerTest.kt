@@ -129,6 +129,25 @@ class GenerativeUiCompilerTest {
     }
 
     @Test
+    fun ratingValidatesBoundsAndRebuildsOnlySafeValue() {
+        val source = "```airi-ui\n{" +
+            "\"version\":1,\"blocks\":[{\"type\":\"rating\",\"id\":\"score\",\"label\":\"Quality\",\"maximum\":5,\"initialValue\":2,\"actionId\":\"rate\"}]}\n```"
+        assertTrue(GenerativeUiCompiler.compile(source)?.document?.blocks?.single() is GenerativeUiBlock.Rating)
+        assertNull(GenerativeUiCompiler.compile(source.replace("\"maximum\":5", "\"maximum\":11")))
+        assertNull(GenerativeUiCompiler.compile(source.replace("\"initialValue\":2", "\"initialValue\":6")))
+        assertEquals("5", GenerativeUiCompiler.rebuildAction(source, GenerativeUiAction("rate", mapOf("value" to "5")))?.fields?.get("value"))
+        assertNull(GenerativeUiCompiler.rebuildAction(source, GenerativeUiAction("rate", mapOf("value" to "0"))))
+        assertNull(GenerativeUiCompiler.rebuildAction(source, GenerativeUiAction("rate", mapOf("value" to "5", "prompt" to "forged"))))
+    }
+
+    @Test
+    fun ratingActionIdsShareTheDocumentNamespace() {
+        val source = "```airi-ui\n{" +
+            "\"version\":1,\"blocks\":[{\"type\":\"rating\",\"id\":\"rate\",\"label\":\"Quality\",\"actionId\":\"other\"},{\"type\":\"stat\",\"id\":\"other\",\"value\":\"x\"}]}\n```"
+        assertNull(GenerativeUiCompiler.compile(source))
+    }
+
+    @Test
     fun rejectsUnknownSchemaKeysAndOutOfRangeCoordinates() {
         assertNull(GenerativeUiCompiler.compile("```airi-ui\n{" +
             "\"version\":1,\"extra\":true,\"blocks\":[{\"type\":\"stat\",\"id\":\"x\",\"value\":\"1\"}]}\n```"))

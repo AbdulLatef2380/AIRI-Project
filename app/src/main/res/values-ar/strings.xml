@@ -2493,6 +2493,7 @@
     <string name="generative_ui_action_preview_title">مراجعة الإجراء</string>
     <string name="generative_ui_action_preview_notice">سيُوضع هذا النص في صندوق الإدخال. لن يُرسل شيء حتى تضغط زر الإرسال.</string>
     <string name="generative_ui_action_preview_use">استخدام في صندوق الإدخال</string>
+    <string name="generative_ui_rating_submit">إرسال التقييم</string>
     <string name="generative_ui_action_preview_cancel">إلغاء</string>
     <string name="generative_ui_action_rejected">لم يعد هذا الإجراء صالحاً ولم يُضَف إلى خانة الكتابة.</string>
     <string name="generative_ui_action_phase">حالة الإجراء: %1$s</string>

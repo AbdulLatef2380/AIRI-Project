@@ -112,6 +112,15 @@ sealed interface GenerativeUiBlock {
         override val title: String?,
         val items: List<ChecklistItem>,
     ) : GenerativeUiBlock
+
+    data class Rating(
+        override val id: String,
+        override val title: String?,
+        val label: String,
+        val maximum: Int,
+        val initialValue: Int,
+        val actionId: String?,
+    ) : GenerativeUiBlock
 }
 
 data class DiagramNode(val id: String, val label: String, val description: String?)
@@ -199,6 +208,8 @@ object GenerativeUiLimits {
     const val MAX_TABLE_ROWS = 20
     const val MAX_CHECKLIST_ITEMS = 20
     const val MAX_ID_CHARS = 48
+    const val MIN_RATING_MAXIMUM = 2
+    const val MAX_RATING_MAXIMUM = 10
 }
 
 /**
@@ -306,6 +317,12 @@ object GenerativeUiCompiler {
                 is GenerativeUiBlock.Cards -> block.items.firstOrNull { it.actionId == requested.id }?.let { item ->
                     return requested.copy(id = requested.id, fields = mapOf("prompt" to item.body))
                 }
+                is GenerativeUiBlock.Rating -> if (block.actionId == requested.id) {
+                    if (requested.fields.keys != setOf("value")) return null
+                    val value = requested.fields["value"]?.toIntOrNull() ?: return null
+                    if (value !in 1..block.maximum) return null
+                    return requested.copy(id = block.actionId, fields = mapOf("value" to value.toString()))
+                }
                 else -> Unit
             }
         }
@@ -347,6 +364,7 @@ object GenerativeUiCompiler {
                 is GenerativeUiBlock.Actions -> block.options.forEach { claim(it.id) }
                 is GenerativeUiBlock.Route -> block.stops.forEach { claim(it.id) }
                 is GenerativeUiBlock.Checklist -> block.items.forEach { claim(it.id) }
+                is GenerativeUiBlock.Rating -> block.actionId?.let(::claim)
                 is GenerativeUiBlock.Cards -> block.items.forEach { claim(it.id); it.actionId?.let(::claim) }
                 is GenerativeUiBlock.Tabs -> block.items.forEach { claim(it.id) }
                 is GenerativeUiBlock.Timeline -> block.items.forEach { claim(it.id) }
@@ -580,6 +598,14 @@ object GenerativeUiCompiler {
                     }
                 }
                 GenerativeUiBlock.Checklist(id, title, items)
+            }
+            "rating" -> {
+                requireOnlyKeys(json, setOf("type", "id", "title", "label", "maximum", "initialValue", "actionId"))
+                val maximum = json.optInt("maximum", 5)
+                val initialValue = json.optInt("initialValue", 0)
+                ensure(maximum in GenerativeUiLimits.MIN_RATING_MAXIMUM..GenerativeUiLimits.MAX_RATING_MAXIMUM, GenerativeUiRejectReason.LIMIT_EXCEEDED) { "invalid rating maximum" }
+                ensure(initialValue in 0..maximum, GenerativeUiRejectReason.INVALID_SCHEMA) { "invalid rating initial value" }
+                GenerativeUiBlock.Rating(id, title, requiredText(json, "label"), maximum, initialValue, optionalText(json, "actionId")?.let(::safeId))
             }
             else -> reject(GenerativeUiRejectReason.UNKNOWN_BLOCK, "unsupported ui block")
         }

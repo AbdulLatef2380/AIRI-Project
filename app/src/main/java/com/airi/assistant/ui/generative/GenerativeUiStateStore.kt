@@ -19,6 +19,7 @@ class GenerativeUiStateStore {
         val formValues: Map<String, String> = emptyMap(),
         val submitted: Boolean = false,
         val checkedItems: Map<String, Boolean> = emptyMap(),
+        val ratingValues: Map<String, Int> = emptyMap(),
     )
 
     // Access-ordered: the least recently *used* entry is evicted first, so a form
@@ -96,6 +97,9 @@ class GenerativeUiStateStore {
         checkedItems = checkedItems.entries
             .take(MAX_CHECKED_ITEMS)
             .associate { it.key.take(MAX_KEY_CHARS) to it.value },
+        ratingValues = ratingValues.entries
+            .take(MAX_RATING_VALUES)
+            .associate { it.key.take(MAX_KEY_CHARS) to it.value.coerceIn(0, 10) },
     )
 
     companion object {
@@ -113,6 +117,7 @@ class GenerativeUiStateStore {
         private const val MAX_ACTIONS = 128
         private const val MAX_FORM_FIELDS = 32
         private const val MAX_CHECKED_ITEMS = 64
+        private const val MAX_RATING_VALUES = 32
         private const val MAX_KEY_CHARS = 96
         private const val MAX_VALUE_CHARS = 500
 

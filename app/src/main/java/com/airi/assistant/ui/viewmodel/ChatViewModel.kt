@@ -649,6 +649,37 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // : wire AgentSandbox so every tool dispatch is permission-checked
         // and workspace-logged before execution.
         agentSandbox          = com.airi.assistant.core.ServiceLocator.agentSandbox,
+        skillRuntimeBridgeProvider = { sandboxContext ->
+            com.airi.assistant.ai.skills.SkillRuntimeBridge(
+                workspace = sandboxContext.workspace,
+                terminalExecutor = { command ->
+                    ServiceLocator.terminalRuntime.execute(
+                        command,
+                        agentId = com.airi.assistant.agent.loop.AgentLoop.SANDBOX_AGENT_ID,
+                    )
+                    ServiceLocator.terminalRuntime.lines.value.takeLast(40).joinToString("\n")
+                },
+                fileReader = { path ->
+                    (sandboxContext.workspace.readFile(path) as? com.airi.assistant.agent.workspace.WorkspaceResult.Ok)?.content
+                },
+                fileWriter = { path, content ->
+                    sandboxContext.workspace.writeFile(
+                        path,
+                        content,
+                        com.airi.assistant.agent.loop.AgentLoop.SANDBOX_AGENT_ID,
+                    ) is com.airi.assistant.agent.workspace.WorkspaceResult.Ok
+                },
+                artifactWriter = { name, content, type ->
+                    ServiceLocator.artifactManager.createArtifact(
+                        sessionId = _currentSessionId.value.ifBlank { "skill-session" },
+                        name = name,
+                        type = type,
+                        content = content,
+                        agentId = com.airi.assistant.agent.loop.AgentLoop.SANDBOX_AGENT_ID,
+                    )
+                },
+            )
+        },
         calendarCreateRuntime = com.airi.assistant.core.ServiceLocator.calendarCreateRuntime,
         runtimeTrace          = universalRuntimeTrace,
         capabilitySnapshotProvider = ::universalCapabilitySnapshot,

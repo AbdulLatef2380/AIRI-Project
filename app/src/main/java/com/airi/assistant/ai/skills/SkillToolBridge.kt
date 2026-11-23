@@ -166,6 +166,7 @@ class SkillToolBridge(
         toolName: String,
         args: Map<String, Any?>,
         executionId: String? = null,
+        runtimeBridge: SkillRuntimeBridge? = null,
     ): SkillResult {
         val invokeStart  = System.currentTimeMillis()
         val strippedName = toolName.removePrefix(PREFIX)
@@ -192,6 +193,7 @@ class SkillToolBridge(
         val requestedContext = providedContext.copy(
             modelBridge = modelBridge ?: providedContext.modelBridge,
             executionId = resolvedExecutionId,
+            runtimeBridge = (runtimeBridge ?: providedContext.runtimeBridge)?.scopedTo(skill.runtimeCapabilities),
             configValues = if (trustedOfficial) providedContext.configValues else emptyMap(),
             secretAccess = if (trustedOfficial && approvalGate != null) createSecretAccess(
                 skill = skill,

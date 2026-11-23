@@ -2,6 +2,7 @@ package com.airi.assistant.security
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class ExecutionFirewallTest {
@@ -77,5 +78,15 @@ class ExecutionFirewallTest {
 
         firewall.guard("agent_loop", "connector_github_get_repos")
         firewall.guard("agent_loop", "skill_drive_search")
+    }
+
+    @Test
+    fun skillCallIsDeniedWhenTheSandboxPrincipalLacksSkillGrant() {
+        val registry = ScopedPermissionRegistry()
+        val firewall = ExecutionFirewall(registry)
+
+        assertThrows(ScopedPermissionRegistry.PermissionDeniedException::class.java) {
+            firewall.guard("agent_loop", "skill_external_action")
+        }
     }
 }

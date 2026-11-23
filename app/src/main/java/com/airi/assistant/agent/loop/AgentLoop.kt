@@ -92,6 +92,8 @@ class AgentLoop(
      * when it is absent; they never fall back to direct dispatch.
      */
     private val agentSandbox: com.airi.assistant.security.AgentSandbox? = null,
+    /** Builds per-invocation skill capabilities from the active sandbox context. */
+    private val skillRuntimeBridgeProvider: ((com.airi.assistant.security.AgentSandbox.SandboxContext) -> com.airi.assistant.ai.skills.SkillRuntimeBridge?)? = null,
     /** Typed local proposal runtime; only calendar creation is eligible today. */
     private val calendarCreateRuntime: CalendarCreateRuntime? = null,
     /** PHASE 0 diagnostics; null keeps existing callers behaviorally unchanged. */
@@ -1521,7 +1523,68 @@ the tool returns an actual error.
                 } else if (refusalResult != null) {
                     refusalResult
                 } else when (sideEffectDecision) {
+                    AgentLoopSideEffectPolicy.Decision.ALLOW_SKILL -> try {
+                        if (agentSandbox == null) {
+                            ToolDispatcher.ToolResult.Error(
+                                "Sandbox is required before skill execution",
+                                code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
+                                provenance = com.airi.assistant.agent.loop.tool.ToolProvenance.SYSTEM,
+                            )
+                        } else {
+                            agentSandbox.execute(
+                                agentId = SANDBOX_AGENT_ID,
+                                goalId = durableExecutionContext?.taskId.orEmpty().ifBlank { "skill:$executionId" },
+                            ) { ctx ->
+                                ctx.guardTool(toolName)
+                                val result = dispatcher.execute(
+                                    toolName = toolName,
+                                    args = toolArgs,
+                                    context = appContext,
+                                    executionId = executionId,
+                                    agentId = SANDBOX_AGENT_ID,
+                                    actionId = toolStepId,
+                                    traceId = traceId,
+                                    sessionId = sessionId,
+                                    messageId = messageId,
+                                    cancellationToken = cancellationToken,
+                                    durableExecutionContext = durableExecutionContext,
+                                    skillRuntimeBridge = skillRuntimeBridgeProvider?.invoke(ctx),
+                                )
+                                if (result is ToolDispatcher.ToolResult.Error) {
+                                    ctx.workspace.rollbackLatest()
+                                    ctx.workspace.logError(
+                                        SANDBOX_AGENT_ID,
+                                        "SKILL_FAILED: ${result.code}",
+                                    )
+                                }
+                                result
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: com.airi.assistant.security.AgentSandbox.SandboxViolationException) {
+                        LoggingService.warn(TAG, "AIRI SKILL_SANDBOX_VIOLATION tool=$toolName")
+                        ToolDispatcher.ToolResult.Error(
+                            "Permission denied for skill: $toolName",
+                            code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
+                            provenance = com.airi.assistant.agent.loop.tool.ToolProvenance.SYSTEM,
+                        )
+                    } catch (e: Exception) {
+                        LoggingService.warn(TAG, "AIRI SKILL_EXECUTION_FAILED tool=$toolName type=${e.javaClass.simpleName}")
+                        ToolDispatcher.ToolResult.Error(
+                            "Skill execution failed: ${e.message}",
+                            code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.EXECUTION_FAILED,
+                            provenance = com.airi.assistant.agent.loop.tool.ToolProvenance.SKILL,
+                        )
+                    }
                     AgentLoopSideEffectPolicy.Decision.ALLOW_TYPED_DEVICE_ACTION -> {
+                        if (toolName.startsWith("skill_")) {
+                            ToolDispatcher.ToolResult.Error(
+                                "Skill execution must use the sandbox skill route.",
+                                code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
+                                provenance = com.airi.assistant.agent.loop.tool.ToolProvenance.SYSTEM,
+                            )
+                        } else {
                         val execution = durableExecutionContext
                         if (execution == null) {
                             ToolDispatcher.ToolResult.Error(
@@ -1578,6 +1641,7 @@ the tool returns an actual error.
                                     userApproved = true,
                                 )
                             }
+                        }
                         }
                     }
                     AgentLoopSideEffectPolicy.Decision.DURABLE_CONTEXT_REQUIRED -> {

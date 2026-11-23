@@ -92,7 +92,9 @@ data class SkillManifest(
     val supportsStreaming: Boolean            = false,
     val supportsAttachments: Boolean          = false,
     /** Exact connector actions needed by this skill, encoded as connectorId:actionId. */
-    val connectorActionDependencies: List<String> = emptyList()
+    val connectorActionDependencies: List<String> = emptyList(),
+    /** Runtime capabilities that may be projected into SkillContext. */
+    val runtimeCapabilities: Set<SkillRuntimeCapability> = emptySet()
 ) {
     data class ToolDef(
         val name:        String,
@@ -181,6 +183,7 @@ data class SkillManifest(
         put("supports_streaming", supportsStreaming)
         put("supports_attachments", supportsAttachments)
         put("connector_action_dependencies", stringArray(connectorActionDependencies))
+        put("runtime_capabilities", stringArray(runtimeCapabilities.map { it.name }))
         }
     }
 
@@ -283,7 +286,10 @@ data class SkillManifest(
                 requiresConfirmation = json.optBoolean("requires_confirmation", false),
                 supportsStreaming = json.optBoolean("supports_streaming", false),
                 supportsAttachments = json.optBoolean("supports_attachments", false),
-                connectorActionDependencies = parseStringList(normalized.optJSONArray("connector_action_dependencies"))
+                connectorActionDependencies = parseStringList(normalized.optJSONArray("connector_action_dependencies")),
+                runtimeCapabilities = parseStringList(normalized.optJSONArray("runtime_capabilities"))
+                    .mapNotNull { value -> runCatching { SkillRuntimeCapability.valueOf(value.uppercase()) }.getOrNull() }
+                    .toSet()
             )
         }
 

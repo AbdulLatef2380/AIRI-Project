@@ -93,12 +93,12 @@ check("hybrid local/cloud routing keeps tool context and failover", [
     ("router exposes all backends", "val allBackends: List<RuntimeBackend>" in router),
 ])
 check("skills, connectors, and builtins converge on ToolDispatcher", [
-    ("skill bridge dispatch", "bridge = skillToolBridge" in dispatcher_compact and "bridge.invoke(toolName, args, executionId = executionId)" in dispatcher_compact),
+    ("skill bridge dispatch", "bridge = skillToolBridge" in dispatcher_compact and "bridge.invoke(toolName, args, executionId = executionId, runtimeBridge = skillRuntimeBridge)" in dispatcher_compact),
     ("connector bridge dispatch", "connectorToolBridge" in dispatcher_compact and "connectorToolBridge.invoke( toolName, args, executionId = executionId" in dispatcher_compact),
     ("connector unavailable result is normalized", "ToolErrorCodes.fromConnector" in dispatcher),
-    ("memory builtin exists", '"memory_recall"' in builtins and '"current_time"' in builtins),
-    ("memory execution exists", '"memory_recall" ->' in dispatcher),
-    ("time execution exists", '"current_time" ->' in dispatcher),
+    ("memory builtin exists", '\"memory_recall\"' in builtins and '\"current_time\"' in builtins),
+    ("memory execution exists", '\"memory_recall\" ->' in dispatcher),
+    ("time execution exists", '\"current_time\" ->' in dispatcher),
     ("known connector actions remain resolvable while only granted actions are exposed", "bindings(onlyExecutable = false, onlyGranted = false)" in bridge and "onlyGranted = true" in bridge and "handles(toolName: String)" in bridge),
 ])
 check("memory and scheduled tasks retain durable ownership boundaries", [
@@ -119,8 +119,8 @@ check("connector detail UI is a data presentation layer, not an auth bypass", [
 check("connector authorization UI state is isolated by connector identity", [
     ("active connector target exists", "private var activeConnectorId: String?" in integrations_vm),
     ("authorization selects the active target", "activeConnectorId = id" in integrations_vm),
-    ("dialog models carry connector identity", "val connectorId: String = \"telegram\"" in integrations_vm and "val connectorId: String = \"notion\"" in integrations_vm and "data class GithubProjectAuthorizationUiState(" in integrations_vm and "val projectId: String?" in integrations_vm and "val authorizationState: GithubAuthorizationState" in integrations_vm),
-    ("provider token dialog carries connector identity", "data class ProviderToken(\n            val connectorId: String" in integrations_vm),
+    ("dialog models carry connector identity", "val connectorId: String = \\\"telegram\\\"" in integrations_vm and "val connectorId: String = \\\"notion\\\"" in integrations_vm and "data class GithubProjectAuthorizationUiState(" in integrations_vm and "val projectId: String?" in integrations_vm and "val authorizationState: GithubAuthorizationState" in integrations_vm),
+    ("provider token dialog carries connector identity", "data class ProviderToken(\\n            val connectorId: String" in integrations_vm),
     ("stale async results are rejected", "acceptsResult(current.connectorId, activeConnectorId)" in integrations_vm),
     ("Google callback is surface-bound", "acceptsResult(pendingGoogleSurfaceId, activeConnectorId)" in integrations_vm),
     ("closing a dialog invalidates pending target", "activeConnectorId = null" in integrations_vm and "pendingGoogleScopes = emptySet()" in integrations_vm),
@@ -130,7 +130,7 @@ check("knowledge profiles remain wired to persistence and runtime retrieval", [
     ("profiles support durable update", "fun updateKnowledge" in knowledge_manager and "persistProfiles" in knowledge_manager),
     ("profiles support durable deletion", "fun deleteKnowledge" in knowledge_manager),
     ("active state is explicit", "fun activeKnowledgeProfiles" in knowledge_manager and "profile.active" in knowledge_manager),
-    ("RAG retrieves active profiles", re.search(r"\.activeKnowledgeProfiles\s*\(", rag_retriever) is not None and re.search(r'\brole\s*=\s*"knowledge_profile"', rag_retriever) is not None),
+    ("RAG retrieves active profiles", re.search(r"\\.activeKnowledgeProfiles\\s*\\(", rag_retriever) is not None and re.search(r'\\brole\\s*=\\s*\"knowledge_profile\"', rag_retriever) is not None),
     ("profile retrieval is bounded", ".take(3)" in rag_retriever),
     ("knowledge UI exposes details and editor", "KnowledgeProfileDetailDialog" in memory_screen and "KnowledgeProfileEditorDialog" in memory_screen),
 ])
@@ -142,7 +142,7 @@ check("remaining connector rollout is explicit and cannot create phantom connect
     ("manager reports rollout batch", "required adapter" in auth_manager),
     ("health gate remains mandatory", "state.connected && state.healthy" in auth_manager),
     ("authorization start has a sealed result type", "withContext<StartResult>(Dispatchers.IO)" in auth_manager),
-    ("generic runtime connect is translated to a typed healthy or failed result", "StartResult.Ready(runtimeId, state)" in auth_manager and '"health_check_failed"' in auth_manager),
+    ("generic runtime connect is translated to a typed healthy or failed result", "StartResult.Ready(runtimeId, state)" in auth_manager and '\"health_check_failed\"' in auth_manager),
 ])
 check("Google data consent requests only scopes for explicitly allowed actions", [
     ("Google data request accepts explicit scope set", "authorizeDataAccess(requestedScopes: Set<String>)" in google_auth),
@@ -153,26 +153,26 @@ check("Google data consent requests only scopes for explicitly allowed actions",
 ])
 check("Zapier actions use provider grants and no legacy direct consent path", [
     ("Zapier OAuth URL takes explicit scopes", "buildAuthUrl(requestedScopes: Set<String>)" in zapier_adapter),
-    ("Zapier OAuth uses the documented confidential server-side broker contract", "OAUTH2_CONFIDENTIAL" in auth_strategy and "CLIENT_TYPE = \"CONFIDENTIAL_SERVER_SIDE\"" in zapier_adapter and "server-side OAuth broker" in zapier_adapter),
-    ("legacy browser entry uses the profile-aware manager", 'connectorAuthorizationManager.begin("zapier")' in zapier_screen and "connector.buildAuthUrl()" not in zapier_screen),
-    ("unconfigured REST Hook trigger is not exposed to the agent", '"trigger_zap"' not in zapier_adapter.split("override fun agentActions()", 1)[1].split("fun isOAuthConfigured", 1)[0] and "trusted REST Hook URL is securely configured" in zapier_adapter),
-    ("unimplemented pause/resume actions are rejected", "not implemented by this adapter" in zapier_adapter and '"pause_zap"' not in zapier_adapter.split("override fun agentActions()", 1)[1].split("fun isOAuthConfigured", 1)[0]),
+    ("Zapier OAuth uses the documented confidential server-side broker contract", "OAUTH2_CONFIDENTIAL" in auth_strategy and "CLIENT_TYPE = \\\"CONFIDENTIAL_SERVER_SIDE\\\"" in zapier_adapter and "server-side OAuth broker" in zapier_adapter),
+    ("legacy browser entry uses the profile-aware manager", 'connectorAuthorizationManager.begin(\\\"zapier\\\")' in zapier_screen and "connector.buildAuthUrl()" not in zapier_screen),
+    ("unconfigured REST Hook trigger is not exposed to the agent", '\\\"trigger_zap\\\"' not in zapier_adapter.split("override fun agentActions()", 1)[1].split("fun isOAuthConfigured", 1)[0] and "trusted REST Hook URL is securely configured" in zapier_adapter),
+    ("unimplemented pause/resume actions are rejected", "not implemented by this adapter" in zapier_adapter and '\\\"pause_zap\\\"' not in zapier_adapter.split("override fun agentActions()", 1)[1].split("fun isOAuthConfigured", 1)[0]),
 ])
 check("Microsoft Outlook/Calendar/OneDrive/Teams vertical slice has a typed OAuth and token lifecycle", [
-    ("canonical microsoft runtime descriptor", '"microsoft_outlook" to ConnectorRuntimeDescriptor("microsoft_outlook", "microsoft_graph"' in runtime_descriptors),
+    ("canonical microsoft runtime descriptor", '\\\"microsoft_outlook\\\" to ConnectorRuntimeDescriptor(\\\"microsoft_outlook\\\", \\\"microsoft_graph\\\"' in runtime_descriptors),
     ("typed OAuth configuration gate", "sealed interface OAuthConfiguration" in microsoft_config),
     ("PKCE S256 authorization", "code_challenge_method=S256" in microsoft_adapter),
     ("callback consumes state", "OAuthStateRegistry.consumeRequest" in auth_manager),
     ("refresh token rotation", "rotatedRefresh" in microsoft_tokens),
     ("encrypted credential manager is used", "ConnectorAuthManager" in microsoft_tokens),
-    ("Graph health check", 'graphGet("/me?' in microsoft_adapter),
+    ("Graph health check", '\\\"graphGet(\\\"/me?' in microsoft_adapter),
     ("action-scoped least-privilege delegated permissions", "MICROSOFT_MAIL_READ_BASIC" in microsoft_adapter and "MICROSOFT_CALENDARS_READ_BASIC" in microsoft_adapter and "actionScopes" in microsoft_adapter),
-    ("broad mail/calendar scopes are not requested", '"Mail.Read"' not in microsoft_adapter and '"Calendars.Read"' not in microsoft_adapter),
+    ("broad mail/calendar scopes are not requested", '\\\"Mail.Read\\\"' not in microsoft_adapter and '\\\"Calendars.Read\\\"' not in microsoft_adapter),
     ("read-only mail and calendar actions", "outlook_mail_read" in microsoft_adapter and "outlook_calendar_read" in microsoft_adapter),
-    ("OneDrive uses the shared Graph adapter", '"microsoft_onedrive" to ConnectorRuntimeDescriptor("microsoft_onedrive", "microsoft_graph"' in runtime_descriptors),
+    ("OneDrive uses the shared Graph adapter", '\\\"microsoft_onedrive\\\" to ConnectorRuntimeDescriptor(\\\"microsoft_onedrive\\\", \\\"microsoft_graph\\\"' in runtime_descriptors),
     ("OneDrive Files.Read consent and read action", "MICROSOFT_FILES_READ" in microsoft_adapter and "onedrive_files_read" in microsoft_adapter),
     ("OneDrive listing is bounded and metadata-only", "coerceIn(1, 50)" in microsoft_adapter and "lastModifiedDateTime" in microsoft_adapter),
-    ("Teams uses the shared Graph adapter", '"microsoft_teams" to ConnectorRuntimeDescriptor("microsoft_teams", "microsoft_graph"' in runtime_descriptors),
+    ("Teams uses the shared Graph adapter", '\\\"microsoft_teams\\\" to ConnectorRuntimeDescriptor(\\\"microsoft_teams\\\", \\\"microsoft_graph\\\"' in runtime_descriptors),
     ("Teams Team.ReadBasic.All consent and read action", "MICROSOFT_TEAM_READ_BASIC_ALL" in microsoft_adapter and "teams_list_joined" in microsoft_adapter),
     ("scope resolver requires a permitted action profile", ".permits(action.permission)" in scope_resolver and "requiredOAuthScopes" in scope_resolver),
     ("PKCE state binds requested scopes", "requestedScopes" in oauth_state and "issuePkce(id, requestedScopes)" in microsoft_adapter),
@@ -182,9 +182,9 @@ check("Microsoft Outlook/Calendar/OneDrive/Teams vertical slice has a typed OAut
 ])
 check("seven primary catalog surfaces have one real runtime gate", [
     ("primary contract is explicit", "object PrimaryConnectorContracts" in primary_contract),
-    ("exactly seven surfaces", 'PrimaryConnectorContract("zapier"' in primary_contract),
+    ("exactly seven surfaces", 'PrimaryConnectorContract(\\\"zapier\\\"' in primary_contract),
     ("Notion MCP tools are exposed", "override fun agentActions()" in mcp_connector),
-    ("MCP dispatch uses a unique exposed action routed to invoke_tool", 'id = "mcp_tool_${tool.name}"' in mcp_connector and 'runtimeAction = "invoke_tool"' in mcp_connector and "fixedParams = mapOf(\"tool\" to tool.name)" in mcp_connector),
+    ("MCP dispatch uses a unique exposed action routed to invoke_tool", 'id = \\\"mcp_tool_${tool.name}\\\"' in mcp_connector and 'runtimeAction = \\\"invoke_tool\\\"' in mcp_connector and "fixedParams = mapOf(\\\"tool\\\" to tool.name)" in mcp_connector),
     ("MCP health precedes connected state", "connected = ok, healthy = ok" in mcp_connector),
 ])
 check("all remaining catalog connectors have declarative provider contracts", [

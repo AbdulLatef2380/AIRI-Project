@@ -306,7 +306,7 @@ class ModelCapabilityEngineTest {
             GenerationRequirement.IMAGE,
         )
         assertEquals(CompatibilityDecision.BLOCK, result.decision)
-        assertTrue(result.reason.contains("not registered"))
+        assertTrue(result.reason.contains("registered executable provider binding"))
     }
 
     @Test fun musicAndVideoRemainBlockedWithoutRealProviderBindings() {

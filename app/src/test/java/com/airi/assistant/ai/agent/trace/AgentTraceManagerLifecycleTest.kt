@@ -86,7 +86,8 @@ class AgentTraceManagerLifecycleTest {
 
         val trace = requireNotNull(manager.getTrace(id))
         assertFalse(trace.success)
-        assertEquals("User cancelled", trace.finalResult)
+        assertTrue(trace.finalResult.startsWith("Assistant response omitted ("))
+        assertFalse(trace.finalResult.contains("User cancelled"))
         // A second finalize finds no builder and must not create a duplicate.
         manager.finalizeTrace(id, "late", success = true)
         assertEquals(1, manager.traces.value.size)
@@ -232,7 +233,8 @@ class AgentTraceManagerLifecycleTest {
         assertEquals("step-parent", trace.steps[0].parentId)
         assertEquals(1_003L, trace.steps[0].timestampMs)
         assertEquals(mapOf("query" to "[OMITTED]"), trace.steps[0].inputParams)
-        assertEquals("Here are your files", trace.finalResult)
+        assertTrue(trace.finalResult.startsWith("Assistant response omitted ("))
+        assertFalse(trace.finalResult.contains("Here are your files"))
     }
 
     @Test
@@ -243,7 +245,8 @@ class AgentTraceManagerLifecycleTest {
             "ignored",
         )
         assertFalse(requireNotNull(failed).success)
-        assertEquals("boom", failed.finalResult)
+        assertTrue(failed.finalResult.startsWith("Assistant response omitted ("))
+        assertFalse(failed.finalResult.contains("boom"))
 
         val correlated = ChatExecutionTraceMapper.toAgentTrace(
             executionId = "exec-10",

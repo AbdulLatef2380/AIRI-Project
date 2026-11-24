@@ -138,12 +138,12 @@ class RuntimeTraceActivityMapperTest {
     fun genUiProjectionIsVisibleAndKeepsOnlyRedactedMetadata() {
         val recorder = UniversalRuntimeTraceRecorder()
         recorder.begin("runtime-genui", "session-genui", "model", "provider", "test", "private input", emptyList())
-        recorder.uiProjection("runtime-genui", "session-genui", "genui_compiled")
+        recorder.uiProjection("runtime-genui", "session-genui", com.airi.assistant.core.UiProjectionOutcome.ACCEPTED)
         val event = recorder.events.last { it.eventType == UniversalTraceEventType.UI_PROJECTION_COMPLETED }
 
         val activity = RuntimeTraceActivityMapper.map(event)
         assertNotNull(activity)
-        assertEquals("runtime_genui_genui_compiled", activity?.machineTag)
+        assertEquals("runtime_genui_accepted", activity?.machineTag)
         assertEquals(ActivityCategory.MODEL, activity?.category)
         assertEquals(ActivityStatus.COMPLETED, activity?.metadata?.status)
         assertFalse(activity?.detail.orEmpty().contains("private input"))
@@ -187,6 +187,7 @@ class RuntimeTraceActivityMapperTest {
         assertEquals(ActivitySeverity.WARN, activity?.severity)
         assertEquals(ActivityStatus.FAILED, activity?.metadata?.status)
         assertTrue(activity?.detail.orEmpty().contains("duplicate_id"))
+        assertFalse(activity?.detail.orEmpty().contains("private input"))
     }
 
     @Test

@@ -1,7 +1,7 @@
 package com.airi.assistant.ui.activity
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -94,8 +94,8 @@ class TaskTrackingCardUiTest {
         rule.onNodeWithTag("task-last-updated").assertIsDisplayed()
         rule.onNodeWithText("Objective verified").assertIsDisplayed()
         assertTrue(rule.onAllNodesWithText("never-render-this").fetchSemanticsNodes().isEmpty())
-        rule.onNodeWithTag("task-control-pause").assertDoesNotExist()
-        rule.onNodeWithTag("task-control-resume").assertDoesNotExist()
+        rule.onAllNodesWithTag("task-control-pause").assertCountEquals(0)
+        rule.onAllNodesWithTag("task-control-resume").assertCountEquals(0)
     }
 
     @Test fun runningPauseButtonEmitsVersionedDomainCommand() {

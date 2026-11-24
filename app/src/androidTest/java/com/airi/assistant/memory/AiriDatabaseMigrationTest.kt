@@ -33,7 +33,7 @@ class AiriDatabaseMigrationTest {
     }
 
     @Test
-    fun migratesVersionOneDataToVersionSeventeenWithoutLossOrIndexDrift() = runBlocking {
+    fun migratesVersionOneDataToVersionEighteenWithoutLossOrIndexDrift() = runBlocking {
         createVersionOneDatabase()
 
         database = Room.databaseBuilder(context, AiriDatabase::class.java, DATABASE_NAME)
@@ -74,7 +74,7 @@ class AiriDatabaseMigrationTest {
         assertTrue("durable_task_events" in tables)
         assertTrue("durable_task_outbox" in tables)
         assertTrue("durable_task_imports" in tables)
-        assertEquals(17, database!!.openHelper.writableDatabase.version)
+        assertEquals(18, database!!.openHelper.writableDatabase.version)
         val messageColumns = database!!.openHelper.writableDatabase.query(
             "PRAGMA table_info('episodic_memory')"
         ).use { cursor -> buildSet { while (cursor.moveToNext()) add(cursor.getString(cursor.getColumnIndexOrThrow("name"))) } }
@@ -129,7 +129,7 @@ class AiriDatabaseMigrationTest {
         }
         assertTrue(setOf(
             "projectId", "taskId", "runId", "stepId", "toolId", "modelId",
-            "provenanceSummary", "contentHash"
+            "provenanceSummary", "contentHash", "mimeType", "physicalExtension"
         ).all { it in artifactColumns })
         val artifactIndices = database!!.openHelper.writableDatabase.query(
             "PRAGMA index_list('workspace_artifact')"

@@ -2909,8 +2909,8 @@
     <string name="debug_cut">مقطوع</string>
     <string name="unit_ms">مللي ثانية</string>
 
-    <string name="community_url_hint">https://raw.githubusercontent.com/…/skill.json</string>
-    <string name="marketplace_repo_hint">https://github.com/user/skill-repo</string>
+    <string name="community_url_hint">رابط ملف المهارة، مثل: https://raw.githubusercontent.com/…/skill.json</string>
+    <string name="marketplace_repo_hint">رابط المستودع، مثل: https://github.com/user/skill-repo</string>
     <string name="community_tier">%1$s فئة</string>
     <string name="obs_error_count">%1$d خطأ</string>
     <string name="obs_runs_count">%1$d تشغيلات</string>
@@ -3081,7 +3081,7 @@
     <string name="execution_mode">وضع التنفيذ</string>
     <string name="preferred_provider">المزوّد المفضّل</string>
     <string name="privacy_level">مستوى الخصوصية</string>
-    <string name="tokens_capacity">%1$d / %2$d tokens</string>
+    <string name="tokens_capacity">%1$d / %2$d رمزًا</string>
     <string name="connect_notion">ربط Notion</string>
     <string name="connect_provider">ربط %1$s</string>
     <string name="embedding_model_desc">يفعّل البحث الدلالي في الذاكرة. الموصى به: bge-small-en-v1.5.Q8_0.gguf (نحو 130 ميجابايت)</string>
@@ -3116,7 +3116,7 @@
     <string name="runtime_generation_state">حالة التوليد</string>
     <string name="runtime_throughput">الإنتاجية</string>
     <string name="runtime_draft_model">النموذج المسودة</string>
-    <string name="runtime_gpu_vulkan">GPU / Vulkan</string>
+    <string name="runtime_gpu_vulkan">وحدة معالجة الرسوميات / Vulkan</string>
     <string name="runtime_warnings">تحذيرات التشغيل</string>
     <string name="sandbox_started">بدأ أمر بيئة الاختبار</string>
     <string name="sandbox_completed">اكتمل أمر بيئة الاختبار</string>

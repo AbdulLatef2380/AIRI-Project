@@ -129,16 +129,24 @@ object AgentRunMapper {
                 ExecutionTraceKind.VERIFICATION_STARTED,
                 ExecutionTraceKind.REFLECTING,
                 ExecutionTraceKind.WAITING_FOR_APPROVAL -> "RUNNING"
+                ExecutionTraceKind.APPROVAL_REQUESTED -> "PENDING"
+                ExecutionTraceKind.APPROVAL_WAITING -> "WAITING_APPROVAL"
+                ExecutionTraceKind.POLICY_DECISION -> event.status.name
                 ExecutionTraceKind.RECOVERING -> "RECOVERING"
                 ExecutionTraceKind.TOOL_OUTPUT,
                 ExecutionTraceKind.TOOL_COMPLETED,
                 ExecutionTraceKind.STEP_COMPLETED,
                 ExecutionTraceKind.VERIFICATION_PASSED,
+                ExecutionTraceKind.APPROVAL_APPROVED,
                 ExecutionTraceKind.COMPLETED -> "COMPLETED"
+                ExecutionTraceKind.APPROVAL_EXECUTED -> event.status.name
                 ExecutionTraceKind.TOOL_FAILED,
                 ExecutionTraceKind.FAILED,
                 ExecutionTraceKind.TIMED_OUT,
                 ExecutionTraceKind.VERIFICATION_FAILED,
+                ExecutionTraceKind.APPROVAL_REJECTED,
+                ExecutionTraceKind.APPROVAL_EXPIRED,
+                ExecutionTraceKind.APPROVAL_DECISION_UNAVAILABLE,
                 ExecutionTraceKind.APPROVAL_TIMEOUT -> "FAILED"
                 ExecutionTraceKind.TOOL_CANCELLED,
                 ExecutionTraceKind.CANCELLED,

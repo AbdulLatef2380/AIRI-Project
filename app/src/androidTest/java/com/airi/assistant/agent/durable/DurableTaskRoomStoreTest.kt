@@ -199,6 +199,53 @@ class DurableTaskRoomStoreTest {
         }
     }
 
+    @Test
+    fun crossProjectRunIsRejectedOnLegacyLoadWithoutMutatingSourceOrDatabase() {
+        val source = File(directory, "cross-project-run.json")
+        val foreignRunTask = task("cross-project-run").copy(
+            projectId = "project-owner",
+            runs = listOf(
+                TaskRun(
+                    id = "foreign-run",
+                    taskId = "cross-project-run",
+                    missionId = "cross-project-run",
+                    projectId = "project-foreign",
+                    startedAtMs = 10L,
+                    status = TaskRunStatus.RUNNING
+                )
+            )
+        )
+        val original = DurableTaskJsonCodec().encode(listOf(foreignRunTask))
+        source.writeText(original)
+
+        assertTrue(runCatching { DurableTaskRoomStore(database).importLegacyJsonAndLoad(source) }.isFailure)
+        assertEquals(0, database.durableTaskDao().taskCount())
+        assertEquals(null, database.durableTaskDao().importRecord(DurableTaskRoomStore.LEGACY_IMPORT_ID))
+        assertEquals(original, source.readText())
+    }
+
+    @Test
+    fun crossProjectApprovalIsRejectedBeforeAnyTaskWrite() {
+        val foreignApprovalTask = task("cross-project-approval").copy(
+            projectId = "project-owner",
+            approvals = listOf(
+                TaskApproval(
+                    id = "foreign-approval",
+                    taskId = "cross-project-approval",
+                    missionId = "cross-project-approval",
+                    projectId = "project-foreign",
+                    action = "write_file",
+                    description = "Write a file",
+                    riskLevel = "HIGH",
+                    expiresAtMs = 100L
+                )
+            )
+        )
+
+        assertTrue(runCatching { DurableTaskRoomStore(database).persist(foreignApprovalTask) }.isFailure)
+        assertEquals(0, database.durableTaskDao().taskCount())
+    }
+
     private fun task(id: String) = DurableTask(
         id = id,
         title = "Room migration fixture",

@@ -149,10 +149,6 @@ private fun ZapierTab(
                         if (!state.connected) {
                             Button(
                                 onClick = {
-                                    if (!connector.isOAuthConfigured()) {
-                                        statusMessage = context.getString(R.string.zapier_oauth_not_configured)
-                                        return@Button
-                                    }
                                     scope.launch {
                                         isConnecting = true
                                         try {

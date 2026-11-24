@@ -26,8 +26,25 @@ abstract class McpConnector(
     final override val id: String,
     final override val name: String,
     final override val description: String,
-    val tools: List<McpTool>,
+    tools: List<McpTool>,
 ) : Connector {
+
+    /** Deep snapshot and validate server metadata before exposing tool actions. */
+    val tools: List<McpTool> = java.util.Collections.unmodifiableList(tools.map(::snapshotTool))
+
+    private fun snapshotTool(tool: McpTool): McpTool = tool.copy(
+        schema = java.util.Collections.unmodifiableMap(LinkedHashMap(tool.schema)),
+        requiredParameters = java.util.Collections.unmodifiableSet(LinkedHashSet(tool.requiredParameters)),
+        parameterLimits = java.util.Collections.unmodifiableMap(LinkedHashMap(tool.parameterLimits)),
+        providerGrants = java.util.Collections.unmodifiableList(tool.providerGrants.toList()),
+    )
+
+    init {
+        require(this.tools.all { it.name.isNotBlank() }) { "MCP tool names must not be blank" }
+        require(this.tools.map { it.name }.distinct().size == this.tools.size) {
+            "MCP tool names must be unique within a connector"
+        }
+    }
 
     final override val type: ConnectorType = ConnectorType.MCP
 

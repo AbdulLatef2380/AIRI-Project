@@ -3,6 +3,7 @@ package com.airi.assistant.agent.loop
 import android.content.Context
 import android.content.ContextWrapper
 import com.airi.assistant.ai.QueryType
+import com.airi.assistant.agent.durable.ExecutionBudget
 import com.airi.assistant.agent.loop.tool.ToolDispatcher
 import com.airi.assistant.agent.loop.tool.ToolSchema
 import com.airi.assistant.connector.Connector
@@ -23,6 +24,7 @@ import com.airi.assistant.core.ExecutionTraceKind
 import com.airi.assistant.core.UniversalRuntimeTraceRecorder
 import com.airi.assistant.core.UniversalTraceEventType
 import com.airi.assistant.execution.AgentOrchestrator
+import com.airi.assistant.execution.AttachmentDeliveryTrace
 import com.airi.assistant.execution.CompletionMetadata
 import com.airi.assistant.execution.ExecOrigin
 import com.airi.assistant.execution.ExecutionRequest
@@ -36,6 +38,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.ArrayDeque
@@ -82,6 +85,44 @@ class AgentLoopVerticalIntegrationTest {
         assertTrue(connector.lastInput?.actionId?.startsWith("tool_") == true)
         assertEquals(2, orchestrator.requests.size)
         assertTrue(orchestrator.requests[1].conversationHistory.any { it.kind == "tool_result" })
+    }
+
+    @Test
+    fun exhaustedLoopUsesAccountedToolFreeSynthesisAndPreservesAttachments() = runBlocking {
+        val fixture = fixture(RecordingConnector())
+        val orchestrator = ScriptedOrchestrator(
+            "{\"tool_call\":{\"name\":\"connector_vertical_read\",\"args\":{}}}",
+            "The source was read; here is the final summary.",
+        )
+        val image = ExecutionRequest.ImagePart("image/png", "image-payload", "image-1")
+        val attachment = ExecutionRequest.InlineDataPart("text/plain", "attachment-payload", "notes.txt", "file-1")
+        val attachmentTrace = AttachmentDeliveryTrace(emptyList(), null)
+        val result = fixture.loop(
+            orchestrator,
+            executionBudget = ExecutionBudget(decisionCycles = 2, hardDecisionCycleCeiling = 2),
+        ).run(
+            input = "Read the connected source",
+            systemPrompt = "You are AIRI.",
+            tools = listOf(fixture.readSchema),
+            priorConversation = listOf(ExecutionRequest.ConversationTurn("user", "Earlier context")),
+            visionParts = listOf(image),
+            attachmentParts = listOf(attachment),
+            attachmentTrace = attachmentTrace,
+            onToken = {},
+        )
+
+        assertEquals(AgentLoop.TerminalState.SUCCESS, result.terminalState)
+        assertEquals("The source was read; here is the final summary.", result.finalAnswer)
+        assertEquals(2, orchestrator.requests.size)
+        val synthesis = orchestrator.requests.last()
+        assertTrue(synthesis.toolDefinitions.isEmpty())
+        assertEquals(ExecutionRequest.ToolChoice.NONE, synthesis.toolChoice)
+        assertTrue(!synthesis.requiresToolCalling)
+        assertTrue(synthesis.conversationHistory.any { it.content == "Earlier context" })
+        assertEquals(listOf(image), synthesis.imageParts)
+        assertEquals(listOf(attachment), synthesis.inlineDataParts)
+        assertSame(attachmentTrace, synthesis.attachmentTrace)
+        assertTrue(synthesis.systemPrompt.contains("Synthesize a final response"))
     }
 
     @Test
@@ -534,12 +575,14 @@ class AgentLoopVerticalIntegrationTest {
             orchestrator: AgentOrchestrator,
             runtimeTrace: UniversalRuntimeTraceRecorder? = null,
             sandbox: AgentSandbox? = this.sandbox,
+            executionBudget: ExecutionBudget = ExecutionBudget(),
         ) = AgentLoop(
             orchestrator = orchestrator,
             dispatcher = dispatcher,
             appContext = ContextWrapper(null),
             agentSandbox = sandbox,
             runtimeTrace = runtimeTrace,
+            executionBudget = executionBudget,
         )
     }
 

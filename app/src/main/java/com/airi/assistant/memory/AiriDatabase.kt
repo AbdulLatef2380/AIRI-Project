@@ -58,6 +58,7 @@ import java.io.File
  *   v14 → v15: Added durable side-effect operation ledger projection.
  *   v15 → v16: Added task/run references to episodic messages.
  *   v16 → v17: Added optional typed message parts; legacy content remains authoritative.
+ *   v17 → v18: Added MIME type and physical extension metadata to workspace artifacts.
 
  *
  * [exportBackup] copies the live database file to a destination [File] using

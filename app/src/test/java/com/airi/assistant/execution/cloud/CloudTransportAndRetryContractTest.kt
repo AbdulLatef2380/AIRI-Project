@@ -9,6 +9,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlinx.coroutines.runBlocking
 
 class CloudTransportAndRetryContractTest {
     @Test
@@ -37,6 +38,24 @@ class CloudTransportAndRetryContractTest {
         val textRequest = ExecutionRequest(prompt = "hello")
         assertTrue(CloudRetrySafety.retryableBeforeDispatch(textRequest, emittedAnyToken = false))
         assertFalse(CloudRetrySafety.retryableBeforeDispatch(textRequest, emittedAnyToken = true))
+    }
+
+    @Test
+    fun partialOutputFailureIsNotRetried() = runBlocking {
+        var attempts = 0
+        val result = RetryPolicy.withRetry(maxAttempts = 3) {
+            attempts++
+            val failure = CloudProviderAdapter.AdapterResult.Failure(
+                error = "Connection lost after partial output",
+                errorType = CloudErrorType.CONNECTION_LOST,
+                retryable = true,
+            )
+            // This mirrors CloudBackend's visible-token failure branch.
+            CloudRetrySafety.preventReplayAfterVisibleOutput(failure)
+        }
+
+        assertEquals(1, attempts)
+        assertFalse((result as CloudProviderAdapter.AdapterResult.Failure).retryable)
     }
 
     @Test

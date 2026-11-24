@@ -93,8 +93,6 @@ class ZapierConnector(private val authManager: ConnectorAuthManager) : Connector
         ConnectorAgentAction("status", "Return the current Zapier connection status."),
     )
 
-    fun isOAuthConfigured(): Boolean = false
-
     // ── Auth URL ──────────────────────────────────────────────────────────────
 
     /**

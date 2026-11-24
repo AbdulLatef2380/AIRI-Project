@@ -253,7 +253,12 @@ class CloudBackend(
                     },
                     onUsage = { p, c -> promptTok = p; compTok = c }
                 )
-                if (attemptResult is CloudProviderAdapter.AdapterResult.Failure &&
+                if (attemptEmittedAnyToken && attemptResult is CloudProviderAdapter.AdapterResult.Failure) {
+                    // Once any text is visible, never replay this request: that
+                    // would duplicate or mix the partial answer in the UI.
+                    com.airi.assistant.execution.cloud.CloudRetrySafety
+                        .preventReplayAfterVisibleOutput(attemptResult)
+                } else if (attemptResult is CloudProviderAdapter.AdapterResult.Failure &&
                     !com.airi.assistant.execution.cloud.CloudRetrySafety.retryableBeforeDispatch(
                         request = request,
                         emittedAnyToken = attemptEmittedAnyToken,

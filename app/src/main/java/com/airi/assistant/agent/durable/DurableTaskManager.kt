@@ -258,6 +258,9 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
 
     fun taskExecutionFlags(): TaskExecutionFlags = executionRollout.flags()
     fun taskExecutionKillSwitchActive(): Boolean = executionRollout.isKillSwitchActive()
+    internal fun mayStartNewTaskExecution(): Boolean = executionRollout.mayStartNewExecution()
+    internal fun recordTaskExecutionSignal(signal: RolloutSignal, durationMs: Long) =
+        executionRollout.record(signal, durationMs)
     fun setTaskExecutionFlags(flags: TaskExecutionFlags) = executionRollout.setFlags(flags)
     fun setTaskExecutionKillSwitch(active: Boolean) {
         if (active) executionRollout.rollbackToDisabled() else executionRollout.setKillSwitch(false)
@@ -857,7 +860,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
             candidate.approvalContinuations.any { it.approvalId == approvalId }
         } ?: return null
         val now = System.currentTimeMillis()
-        val claimedPair = task.claimApprovedContinuation(approvalId, now) ?: return null
+        val claimedPair = task.claimApprovedContinuation(approvalId, nowMs = now) ?: return null
         val (resumed, claimed) = claimedPair
         if (!executionRollout.mayStartNewExecution() ||
             !acquireExecutionLease(resumed, claimed.runId, acquireProjectWriteLock = true)
@@ -1294,19 +1297,19 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     }
 
     @Synchronized
-    private fun putTask(task: DurableTask, scheduleOutbox: Boolean = false) {
+    private fun putTask(incomingTask: DurableTask, scheduleOutbox: Boolean = false) {
         persistenceBlockedReason?.let { reason ->
             throw IllegalStateException("Durable task persistence is blocked: $reason")
         }
-        val previous = taskCache[task.id]
-        val versioned = task.copy(
+        val previous = taskCache[incomingTask.id]
+        val task = incomingTask.copy(
             stateVersion = when {
-                previous == null -> task.stateVersion.coerceAtLeast(1L)
-                task.stateVersion <= previous.stateVersion -> previous.stateVersion + 1L
-                else -> task.stateVersion
+                previous == null -> incomingTask.stateVersion.coerceAtLeast(1L)
+                incomingTask.stateVersion <= previous.stateVersion -> previous.stateVersion + 1L
+                else -> incomingTask.stateVersion
             }
         )
-        val normalized = MissionKernel.normalize(versioned)
+        val normalized = MissionKernel.normalize(task)
         require(MissionKernel.validate(normalized) is MissionOwnershipValidation.Valid) {
             "Durable task ownership invariant rejected for task=${task.id}"
         }
@@ -1404,7 +1407,14 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
         try {
             val source = java.io.File(context.filesDir, "durable_tasks.json")
             val result = taskStore.importLegacyJsonAndLoad(source)
-            result.tasks.forEach { taskCache[it.id] = it }
+            val list = result.tasks
+            val normalizedTasks = list.map(MissionKernel::normalize)
+            normalizedTasks.forEach { task ->
+                require(MissionKernel.validate(task) is MissionOwnershipValidation.Valid) {
+                    "Restored task ownership invariant rejected for task=${task.id}"
+                }
+            }
+            normalizedTasks.forEach { taskCache[task.id] = task }
             emitUpdate()
             Log.i(
                 TAG,
@@ -1515,8 +1525,8 @@ class DurableTaskWorker(
         if (task.status != DurableTaskStatus.QUEUED || task.isTerminal) return Result.success()
         // Emergency stop blocks only new starts. Keep the durable task queued;
         // WorkManager retry allows it to resume after the switch is released.
-        if (!com.airi.assistant.core.ServiceLocator.taskExecutionRollout.mayStartNewExecution()) {
-            com.airi.assistant.core.ServiceLocator.taskExecutionRollout.record(RolloutSignal.PAUSE, 0)
+        if (!manager.mayStartNewTaskExecution()) {
+            manager.recordTaskExecutionSignal(RolloutSignal.PAUSE, 0L)
             return Result.retry()
         }
         // Existing scheduled work from an older app version may not include a

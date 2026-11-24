@@ -32,6 +32,14 @@ class GenerationResponsePolicyTest {
     }
 
     @Test
+    fun unverifiedRequestedActionRemainsIncompleteEvenWithResponseText() {
+        assertEquals(
+            GenerationResponseStatus.INCOMPLETE,
+            GenerationResponsePolicy.classify(AgentLoop.TerminalState.INCOMPLETE, "The action is not complete."),
+        )
+    }
+
+    @Test
     fun noResponseAndCancellationHaveDistinctStates() {
         assertEquals(
             GenerationResponseStatus.EMPTY_RESPONSE,

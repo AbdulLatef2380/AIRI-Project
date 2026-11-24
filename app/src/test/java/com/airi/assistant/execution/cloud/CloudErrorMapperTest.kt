@@ -23,6 +23,22 @@ class CloudErrorMapperTest {
     }
 
     @Test
+    fun normalizedMessagesRetainOnlySafeHttpStatusContext() {
+        val privateBody = "api_key=super_secret_value prompt=private customer content"
+        val rejected = CloudErrorMapper.map(400, privateBody)
+        val unknown = CloudErrorMapper.map(418, privateBody)
+
+        assertEquals(CloudErrorType.INVALID_REQUEST, rejected.type)
+        assertEquals("Provider rejected the request (HTTP 400)", rejected.message)
+        assertEquals(CloudErrorType.UNKNOWN, unknown.type)
+        assertEquals("Provider request failed (HTTP 418)", unknown.message)
+        assertFalse(rejected.message.contains("super_secret_value"))
+        assertFalse(rejected.message.contains("private customer content"))
+        assertFalse(unknown.message.contains("super_secret_value"))
+        assertFalse(unknown.message.contains("private customer content"))
+    }
+
+    @Test
     fun bodyStillSupportsLocalClassificationWithoutBeingReturned() {
         val mapped = CloudErrorMapper.map(
             400,

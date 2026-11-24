@@ -198,9 +198,18 @@ object ChatExecutionTraceMapper {
                 ExecutionTraceKind.TOOL_CANCELLED,
                 ExecutionTraceKind.APPROVAL_CANCELLED,
                 ExecutionTraceKind.APPROVAL_TIMEOUT,
+                ExecutionTraceKind.APPROVAL_REJECTED,
+                ExecutionTraceKind.APPROVAL_EXPIRED,
+                ExecutionTraceKind.APPROVAL_DECISION_UNAVAILABLE,
                 ExecutionTraceKind.TIMED_OUT -> {
                     pendingFailures++
                     recoveryStarted = false
+                }
+                ExecutionTraceKind.APPROVAL_EXECUTED -> {
+                    if (event.status == com.airi.assistant.core.ExecutionTraceStatus.FAILED) {
+                        pendingFailures++
+                        recoveryStarted = false
+                    }
                 }
                 ExecutionTraceKind.RECOVERING -> recoveryStarted = true
                 ExecutionTraceKind.TOOL_COMPLETED,
@@ -245,6 +254,14 @@ object ChatExecutionTraceMapper {
             ExecutionTraceKind.TOOL_CANCELLED -> AgentStepType.TOOL to false
             ExecutionTraceKind.APPROVAL_CANCELLED -> AgentStepType.TASK_STEP to false
             ExecutionTraceKind.APPROVAL_TIMEOUT -> AgentStepType.TASK_STEP to false
+            ExecutionTraceKind.POLICY_DECISION,
+            ExecutionTraceKind.APPROVAL_REQUESTED,
+            ExecutionTraceKind.APPROVAL_WAITING -> AgentStepType.TASK_STEP to (event.status == com.airi.assistant.core.ExecutionTraceStatus.COMPLETED)
+            ExecutionTraceKind.APPROVAL_APPROVED,
+            ExecutionTraceKind.APPROVAL_EXECUTED -> AgentStepType.TASK_STEP to (event.status == com.airi.assistant.core.ExecutionTraceStatus.COMPLETED)
+            ExecutionTraceKind.APPROVAL_REJECTED,
+            ExecutionTraceKind.APPROVAL_EXPIRED,
+            ExecutionTraceKind.APPROVAL_DECISION_UNAVAILABLE -> AgentStepType.TASK_STEP to false
             ExecutionTraceKind.TIMED_OUT -> AgentStepType.TASK_STEP to false
             ExecutionTraceKind.WAITING_FOR_APPROVAL,
             ExecutionTraceKind.RECOVERING,

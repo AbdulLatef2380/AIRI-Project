@@ -72,6 +72,46 @@ class MissionKernelTest {
     }
 
     @Test
+    fun validateRejectsCrossProjectApprovalAndUnknownStepRun() {
+        val crossProjectApproval = MissionKernel.normalize(
+            DurableTask(
+                id = "task-approval",
+                projectId = "project-owner",
+                missionId = "mission-owner",
+                title = "Approve project action",
+                description = "Approve project action",
+                agentId = "agent",
+                input = "Approve",
+                approvals = listOf(
+                    TaskApproval(
+                        id = "approval-foreign",
+                        taskId = "task-approval",
+                        missionId = "mission-owner",
+                        projectId = "project-foreign",
+                        action = "write_file",
+                        description = "Write a file",
+                        riskLevel = "HIGH",
+                        expiresAtMs = 100L
+                    )
+                )
+            )
+        )
+        val unknownStepRun = MissionKernel.normalize(
+            DurableTask(
+                id = "task-step",
+                title = "Run a plan step",
+                description = "Run a plan step",
+                agentId = "agent",
+                input = "Run",
+                plan = listOf(TaskPlanStep(id = "step-a", title = "Write", runId = "missing-run"))
+            )
+        )
+
+        assertTrue(MissionKernel.validate(crossProjectApproval) is MissionOwnershipValidation.Invalid)
+        assertTrue(MissionKernel.validate(unknownStepRun) is MissionOwnershipValidation.Invalid)
+    }
+
+    @Test
     fun projectAccessRequiresExactProjectOwnership() {
         val task = DurableTask(
             id = "task-c",

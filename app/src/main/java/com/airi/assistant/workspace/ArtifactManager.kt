@@ -495,30 +495,33 @@ class ArtifactManager(
         previewSnippet = previewSnippet
     )
 
-    private fun ArtifactEntity.toArtifact() = Artifact(
-        id             = id,
-        sessionId      = sessionId,
-        projectId      = projectId.ifBlank { sessionId },
-        taskId         = taskId,
-        runId          = runId,
-        stepId         = stepId,
-        toolId         = toolId,
-        modelId        = modelId,
-        provenanceSummary = provenanceSummary,
-        contentHash    = contentHash,
-        name           = name,
-        mimeType       = mimeType.ifBlank { mimeTypeForExtension(name.substringAfterLast('.', typeName.lowercase())) },
-        physicalExtension = physicalExtension.ifBlank { name.substringAfterLast('.', "").ifBlank { type.ext } },
-        type           = runCatching { ArtifactType.valueOf(typeName) }.getOrDefault(ArtifactType.UNKNOWN),
-        filePath       = filePath,
-        sizeBytes      = sizeBytes,
-        createdAtMs    = createdAtMs,
-        updatedAtMs    = updatedAtMs,
-        version        = version,
-        description    = description,
-        agentId        = agentId,
-        previewSnippet = previewSnippet
-    )
+    private fun ArtifactEntity.toArtifact(): Artifact {
+        val artifactType = runCatching { ArtifactType.valueOf(typeName) }.getOrDefault(ArtifactType.UNKNOWN)
+        return Artifact(
+            id             = id,
+            sessionId      = sessionId,
+            projectId      = projectId.ifBlank { sessionId },
+            taskId         = taskId,
+            runId          = runId,
+            stepId         = stepId,
+            toolId         = toolId,
+            modelId        = modelId,
+            provenanceSummary = provenanceSummary,
+            contentHash    = contentHash,
+            name           = name,
+            mimeType       = mimeType.ifBlank { mimeTypeForExtension(name.substringAfterLast('.', typeName.lowercase())) },
+            physicalExtension = physicalExtension.ifBlank { name.substringAfterLast('.', "").ifBlank { artifactType.ext } },
+            type           = artifactType,
+            filePath       = filePath,
+            sizeBytes      = sizeBytes,
+            createdAtMs    = createdAtMs,
+            updatedAtMs    = updatedAtMs,
+            version        = version,
+            description    = description,
+            agentId        = agentId,
+            previewSnippet = previewSnippet
+        )
+    }
 
     companion object {
         const val MAX_ARTIFACT_NAME_CHARS = 80

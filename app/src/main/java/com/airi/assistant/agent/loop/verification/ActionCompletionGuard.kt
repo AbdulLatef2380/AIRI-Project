@@ -20,20 +20,21 @@ class ActionCompletionGuard(
     sealed class Verdict {
         object Accept : Verdict()
         data class Correct(val missing: List<Capability>, val prompt: String) : Verdict()
+        data class Incomplete(val missing: List<Capability>) : Verdict()
     }
 
     private var corrected = false
 
-    /** [toolsInvoked] is every tool name run so far in this loop. */
-    fun onFinalText(toolsInvoked: Collection<String>): Verdict {
-        if (corrected) return Verdict.Accept
+    /** [successfullyVerifiedTools] contains only actions with a verified successful result. */
+    fun onFinalText(successfullyVerifiedTools: Collection<String>): Verdict {
         val missing = required.filter { capability ->
             val tools = TOOLS_FOR[capability].orEmpty()
             val offered = tools.filter { it in exposedTools }
             // Only demand what the model could actually do: at least one matching tool was exposed.
-            offered.isNotEmpty() && toolsInvoked.none { it in tools || it == "ask_confirmation" }
+            offered.isNotEmpty() && successfullyVerifiedTools.none { it in tools }
         }
         if (missing.isEmpty()) return Verdict.Accept
+        if (corrected) return Verdict.Incomplete(missing)
         corrected = true
         val names = missing.flatMap { TOOLS_FOR[it].orEmpty() }.filter { it in exposedTools }.distinct()
         val prompt = "[SYSTEM] The user's request asks for an action, but you answered with text only and no tool " +
@@ -41,6 +42,15 @@ class ActionCompletionGuard(
             "If it cannot be done, or you need a detail first, say so plainly in one or two sentences. " +
             "Do not claim the action was done unless a tool result shows it."
         return Verdict.Correct(missing, prompt)
+    }
+
+    fun incompleteNotice(missing: List<Capability>, arabic: Boolean): String {
+        val actions = missing.joinToString(", ") { it.name.lowercase().replace('_', ' ') }
+        return if (arabic) {
+            "لم يُؤكّد تنفيذ الإجراء المطلوب ($actions) بنتيجة أداة ناجحة، لذلك يبقى غير مكتمل."
+        } else {
+            "The requested action ($actions) is not confirmed by a successful tool result and remains incomplete."
+        }
     }
 
     companion object {

@@ -9,6 +9,10 @@ import com.airi.assistant.execution.ExecutionRequest
  * to be requested twice by transport recovery.
  */
 object CloudRetrySafety {
+    fun preventReplayAfterVisibleOutput(
+        failure: CloudProviderAdapter.AdapterResult.Failure,
+    ): CloudProviderAdapter.AdapterResult.Failure = failure.copy(retryable = false)
+
     fun retryableBeforeDispatch(
         request: ExecutionRequest,
         emittedAnyToken: Boolean,

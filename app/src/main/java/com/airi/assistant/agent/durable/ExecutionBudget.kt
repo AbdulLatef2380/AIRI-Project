@@ -62,6 +62,17 @@ data class ExecutionBudget(
         else -> null
     }
 
+    /** A completed final model turn may reach the decision ceiling; all other limits still apply. */
+    fun guardAfterCompletedDecision(usage: ExecutionUsage, nowMs: Long): BudgetPauseReason? = when {
+        nowMs >= taskDeadlineMs -> BudgetPauseReason.TASK_DEADLINE_REACHED
+        nowMs >= runDeadlineMs -> BudgetPauseReason.RUN_BUDGET_EXHAUSTED
+        usage.toolOperations >= toolOperations -> BudgetPauseReason.TOOL_OPERATION_BUDGET_EXHAUSTED
+        usage.retries >= retries -> BudgetPauseReason.TOOL_RETRY_BUDGET_EXHAUSTED
+        tokens > 0 && usage.tokens >= tokens -> BudgetPauseReason.TASK_TOKEN_BUDGET_EXHAUSTED
+        costMicros > 0 && usage.costMicros >= costMicros -> BudgetPauseReason.TASK_COST_BUDGET_EXHAUSTED
+        else -> null
+    }
+
     fun consumeDecision(usage: ExecutionUsage) = usage.copy(decisionCycles = usage.decisionCycles + 1)
     fun consumeTool(usage: ExecutionUsage) = usage.copy(toolOperations = usage.toolOperations + 1)
     fun consumeRetry(usage: ExecutionUsage) = usage.copy(retries = usage.retries + 1)
@@ -92,6 +103,11 @@ class ExecutionBudgetTracker(
     @Synchronized fun recordModelUsage(tokens: Long, costMicros: Long = 0L): BudgetPauseReason? {
         usage = budget.consumeCost(budget.consumeTokens(usage, tokens), costMicros)
         return budget.guard(usage, clock.nowMs())
+    }
+    /** Accounts a response from the final reserved decision without discarding that response. */
+    @Synchronized fun recordFinalModelUsage(tokens: Long, costMicros: Long = 0L): BudgetPauseReason? {
+        usage = budget.consumeCost(budget.consumeTokens(usage, tokens), costMicros)
+        return budget.guardAfterCompletedDecision(usage, clock.nowMs())
     }
     fun check(): BudgetPauseReason? = budget.guard(usage, clock.nowMs())
     private fun before(consume: () -> Unit): BudgetPauseReason? {

@@ -20,8 +20,23 @@ class ActionCompletionGuardTest {
         assertEquals(ActionCompletionGuard.Verdict.Accept, guard().onFinalText(listOf("terminal_execute")))
     }
 
-    @Test fun confirmationRequestCountsAsHandled() {
-        assertEquals(ActionCompletionGuard.Verdict.Accept, guard().onFinalText(listOf("ask_confirmation")))
+    @Test fun confirmationRequestWithoutCompletedActionDoesNotCountAsSuccess() {
+        assertTrue(guard().onFinalText(listOf("ask_confirmation")) is ActionCompletionGuard.Verdict.Correct)
+    }
+
+    @Test fun failedActionAfterOneCorrectionIsExplicitlyIncomplete() {
+        val g = guard()
+        assertTrue(g.onFinalText(emptyList()) is ActionCompletionGuard.Verdict.Correct)
+        val second = g.onFinalText(emptyList())
+        assertTrue(second is ActionCompletionGuard.Verdict.Incomplete)
+        assertTrue(g.incompleteNotice((second as ActionCompletionGuard.Verdict.Incomplete).missing, arabic = false)
+            .contains("remains incomplete"))
+    }
+
+    @Test fun verifiedActionAfterCorrectionIsAccepted() {
+        val g = guard()
+        assertTrue(g.onFinalText(emptyList()) is ActionCompletionGuard.Verdict.Correct)
+        assertEquals(ActionCompletionGuard.Verdict.Accept, g.onFinalText(listOf("terminal_execute")))
     }
 
     @Test fun toolNotExposedIsNeverDemanded() {

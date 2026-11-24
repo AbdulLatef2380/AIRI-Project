@@ -3,6 +3,9 @@ package com.airi.assistant.execution
 import com.airi.assistant.ai.ModelCapabilities
 import com.airi.assistant.ai.ModelInfo
 
+private fun String?.normalizeMime(): String =
+    this.orEmpty().trim().lowercase().substringBefore(';')
+
 /** Single source of truth for model/input/output compatibility decisions. */
 enum class Capability {
     TEXT_INPUT,
@@ -699,6 +702,4 @@ object ModelCapabilityEngine {
 
     private fun String?.normalizeId(): String = this.orEmpty().trim().lowercase()
 
-    private fun String?.normalizeMime(): String =
-        this.orEmpty().trim().lowercase().substringBefore(';')
 }

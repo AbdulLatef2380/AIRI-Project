@@ -18,9 +18,12 @@ object GenerationResponsePolicy {
     /** The semantic terminal state is authoritative; partial streamed text never upgrades a failure. */
     fun classify(terminalState: AgentLoop.TerminalState): GenerationResponseStatus = when (terminalState) {
         AgentLoop.TerminalState.SUCCESS -> GenerationResponseStatus.SUCCESS
+        AgentLoop.TerminalState.INCOMPLETE -> GenerationResponseStatus.INCOMPLETE
         AgentLoop.TerminalState.NO_RESPONSE -> GenerationResponseStatus.EMPTY_RESPONSE
         AgentLoop.TerminalState.CANCELLED -> GenerationResponseStatus.CANCELLED
         AgentLoop.TerminalState.TIMEOUT -> GenerationResponseStatus.TIMEOUT
+        // Budget exhaustion pauses the durable task; any streamed answer is still partial.
+        AgentLoop.TerminalState.PAUSED_BUDGET -> GenerationResponseStatus.INCOMPLETE
         AgentLoop.TerminalState.FAILURE -> GenerationResponseStatus.FAILURE
     }
 

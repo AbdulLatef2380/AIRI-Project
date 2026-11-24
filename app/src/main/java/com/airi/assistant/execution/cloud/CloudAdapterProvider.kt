@@ -9,9 +9,18 @@ fun interface CloudAdapterProvider {
     fun create(
         provider: CloudProvider,
         context: Context,
-        request: ExecutionRequest? = null,
-        transport: CloudHttpTransport = DefaultCloudHttpTransport,
+        request: ExecutionRequest?,
+        transport: CloudHttpTransport,
     ): CloudProviderAdapter
+
+    fun create(provider: CloudProvider, context: Context): CloudProviderAdapter =
+        create(provider, context, null, DefaultCloudHttpTransport)
+
+    fun create(provider: CloudProvider, context: Context, request: ExecutionRequest?): CloudProviderAdapter =
+        create(provider, context, request, DefaultCloudHttpTransport)
+
+    fun create(provider: CloudProvider, context: Context, transport: CloudHttpTransport): CloudProviderAdapter =
+        create(provider, context, null, transport)
 }
 
 object DefaultCloudAdapterProvider : CloudAdapterProvider {

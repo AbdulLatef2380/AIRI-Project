@@ -103,13 +103,16 @@ class AgentLoop(
     private val timeoutMs: Long = TIMEOUT_MS,
     executionBudget: ExecutionBudget = ExecutionBudget(),
     executionUsage: ExecutionUsage = ExecutionUsage(),
-    executionClock: ExecutionClock = SystemExecutionClock
+    private val executionClock: ExecutionClock = SystemExecutionClock
 ) {
     private val budgetTracker = ExecutionBudgetTracker(executionBudget, executionClock, executionUsage)
     // The configurable execution budget is the source of truth for model
     // decision cycles; tools are accounted for separately by the tracker.
     private val maxDecisionCycles = executionBudget.decisionCycles
         .coerceAtMost(executionBudget.hardDecisionCycleCeiling)
+    // Keep one accounted model decision available for a final, tool-free
+    // synthesis if the last tool-capable turn reaches the cycle ceiling.
+    private val maxToolDecisionCycles = if (maxDecisionCycles > 1) maxDecisionCycles - 1 else maxDecisionCycles
     companion object {
         private const val TAG              = "AIRI_AgentLoop"
         // Timeout increased from 60s to 120s. Agent loops with tool calls
@@ -172,7 +175,7 @@ the tool returns an actual error.
         val completionMetadata: CompletionMetadata = CompletionMetadata(),
     )
 
-    enum class TerminalState { SUCCESS, FAILURE, TIMEOUT, CANCELLED, NO_RESPONSE, PAUSED_BUDGET }
+    enum class TerminalState { SUCCESS, INCOMPLETE, FAILURE, TIMEOUT, CANCELLED, NO_RESPONSE, PAUSED_BUDGET }
 
     private class BudgetPauseException(val reason: BudgetPauseReason) :
         CancellationException("Execution budget paused: $reason")
@@ -335,6 +338,7 @@ the tool returns an actual error.
             )
         }
         val toolsInvoked = mutableListOf<String>()
+        val successfullyVerifiedTools = mutableListOf<String>()
         // Code tasks only: verifies that a file was saved and passed the syntax check before a
         // plain-text reply is accepted as the final answer.
         val codeGate = if (canonicalCodeTask && effectiveTools.any { it.name == "write_file" }) {
@@ -365,6 +369,7 @@ the tool returns an actual error.
         }.toMutableList()
         val priorHistoryCount = history.size
         var stepsUsed    = 0
+        var stepId = "step_0"
         var modelCalls = 0
         var repairAttempts = 0
         val maxRepairAttempts = 2
@@ -534,6 +539,7 @@ the tool returns an actual error.
                 com.airi.assistant.ai.CapabilityIntentDetector.Capability.CURRENT_TIME
         ) && effectiveTools.any { it.name == "current_time" }
         ) {
+            stepId = "tool_deterministic_current_time"
             val actionId = "tool_deterministic_current_time"
             val startedAtMs = executionClock.nowMs()
             activeToolTrace = ActiveToolTrace(executionId, actionId, "current_time", startedAtMs)
@@ -748,7 +754,7 @@ the tool returns an actual error.
                 }
             }
 
-            while (stepsUsed < maxDecisionCycles && coroutineContext.isActive) {
+            while (stepsUsed < maxToolDecisionCycles && coroutineContext.isActive) {
                 cancellationToken.throwIfCancelled()
                 if (executionClock.nowMs() - progressMs.get() >= timeoutMs) {
                     LoggingService.warn(TAG, "AgentLoop stalled after ${stepsUsed} steps")
@@ -757,6 +763,7 @@ the tool returns an actual error.
                 }
 
                 stepsUsed++
+                stepId = "step_$stepsUsed"
 
                 val tokenBuffer = StringBuilder()
                 val queuedToolCall = pendingToolCalls.removeFirstOrNull()
@@ -917,6 +924,7 @@ the tool returns an actual error.
                             parentStepId = "step_$stepsUsed",
                         )
                     }
+                    val batchVerificationPassed = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
                     val batchStepId = "step_$stepsUsed"
                     if (!isPlanPublished) {
                         ExecutionStatusBus.onGraphStarted(
@@ -1038,6 +1046,7 @@ the tool returns an actual error.
                             result,
                         )
                         val verificationPassed = verification.passed
+                        batchVerificationPassed[request.id] = verificationPassed
                         ExecutionStatusBus.onVerificationCompleted(
                             executionId = executionId,
                             actionId = actionId,
@@ -1088,6 +1097,9 @@ the tool returns an actual error.
                             is ToolDispatcher.ToolResult.Error -> "Error [${result.code}]: ${result.message}"
                         }
                         toolsInvoked += outcome.request.toolName
+                        if (batchVerificationPassed[outcome.request.id] == true) {
+                            successfullyVerifiedTools += outcome.request.toolName
+                        }
                         batchFingerprints[outcome.request.id]?.let { fingerprint ->
                             if (result is ToolDispatcher.ToolResult.Success) {
                                 toolLedger.markCompleted(fingerprint)
@@ -1288,7 +1300,7 @@ the tool returns an actual error.
                         }
                     }
                     if (actionGuard != null && stepsUsed < maxDecisionCycles) {
-                        val verdict = actionGuard.onFinalText(toolsInvoked)
+                        val verdict = actionGuard.onFinalText(successfullyVerifiedTools)
                         if (verdict is com.airi.assistant.agent.loop.verification.ActionCompletionGuard.Verdict.Correct) {
                             history.add(ConversationTurn.Assistant(rawResponse))
                             history.add(ConversationTurn.User(verdict.prompt))
@@ -1297,15 +1309,30 @@ the tool returns an actual error.
                             continue
                         }
                     }
+                    val actionVerdict = actionGuard?.onFinalText(successfullyVerifiedTools)
+                    val actionIncomplete = actionVerdict is
+                        com.airi.assistant.agent.loop.verification.ActionCompletionGuard.Verdict.Incomplete
+                    if (actionIncomplete) {
+                        gateNotice = requireNotNull(actionGuard).incompleteNotice(
+                            (actionVerdict as com.airi.assistant.agent.loop.verification.ActionCompletionGuard.Verdict.Incomplete).missing,
+                            input.any { it in '\u0600'..'\u06FF' },
+                        )
+                    }
                     val finalText = if (gateNotice != null) "$gateNotice\n\n$rawResponse" else rawResponse
                     // Final answer — LLM decided it's done (or retry also failed)
                     history.add(ConversationTurn.Assistant(rawResponse))
                     onStepComplete(StepEvent.FinalAnswer(finalText, stepsUsed))
-                    if (gateNotice == null) {
-                        runtimeTrace?.continuation(executionId, sessionId, continued = false, terminalState = "SUCCESS")
-                    }
-                    terminal.publish(TerminalStatus.SUCCESS)
-                    return@withTimeout LoopResult(finalText, stepsUsed, toolsInvoked, completionMetadata = completionMetadata)
+                    val incomplete = gateNotice != null
+                    runtimeTrace?.continuation(
+                        executionId, sessionId, continued = false,
+                        terminalState = if (incomplete) "ACTION_INCOMPLETE" else "SUCCESS",
+                    )
+                    terminal.publish(if (incomplete) TerminalStatus.FAILURE else TerminalStatus.SUCCESS)
+                    return@withTimeout LoopResult(
+                        finalText, stepsUsed, toolsInvoked,
+                        terminalState = if (incomplete) TerminalState.INCOMPLETE else TerminalState.SUCCESS,
+                        completionMetadata = completionMetadata,
+                    )
                 }
 
                 // Execute the tool
@@ -1362,7 +1389,6 @@ the tool returns an actual error.
                     )
                 }
                 toolsInvoked.add(toolName)
-                val stepId = "step_$stepsUsed"
                 val toolStepId = "tool_${stepsUsed}_$toolName"
                 val toolFingerprint = ToolCallFingerprint(
                     executionId = executionId,
@@ -1955,6 +1981,7 @@ the tool returns an actual error.
                 } else {
                     toolLedger.release(toolFingerprint)
                 }
+                if (verificationPassed) successfullyVerifiedTools += toolName
                 activeToolTrace = null
                 val resultCode = (toolResult as? ToolDispatcher.ToolResult.Error)?.code ?: "ok"
                 val resultProvenance = when (toolResult) {
@@ -2049,8 +2076,139 @@ the tool returns an actual error.
                 }
             }
 
-            // A decision-cycle ceiling is a resumable budget boundary, not a
-            // license to spend an unaccounted-for summary request.
+            if (coroutineContext.isActive &&
+                maxToolDecisionCycles < maxDecisionCycles &&
+                stepsUsed >= maxToolDecisionCycles
+            ) {
+                cancellationToken.throwIfCancelled()
+                stepsUsed++
+                stepId = "step_$stepsUsed"
+                val synthesisStartedMs = System.currentTimeMillis()
+                var synthesisPromptEstimate = 0
+                var synthesisMetadata: CompletionMetadata? = null
+                var systemPrompt = promptWithPlatformSnapshot
+                systemPrompt = systemPrompt + "\n\n" + if (input.any { it in '\u0600'..'\u06FF' }) {
+                    "بلغت الحلقة حد دورات الأدوات. لا تطلب أدوات ولا تدّعِ تنفيذها. لخّص ما أُنجز اعتماداً على سجل المحادثة ونتائج الأدوات فقط، واذكر بوضوح أي عمل غير مكتمل. لا تدّعِ نجاح إجراء ما لم تُظهره نتيجة أداة."
+                } else {
+                    "The tool-decision cycle limit has been reached. Do not request or claim to run tools. " +
+                        "Synthesize a final response from the conversation and completed tool results only. " +
+                        "Clearly state any incomplete work; do not claim an action succeeded unless its result is present."
+                }
+                var synthesisResponse = callLLM(
+                    prompt = "",
+                    systemPrompt = systemPrompt,
+                    history = history,
+                    tools = emptyList(),
+                    toolChoice = ExecutionRequest.ToolChoice.NONE,
+                    queryType = queryType,
+                    modelId = modelId,
+                    providerId = providerId,
+                    visionParts = visionParts,
+                    attachmentParts = attachmentParts,
+                    attachmentTrace = attachmentTrace,
+                    onToken = onToken,
+                    identity = requestIdentity,
+                    localHistoryStartIndex = priorHistoryCount,
+                    onCompletionMetadata = { completionMetadata = it; synthesisMetadata = it },
+                    onPromptEstimate = { synthesisPromptEstimate = it },
+                    progress = progressMs,
+                    stallMs = timeoutMs,
+                    cancellationToken = cancellationToken,
+                )
+                if (com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportedProvider(providerId) &&
+                    com.airi.assistant.product.GenerativeUiIntent.suggestsStructuredOutput(input)
+                ) {
+                    com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.toFence(synthesisResponse)?.let {
+                        synthesisResponse = it
+                    }
+                }
+                modelCalls++
+                recordModelTurn(
+                    executionId = executionId,
+                    turn = modelCalls,
+                    startedMs = synthesisStartedMs,
+                    requestedProviderId = providerId,
+                    requestedModelId = modelId,
+                    toolChoice = ExecutionRequest.ToolChoice.NONE,
+                    metadata = synthesisMetadata,
+                    promptTokens = synthesisPromptEstimate,
+                    reply = synthesisResponse,
+                )
+                val estimatedOutputTokens = ((synthesisResponse.length + 3) / 4).coerceAtLeast(1)
+                budgetTracker.recordFinalModelUsage(
+                    tokens = synthesisPromptEstimate.toLong() + estimatedOutputTokens.toLong(),
+                )?.let { throw BudgetPauseException(it) }
+                runtimeTrace?.modelResponse(
+                    executionId = executionId,
+                    sessionId = sessionId,
+                    response = synthesisResponse,
+                    containsToolCallCandidate = synthesisResponse.contains("tool_call"),
+                    parserInputClassification = "tool_free_final_synthesis",
+                )
+                val synthesisParse = com.airi.assistant.agent.loop.tool.TextToolCallProtocol.parse(synthesisResponse)
+                val containsUnexecutedToolCall = when (synthesisParse) {
+                    is com.airi.assistant.agent.loop.tool.TextToolCallProtocol.ParseResult.Call,
+                    is com.airi.assistant.agent.loop.tool.TextToolCallProtocol.ParseResult.Calls -> true
+                    is com.airi.assistant.agent.loop.tool.TextToolCallProtocol.ParseResult.Invalid ->
+                        synthesisResponse.contains("tool_call")
+                    com.airi.assistant.agent.loop.tool.TextToolCallProtocol.ParseResult.NotAToolCall -> false
+                }
+                if (containsUnexecutedToolCall) {
+                    throw BudgetPauseException(BudgetPauseReason.RUN_BUDGET_EXHAUSTED)
+                }
+                if (synthesisResponse.isBlank()) {
+                    terminal.publish(TerminalStatus.FAILURE)
+                    return@withTimeout LoopResult(
+                        "", stepsUsed, toolsInvoked, terminalState = TerminalState.NO_RESPONSE,
+                        completionMetadata = completionMetadata,
+                    )
+                }
+                var gateNotice: String? = null
+                if (codeGate != null) {
+                    when (val verdict = codeGate.onFinalText(
+                        canContinue = false,
+                        preferArabic = com.airi.assistant.agent.loop.verification.CodeTaskGate
+                            .looksArabic(synthesisResponse + input),
+                    )) {
+                        is com.airi.assistant.agent.loop.verification.CodeTaskGate.Verdict.Reject ->
+                            gateNotice = verdict.notice
+                        is com.airi.assistant.agent.loop.verification.CodeTaskGate.Verdict.Correct ->
+                            throw BudgetPauseException(BudgetPauseReason.RUN_BUDGET_EXHAUSTED)
+                        com.airi.assistant.agent.loop.verification.CodeTaskGate.Verdict.Accept -> Unit
+                    }
+                }
+                val actionVerdict = actionGuard?.onFinalText(successfullyVerifiedTools)
+                val actionNotice = when (actionVerdict) {
+                    is com.airi.assistant.agent.loop.verification.ActionCompletionGuard.Verdict.Correct ->
+                        requireNotNull(actionGuard).incompleteNotice(actionVerdict.missing, input.any { it in '\u0600'..'\u06FF' })
+                    is com.airi.assistant.agent.loop.verification.ActionCompletionGuard.Verdict.Incomplete ->
+                        requireNotNull(actionGuard).incompleteNotice(actionVerdict.missing, input.any { it in '\u0600'..'\u06FF' })
+                    else -> null
+                }
+                val finalText = listOfNotNull(gateNotice, actionNotice, synthesisResponse)
+                    .filter(String::isNotBlank)
+                    .joinToString("\n\n")
+                history.add(ConversationTurn.Assistant(synthesisResponse))
+                onStepComplete(StepEvent.FinalAnswer(finalText, stepsUsed))
+                val incomplete = gateNotice != null || actionNotice != null
+                runtimeTrace?.continuation(
+                    executionId, sessionId, continued = false,
+                    terminalState = when {
+                        actionNotice != null -> "ACTION_INCOMPLETE"
+                        gateNotice != null -> "CODE_TASK_INCOMPLETE"
+                        else -> "SUCCESS"
+                    },
+                )
+                terminal.publish(if (incomplete) TerminalStatus.FAILURE else TerminalStatus.SUCCESS)
+                return@withTimeout LoopResult(
+                    finalText, stepsUsed, toolsInvoked,
+                    terminalState = if (incomplete) TerminalState.INCOMPLETE else TerminalState.SUCCESS,
+                    completionMetadata = completionMetadata,
+                )
+            }
+
+            // No cycle was reserved (or the coroutine stopped): retain the
+            // existing resumable budget behavior rather than overspending.
             throw BudgetPauseException(BudgetPauseReason.RUN_BUDGET_EXHAUSTED)
             }
 

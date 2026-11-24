@@ -5,10 +5,7 @@ import com.airi.assistant.BuildConfig
 
 import android.Manifest
 import android.app.Application
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
@@ -1021,7 +1018,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             conversationExecutionCoordinator.closeOnce()
             modelLifecycleCoordinator.stopOnce()
             RuntimeEventLog.clear()
-            runCatching { appContext.unregisterReceiver(downloadCompleteReceiver) }
             runCatching { ServiceLocator.skillRuntime.destroy() }
         },
     )

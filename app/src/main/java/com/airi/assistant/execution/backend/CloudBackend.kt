@@ -106,7 +106,7 @@ class CloudBackend(
                     ?: CloudProvider.GEMINI)
                 FAILOVER_PRIORITY.forEach { if (it !in this) add(it) }
             }
-            return providers.any { adapterProvider.create(it, context, transport = transport).isAvailable }
+            return providers.any { adapterProvider.create(it, context, request = null, transport = transport).isAvailable }
         }
 
     override suspend fun generateStream(

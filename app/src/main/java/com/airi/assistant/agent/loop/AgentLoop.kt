@@ -698,7 +698,7 @@ the tool returns an actual error.
                 var turnPromptEstimate = 0
                 var turnMetadata: CompletionMetadata? = null
                 if (toolResultAwaitingModelRequest) {
-                    runtimeTrace?.nextModelRequest(executionId, sessionId, runId = traceId, stepId = stepId)
+                    runtimeTrace?.nextModelRequest(executionId, sessionId, runId = traceId)
                     toolResultAwaitingModelRequest = false
                 }
                 val response = callLLM(
@@ -773,7 +773,7 @@ the tool returns an actual error.
                 var turnPromptEstimate = 0
                 var turnMetadata: CompletionMetadata? = null
                 if (queuedToolCall == null && toolResultAwaitingModelRequest) {
-                    runtimeTrace?.nextModelRequest(executionId, sessionId, runId = traceId, stepId = stepId)
+                    runtimeTrace?.nextModelRequest(executionId, sessionId, runId = traceId, stepId = "step_${stepsUsed - 1}")
                     toolResultAwaitingModelRequest = false
                 }
                 var rawResponse = queuedToolCall?.let {

@@ -16,6 +16,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -139,10 +140,10 @@ internal object PromptMediaGenerationProviders {
                 ?: throw IOException("Google returned an empty media result.")
             if (music) {
                 require(isMp3(bytes) || isWav(bytes)) { "Google returned audio with an invalid file signature." }
-                GeneratedMediaPayload(bytes, if (isWav(bytes)) "audio/wav" else "audio/mpeg")
+                return GeneratedMediaPayload(bytes, if (isWav(bytes)) "audio/wav" else "audio/mpeg")
             } else {
                 require(isMp4(bytes)) { "Google returned video with an invalid MP4 file signature." }
-                GeneratedMediaPayload(bytes, "video/mp4")
+                return GeneratedMediaPayload(bytes, "video/mp4")
             }
         }
     }

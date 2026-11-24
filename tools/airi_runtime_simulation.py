@@ -241,12 +241,18 @@ def test_ui_contract() -> dict[str, int]:
         and "MODEL_RESPONSE_COMPLETED" in foundation,
         "message acceptance and attachment-delivery completion are still conflated",
     )
+    # The current capability engine uses reviewed per-model profiles rather than
+    # the retired CloudProvider-specific attachment helper. Built-in cloud
+    # profiles are exact-ID allow-lists; unknown capabilities remain blocked.
     check(
-        "cloudAttachmentProfile(provider: CloudProvider, modelId: String)" in capability_matrix
-        and "exact in openAiAttachmentModels" in capability_matrix
+        "modelIds = ids" in capability_matrix
+        and "ids = setOf(" in capability_matrix
+        and "providerId.trim().lowercase() == normalizedProvider" in capability_matrix
+        and "normalizedModel in modelIds.mapTo(mutableSetOf())" in capability_matrix
         and "status == CapabilityStatus.UNKNOWN" in capability_matrix
+        and "nativeAttachmentRequirements" in capability_matrix
         and "MODEL_VISION" not in capability_matrix,
-        "cloud attachment support is not based on an exact fail-closed model matrix",
+        "cloud attachment support is not based on reviewed fail-closed model profiles",
     )
     stream_at = source.index("fun AiStreamingBubble")
     stream_block = source[stream_at:source.index("private fun AiriThinkingDots", stream_at)]

@@ -1414,7 +1414,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
                     "Restored task ownership invariant rejected for task=${task.id}"
                 }
             }
-            normalizedTasks.forEach { taskCache[task.id] = task }
+            normalizedTasks.forEach { restoredTask -> taskCache[restoredTask.id] = restoredTask }
             emitUpdate()
             Log.i(
                 TAG,

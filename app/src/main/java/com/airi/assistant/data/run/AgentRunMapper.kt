@@ -5,6 +5,7 @@ import com.airi.assistant.ai.agent.trace.AgentStepType
 import com.airi.assistant.ai.agent.trace.AgentTrace
 import com.airi.assistant.core.AgentEvent
 import com.airi.assistant.core.ExecutionTraceKind
+import com.airi.assistant.core.defaultStatus
 
 /** Pure AgentTrace → rows projection. Previews are capped; steps are never stored whole. */
 object AgentRunMapper {
@@ -131,7 +132,8 @@ object AgentRunMapper {
                 ExecutionTraceKind.WAITING_FOR_APPROVAL -> "RUNNING"
                 ExecutionTraceKind.APPROVAL_REQUESTED -> "PENDING"
                 ExecutionTraceKind.APPROVAL_WAITING -> "WAITING_APPROVAL"
-                ExecutionTraceKind.POLICY_DECISION -> event.status.name
+                ExecutionTraceKind.POLICY_DECISION ->
+                    (event.status ?: ExecutionTraceKind.POLICY_DECISION.defaultStatus()).name
                 ExecutionTraceKind.RECOVERING -> "RECOVERING"
                 ExecutionTraceKind.TOOL_OUTPUT,
                 ExecutionTraceKind.TOOL_COMPLETED,
@@ -139,7 +141,8 @@ object AgentRunMapper {
                 ExecutionTraceKind.VERIFICATION_PASSED,
                 ExecutionTraceKind.APPROVAL_APPROVED,
                 ExecutionTraceKind.COMPLETED -> "COMPLETED"
-                ExecutionTraceKind.APPROVAL_EXECUTED -> event.status.name
+                ExecutionTraceKind.APPROVAL_EXECUTED ->
+                    (event.status ?: ExecutionTraceKind.APPROVAL_EXECUTED.defaultStatus()).name
                 ExecutionTraceKind.TOOL_FAILED,
                 ExecutionTraceKind.FAILED,
                 ExecutionTraceKind.TIMED_OUT,

@@ -37,6 +37,8 @@ data class AgentEvent(
     val runId: String? = null,
     val stepId: String? = null,
     val messageId: Long? = null,
+    /** Canonical lifecycle outcome retained for durable event projections. */
+    val status: ExecutionTraceStatus? = null,
 ) {
     enum class Type {
         INTENT_RESOLVED,
@@ -64,6 +66,7 @@ data class AgentEvent(
             messageId = event.messageId,
             sequence = event.sequence,
             timestampMs = event.timestampMs,
+            status = event.status,
             type = TraceEventContract.agentTypeFor(event.kind),
             traceKind = event.kind,
             title = event.summary,

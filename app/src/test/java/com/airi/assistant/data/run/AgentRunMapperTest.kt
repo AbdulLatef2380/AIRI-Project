@@ -4,7 +4,9 @@ import com.airi.assistant.ai.agent.trace.AgentStep
 import com.airi.assistant.ai.agent.trace.AgentStepType
 import com.airi.assistant.ai.agent.trace.AgentTrace
 import com.airi.assistant.core.AgentEvent
+import com.airi.assistant.core.ExecutionTraceEvent
 import com.airi.assistant.core.ExecutionTraceKind
+import com.airi.assistant.core.ExecutionTraceStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -88,6 +90,36 @@ class AgentRunMapperTest {
         )
         assertEquals("FAILED", AgentRunMapper.toEvent(event).status)
         assertEquals("FAILED", AgentRunMapper.liveRun(event).status)
+    }
+
+    @Test fun canonicalGovernanceStatusSurvivesLiveEventProjection() {
+        val policyEvent = AgentEvent.fromTrace(
+            ExecutionTraceEvent(
+                executionId = "exec-policy",
+                sequence = 1,
+                timestampMs = 100,
+                kind = ExecutionTraceKind.POLICY_DECISION,
+                status = ExecutionTraceStatus.FAILED,
+                summary = "Policy denied action",
+                actionId = "action-policy",
+            ),
+        )
+        val approvalEvent = AgentEvent.fromTrace(
+            ExecutionTraceEvent(
+                executionId = "exec-approval",
+                sequence = 2,
+                timestampMs = 200,
+                kind = ExecutionTraceKind.APPROVAL_EXECUTED,
+                status = ExecutionTraceStatus.COMPLETED,
+                summary = "Approval executed",
+                actionId = "action-approval",
+            ),
+        )
+
+        assertEquals(ExecutionTraceStatus.FAILED, policyEvent.status)
+        assertEquals("FAILED", AgentRunMapper.toEvent(policyEvent).status)
+        assertEquals(ExecutionTraceStatus.COMPLETED, approvalEvent.status)
+        assertEquals("COMPLETED", AgentRunMapper.toEvent(approvalEvent).status)
     }
 
     @Test fun failedTraceKindCannotBecomeCompletedWhenErrorCodeIsMissing() {

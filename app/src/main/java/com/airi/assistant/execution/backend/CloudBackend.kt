@@ -253,7 +253,9 @@ class CloudBackend(
                     },
                     onUsage = { p, c -> promptTok = p; compTok = c }
                 )
-                if (attemptResult is CloudProviderAdapter.AdapterResult.Failure &&
+                if (attemptEmittedAnyToken && attemptResult is CloudProviderAdapter.AdapterResult.Failure) {
+                    attemptResult.copy(retryable = false)
+                } else if (attemptResult is CloudProviderAdapter.AdapterResult.Failure &&
                     !com.airi.assistant.execution.cloud.CloudRetrySafety.retryableBeforeDispatch(
                         request = request,
                         emittedAnyToken = attemptEmittedAnyToken,
@@ -655,7 +657,9 @@ class CloudBackend(
                             attemptEmittedAnyToken = attemptEmittedAnyToken || it.isNotEmpty()
                             fullText.append(it)
                         })
-                        if (attemptResult is CloudProviderAdapter.AdapterResult.Failure &&
+                        if (attemptEmittedAnyToken && attemptResult is CloudProviderAdapter.AdapterResult.Failure) {
+                            attemptResult.copy(retryable = false)
+                        } else if (attemptResult is CloudProviderAdapter.AdapterResult.Failure &&
                             !com.airi.assistant.execution.cloud.CloudRetrySafety.retryableBeforeDispatch(
                                 request = request,
                                 emittedAnyToken = attemptEmittedAnyToken,

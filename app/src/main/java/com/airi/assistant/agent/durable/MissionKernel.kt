@@ -52,6 +52,10 @@ object MissionKernel {
     fun validate(task: DurableTask): MissionOwnershipValidation {
         val missionId = task.missionId?.takeIf(String::isNotBlank)
             ?: return MissionOwnershipValidation.Invalid("Task has no mission identity")
+        if (task.runs.map { it.id }.distinct().size != task.runs.size ||
+            task.plan.map { it.id }.distinct().size != task.plan.size ||
+            task.approvals.map { it.id }.distinct().size != task.approvals.size
+        ) return MissionOwnershipValidation.Invalid("Task contains duplicate run, step, or approval identities")
         val runsById = task.runs.associateBy { it.id }
 
         task.runs.firstOrNull { run ->
@@ -68,12 +72,16 @@ object MissionKernel {
         }
 
         task.approvals.firstOrNull { approval ->
-            approval.taskId != task.id ||
+                approval.taskId != task.id ||
                 approval.missionId != missionId ||
                 approval.projectId != task.projectId ||
-                (approval.runId != null && runsById[approval.runId] == null)
+                (approval.runId != null && runsById[approval.runId] == null) ||
+                (approval.stepId != null && task.plan.none { step ->
+                    step.id == approval.stepId && step.runId == approval.runId
+                }) ||
+                (approval.runId != null && approval.stepId == null)
         }?.let { approval ->
-            return MissionOwnershipValidation.Invalid("Approval ${approval.id} does not belong to task/project/mission")
+            return MissionOwnershipValidation.Invalid("Approval ${approval.id} does not belong to task/project/mission/run/step")
         }
 
         task.approvalContinuations.firstOrNull { continuation ->

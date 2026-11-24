@@ -45,13 +45,13 @@ object CloudErrorMapper {
             httpCode == 400 && body.hasContextErr -> error(CloudErrorType.CONTEXT_LENGTH, false, "Prompt exceeds model context window")
             httpCode == 400 && body.hasSafetyErr -> error(CloudErrorType.CONTENT_FILTERED, false, "Content policy violation")
             httpCode == 400 && body.hasToolSchemaErr -> error(CloudErrorType.TOOL_SCHEMA_INVALID, false, "Provider rejected AIRI's tool schema; no tool was executed")
-            httpCode == 400 -> error(CloudErrorType.INVALID_REQUEST, false, "Provider rejected the request")
+            httpCode == 400 -> error(CloudErrorType.INVALID_REQUEST, false, "Provider rejected the request (HTTP 400)")
             httpCode in 200..299 && body.hasContextErr -> error(CloudErrorType.CONTEXT_LENGTH, false, "Prompt exceeds model context window")
             httpCode in 200..299 && body.hasSafetyErr -> error(CloudErrorType.CONTENT_FILTERED, false, "Content policy violation")
             httpCode in 200..299 && body.containsAny("overload", "temporarily unavailable", "try again") ->
                 error(CloudErrorType.TEMPORARY_OVERLOAD, true, "Provider is temporarily unavailable")
             httpCode in 200..299 -> error(CloudErrorType.UNKNOWN, false, "Unexpected success code in error path")
-            else -> error(CloudErrorType.UNKNOWN, false, "Provider request failed")
+            else -> error(CloudErrorType.UNKNOWN, false, "Provider request failed (HTTP $httpCode)")
         }
         return mapped.copy(
             retryAfterMs = if (mapped.retryable) retryAfter else null,

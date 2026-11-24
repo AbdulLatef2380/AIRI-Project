@@ -16,6 +16,8 @@ class CloudErrorMapperTest {
 
         assertEquals(CloudErrorType.INVALID_REQUEST, invalidRequest.type)
         assertEquals(CloudErrorType.UNKNOWN, unknownFailure.type)
+        assertEquals("Provider rejected the request (HTTP 400)", invalidRequest.message)
+        assertEquals("Provider request failed (HTTP 418)", unknownFailure.message)
         assertFalse(invalidRequest.message.contains("super_secret_value"))
         assertFalse(invalidRequest.message.contains("/data/user/0"))
         assertFalse(unknownFailure.message.contains("super_secret_value"))

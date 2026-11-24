@@ -9,8 +9,8 @@ fun interface CloudAdapterProvider {
     fun create(
         provider: CloudProvider,
         context: Context,
-        request: ExecutionRequest? = null,
-        transport: CloudHttpTransport = DefaultCloudHttpTransport,
+        request: ExecutionRequest?,
+        transport: CloudHttpTransport,
     ): CloudProviderAdapter
 }
 

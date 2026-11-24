@@ -1021,11 +1021,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             conversationExecutionCoordinator.closeOnce()
             modelLifecycleCoordinator.stopOnce()
             RuntimeEventLog.clear()
-            runCatching { appContext.unregisterReceiver(downloadCompleteReceiver) }
+            runCatching { appContext.unregisterReceiver(downloadReceiver()) }
             runCatching { ServiceLocator.skillRuntime.destroy() }
         },
     )
 
+    private fun downloadReceiver(): BroadcastReceiver = downloadCompleteReceiver
     init {
         VoicePreferencesStore.load(appContext)
         chatLifecycleCoordinator.startOnce()

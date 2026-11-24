@@ -72,6 +72,57 @@ class MissionKernelTest {
     }
 
     @Test
+    fun validateRejectsApprovalWhoseStepBelongsToAnotherRun() {
+        val task = MissionKernel.normalize(
+            DurableTask(
+                id = "task-approval",
+                projectId = "project-approval",
+                missionId = "mission-approval",
+                title = "Review",
+                description = "Review",
+                agentId = "agent",
+                input = "Review",
+                currentRunId = "run-approval",
+                currentStepId = "step-a",
+                plan = listOf(
+                    TaskPlanStep(id = "step-a", title = "Prepare"),
+                    TaskPlanStep(id = "step-b", title = "Publish", runId = "run-other"),
+                ),
+                runs = listOf(
+                    TaskRun(
+                        id = "run-approval",
+                        taskId = "task-approval",
+                        missionId = "mission-approval",
+                        projectId = "project-approval",
+                        startedAtMs = 1L,
+                        status = TaskRunStatus.RUNNING,
+                    ),
+                    TaskRun(
+                        id = "run-other",
+                        taskId = "task-approval",
+                        missionId = "mission-approval",
+                        projectId = "project-approval",
+                        startedAtMs = 2L,
+                        status = TaskRunStatus.COMPLETED,
+                    ),
+                ),
+                approvals = listOf(
+                    TaskApproval(
+                        id = "approval-step-b",
+                        action = "publish",
+                        description = "Publish result",
+                        riskLevel = "HIGH",
+                        expiresAtMs = 100L,
+                        runId = "run-approval",
+                        stepId = "step-b",
+                    ),
+                ),
+            ),
+        )
+        assertTrue(MissionKernel.validate(task) is MissionOwnershipValidation.Invalid)
+    }
+
+    @Test
     fun projectAccessRequiresExactProjectOwnership() {
         val task = DurableTask(
             id = "task-c",

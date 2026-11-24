@@ -19,6 +19,7 @@ class ArtifactProvenanceTest {
         )
 
         assertTrue(provenance.isWellFormed())
+        assertTrue(provenance.isOwnedBy("project-a", "task-a", "run-a", "step-a"))
     }
 
     @Test
@@ -35,5 +36,20 @@ class ArtifactProvenanceTest {
 
         assertFalse(partial.isWellFormed())
         assertFalse(sensitive.isWellFormed())
+    }
+
+    @Test
+    fun refusesProjectTaskRunOrStepOwnershipSubstitution() {
+        val provenance = ArtifactProvenance(
+            projectId = "project-a",
+            taskId = "task-a",
+            runId = "run-a",
+            stepId = "step-a",
+        )
+
+        assertFalse(provenance.isOwnedBy("project-b", "task-a", "run-a", "step-a"))
+        assertFalse(provenance.isOwnedBy("project-a", "task-b", "run-a", "step-a"))
+        assertFalse(provenance.isOwnedBy("project-a", "task-a", "run-b", "step-a"))
+        assertFalse(provenance.isOwnedBy("project-a", "task-a", "run-a", "step-b"))
     }
 }

@@ -38,7 +38,8 @@ enum class RejectionReason {
 
 /** Pure command gate used by UI/use-cases before calling DurableTaskManager. */
 object TaskContinuityCommandGate {
-    fun decide(command: TaskContinuityCommand, tasks: Map<String, DurableTask>): TaskContinuityDecision = when (command) {
+    fun decide(command: TaskContinuityCommand, tasks: Map<String, DurableTask>): TaskContinuityDecision {
+        return when (command) {
         is TaskContinuityCommand.NewMission -> {
             if (command.messageId.isBlank() || command.task.id.isBlank() || command.task.status != DurableTaskStatus.QUEUED) {
                 TaskContinuityDecision.Rejected(RejectionReason.INVALID_NEW_MISSION)
@@ -57,6 +58,7 @@ object TaskContinuityCommandGate {
                 return TaskContinuityDecision.Rejected(RejectionReason.UNKNOWN_EXTERNAL_OUTCOME)
             }
             TaskContinuityDecision.ResumeExistingTask(task, command.userInstruction)
+        }
         }
     }
 }

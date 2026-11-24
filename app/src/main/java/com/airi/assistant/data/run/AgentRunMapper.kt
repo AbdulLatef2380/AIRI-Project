@@ -113,6 +113,7 @@ object AgentRunMapper {
                 AgentEvent.Type.SKILL_LOADED -> "SKILL"
                 AgentEvent.Type.TOOL_CALL,
                 AgentEvent.Type.TOOL_RESULT -> "TOOL"
+                else -> "SYSTEM"
             },
             // Keep the exact source lifecycle when available; the coarse AgentEvent type
             // remains useful for grouping but must not erase requested/output/approval phases.
@@ -148,6 +149,7 @@ object AgentRunMapper {
                 AgentEvent.Type.TOOL_RESULT -> if (event.errorCode == null) "COMPLETED" else "FAILED"
                 else -> "RECORDED"
                 }
+                else -> "RECORDED"
             },
             durationMs = event.durationMs,
             errorCode = event.errorCode,

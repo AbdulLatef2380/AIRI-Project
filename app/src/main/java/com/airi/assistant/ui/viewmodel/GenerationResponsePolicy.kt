@@ -21,7 +21,8 @@ object GenerationResponsePolicy {
         AgentLoop.TerminalState.NO_RESPONSE -> GenerationResponseStatus.EMPTY_RESPONSE
         AgentLoop.TerminalState.CANCELLED -> GenerationResponseStatus.CANCELLED
         AgentLoop.TerminalState.TIMEOUT -> GenerationResponseStatus.TIMEOUT
-        AgentLoop.TerminalState.FAILURE -> GenerationResponseStatus.FAILURE
+        AgentLoop.TerminalState.FAILURE,
+        AgentLoop.TerminalState.PAUSED_BUDGET -> GenerationResponseStatus.FAILURE
     }
 
     /**

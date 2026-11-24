@@ -117,7 +117,7 @@ object GenerationRouteCatalog {
         require(route.input.minDurationSeconds == null || route.input.minDurationSeconds >= 0 && route.input.minDurationSeconds <= route.input.maxDurationSeconds!!)
         require(route.input.supportedCodecs.none { it.isBlank() })
         require(route.input.supportedAspectRatios.none { it.isBlank() })
-        require(route.output.mimeTypes.isNotEmpty() && route.output.mimeTypes.all { it.normalizeMime().isNotBlank() })
+        require(route.output.mimeTypes.isNotEmpty() && route.output.mimeTypes.all { it.trim().lowercase().substringBefore(';').isNotBlank() })
         routes[route.id] = route
         bindings[route.id] = binding
     }

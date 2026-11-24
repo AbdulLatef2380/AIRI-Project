@@ -3081,7 +3081,7 @@
     <string name="execution_mode">وضع التنفيذ</string>
     <string name="preferred_provider">المزوّد المفضّل</string>
     <string name="privacy_level">مستوى الخصوصية</string>
-    <string name="tokens_capacity">%1$d / %2$d tokens</string>
+    <string name="tokens_capacity">%1$d / %2$d رمزًا</string>
     <string name="connect_notion">ربط Notion</string>
     <string name="connect_provider">ربط %1$s</string>
     <string name="embedding_model_desc">يفعّل البحث الدلالي في الذاكرة. الموصى به: bge-small-en-v1.5.Q8_0.gguf (نحو 130 ميجابايت)</string>

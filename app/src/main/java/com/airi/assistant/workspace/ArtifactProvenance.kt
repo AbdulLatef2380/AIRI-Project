@@ -26,6 +26,14 @@ data class ArtifactProvenance(
         return true
     }
 
+    fun isOwnedBy(
+        projectId: String,
+        taskId: String? = null,
+        runId: String? = null,
+        stepId: String? = null,
+    ): Boolean = isWellFormed() && this.projectId == projectId &&
+        this.taskId == taskId && this.runId == runId && this.stepId == stepId
+
     private fun allBounded(vararg values: String?): Boolean = values.all { value ->
         value == null || (value.isNotBlank() && value.length <= MAX_ID_CHARS)
     }

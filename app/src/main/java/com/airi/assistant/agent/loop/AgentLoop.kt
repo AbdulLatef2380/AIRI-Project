@@ -103,13 +103,17 @@ class AgentLoop(
     private val timeoutMs: Long = TIMEOUT_MS,
     executionBudget: ExecutionBudget = ExecutionBudget(),
     executionUsage: ExecutionUsage = ExecutionUsage(),
-    executionClock: ExecutionClock = SystemExecutionClock
+    private val executionClock: ExecutionClock = SystemExecutionClock
 ) {
-    private val budgetTracker = ExecutionBudgetTracker(executionBudget, executionClock, executionUsage)
+    // Reserve one decision inside the hard run ceiling for a final, tool-free
+    // synthesis after the tool-cycle limit is reached. It remains budgeted.
+    private val maxDecisionCycles = executionBudget.decisionCycles
+        .coerceAtMost(executionBudget.hardDecisionCycleCeiling - 1)
+    private val budgetTracker = ExecutionBudgetTracker(
+        executionBudget.copy(decisionCycles = maxDecisionCycles + 1), executionClock, executionUsage,
+    )
     // The configurable execution budget is the source of truth for model
     // decision cycles; tools are accounted for separately by the tracker.
-    private val maxDecisionCycles = executionBudget.decisionCycles
-        .coerceAtMost(executionBudget.hardDecisionCycleCeiling)
     companion object {
         private const val TAG              = "AIRI_AgentLoop"
         // Timeout increased from 60s to 120s. Agent loops with tool calls
@@ -536,7 +540,7 @@ the tool returns an actual error.
         ) {
             val actionId = "tool_deterministic_current_time"
             val startedAtMs = executionClock.nowMs()
-            activeToolTrace = ActiveToolTrace(executionId, actionId, "current_time", startedAtMs)
+            activeToolTrace = ActiveToolTrace(executionId, actionId, "current_time", startedAtMs, "tool_deterministic_current_time")
             runtimeTrace?.toolCallRequested(executionId, sessionId, "current_time", actionId, traceId, "tool_deterministic_current_time")
             ExecutionStatusBus.onToolRequested(
                 executionId = executionId,
@@ -1423,6 +1427,7 @@ the tool returns an actual error.
                     actionId = toolStepId,
                     toolName = toolName,
                     startedAtMs = toolStartedAtMs,
+                    stepId = stepId,
                 )
 
                 // Direct chat retains a fail-closed boundary. The first allowed
@@ -2049,8 +2054,60 @@ the tool returns an actual error.
                 }
             }
 
-            // A decision-cycle ceiling is a resumable budget boundary, not a
-            // license to spend an unaccounted-for summary request.
+            // If the last allowed decision produced tool results rather than a
+            // user-facing answer, spend one explicitly accounted, tool-free
+            // synthesis request so the user is not left with internal tool data.
+            // Keep the original media payload attached to that request.
+            if (stepsUsed >= maxDecisionCycles && coroutineContext.isActive) {
+                val synthesisStartedMs = executionClock.nowMs()
+                var synthesisPromptEstimate = 0
+                var synthesisMetadata: CompletionMetadata? = null
+                val synthesisResponse = callLLM(
+                    prompt = "",
+                    systemPrompt = systemPrompt + "\n\nThe tool-use budget is exhausted. Answer the user now using the conversation and tool results. Do not request or claim additional tool execution.",
+                    history = history,
+                    tools = emptyList(),
+                    queryType = queryType,
+                    modelId = modelId,
+                    providerId = providerId,
+                    visionParts = visionParts,
+                    attachmentParts = attachmentParts,
+                    attachmentTrace = attachmentTrace,
+                    onToken = onToken,
+                    identity = requestIdentity,
+                    localHistoryStartIndex = priorHistoryCount,
+                    onCompletionMetadata = { completionMetadata = it; synthesisMetadata = it },
+                    onPromptEstimate = { synthesisPromptEstimate = it },
+                    progress = progressMs,
+                    stallMs = timeoutMs,
+                    cancellationToken = cancellationToken,
+                )
+                modelCalls++
+                recordModelTurn(
+                    executionId = executionId,
+                    turn = modelCalls,
+                    startedMs = synthesisStartedMs,
+                    requestedProviderId = providerId,
+                    requestedModelId = modelId,
+                    toolChoice = ExecutionRequest.ToolChoice.AUTO,
+                    metadata = synthesisMetadata,
+                    promptTokens = synthesisPromptEstimate,
+                    reply = synthesisResponse,
+                )
+                budgetTracker.recordModelUsage(
+                    synthesisPromptEstimate.toLong() + ((synthesisResponse.length + 3) / 4).coerceAtLeast(1),
+                )?.let { throw BudgetPauseException(it) }
+                if (synthesisResponse.isNotBlank()) {
+                    history.add(ConversationTurn.Assistant(synthesisResponse))
+                    runtimeTrace?.continuation(executionId, sessionId, continued = false, terminalState = "SUCCESS")
+                    terminal.publish(TerminalStatus.SUCCESS)
+                    return@withTimeout LoopResult(
+                        synthesisResponse, stepsUsed, toolsInvoked, completionMetadata = completionMetadata,
+                    )
+                }
+            }
+            // A decision-cycle ceiling without a synthesizable response remains
+            // a resumable budget boundary.
             throw BudgetPauseException(BudgetPauseReason.RUN_BUDGET_EXHAUSTED)
             }
 
@@ -2068,7 +2125,7 @@ the tool returns an actual error.
         } catch (e: StallTimeoutException) {
             activeToolTrace?.let { active ->
                 runtimeTrace?.toolCancelled(active.executionId, sessionId, active.toolName, active.actionId,
-                    executionClock.nowMs() - active.startedAtMs, traceId, stepId)
+                    executionClock.nowMs() - active.startedAtMs, traceId, active.stepId)
                 ExecutionStatusBus.onToolCancelled(
                     executionId = active.executionId,
                     actionId = active.actionId,
@@ -2090,7 +2147,7 @@ the tool returns an actual error.
         } catch (e: TimeoutCancellationException) {
             activeToolTrace?.let { active ->
                 runtimeTrace?.toolCancelled(active.executionId, sessionId, active.toolName, active.actionId,
-                    executionClock.nowMs() - active.startedAtMs, traceId, stepId)
+                    executionClock.nowMs() - active.startedAtMs, traceId, active.stepId)
                 ExecutionStatusBus.onToolCancelled(
                     executionId = active.executionId,
                     actionId = active.actionId,
@@ -2112,7 +2169,7 @@ the tool returns an actual error.
         } catch (e: CancellationException) {
             activeToolTrace?.let { active ->
                 runtimeTrace?.toolCancelled(active.executionId, sessionId, active.toolName, active.actionId,
-                    executionClock.nowMs() - active.startedAtMs, traceId, stepId)
+                    executionClock.nowMs() - active.startedAtMs, traceId, active.stepId)
                 ExecutionStatusBus.onToolCancelled(
                     executionId = active.executionId,
                     actionId = active.actionId,
@@ -2443,6 +2500,7 @@ the tool returns an actual error.
         val actionId: String,
         val toolName: String,
         val startedAtMs: Long,
+        val stepId: String,
     )
 
     /**

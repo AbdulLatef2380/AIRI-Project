@@ -795,6 +795,10 @@
     <string name="skill_create_airi_desc">Introduce los detalles de la habilidad y AIRI configurará la estructura completa por ti.</string>
     <string name="skill_title">Habilidades</string>
     <string name="skill_create_button">Crear habilidad</string>
+    <string name="skill_creator_chat_prefill">Ayúdame a crear una habilidad de AIRI reutilizable. Pregúntame, en una conversación breve y ordenada, su nombre, la tarea que debe realizar, una descripción clara, el comportamiento o las instrucciones que seguirá, su categoría y ejemplos de frases que deberían activarla. Si falta algún dato, pide una aclaración. Antes de guardarla, muéstrame un resumen del nombre, propósito, instrucciones, categoría, frases de activación y limitaciones, y solicita mi aprobación explícita. No la guardes hasta que la apruebe. La habilidad debe contener solo instrucciones; no prometas ejecutar código, editar archivos o medios, usar la red ni controlar el teléfono salvo que AIRI disponga de una herramienta real y autorizada para ello.</string>
+    <string name="skill_category_label">Categoría: %1$s</string>
+    <string name="skill_trigger_phrases_label">Usar cuando: %1$s</string>
+    <string name="skill_trigger_unspecified">No se especificaron frases de activación</string>
     <string name="chat_confirm_action_title">Confirmar acción</string>
     <string name="chat_airi_about_to_execute">AIRI está a punto de ejecutar:</string>
     <string name="chat_action_device_warning">Esta acción afectará directamente a tu dispositivo.</string>

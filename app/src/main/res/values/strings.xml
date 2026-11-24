@@ -970,6 +970,10 @@
     <string name="skill_create_airi_desc">Enter skill details and AIRI will set up the full structure for you.</string>
     <string name="skill_title">Skills</string>
     <string name="skill_create_button">Create Skill</string>
+    <string name="skill_creator_chat_prefill">Help me create a reusable AIRI skill. Ask me in a short, organized conversation for its name, the task it should accomplish, a clear description, the behavior/instructions it should follow, its category, and example phrases that should trigger it. If any detail is unclear, ask follow-up questions. Before saving, show me a concise review of the proposed name, purpose, instructions, category, trigger phrases, and limitations, then ask for my explicit approval to save. Do not save until I approve. Keep the skill instruction-only; do not promise code execution, file or media editing, network access, or phone control unless AIRI has a real approved tool for it.</string>
+    <string name="skill_category_label">Category: %1$s</string>
+    <string name="skill_trigger_phrases_label">Use when: %1$s</string>
+    <string name="skill_trigger_unspecified">No trigger phrases specified</string>
 
     <!-- Chat confirm action dialog -->
     <string name="chat_confirm_action_title">Confirm Action</string>

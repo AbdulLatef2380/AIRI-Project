@@ -795,6 +795,10 @@
     <string name="skill_create_airi_desc">输入技能详情，AIRI 将为您设置完整结构。</string>
     <string name="skill_title">技能</string>
     <string name="skill_create_button">创建技能</string>
+    <string name="skill_creator_chat_prefill">请帮助我创建一个可重复使用的 AIRI 技能。通过简短、有条理的对话询问技能名称、要完成的任务、清晰的说明、要遵循的行为或指令、类别，以及应触发此技能的示例短语。如有信息不明确，请继续询问。保存前，请向我简要展示名称、用途、指令、类别、触发短语和限制，并征求我的明确同意。未经我同意不要保存。该技能只能包含自然语言指令；除非 AIRI 确实拥有已授权的工具，否则不要承诺执行代码、编辑文件或媒体、访问网络或控制手机。</string>
+    <string name="skill_category_label">类别：%1$s</string>
+    <string name="skill_trigger_phrases_label">适用于：%1$s</string>
+    <string name="skill_trigger_unspecified">未指定触发短语</string>
     <string name="chat_confirm_action_title">确认操作</string>
     <string name="chat_airi_about_to_execute">AIRI 即将执行：</string>
     <string name="chat_action_device_warning">此操作将直接影响您的设备。</string>

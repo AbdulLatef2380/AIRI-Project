@@ -23,6 +23,7 @@ import com.airi.assistant.domain.customskill.CustomSkillExecutor
 import com.airi.assistant.domain.customskill.CustomSkillRepository
 import com.airi.assistant.domain.customskill.SkillConfig
 import com.airi.assistant.domain.customskill.SkillType
+import com.airi.assistant.domain.customskill.LocalInstructionSkillPolicy
 import java.net.URI
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
@@ -161,7 +162,7 @@ class SkillRegistry(private val context: Context) : SkillRoutingRegistry {
         // agent loop, because getAvailableSkills() is the sole routing source for
         // SkillToolBridge.invoke() and ToolDispatcher.
         customSkillRepository.getAllSkills()
-            .filter { isSkillEnabled(it.id) && hasRunnableEndpoint(it) }
+            .filter { isSkillEnabled(it.id) && isRunnableCustomSkill(it) }
             .forEach { customSkill ->
                 skills.add(CustomSkillAiriSkillAdapter(customSkill, customSkillExecutor))
             }
@@ -181,7 +182,7 @@ class SkillRegistry(private val context: Context) : SkillRoutingRegistry {
             .mapNotNull { entry -> runCatching { entry.factory(context) }.getOrNull() }
             .toMutableList()
         customSkillRepository.getAllSkills()
-            .filter { isSkillEnabled(it.id) && hasRunnableEndpoint(it) }
+            .filter { isSkillEnabled(it.id) && isRunnableCustomSkill(it) }
             .forEach { customSkill ->
                 skills.add(CustomSkillAiriSkillAdapter(customSkill, customSkillExecutor))
             }
@@ -410,6 +411,40 @@ class SkillRegistry(private val context: Context) : SkillRoutingRegistry {
         }
     }
 
+    /** Persist an instruction-only skill. It may call the active model, never arbitrary code or a URL. */
+    fun registerLocalInstructionSkill(
+        name: String,
+        description: String,
+        instructions: String,
+        category: String,
+        triggerPhrases: List<String>,
+    ): CustomSkill? {
+        val safeName = name.trim()
+        val safeDescription = description.trim()
+        val safeInstructions = instructions.trim()
+        val safeCategory = category.trim().uppercase(java.util.Locale.ROOT)
+            .takeIf { it in LocalInstructionSkillPolicy.categories } ?: return null
+        val safeTriggers = triggerPhrases.map(String::trim).filter(String::isNotBlank).distinct().take(12)
+        if (!LocalInstructionSkillPolicy.isValid(safeName, safeDescription, safeInstructions, safeCategory, safeTriggers)) return null
+        val slug = safeName.lowercase(java.util.Locale.ROOT)
+            .replace(Regex("[^a-z0-9]+"), "_").trim('_').take(42).ifBlank { "user_skill" }
+        val id = "local_${slug}_${UUID.randomUUID().toString().replace("-", "").take(8)}"
+        val skill = CustomSkill(
+            id = id, name = safeName, description = safeDescription, type = SkillType.LOCAL,
+            config = SkillConfig(endpoint = "", method = "LOCAL", bodyTemplate = safeInstructions),
+            createdAt = System.currentTimeMillis(),
+            triggerPhrases = safeTriggers,
+            category = safeCategory,
+        )
+        return runCatching {
+            customSkillRepository.saveSkill(skill)
+            setSkillEnabled(id, true)
+            setInstalledVersion(id, "1.0.0")
+            android.util.Log.i("SkillRegistry", "AIRI LOCAL_INSTRUCTION_SKILL_REGISTERED id=$id category=$safeCategory")
+            skill
+        }.getOrNull()
+    }
+
     /** Validate a dynamic skill without writing it to the registry or repository. */
     fun validateDynamicManifest(
         manifest: SkillManifest,
@@ -425,7 +460,7 @@ class SkillRegistry(private val context: Context) : SkillRoutingRegistry {
         type in REMOTE_SKILL_TYPES
 
     fun isCustomSkillAvailable(skill: CustomSkill): Boolean =
-        isSkillEnabled(skill.id) && hasRunnableEndpoint(skill)
+        isSkillEnabled(skill.id) && isRunnableCustomSkill(skill)
 
     /** Canonical discovery API used by UI and planners; callers must not maintain parallel lists. */
     fun findById(skillId: String): SkillInfo? =
@@ -490,6 +525,12 @@ class SkillRegistry(private val context: Context) : SkillRoutingRegistry {
 
     private fun hasRunnableEndpoint(skill: CustomSkill): Boolean =
         isTrustedHttpsEndpoint(skill.config.endpoint)
+
+    private fun isRunnableCustomSkill(skill: CustomSkill): Boolean = when (skill.type) {
+        SkillType.LOCAL -> skill.config.endpoint.isBlank() && skill.config.method == "LOCAL" &&
+            LocalInstructionSkillPolicy.isValid(skill.name, skill.description, skill.config.bodyTemplate, skill.category, skill.triggerPhrases)
+        SkillType.API, SkillType.WEBHOOK -> hasRunnableEndpoint(skill)
+    }
 
     private fun isTrustedHttpsEndpoint(value: String): Boolean = runCatching {
         val uri = URI(value)
@@ -566,7 +607,7 @@ class SkillRegistry(private val context: Context) : SkillRoutingRegistry {
         val officialIds = OfficialSkillLibrary.ALL.mapTo(mutableSetOf()) { it.manifest.id }
         addAll(customSkillRepository.getAllSkills().filterNot { it.id in officialIds }.map { skill ->
             val enabled = isSkillEnabled(skill.id)
-            val connected = hasRunnableEndpoint(skill)
+            val connected = isRunnableCustomSkill(skill)
             SkillInfo(
                 id = skill.id,
                 name = skill.name,

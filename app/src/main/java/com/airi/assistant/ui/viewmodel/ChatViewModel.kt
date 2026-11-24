@@ -1901,7 +1901,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun createNewSession() {
+        viewModelScope.launch { createNewSessionNow() }
+    }
+
+    /** Start an isolated skill-authoring conversation without switching the active model. */
+    fun createSkillCreationSession() {
         viewModelScope.launch {
+            createNewSessionNow()
+            _pendingPrefill.value = appContext.getString(R.string.skill_creator_chat_prefill)
+        }
+    }
+
+    private suspend fun createNewSessionNow() {
             val hadMessages = _messages.value.isNotEmpty()
             val generationRunning = activeGenerationId != 0L
             val session = memoryManager.createSession()
@@ -1932,7 +1943,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 Log.i("AIRI", "CONTEXT_RESET trigger=new_session hadMessages=true")
             }
-        }
     }
 
     suspend fun clearCurrentSessionForPrivacy(): Result<Unit> {

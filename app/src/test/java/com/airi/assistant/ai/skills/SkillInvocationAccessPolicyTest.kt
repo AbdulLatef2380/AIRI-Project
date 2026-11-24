@@ -82,6 +82,20 @@ class SkillInvocationAccessPolicyTest {
     }
 
     @Test
+    fun declaredChatAccessReceivesTheActiveModelBridge() {
+        val bridge = object : SkillModelBridge {
+            override suspend fun complete(prompt: String, systemPrompt: String, maxTokens: Int): String = "active model"
+        }
+        val decision = SkillInvocationAccessPolicy.authorize(
+            skill = TestSkill(modelAccess = SkillModelAccess.CHAT),
+            context = SkillContext(modelBridge = bridge),
+            hasPermission = { true }
+        )
+        assertTrue(decision is SkillInvocationAccessPolicy.Decision.Allow)
+        assertTrue((decision as SkillInvocationAccessPolicy.Decision.Allow).context.modelBridge === bridge)
+    }
+
+    @Test
     fun memorySkillIsRejectedWhenMemoryIsUnavailable() {
         val decision = SkillInvocationAccessPolicy.authorize(
             skill = TestSkill(memoryAccess = SkillMemoryAccess.READ_ONLY),

@@ -961,6 +961,10 @@
     <string name="skill_create_airi_desc">أدخل تفاصيل المهارة وسيقوم AIRI بإعداد الهيكل الكامل لها.</string>
     <string name="skill_title">المهارات</string>
     <string name="skill_create_button">إنشاء مهارة</string>
+    <string name="skill_creator_chat_prefill">ساعدني في إنشاء مهارة قابلة لإعادة الاستخدام في AIRI. اسألني في حوار قصير ومنظم عن اسمها، والمهمة التي ينبغي أن تنجزها، ووصف واضح، والسلوك/التعليمات التي ستتبعها، وتصنيفها، وأمثلة لعبارات تستدعيها. إذا كان أي تفصيل غير واضح فاطلب توضيحه. قبل الحفظ اعرض ملخصًا موجزًا للاسم والغرض والتعليمات والتصنيف ومحفزات الاستدعاء والقيود، ثم اطلب موافقتي الصريحة على الحفظ. لا تحفظها قبل موافقتي. اجعلها مهارة تعليمات نصية فقط؛ ولا تعد بتنفيذ شيفرة أو تعديل ملفات أو وسائط أو استخدام الشبكة أو التحكم بالهاتف ما لم تتوفر في AIRI أداة حقيقية ومصرح بها لذلك.</string>
+    <string name="skill_category_label">التصنيف: %1$s</string>
+    <string name="skill_trigger_phrases_label">تُستخدم عند: %1$s</string>
+    <string name="skill_trigger_unspecified">لم تُحدد عبارات استدعاء</string>
 
     <!-- Chat confirm action dialog -->
     <string name="chat_confirm_action_title">تأكيد الإجراء</string>

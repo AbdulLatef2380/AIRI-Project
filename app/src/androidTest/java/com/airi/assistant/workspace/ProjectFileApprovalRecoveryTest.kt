@@ -12,6 +12,7 @@ import com.airi.assistant.agent.sandbox.SandboxManager
 import com.airi.assistant.media.MediaLibrary
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -117,14 +118,16 @@ class ProjectFileApprovalRecoveryTest {
             artifactManager = recoveredArtifacts
         )
 
-        val applied = recoveredRuntime.resumeApprovedAfterRecovery().single()
-            as ProjectFileEditRuntime.ProposalResult.Applied
+        val recoveryResult = recoveredRuntime.resumeApprovedAfterRecovery().single()
+        val applied = recoveryResult as? ProjectFileEditRuntime.ProposalResult.Applied
+            ?: error("Expected approved edit recovery to apply once, got: $recoveryResult")
         assertEquals("after-$suffix", recoveredFiles.readTextForEdit(project.sessionId, imported.file.id))
         val artifact = recoveredArtifacts.getArtifactForProject(applied.artifactId, project.sessionId)
         assertNotNull(artifact)
         assertEquals(project.sessionId, artifact?.projectId)
         assertEquals(taskId, artifact?.taskId)
-        assertEquals(runId, artifact?.runId)
+        assertNotEquals(runId, applied.proposal.runId)
+        assertEquals(applied.proposal.runId, artifact?.runId)
         assertEquals(stepId, artifact?.stepId)
         assertTrue(recoveredTasks.getTask(taskId)?.artifactIds?.contains(applied.artifactId) == true)
         assertTrue(recoveredRuntime.resumeApprovedAfterRecovery().isEmpty())

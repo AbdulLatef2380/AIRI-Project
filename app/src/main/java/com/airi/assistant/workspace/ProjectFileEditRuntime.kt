@@ -244,34 +244,50 @@ class ProjectFileEditRuntime(
     suspend fun resume(approvalId: String): ProposalResult? = withContext(Dispatchers.IO) {
         val pending = durableTaskManager.continuationForApproval(approvalId) ?: return@withContext null
         if (pending.invocation != null || pending.projectFileWrite == null) return@withContext null
+        val pendingWrite = pending.projectFileWrite
+        val pendingProposal = proposals[pendingWrite.proposalId]
+        val matchesPending = pendingProposal != null && matchesPendingContinuation(
+            pendingProposal,
+            pending,
+            pendingWrite
+        )
         val continuation = durableTaskManager.claimApprovedContinuation(approvalId) ?: return@withContext null
         val write = continuation.projectFileWrite ?: return@withContext null
         val proposal = proposals[write.proposalId]
-        if (proposal == null || !matchesContinuation(proposal, continuation, write)) {
+        if (proposal == null || !matchesPending || !matchesContinuation(
+                proposal.copy(runId = continuation.runId),
+                continuation,
+                write
+            )
+        ) {
             return@withContext failClaimedContinuation(
                 continuation,
                 proposal,
                 "The project-file proposal is missing or no longer matches its approved operation"
             )
         }
+        val resumedProposal = proposal.copy(runId = continuation.runId)
         // claimApprovedContinuation atomically resumes the paused owner before
         // returning the claimed continuation. Validate the post-claim state,
         // not the pre-claim PAUSED state.
-        if (ownedRunningTask(proposal) == null) {
+        if (ownedRunningTask(resumedProposal) == null) {
             return@withContext failClaimedContinuation(
                 continuation,
                 proposal,
                 "The active workspace or task no longer owns this project step"
             )
         }
-        if (!candidateMatches(proposal)) {
+        if (!candidateMatches(resumedProposal)) {
             return@withContext failClaimedContinuation(
                 continuation,
                 proposal,
                 "The private candidate content failed its integrity check"
             )
         }
-        val claimed = proposal.copy(
+        val claimed = resumedProposal.copy(
+            // Claiming resumes the exact approved step in a fresh durable run.
+            // The pending proposal was verified against the original run above;
+            // all post-claim evidence must belong to the resumed run.
             status = ProposalStatus.CLAIMED,
             updatedAtMs = System.currentTimeMillis(),
             outcome = "Approved edit claimed for one local apply"
@@ -454,6 +470,24 @@ class ProjectFileEditRuntime(
             write.baseContentHash == proposal.baseContentHash &&
             write.candidateContentHash == proposal.candidateContentHash &&
             continuation.id == proposal.continuationId
+
+    private fun matchesPendingContinuation(
+        proposal: Proposal,
+        continuation: ApprovalContinuation,
+        write: ResumableProjectFileWrite
+    ): Boolean =
+        continuation.status == ApprovalContinuationStatus.PENDING &&
+            continuation.taskId == proposal.taskId &&
+            continuation.missionId == proposal.missionId &&
+            continuation.projectId == proposal.projectId &&
+            continuation.runId == proposal.runId &&
+            continuation.stepId == proposal.stepId &&
+            write.proposalId == proposal.id &&
+            write.targetFileId == proposal.targetFileId &&
+            write.baseContentHash == proposal.baseContentHash &&
+            write.candidateContentHash == proposal.candidateContentHash &&
+            continuation.id == proposal.continuationId &&
+            proposal.status == ProposalStatus.PENDING_APPROVAL
 
     private fun candidateMatches(proposal: Proposal): Boolean =
         readCandidate(proposal.id)?.let(::sha256) == proposal.candidateContentHash

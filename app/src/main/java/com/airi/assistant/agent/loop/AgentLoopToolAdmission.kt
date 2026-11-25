@@ -23,7 +23,10 @@ object AgentLoopToolAdmission {
         val typedContextAvailable = when (schema.name) {
             "calendar_create" -> hasExecutionContext && hasCalendarRuntime
             in AgentLoopTaskRuntime.DURABLE_TOOLS -> hasExecutionContext
-            else -> false
+            // Skill mutations use the skill's own approval gate, but still need
+            // the caller-owned execution context so they cannot run outside the
+            // durable sandbox route.
+            else -> hasExecutionContext && schema.name.startsWith("skill_")
         }
         val sideEffectAllowed = AgentLoopSideEffectPolicy.decide(schema, typedContextAvailable) !=
             AgentLoopSideEffectPolicy.Decision.DURABLE_CONTEXT_REQUIRED

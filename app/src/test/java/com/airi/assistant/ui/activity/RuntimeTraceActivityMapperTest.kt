@@ -174,6 +174,27 @@ class RuntimeTraceActivityMapperTest {
     }
 
     @Test
+    fun acceptedLocalGenUiActionIsVisibleInActivityBusWithCorrelation() {
+        val recorder = UniversalRuntimeTraceRecorder()
+        recorder.begin("runtime-local", "session-local", "model", "provider", "test", "input", emptyList())
+        recorder.uiInteraction("runtime-local", "session-local", "toggle", "message-local", "runtime-parent", true, setOf("prompt"))
+        val event = recorder.events.last { it.component == "GenerativeUiAction" }
+        val activity = requireNotNull(RuntimeTraceActivityMapper.map(event))
+
+        AgentActivityBus.clearHistory()
+        AgentActivityBus.emit(activity)
+        val visible = AgentActivityBus.recentEvents.value.first()
+
+        assertEquals("runtime_genui_action_accepted", visible.machineTag)
+        assertEquals("runtime-local", visible.executionId)
+        assertEquals(ActivityPhase.ACTION, visible.metadata.phase)
+        assertEquals(ActivityStatus.COMPLETED, visible.metadata.status)
+        assertEquals("toggle", visible.metadata.actionId)
+        assertEquals("runtime-parent", visible.metadata.parentId)
+        assertTrue(visible.detail.orEmpty().contains("actionId=toggle"))
+    }
+
+    @Test
     fun rejectedGenUiProjectionIsAWarningAndFailedWithReason() {
         val recorder = UniversalRuntimeTraceRecorder()
         recorder.begin("runtime-ui-r", "session-ui", "model", "provider", "test", "input", emptyList())

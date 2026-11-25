@@ -5,8 +5,14 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.airi.assistant.R
@@ -156,5 +162,70 @@ class GenerativeUiRendererTest {
         composeRule.onNodeWithText("Review").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Complete the required fields before submitting.").assertIsDisplayed()
+    }
+
+    @Test
+    fun allGenerativeUiBlocksRemainReadableInRtl() {
+        val rtlSource = """```airi-ui
+{"version":1,"title":"لوحة RTL","blocks":[
+{"type":"stat","id":"stat","title":"الحالة","value":"42"},
+{"type":"bar_chart","id":"bar","labels":["يناير","فبراير"],"values":[2,4]},
+{"type":"pie_chart","id":"pie","labels":["أ","ب"],"values":[3,2]},
+{"type":"tabs","id":"tabs","items":[{"id":"one","label":"الأول","body":"محتوى"}]},
+{"type":"timeline","id":"timeline","items":[{"id":"step","label":"البدء","detail":"تم","status":"ناجح"}]},
+{"type":"route","id":"route","stops":[{"id":"a","label":"المحطة الأولى","location":"القاهرة"},{"id":"b","label":"المحطة الثانية","location":"الجيزة"}]},
+{"type":"table","id":"table","headers":["الاسم","القيمة"],"rows":[["أ","1"]]},
+{"type":"checklist","id":"check","items":[{"id":"done","label":"مهمة","checked":true}]}
+]}\n```"""
+        val compiled = requireNotNull(GenerativeUiCompiler.compile(rtlSource))
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                AiriTheme { GenerativeUiRenderer(compiled = compiled) }
+            }
+        }
+        composeRule.onNodeWithText("لوحة RTL").assertIsDisplayed()
+        composeRule.onNodeWithText("يناير").assertIsDisplayed()
+        composeRule.onNodeWithText("المحطة الأولى").assertIsDisplayed()
+        composeRule.onNodeWithText("مهمة").assertIsDisplayed()
+    }
+
+    @Test
+    fun remainingGenerativeUiBlocksRemainReadableInRtl() {
+        val rtlSource = """```airi-ui
+{"version":1,"title":"تفاعل RTL","blocks":[
+{"type":"line_chart","id":"line","labels":["س","ص"],"values":[1,3]},
+{"type":"image","id":"image","alt":"صورة تجريبية","source":"https://example.com/image.png"},
+{"type":"cards","id":"cards","items":[{"id":"card","title":"بطاقة","body":"تفصيل","actionId":"card_action"}]},
+{"type":"diagram","id":"diagram","nodes":[{"id":"node_a","label":"العقدة","description":"تفصيل العقدة"}],"edges":[]},
+{"type":"form","id":"form","fields":[{"id":"name","label":"الاسم","required":true}],"submitLabel":"إرسال"},
+{"type":"actions","id":"actions","options":[{"id":"local_action","label":"إجراء محلي","prompt":"تبديل العرض","local":true}]},
+{"type":"rating","id":"rating","label":"التقييم","maximum":5,"initialValue":2}
+]}\n```"""
+        val compiled = requireNotNull(GenerativeUiCompiler.compile(rtlSource))
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                AiriTheme { GenerativeUiRenderer(compiled = compiled) }
+            }
+        }
+        composeRule.onNodeWithText("س").assertIsDisplayed()
+        composeRule.onNodeWithText("بطاقة").assertIsDisplayed()
+        composeRule.onNodeWithText("العقدة").assertIsDisplayed()
+        composeRule.onNodeWithText("الاسم").assertIsDisplayed()
+        composeRule.onNodeWithText("إجراء محلي").assertIsDisplayed()
+        composeRule.onNodeWithText("التقييم").assertIsDisplayed()
+    }
+
+    @Test
+    fun breakpointSemanticsAreReportedForCompactMediumAndExpanded() {
+        val source = """```airi-ui
+{"version":1,"title":"Breakpoint","blocks":[{"type":"stat","id":"stat","value":"1"}]}
+```"""
+        val compiled = requireNotNull(GenerativeUiCompiler.compile(source))
+        listOf(320 to "compact", 500 to "medium", 720 to "expanded").forEach { (width, name) ->
+            composeRule.setContent {
+                AiriTheme { GenerativeUiRenderer(compiled = compiled, modifier = Modifier.width(width.dp)) }
+            }
+            composeRule.onNodeWithContentDescription("Breakpoint, $name layout").assertIsDisplayed()
+        }
     }
 }

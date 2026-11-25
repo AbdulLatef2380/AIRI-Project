@@ -10,6 +10,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,6 +53,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -113,12 +115,19 @@ fun GenerativeUiRenderer(
         shape = AIRIShapes.lg,
         colors = CardDefaults.cardColors(containerColor = AiriTheme.surfaceVariant.copy(alpha = 0.72f)),
     ) {
-        Column(
-            modifier = Modifier
-                .padding(12.dp)
-                .semantics { contentDescription = accessibleResponseLabel },
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val breakpoint = when {
+                maxWidth < 400.dp -> "compact"
+                maxWidth < 600.dp -> "medium"
+                else -> "expanded"
+            }
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 840.dp)
+                    .padding(12.dp)
+                    .semantics { contentDescription = "$accessibleResponseLabel, $breakpoint layout" },
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
             document.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
             document.description?.let { Text(it, color = AiriTheme.onSurfaceVariant, fontSize = 13.sp) }
             document.blocks.forEach { block ->
@@ -143,10 +152,11 @@ fun GenerativeUiRenderer(
         }
     }
 }
+}
 
 @Composable
 private fun StatBlock(block: GenerativeUiBlock.Stat) {
-    Card(colors = CardDefaults.cardColors(containerColor = AiriTheme.surface.copy(alpha = 0.72f)), shape = AIRIShapes.md) {
+    Card(modifier = Modifier.semantics { contentDescription = listOfNotNull(block.title, block.value, block.supportingText).joinToString(", ") }, colors = CardDefaults.cardColors(containerColor = AiriTheme.surface.copy(alpha = 0.72f)), shape = AIRIShapes.md) {
         Column(Modifier.padding(12.dp)) {
             block.title?.let { Text(it, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp) }
             Text(block.value, color = AiriTheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 27.sp)
@@ -279,7 +289,9 @@ private fun PieChartBlock(block: GenerativeUiBlock.PieChart) {
     val primaryColor = AiriTheme.primary
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         block.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
-        Canvas(Modifier.fillMaxWidth().height(150.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(150.dp).semantics {
+            contentDescription = block.labels.mapIndexed { index, label -> "$label ${formatNumber(block.values[index])}" }.joinToString()
+        }) {
             var start = -90f
             block.values.forEachIndexed { index, value ->
                 val sweep = value.coerceAtLeast(0f) / total * 360f
@@ -335,7 +347,12 @@ private fun TabsBlock(block: GenerativeUiBlock.Tabs, stateKey: String, stateStor
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         block.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            block.items.forEachIndexed { index, item -> TextButton(onClick = { selected = index; stateStore.update(stateKey) { it.copy(selectedIndex = index) } }) { Text(item.label) } }
+            block.items.forEachIndexed { index, item ->
+                TextButton(
+                    onClick = { selected = index; stateStore.update(stateKey) { it.copy(selectedIndex = index) } },
+                    modifier = Modifier.semantics { stateDescription = if (index == selected) "selected" else "not selected" },
+                ) { Text(item.label) }
+            }
         }
         Text(block.items[selected.coerceIn(block.items.indices)].body, color = AiriTheme.onSurface, fontSize = 12.sp)
     }
@@ -346,7 +363,11 @@ private fun TimelineBlock(block: GenerativeUiBlock.Timeline) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         block.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
         block.items.forEachIndexed { index, item ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+            Row(
+                modifier = Modifier.semantics { contentDescription = listOfNotNull(item.label, item.detail, item.status).joinToString(", ") },
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
                 Text("${index + 1}", color = AiriTheme.primary, fontWeight = FontWeight.Bold)
                 Column {
                     Text(item.label, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
@@ -547,7 +568,9 @@ private fun RouteBlock(block: GenerativeUiBlock.Route) {
 private fun TableBlock(block: GenerativeUiBlock.Table) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         block.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
-        Column(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).semantics {
+            contentDescription = (block.headers + block.rows.flatten()).joinToString(", ")
+        }) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
                 block.headers.forEach { header ->
                     Surface(color = AiriTheme.surfaceVariant, shape = AIRIShapes.sm) {
@@ -595,7 +618,10 @@ private fun ChecklistBlock(block: GenerativeUiBlock.Checklist, stateKey: String,
         block.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
         block.items.forEach { item ->
             Row(
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = item.label },
+                modifier = Modifier.fillMaxWidth().semantics {
+                    contentDescription = listOfNotNull(item.label, item.detail).joinToString(", ")
+                    stateDescription = if (checked[item.id] == true) "checked" else "not checked"
+                },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Checkbox(checked = checked[item.id] == true, onCheckedChange = {

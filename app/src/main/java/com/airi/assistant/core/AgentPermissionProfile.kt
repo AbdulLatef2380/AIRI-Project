@@ -32,6 +32,10 @@ data class AgentPermissionProfile(
     fun allows(tool: ToolSchema): Boolean {
         if (!allowReadTools) return false
         if (tool.dangerous && !(
+                // SkillToolBridge owns the skill-specific approval gate. The
+                // profile must expose the schema so that gate can decide;
+                // sandbox/firewall enforcement remains mandatory at execution.
+                (tool.name.startsWith("skill_") && allowSkills) ||
                 (allowApprovedProposals && tool.name == "calendar_create") ||
                     (allowTerminalExecute && tool.name == "terminal_execute") ||
                     (allowFileWrite && tool.name == "write_file")

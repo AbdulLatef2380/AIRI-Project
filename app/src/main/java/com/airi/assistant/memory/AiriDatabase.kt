@@ -490,8 +490,6 @@ abstract class AiriDatabase : RoomDatabase() {
                 db.execSQL("DROP INDEX IF EXISTS index_episodic_memory_expiry")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_episodic_memory_project_scope ON episodic_memory(projectId, memoryScope)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_episodic_memory_expiry ON episodic_memory(expiresAtMs)")
-                db.execSQL("CREATE INDEX IF NOT EXISTS index_episodic_memory_taskId ON episodic_memory(taskId)")
-                db.execSQL("CREATE INDEX IF NOT EXISTS index_episodic_memory_taskRunId ON episodic_memory(taskRunId)")
             }
         }
 

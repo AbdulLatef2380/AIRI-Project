@@ -254,7 +254,10 @@ class ProjectFileEditRuntime(
                 "The project-file proposal is missing or no longer matches its approved operation"
             )
         }
-        if (ownedApprovedTask(proposal) == null) {
+        // claimApprovedContinuation atomically resumes the paused owner before
+        // returning the claimed continuation. Validate the post-claim state,
+        // not the pre-claim PAUSED state.
+        if (ownedRunningTask(proposal) == null) {
             return@withContext failClaimedContinuation(
                 continuation,
                 proposal,

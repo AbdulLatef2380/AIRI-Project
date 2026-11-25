@@ -435,6 +435,17 @@ abstract class AiriDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE workspace_artifact ADD COLUMN mimeType TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE workspace_artifact ADD COLUMN physicalExtension TEXT NOT NULL DEFAULT ''")
+                // Room validates index names as part of the migration contract.
+                // Normalize legacy v9 names once more for databases that were
+                // created during the short-lived index naming transition.
+                db.execSQL("DROP INDEX IF EXISTS index_episodic_memory_projectId_memoryScope")
+                db.execSQL("DROP INDEX IF EXISTS index_episodic_memory_expiresAtMs")
+                db.execSQL("DROP INDEX IF EXISTS index_episodic_memory_project_scope")
+                db.execSQL("DROP INDEX IF EXISTS index_episodic_memory_expiry")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_episodic_memory_project_scope ON episodic_memory(projectId, memoryScope)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_episodic_memory_expiry ON episodic_memory(expiresAtMs)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_episodic_memory_taskId ON episodic_memory(taskId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_episodic_memory_taskRunId ON episodic_memory(taskRunId)")
             }
         }
 

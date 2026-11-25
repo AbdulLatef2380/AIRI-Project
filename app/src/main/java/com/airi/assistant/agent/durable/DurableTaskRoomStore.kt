@@ -406,8 +406,12 @@ class DurableTaskRoomStore(
             }
         }
         verifyRows(rows)
-        check(rows.size == existingMarker.importedTaskCount) {
-            "Durable task count differs from completed import marker; refusing writes"
+        // The marker records the one-time legacy import, not the lifetime size of
+        // durable_tasks. New task rows are expected after the import and must not
+        // make recovery fail closed. We still require every committed row to pass
+        // verifyRows above; a count below the marker indicates data loss/corruption.
+        check(rows.size >= existingMarker.importedTaskCount) {
+            "Durable task count is below the completed import marker; refusing writes"
         }
         return DurableTaskRoomLoadResult(
             tasks = rows.map(::fromEntity),

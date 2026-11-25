@@ -71,7 +71,7 @@ fun TaskTrackingCard(
         task.plan.mapNotNull { it.toolSummary.takeIf(String::isNotBlank) }
             .distinct()
             .take(3)
-            .map { safeTaskText(it, sensitiveHidden) }
+            .map { safeTaskText(it.replace(Regex("\\s*,\\s*"), " · "), sensitiveHidden) }
     }
     val currentRunId = task.currentRunId ?: task.runs.lastOrNull()?.id
     val updatedAt = remember(task.updatedAtMs) {

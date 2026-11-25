@@ -135,4 +135,39 @@ class ContentAwareMessageRendererTest {
         composeRule.onNodeWithText("tool-only payload").assertIsDisplayed()
         composeRule.onNodeWithText("Agent-visible answer").assertIsDisplayed()
     }
+
+    @Test
+    fun completedMessagePromotesToGenUiWhenTraceMetadataArrivesLater() {
+        var executionId: String? by mutableStateOf(null)
+        var taskId: String? by mutableStateOf(null)
+        var runId: String? by mutableStateOf(null)
+        val response = """Answer before the interface.
+            |```airi-ui
+            |{"version":1,"title":"Generated status","blocks":[{"type":"stat","id":"status","value":"Ready"}]}
+            |```""".trimMargin()
+
+        composeRule.setContent {
+            AiriTheme {
+                ContentAwareMessageRenderer(
+                    text = response,
+                    messageId = "42",
+                    onContentAction = { _, _ -> },
+                    generativeUiExecutionId = executionId,
+                    generativeUiTaskId = taskId,
+                    generativeUiRunId = runId,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Answer before the interface.").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Generated status").fetchSemanticsNodes().let { assertEquals(0, it.size) }
+
+        executionId = "execution-1"
+        taskId = "task-1"
+        runId = "run-1"
+
+        composeRule.onNodeWithText("Answer before the interface.").assertIsDisplayed()
+        composeRule.onNodeWithText("Generated status").assertIsDisplayed()
+        composeRule.onNodeWithText("Ready").assertIsDisplayed()
+    }
 }

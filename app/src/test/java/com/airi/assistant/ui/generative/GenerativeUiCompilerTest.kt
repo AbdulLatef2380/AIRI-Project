@@ -71,6 +71,28 @@ class GenerativeUiCompilerTest {
     }
 
     @Test
+    fun imageBlockRejectsLocalPrivateAndMetadataTargets() {
+        val sources = listOf(
+            "https://localhost/image.png",
+            "https://127.0.0.1/image.png",
+            "https://10.0.0.5/image.png",
+            "https://172.16.0.5/image.png",
+            "https://192.168.1.5/image.png",
+            "https://169.254.169.254/latest/meta-data",
+            "https://[::1]/image.png",
+            "https://service.local/image.png",
+            "https://metadata.google.internal/computeMetadata/v1",
+        )
+
+        sources.forEach { source ->
+            val result = GenerativeUiCompiler.compile("""```airi-ui
+                {"version":1,"blocks":[{"type":"image","id":"img","alt":"x","source":"$source"}]}
+                ```""".trimIndent())
+            assertNull("unsafe image source accepted: $source", result)
+        }
+    }
+
+    @Test
     fun rejectsDuplicateNestedIdsAndNonFiniteNumbers() {
         assertNull(GenerativeUiCompiler.compile("```airi-ui\n{" +
             "\"version\":1,\"blocks\":[" +

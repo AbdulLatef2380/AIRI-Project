@@ -98,7 +98,21 @@ fun ContentAwareMessageRenderer(
     val presentation = remember(rendererText, isStreaming, conversationContext) {
         AssistantResponsePresentationPolicy.plan(rendererText, isStreaming, conversationContext)
     }
-    val compiledUi = remember(rendererText, isStreaming, presentation.composition) {
+    // The decision depends on message identity and durable execution identity as
+    // well as on the text. Chat messages can be composed before task/run metadata
+    // arrives; omitting those inputs would permanently cache the plain-text path.
+    // Compose invalidates remember when any key changes, so late metadata now
+    // promotes the already-rendered message to its validated GEN-UI surface.
+    val compiledUi = remember(
+        rendererText,
+        isStreaming,
+        presentation.composition,
+        suppressInteractiveUi,
+        resolvedMessageId,
+        generativeUiExecutionId,
+        generativeUiTaskId,
+        generativeUiRunId,
+    ) {
         if (!presentation.composition.allowGenerativeUi || suppressInteractiveUi ||
             generativeUiTaskId.isNullOrBlank() || generativeUiRunId.isNullOrBlank() ||
             generativeUiExecutionId.isNullOrBlank() || resolvedMessageId.toLongOrNull() == null

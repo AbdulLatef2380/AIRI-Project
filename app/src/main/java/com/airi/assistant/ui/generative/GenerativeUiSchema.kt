@@ -212,6 +212,40 @@ object GenerativeUiLimits {
     const val MAX_RATING_MAXIMUM = 10
 }
 
+/** Defense-in-depth policy before a model-provided URL reaches the image loader. */
+internal object GenerativeUiImageSourcePolicy {
+    private val blockedHostNames = setOf(
+        "localhost",
+        "localhost.localdomain",
+        "metadata",
+        "metadata.google.internal",
+    )
+
+    fun isAllowed(uri: java.net.URI): Boolean {
+        if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrBlank() || uri.rawUserInfo != null) return false
+        val host = uri.host!!.trimEnd('.').lowercase()
+        if (host in blockedHostNames || host.endsWith(".local") || host.endsWith(".localhost") || host.endsWith(".internal")) return false
+        return !isPrivateIpLiteral(host)
+    }
+
+    private fun isPrivateIpLiteral(host: String): Boolean {
+        val ipv4 = host.split('.')
+        if (ipv4.size == 4 && ipv4.all { it.toIntOrNull()?.let { value -> value in 0..255 } == true }) {
+            val a = ipv4[0].toInt()
+            val b = ipv4[1].toInt()
+            return a == 0 || a == 10 || a == 127 || (a == 169 && b == 254) ||
+                (a == 172 && b in 16..31) || (a == 192 && b == 168)
+        }
+        if (host.contains(':')) {
+            val normalized = host.removePrefix("[").removeSuffix("]").lowercase()
+            return normalized == "::" || normalized == "::1" || normalized.startsWith("fc") ||
+                normalized.startsWith("fd") || normalized.startsWith("fe8") || normalized.startsWith("fe9") ||
+                normalized.startsWith("fea") || normalized.startsWith("feb")
+        }
+        return false
+    }
+}
+
 /**
  * Typed parser failure. The rejection category is part of the exception, so
  * classification can never depend on the wording of an error message.
@@ -420,8 +454,8 @@ object GenerativeUiCompiler {
                 requireOnlyKeys(json, setOf("type", "id", "title", "alt", "source"))
                 val source = requiredText(json, "source")
                 val uri = runCatching { java.net.URI(source) }.getOrNull()
-                ensure(uri?.scheme.equals("https", ignoreCase = true) && !uri?.host.isNullOrBlank() && uri?.rawUserInfo == null) {
-                    "image source must be an HTTPS URL without user information"
+                ensure(uri != null && GenerativeUiImageSourcePolicy.isAllowed(uri)) {
+                    "image source must be an HTTPS URL for a non-local, non-private host without user information"
                 }
                 GenerativeUiBlock.Image(id, title, requiredText(json, "alt"), source)
             }

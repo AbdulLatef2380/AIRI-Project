@@ -1254,6 +1254,7 @@ fun ChatScreen(
                 },
                 onSuggestionClick  = { suggestion -> viewModel.sendMessage(suggestion) },
                 onInteractiveAction = { action -> viewModel.handleGenerativeUiAction(action) },
+                onLocalInteractiveAction = { action -> viewModel.recordLocalGenerativeUiAction(action) },
                 generativeUiStateStore = viewModel.generativeUiStateStore,
                 profileDisplayName = profileDisplayName,
                 onEditMessage      = { text -> viewModel.prefillInput(text) },
@@ -2228,6 +2229,7 @@ fun ChatMessageList(
     onSpeak: (String) -> Unit = {},
     onSuggestionClick: (String) -> Unit = {},
     onInteractiveAction: (com.airi.assistant.ui.generative.GenerativeUiAction) -> Unit = {},
+    onLocalInteractiveAction: (com.airi.assistant.ui.generative.GenerativeUiAction) -> Unit = {},
     generativeUiStateStore: com.airi.assistant.ui.generative.GenerativeUiStateStore? = null,
     profileDisplayName: String = "",
     onEditMessage: (String) -> Unit = {},
@@ -2540,6 +2542,7 @@ fun ChatMessageList(
                                 initialFeedback = msg.feedback,
                                 onOpenRun       = onOpenRun,
                                 onInteractiveAction = onInteractiveAction,
+                                onLocalInteractiveAction = onLocalInteractiveAction,
                                 onPreviewArtifact = { artifactId -> onNavigate(AiriRoute.artifactPreview(artifactId)) },
                                 unresolvedArtifactReferenceCount = unresolvedArtifactReferences,
                             )
@@ -3158,6 +3161,7 @@ fun AiBubble(
     onExportPdf: (String) -> Unit = {},
     onExportMarkdown: (String) -> Unit = {},
     onInteractiveAction: (com.airi.assistant.ui.generative.GenerativeUiAction) -> Unit = {},
+    onLocalInteractiveAction: (com.airi.assistant.ui.generative.GenerativeUiAction) -> Unit = {},
     onPreviewArtifact: (String) -> Unit = {},
     /** Opens the run screen for a trace id. When null, the legacy expandable badge is shown. */
     onOpenRun: ((String) -> Unit)? = null,
@@ -3309,6 +3313,7 @@ fun AiBubble(
                                         copied
                                     },
                                     onGenerativeUiAction = onInteractiveAction,
+                                    onLocalGenerativeUiAction = onLocalInteractiveAction,
                                     generativeUiExecutionId = executionTraceId,
                                     generativeUiTaskId = generativeUiTaskId,
                                     generativeUiRunId = generativeUiRunId,

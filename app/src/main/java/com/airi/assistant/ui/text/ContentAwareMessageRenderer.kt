@@ -53,6 +53,7 @@ fun ContentAwareMessageRenderer(
     onContentAction: (ContentTarget, ContentUnitAction) -> Unit,
     onCopyResult: ((String) -> Boolean)? = null,
     onGenerativeUiAction: (GenerativeUiAction) -> Unit = {},
+    onLocalGenerativeUiAction: (GenerativeUiAction) -> Unit = {},
     generativeUiExecutionId: String? = null,
     generativeUiTaskId: String? = null,
     generativeUiRunId: String? = null,
@@ -79,6 +80,7 @@ fun ContentAwareMessageRenderer(
             onContentAction = onContentAction,
             onCopyResult = onCopyResult,
             onGenerativeUiAction = onGenerativeUiAction,
+            onLocalGenerativeUiAction = onLocalGenerativeUiAction,
             generativeUiExecutionId = generativeUiExecutionId,
             generativeUiTaskId = generativeUiTaskId,
             generativeUiRunId = generativeUiRunId,
@@ -127,6 +129,7 @@ fun ContentAwareMessageRenderer(
             GenerativeUiRenderer(
                 compiled = compiledUi,
                 onAction = onGenerativeUiAction,
+                onLocalAction = onLocalGenerativeUiAction,
                 sourceExecutionId = generativeUiExecutionId,
                 sourceMessageId = resolvedMessageId,
                 sourceTaskId = generativeUiTaskId,

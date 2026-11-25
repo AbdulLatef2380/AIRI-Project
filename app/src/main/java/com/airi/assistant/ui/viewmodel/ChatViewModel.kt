@@ -2451,6 +2451,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         return staged
     }
 
+    /**
+     * Records a local GEN-UI interaction without staging text or invoking an
+     * agent/tool path. The renderer has already applied the bounded UI-only
+     * state transition; this callback exists so the interaction is observable
+     * in the same redacted runtime evidence stream as reviewed actions.
+     */
+    fun recordLocalGenerativeUiAction(action: com.airi.assistant.ui.generative.GenerativeUiAction) {
+        val executionId = action.sourceExecutionId?.takeIf { it.isNotBlank() } ?: return
+        universalRuntimeTrace.uiInteraction(
+            executionId = executionId,
+            sessionId = _currentSessionId.value,
+            actionId = action.id,
+            sourceMessageId = action.sourceMessageId,
+            parentExecutionId = action.sourceExecutionId,
+            accepted = true,
+            fieldNames = action.fields.keys,
+        )
+    }
+
     private fun stageGenerativeUiAction(action: com.airi.assistant.ui.generative.GenerativeUiAction): Boolean {
         val currentSession = _currentSessionId.value
         val sourceId = action.sourceMessageId?.toLongOrNull()

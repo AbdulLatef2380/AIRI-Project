@@ -86,6 +86,38 @@ class GenerativeUiRendererTest {
     }
 
     @Test
+    fun localActionIsVisibleAndObservedWithoutExternalDispatch() {
+        var external: GenerativeUiAction? = null
+        var local: GenerativeUiAction? = null
+        val localSource = "```airi-ui\n{" +
+            "\"version\":1,\"blocks\":[{\"type\":\"actions\",\"id\":\"choices\",\"options\":[" +
+            "{\"id\":\"toggle\",\"label\":\"Toggle view\",\"prompt\":\"Toggle compact view\",\"local\":true}]}]}\n```"
+        val compiled = requireNotNull(GenerativeUiCompiler.compile(localSource))
+
+        composeRule.setContent {
+            AiriTheme {
+                GenerativeUiRenderer(
+                    compiled = compiled,
+                    sourceExecutionId = "execution-local",
+                    sourceMessageId = "42",
+                    sourceTaskId = "task-1",
+                    sourceRunId = "run-1",
+                    onAction = { external = it },
+                    onLocalAction = { local = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Toggle view").performClick()
+        composeRule.waitForIdle()
+        assertNull(external)
+        assertNotNull(local)
+        assertEquals("toggle", local?.id)
+        assertEquals("execution-local", local?.sourceExecutionId)
+        composeRule.onNodeWithText("Toggle view").assertIsNotEnabled()
+    }
+
+    @Test
     fun cancellingPreviewLeavesActionAvailableAndReopeningIsSafe() {
         var received: GenerativeUiAction? = null
         val compiled = requireNotNull(GenerativeUiCompiler.compile(source))

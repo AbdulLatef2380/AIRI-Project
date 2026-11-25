@@ -961,6 +961,10 @@
     <string name="skill_create_airi_desc">أدخل تفاصيل المهارة وسيقوم AIRI بإعداد الهيكل الكامل لها.</string>
     <string name="skill_title">المهارات</string>
     <string name="skill_create_button">إنشاء مهارة</string>
+    <string name="skill_creator_chat_prefill">ساعدني في إنشاء مهارة قابلة لإعادة الاستخدام في AIRI. اسألني في حوار قصير ومنظم عن اسمها، والمهمة التي ينبغي أن تنجزها، ووصف واضح، والسلوك/التعليمات التي ستتبعها، وتصنيفها، وأمثلة لعبارات تستدعيها. إذا كان أي تفصيل غير واضح فاطلب توضيحه. قبل الحفظ اعرض ملخصًا موجزًا للاسم والغرض والتعليمات والتصنيف ومحفزات الاستدعاء والقيود، ثم اطلب موافقتي الصريحة على الحفظ. لا تحفظها قبل موافقتي. اجعلها مهارة تعليمات نصية فقط؛ ولا تعد بتنفيذ شيفرة أو تعديل ملفات أو وسائط أو استخدام الشبكة أو التحكم بالهاتف ما لم تتوفر في AIRI أداة حقيقية ومصرح بها لذلك.</string>
+    <string name="skill_category_label">التصنيف: %1$s</string>
+    <string name="skill_trigger_phrases_label">تُستخدم عند: %1$s</string>
+    <string name="skill_trigger_unspecified">لم تُحدد عبارات استدعاء</string>
 
     <!-- Chat confirm action dialog -->
     <string name="chat_confirm_action_title">تأكيد الإجراء</string>
@@ -2493,6 +2497,7 @@
     <string name="generative_ui_action_preview_title">مراجعة الإجراء</string>
     <string name="generative_ui_action_preview_notice">سيُوضع هذا النص في صندوق الإدخال. لن يُرسل شيء حتى تضغط زر الإرسال.</string>
     <string name="generative_ui_action_preview_use">استخدام في صندوق الإدخال</string>
+    <string name="generative_ui_rating_submit">إرسال التقييم</string>
     <string name="generative_ui_action_preview_cancel">إلغاء</string>
     <string name="generative_ui_action_rejected">لم يعد هذا الإجراء صالحاً ولم يُضَف إلى خانة الكتابة.</string>
     <string name="generative_ui_action_phase">حالة الإجراء: %1$s</string>
@@ -3076,7 +3081,7 @@
     <string name="execution_mode">وضع التنفيذ</string>
     <string name="preferred_provider">المزوّد المفضّل</string>
     <string name="privacy_level">مستوى الخصوصية</string>
-    <string name="tokens_capacity">%1$d / %2$d tokens</string>
+    <string name="tokens_capacity">%1$d / %2$d رمزًا</string>
     <string name="connect_notion">ربط Notion</string>
     <string name="connect_provider">ربط %1$s</string>
     <string name="embedding_model_desc">يفعّل البحث الدلالي في الذاكرة. الموصى به: bge-small-en-v1.5.Q8_0.gguf (نحو 130 ميجابايت)</string>

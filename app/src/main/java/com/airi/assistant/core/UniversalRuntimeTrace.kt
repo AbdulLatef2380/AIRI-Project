@@ -708,7 +708,7 @@ object RuntimeTraceRedaction {
             "deterministic_success", "deterministic_failure", "returned_to_model_context",
             "dispatch_started", "action_accepted", "action_rejected", "permission_denied",
             "invalid_argument", "execution_failed", "timeout", "network_unavailable",
-            "permission_denied", "duplicate_call", "dependency_unresolved", "tool_not_found",
+            "permission_denied", "duplicate_call", "duplicate_id", "dependency_unresolved", "tool_not_found",
             "schema_candidate", "action_accepted", "action_rejected",
             "unsupported", "approval_required", "memory_unavailable", "memory_scope_unavailable",
         )

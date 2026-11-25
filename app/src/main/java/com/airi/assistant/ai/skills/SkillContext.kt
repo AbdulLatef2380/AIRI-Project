@@ -22,6 +22,8 @@ data class SkillContext(
     val configValues:          Map<String, String> = emptyMap(),
     /** Available only to trusted first-party skills; each use requires its own approval. */
     val secretAccess: SkillSecretAccess? = null,
+    /** Capabilities granted for this invocation by the AgentSandbox boundary. */
+    val runtimeBridge: SkillRuntimeBridge? = null,
 )
 
 /**

@@ -92,6 +92,8 @@ class AgentLoop(
      * when it is absent; they never fall back to direct dispatch.
      */
     private val agentSandbox: com.airi.assistant.security.AgentSandbox? = null,
+    /** Builds per-invocation skill capabilities from the active sandbox context. */
+    private val skillRuntimeBridgeProvider: ((com.airi.assistant.security.AgentSandbox.SandboxContext) -> com.airi.assistant.ai.skills.SkillRuntimeBridge?)? = null,
     /** Typed local proposal runtime; only calendar creation is eligible today. */
     private val calendarCreateRuntime: CalendarCreateRuntime? = null,
     /** PHASE 0 diagnostics; null keeps existing callers behaviorally unchanged. */
@@ -101,13 +103,17 @@ class AgentLoop(
     private val timeoutMs: Long = TIMEOUT_MS,
     executionBudget: ExecutionBudget = ExecutionBudget(),
     executionUsage: ExecutionUsage = ExecutionUsage(),
-    executionClock: ExecutionClock = SystemExecutionClock
+    private val executionClock: ExecutionClock = SystemExecutionClock
 ) {
-    private val budgetTracker = ExecutionBudgetTracker(executionBudget, executionClock, executionUsage)
+    // Reserve one decision inside the hard run ceiling for a final, tool-free
+    // synthesis after the tool-cycle limit is reached. It remains budgeted.
+    private val maxDecisionCycles = executionBudget.decisionCycles
+        .coerceAtMost(executionBudget.hardDecisionCycleCeiling - 1)
+    private val budgetTracker = ExecutionBudgetTracker(
+        executionBudget.copy(decisionCycles = maxDecisionCycles + 1), executionClock, executionUsage,
+    )
     // The configurable execution budget is the source of truth for model
     // decision cycles; tools are accounted for separately by the tracker.
-    private val maxDecisionCycles = executionBudget.decisionCycles
-        .coerceAtMost(executionBudget.hardDecisionCycleCeiling)
     companion object {
         private const val TAG              = "AIRI_AgentLoop"
         // Timeout increased from 60s to 120s. Agent loops with tool calls
@@ -534,7 +540,7 @@ the tool returns an actual error.
         ) {
             val actionId = "tool_deterministic_current_time"
             val startedAtMs = executionClock.nowMs()
-            activeToolTrace = ActiveToolTrace(executionId, actionId, "current_time", startedAtMs)
+            activeToolTrace = ActiveToolTrace(executionId, actionId, "current_time", startedAtMs, "tool_deterministic_current_time")
             runtimeTrace?.toolCallRequested(executionId, sessionId, "current_time", actionId, traceId, "tool_deterministic_current_time")
             ExecutionStatusBus.onToolRequested(
                 executionId = executionId,
@@ -692,7 +698,7 @@ the tool returns an actual error.
                 var turnPromptEstimate = 0
                 var turnMetadata: CompletionMetadata? = null
                 if (toolResultAwaitingModelRequest) {
-                    runtimeTrace?.nextModelRequest(executionId, sessionId, runId = traceId, stepId = stepId)
+                    runtimeTrace?.nextModelRequest(executionId, sessionId, runId = traceId)
                     toolResultAwaitingModelRequest = false
                 }
                 val response = callLLM(
@@ -767,7 +773,7 @@ the tool returns an actual error.
                 var turnPromptEstimate = 0
                 var turnMetadata: CompletionMetadata? = null
                 if (queuedToolCall == null && toolResultAwaitingModelRequest) {
-                    runtimeTrace?.nextModelRequest(executionId, sessionId, runId = traceId, stepId = stepId)
+                    runtimeTrace?.nextModelRequest(executionId, sessionId, runId = traceId, stepId = "step_${stepsUsed - 1}")
                     toolResultAwaitingModelRequest = false
                 }
                 var rawResponse = queuedToolCall?.let {
@@ -1421,6 +1427,7 @@ the tool returns an actual error.
                     actionId = toolStepId,
                     toolName = toolName,
                     startedAtMs = toolStartedAtMs,
+                    stepId = stepId,
                 )
 
                 // Direct chat retains a fail-closed boundary. The first allowed
@@ -1521,7 +1528,68 @@ the tool returns an actual error.
                 } else if (refusalResult != null) {
                     refusalResult
                 } else when (sideEffectDecision) {
+                    AgentLoopSideEffectPolicy.Decision.ALLOW_SKILL -> try {
+                        if (agentSandbox == null) {
+                            ToolDispatcher.ToolResult.Error(
+                                "Sandbox is required before skill execution",
+                                code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
+                                provenance = com.airi.assistant.agent.loop.tool.ToolProvenance.SYSTEM,
+                            )
+                        } else {
+                            agentSandbox.execute(
+                                agentId = SANDBOX_AGENT_ID,
+                                goalId = durableExecutionContext?.taskId.orEmpty().ifBlank { "skill:$executionId" },
+                            ) { ctx ->
+                                ctx.guardTool(toolName)
+                                val result = dispatcher.execute(
+                                    toolName = toolName,
+                                    args = toolArgs,
+                                    context = appContext,
+                                    executionId = executionId,
+                                    agentId = SANDBOX_AGENT_ID,
+                                    actionId = toolStepId,
+                                    traceId = traceId,
+                                    sessionId = sessionId,
+                                    messageId = messageId,
+                                    cancellationToken = cancellationToken,
+                                    durableExecutionContext = durableExecutionContext,
+                                    skillRuntimeBridge = skillRuntimeBridgeProvider?.invoke(ctx),
+                                )
+                                if (result is ToolDispatcher.ToolResult.Error) {
+                                    ctx.workspace.rollbackLatest()
+                                    ctx.workspace.logError(
+                                        SANDBOX_AGENT_ID,
+                                        "SKILL_FAILED: ${result.code}",
+                                    )
+                                }
+                                result
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: com.airi.assistant.security.AgentSandbox.SandboxViolationException) {
+                        LoggingService.warn(TAG, "AIRI SKILL_SANDBOX_VIOLATION tool=$toolName")
+                        ToolDispatcher.ToolResult.Error(
+                            "Permission denied for skill: $toolName",
+                            code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
+                            provenance = com.airi.assistant.agent.loop.tool.ToolProvenance.SYSTEM,
+                        )
+                    } catch (e: Exception) {
+                        LoggingService.warn(TAG, "AIRI SKILL_EXECUTION_FAILED tool=$toolName type=${e.javaClass.simpleName}")
+                        ToolDispatcher.ToolResult.Error(
+                            "Skill execution failed: ${e.message}",
+                            code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.EXECUTION_FAILED,
+                            provenance = com.airi.assistant.agent.loop.tool.ToolProvenance.SKILL,
+                        )
+                    }
                     AgentLoopSideEffectPolicy.Decision.ALLOW_TYPED_DEVICE_ACTION -> {
+                        if (toolName.startsWith("skill_")) {
+                            ToolDispatcher.ToolResult.Error(
+                                "Skill execution must use the sandbox skill route.",
+                                code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
+                                provenance = com.airi.assistant.agent.loop.tool.ToolProvenance.SYSTEM,
+                            )
+                        } else {
                         val execution = durableExecutionContext
                         if (execution == null) {
                             ToolDispatcher.ToolResult.Error(
@@ -1578,6 +1646,7 @@ the tool returns an actual error.
                                     userApproved = true,
                                 )
                             }
+                        }
                         }
                     }
                     AgentLoopSideEffectPolicy.Decision.DURABLE_CONTEXT_REQUIRED -> {
@@ -1985,8 +2054,60 @@ the tool returns an actual error.
                 }
             }
 
-            // A decision-cycle ceiling is a resumable budget boundary, not a
-            // license to spend an unaccounted-for summary request.
+            // If the last allowed decision produced tool results rather than a
+            // user-facing answer, spend one explicitly accounted, tool-free
+            // synthesis request so the user is not left with internal tool data.
+            // Keep the original media payload attached to that request.
+            if (stepsUsed >= maxDecisionCycles && coroutineContext.isActive) {
+                val synthesisStartedMs = executionClock.nowMs()
+                var synthesisPromptEstimate = 0
+                var synthesisMetadata: CompletionMetadata? = null
+                val synthesisResponse = callLLM(
+                    prompt = "",
+                    systemPrompt = systemPrompt + "\n\nThe tool-use budget is exhausted. Answer the user now using the conversation and tool results. Do not request or claim additional tool execution.",
+                    history = history,
+                    tools = emptyList(),
+                    queryType = queryType,
+                    modelId = modelId,
+                    providerId = providerId,
+                    visionParts = visionParts,
+                    attachmentParts = attachmentParts,
+                    attachmentTrace = attachmentTrace,
+                    onToken = onToken,
+                    identity = requestIdentity,
+                    localHistoryStartIndex = priorHistoryCount,
+                    onCompletionMetadata = { completionMetadata = it; synthesisMetadata = it },
+                    onPromptEstimate = { synthesisPromptEstimate = it },
+                    progress = progressMs,
+                    stallMs = timeoutMs,
+                    cancellationToken = cancellationToken,
+                )
+                modelCalls++
+                recordModelTurn(
+                    executionId = executionId,
+                    turn = modelCalls,
+                    startedMs = synthesisStartedMs,
+                    requestedProviderId = providerId,
+                    requestedModelId = modelId,
+                    toolChoice = ExecutionRequest.ToolChoice.AUTO,
+                    metadata = synthesisMetadata,
+                    promptTokens = synthesisPromptEstimate,
+                    reply = synthesisResponse,
+                )
+                budgetTracker.recordModelUsage(
+                    synthesisPromptEstimate.toLong() + ((synthesisResponse.length + 3) / 4).coerceAtLeast(1),
+                )?.let { throw BudgetPauseException(it) }
+                if (synthesisResponse.isNotBlank()) {
+                    history.add(ConversationTurn.Assistant(synthesisResponse))
+                    runtimeTrace?.continuation(executionId, sessionId, continued = false, terminalState = "SUCCESS")
+                    terminal.publish(TerminalStatus.SUCCESS)
+                    return@withTimeout LoopResult(
+                        synthesisResponse, stepsUsed, toolsInvoked, completionMetadata = completionMetadata,
+                    )
+                }
+            }
+            // A decision-cycle ceiling without a synthesizable response remains
+            // a resumable budget boundary.
             throw BudgetPauseException(BudgetPauseReason.RUN_BUDGET_EXHAUSTED)
             }
 
@@ -2004,7 +2125,7 @@ the tool returns an actual error.
         } catch (e: StallTimeoutException) {
             activeToolTrace?.let { active ->
                 runtimeTrace?.toolCancelled(active.executionId, sessionId, active.toolName, active.actionId,
-                    executionClock.nowMs() - active.startedAtMs, traceId, stepId)
+                    executionClock.nowMs() - active.startedAtMs, traceId, active.stepId)
                 ExecutionStatusBus.onToolCancelled(
                     executionId = active.executionId,
                     actionId = active.actionId,
@@ -2026,7 +2147,7 @@ the tool returns an actual error.
         } catch (e: TimeoutCancellationException) {
             activeToolTrace?.let { active ->
                 runtimeTrace?.toolCancelled(active.executionId, sessionId, active.toolName, active.actionId,
-                    executionClock.nowMs() - active.startedAtMs, traceId, stepId)
+                    executionClock.nowMs() - active.startedAtMs, traceId, active.stepId)
                 ExecutionStatusBus.onToolCancelled(
                     executionId = active.executionId,
                     actionId = active.actionId,
@@ -2048,7 +2169,7 @@ the tool returns an actual error.
         } catch (e: CancellationException) {
             activeToolTrace?.let { active ->
                 runtimeTrace?.toolCancelled(active.executionId, sessionId, active.toolName, active.actionId,
-                    executionClock.nowMs() - active.startedAtMs, traceId, stepId)
+                    executionClock.nowMs() - active.startedAtMs, traceId, active.stepId)
                 ExecutionStatusBus.onToolCancelled(
                     executionId = active.executionId,
                     actionId = active.actionId,
@@ -2379,6 +2500,7 @@ the tool returns an actual error.
         val actionId: String,
         val toolName: String,
         val startedAtMs: Long,
+        val stepId: String,
     )
 
     /**

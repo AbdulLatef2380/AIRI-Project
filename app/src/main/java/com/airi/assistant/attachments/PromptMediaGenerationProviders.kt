@@ -16,6 +16,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -132,17 +133,17 @@ internal object PromptMediaGenerationProviders {
             val bytes = output.optString("data").takeIf { it.isNotBlank() }?.let { decodeBase64Bounded(it) }
                 ?: (output.optString("uri").takeIf { it.isNotBlank() }
                     ?: initialOutput?.optString("uri")?.takeIf { it.isNotBlank() }).let { uri ->
-                    uri ?: return@let null
+                    if (uri == null) return@let null
                     if (music) throw IOException("Google returned an audio URI instead of inline audio data.")
                     downloadGoogleVideo(uri, apiKey)
                 }
                 ?: throw IOException("Google returned an empty media result.")
             if (music) {
                 require(isMp3(bytes) || isWav(bytes)) { "Google returned audio with an invalid file signature." }
-                GeneratedMediaPayload(bytes, if (isWav(bytes)) "audio/wav" else "audio/mpeg")
+                return GeneratedMediaPayload(bytes, if (isWav(bytes)) "audio/wav" else "audio/mpeg")
             } else {
                 require(isMp4(bytes)) { "Google returned video with an invalid MP4 file signature." }
-                GeneratedMediaPayload(bytes, "video/mp4")
+                return GeneratedMediaPayload(bytes, "video/mp4")
             }
         }
     }
@@ -246,7 +247,7 @@ internal object PromptMediaGenerationProviders {
     }
 
     private suspend fun downloadGoogleVideo(uri: String, key: String): ByteArray {
-        val url = okhttp3.HttpUrl.get(uri)
+        val url = uri.toHttpUrl()
         require(url.host == "generativelanguage.googleapis.com" && url.encodedPath.startsWith("/v1beta/files/")) {
             "Google returned a video URL outside the official Gemini files API."
         }
@@ -265,7 +266,7 @@ internal object PromptMediaGenerationProviders {
     }
 
     private suspend fun downloadLimited(url: String, key: String, authPrefix: String): ByteArray {
-        val parsed = okhttp3.HttpUrl.get(url)
+        val parsed = url.toHttpUrl()
         val builder = Request.Builder().url(parsed)
         when (authPrefix) {
             "Bearer " -> builder.header("Authorization", "Bearer $key")
@@ -331,7 +332,7 @@ internal object PromptMediaGenerationProviders {
     private fun isMp4(bytes: ByteArray) = bytes.size >= 12 && String(bytes, 4, 4, Charsets.US_ASCII) == "ftyp"
 
     private fun requireOpenRouterUrl(value: String) {
-        val url = okhttp3.HttpUrl.get(value)
+        val url = value.toHttpUrl()
         require(url.isHttps && url.host == "openrouter.ai" && url.encodedPath.startsWith("/api/v1/videos/")) {
             "OpenRouter returned a URL outside its official video API."
         }

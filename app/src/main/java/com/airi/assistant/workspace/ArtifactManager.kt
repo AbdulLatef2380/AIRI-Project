@@ -399,6 +399,16 @@ class ArtifactManager(
         runCatching {
             val artifactsRoot = File(context.filesDir, "workspace/artifacts").canonicalFile
             dao.getAll().forEach { entity ->
+                val provenance = ArtifactProvenance(
+                    projectId = entity.projectId.ifBlank { entity.sessionId },
+                    taskId = entity.taskId,
+                    runId = entity.runId,
+                    stepId = entity.stepId,
+                    toolId = entity.toolId,
+                    modelId = entity.modelId,
+                    summary = entity.provenanceSummary,
+                )
+                if (!isPersistedProvenanceOwned(entity.id, entity.sessionId, provenance)) return@forEach
                 val file = runCatching { File(entity.filePath).canonicalFile }.getOrNull() ?: return@forEach
                 if (!file.isFile || !file.canonicalPath.startsWith(artifactsRoot.canonicalPath + File.separator)) return@forEach
                 val actualSize = file.length()
@@ -427,8 +437,9 @@ class ArtifactManager(
      * session/project identity is identical.
      */
     private fun validateProvenance(sessionId: String, provenance: ArtifactProvenance): ArtifactProvenance {
-        require(provenance.isWellFormed()) { "Artifact provenance is malformed or contains sensitive metadata" }
-        require(provenance.projectId == sessionId) { "Artifact project must match its active workspace session" }
+        require(provenance.isWellFormed() && provenance.projectId == sessionId) {
+            "Artifact provenance is malformed, sensitive, or outside its active workspace session"
+        }
         val taskId = provenance.taskId ?: return provenance
         val task = durableTaskManager?.getTask(taskId)
             ?: throw IllegalArgumentException("Task-owned artifact requires an active durable task")
@@ -442,6 +453,24 @@ class ArtifactManager(
             }
         ) { "Artifact step does not match an active task step" }
         return provenance
+    }
+
+    /** Re-check durable coordinates and the task's artifact link when restoring Room metadata. */
+    private fun isPersistedProvenanceOwned(
+        artifactId: String,
+        sessionId: String,
+        provenance: ArtifactProvenance,
+    ): Boolean {
+        if (provenance.taskId == null) return provenance.isOwnedBy(sessionId)
+        val task = durableTaskManager?.getTask(provenance.taskId) ?: return false
+        if (task.projectId != provenance.projectId || artifactId !in task.artifactIds) return false
+        return task.runs.any { run ->
+            run.id == provenance.runId && run.taskId == task.id &&
+                run.projectId == provenance.projectId &&
+                run.missionId == (task.missionId ?: task.id) &&
+                provenance.isOwnedBy(sessionId, task.id, run.id, provenance.stepId) &&
+                task.plan.any { step -> step.id == provenance.stepId && step.runId == run.id }
+        }
     }
 
     private fun sha256(value: String): String = sha256(value.toByteArray(Charsets.UTF_8))
@@ -508,7 +537,7 @@ class ArtifactManager(
         contentHash    = contentHash,
         name           = name,
         mimeType       = mimeType.ifBlank { mimeTypeForExtension(name.substringAfterLast('.', typeName.lowercase())) },
-        physicalExtension = physicalExtension.ifBlank { name.substringAfterLast('.', "").ifBlank { type.ext } },
+        physicalExtension = physicalExtension.ifBlank { name.substringAfterLast('.', "").ifBlank { runCatching { ArtifactType.valueOf(typeName).ext }.getOrDefault(ArtifactType.UNKNOWN.ext) } },
         type           = runCatching { ArtifactType.valueOf(typeName) }.getOrDefault(ArtifactType.UNKNOWN),
         filePath       = filePath,
         sizeBytes      = sizeBytes,

@@ -3075,6 +3075,56 @@ private fun rememberContentUnitActionHandler(
     }
 }
 
+/** Keeps the execution story adjacent to the assistant result when there is room. */
+@Composable
+private fun TraceAndContent(
+    traceExecutionId: String?,
+    traceEntries: List<ExecutionTraceEvent>,
+    activityEvents: List<com.airi.assistant.ui.activity.ActivityEvent>,
+    traceWorking: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val hasTrace = !traceExecutionId.isNullOrBlank() &&
+        (traceWorking || traceEntries.isNotEmpty() || activityEvents.isNotEmpty())
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val sideBySide = hasTrace && maxWidth >= 640.dp
+        if (sideBySide) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Box(modifier = Modifier.weight(0.32f)) {
+                    InlineExecutionTrace(
+                        executionId = traceExecutionId!!,
+                        entries = traceEntries,
+                        isWorking = traceWorking,
+                        activityEvents = activityEvents,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(0.68f)
+                        .border(1.dp, AiriTheme.outline.copy(alpha = 0.12f), AIRIShapes.md)
+                        .padding(horizontal = 6.dp),
+                ) { content() }
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                if (hasTrace) {
+                    InlineExecutionTrace(
+                        executionId = traceExecutionId!!,
+                        entries = traceEntries,
+                        isWorking = traceWorking,
+                        activityEvents = activityEvents,
+                    )
+                }
+                content()
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AiBubble(
@@ -3226,17 +3276,12 @@ fun AiBubble(
             Spacer(Modifier.height(6.dp))
         }
 
-        Column(modifier = Modifier.fillMaxWidth()) {
-                if (executionTraceId != null && (
-                    executionTraceWorking || executionTraceEntries.isNotEmpty() || executionActivityEvents.isNotEmpty()
-                )) {
-                    InlineExecutionTrace(
-                        executionId = executionTraceId,
-                        entries = executionTraceEntries,
-                        isWorking = executionTraceWorking,
-                        activityEvents = executionActivityEvents,
-                    )
-                }
+        TraceAndContent(
+            traceExecutionId = executionTraceId,
+            traceEntries = executionTraceEntries,
+            activityEvents = executionActivityEvents,
+            traceWorking = executionTraceWorking,
+        ) {
                 Box {
                     Box(
                         modifier = Modifier

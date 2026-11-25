@@ -79,6 +79,7 @@ python3 scripts/airi_core_health.py
 |---|---|
 | [الهندسة](docs/architecture/OVERVIEW.md) | حدود المنصة، تدفقات التشغيل، ملكية الحالة، وقاعدة البيانات. |
 | [الأمان](docs/security/THREAT_MODEL.md) | تهديدات Android والوكيل وحدود البيانات ومسارات الاستجابة. |
+| [كتالوج المهارات](docs/skills/SKILL_CATALOG_PIPELINE.md) | مسار اكتشاف المهارات والتنفيذ والموافقة، بما فيه منشئ المهارات المحلية وحدودها. |
 | [إغلاق الإصدار](docs/product/AIRI_RELEASE_CLOSURE.md) | مصدر الحقيقة لـFeature Freeze وblocker ledger. |
 | [حالة الإغلاق](docs/product/AIRI_FINAL_CLOSURE_STATUS.md) | خريطة الحالة المختصرة والدليل الداخلي والحواجز الخارجية. |
 | [handoff النشر](docs/product/RELEASE_PUBLICATION_HANDOFF.md) | مسار التوقيع والجهاز والمزود والقانون والمتجر، دون ادعاء أنها مكتملة. |

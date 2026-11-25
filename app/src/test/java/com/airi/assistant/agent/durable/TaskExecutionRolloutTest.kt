@@ -48,7 +48,7 @@ class TaskExecutionRolloutTest {
     }
 
     @Test fun expansionNeedsKnownHealthyHealthAndHonorsStageCeilingsButContractionAlwaysWorks() {
-        val rollout = TaskExecutionRollout()
+        val rollout = TaskExecutionRollout(FakeStore(PersistedTaskExecutionState(stage = RolloutStage.OFF, rolloutPercent = 0)))
         assertFalse(rollout.configureStage(RolloutStage.CANARY, 1, null))
         assertFalse(rollout.configureStage(RolloutStage.LIMITED, 10, RolloutHealth(Double.NaN, 10, 0)))
         assertFalse(rollout.configureStage(RolloutStage.LIMITED, 10, RolloutHealth(.10, 10, 0)))
@@ -86,8 +86,10 @@ class TaskExecutionRolloutTest {
         rollout.record(RolloutSignal.UNKNOWN, Long.MAX_VALUE)
         val snapshots = rollout.metricsSnapshot()
         assertEquals(4, snapshots.size)
-        assertEquals(2L, snapshots.first { it.signal == RolloutSignal.RECOVERY }.count)
+        assertEquals(3L, snapshots.first { it.signal == RolloutSignal.RECOVERY }.count)
         assertEquals(1L, snapshots.first { it.signal == RolloutSignal.RECOVERY }.durationBuckets["invalid"])
+        assertEquals(1L, snapshots.first { it.signal == RolloutSignal.RECOVERY }.durationBuckets["lt_1s"])
+        assertEquals(1L, snapshots.first { it.signal == RolloutSignal.RECOVERY }.durationBuckets["1s_10s"])
         assertEquals(1L, snapshots.first { it.signal == RolloutSignal.UNKNOWN }.durationBuckets["gte_60s"])
         assertEquals(20, store.load().metricCounts.size)
         assertEquals(20, snapshots.sumOf { it.durationBuckets.size })

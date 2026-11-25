@@ -5,7 +5,6 @@ import com.airi.assistant.BuildConfig
 
 import android.Manifest
 import android.app.Application
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -649,6 +648,37 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // : wire AgentSandbox so every tool dispatch is permission-checked
         // and workspace-logged before execution.
         agentSandbox          = com.airi.assistant.core.ServiceLocator.agentSandbox,
+        skillRuntimeBridgeProvider = { sandboxContext ->
+            com.airi.assistant.ai.skills.SkillRuntimeBridge(
+                workspace = sandboxContext.workspace,
+                terminalExecutor = { command ->
+                    ServiceLocator.terminalRuntime.execute(
+                        command,
+                        agentId = com.airi.assistant.agent.loop.AgentLoop.SANDBOX_AGENT_ID,
+                    )
+                    ServiceLocator.terminalRuntime.lines.value.takeLast(40).joinToString("\n")
+                },
+                fileReader = { path ->
+                    (sandboxContext.workspace.readFile(path) as? com.airi.assistant.agent.workspace.WorkspaceResult.Ok)?.content
+                },
+                fileWriter = { path, content ->
+                    sandboxContext.workspace.writeFile(
+                        path,
+                        content,
+                        com.airi.assistant.agent.loop.AgentLoop.SANDBOX_AGENT_ID,
+                    ) is com.airi.assistant.agent.workspace.WorkspaceResult.Ok
+                },
+                artifactWriter = { name, content, type ->
+                    ServiceLocator.artifactManager.createArtifact(
+                        sessionId = _currentSessionId.value.ifBlank { "skill-session" },
+                        name = name,
+                        type = type,
+                        content = content,
+                        agentId = com.airi.assistant.agent.loop.AgentLoop.SANDBOX_AGENT_ID,
+                    )
+                },
+            )
+        },
         calendarCreateRuntime = com.airi.assistant.core.ServiceLocator.calendarCreateRuntime,
         runtimeTrace          = universalRuntimeTrace,
         capabilitySnapshotProvider = ::universalCapabilitySnapshot,
@@ -990,7 +1020,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             conversationExecutionCoordinator.closeOnce()
             modelLifecycleCoordinator.stopOnce()
             RuntimeEventLog.clear()
-            runCatching { appContext.unregisterReceiver(downloadCompleteReceiver) }
             runCatching { ServiceLocator.skillRuntime.destroy() }
         },
     )
@@ -1870,7 +1899,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun createNewSession() {
+        viewModelScope.launch { createNewSessionNow() }
+    }
+
+    /** Start an isolated skill-authoring conversation without switching the active model. */
+    fun createSkillCreationSession() {
         viewModelScope.launch {
+            createNewSessionNow()
+            _pendingPrefill.value = appContext.getString(R.string.skill_creator_chat_prefill)
+        }
+    }
+
+    private suspend fun createNewSessionNow() {
             val hadMessages = _messages.value.isNotEmpty()
             val generationRunning = activeGenerationId != 0L
             val session = memoryManager.createSession()
@@ -1901,7 +1941,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 Log.i("AIRI", "CONTEXT_RESET trigger=new_session hadMessages=true")
             }
-        }
     }
 
     suspend fun clearCurrentSessionForPrivacy(): Result<Unit> {

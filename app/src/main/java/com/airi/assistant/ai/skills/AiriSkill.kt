@@ -80,6 +80,9 @@ interface AiriSkill {
     /** Connected services that must be healthy before this skill can execute. */
     val requiredConnectors: List<String> get() = emptyList()
 
+    /** Runtime capabilities explicitly declared by the skill manifest. */
+    val runtimeCapabilities: Set<SkillRuntimeCapability> get() = emptySet()
+
     /** Tool definitions this skill exposes to the AgentLoop so the LLM can call it directly by name. */
     val toolDefinitions: List<SkillToolDefinition> get() = emptyList()
 

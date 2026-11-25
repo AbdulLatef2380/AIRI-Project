@@ -17,11 +17,15 @@ internal object AgentLoopSideEffectPolicy {
         ALLOW_TYPED_TERMINAL,
         ALLOW_TYPED_FILE_WRITE,
         ALLOW_TYPED_ARTIFACT_WRITE,
+        ALLOW_SKILL,
         DURABLE_CONTEXT_REQUIRED
     }
 
     /** Canonical admission path for new tools; policy is carried by the schema. */
     fun decide(schema: ToolSchema, hasDurableExecutionContext: Boolean): Decision = when {
+        schema.name.startsWith("skill_") &&
+            (schema.sideEffectPolicy == ToolSchema.SideEffectPolicy.READ_ONLY || hasDurableExecutionContext) ->
+            Decision.ALLOW_SKILL
         schema.sideEffectPolicy == ToolSchema.SideEffectPolicy.READ_ONLY -> Decision.ALLOW_READ
         schema.actionClass != ToolSchema.ActionClass.READ && hasDurableExecutionContext &&
             schema.name !in setOf("calendar_create", "terminal_execute", "write_file") ->

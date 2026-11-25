@@ -15,6 +15,7 @@ import com.airi.assistant.torch.TorchController
 import com.airi.assistant.torch.TorchResult
 import com.airi.assistant.ai.skills.SkillManifest
 import com.airi.assistant.ai.skills.SkillRegistry
+import com.airi.assistant.ai.skills.SkillRuntimeBridge
 import com.airi.assistant.domain.customskill.CustomSkill
 import com.airi.assistant.domain.customskill.SkillConfig
 import com.airi.assistant.domain.customskill.SkillProposalStore
@@ -119,6 +120,7 @@ class ToolDispatcher(
         durableExecutionContext: AgentLoopExecutionContext? = null,
         userApproved: Boolean = false,
         cancellationToken: CancellationToken = CancellationToken.NONE,
+        skillRuntimeBridge: SkillRuntimeBridge? = null,
     ): ToolResult = try {
         cancellationToken.throwIfCancelled()
         withTimeout(if (toolName in PROMPT_MEDIA_TOOLS) MEDIA_GENERATION_TIMEOUT_MS else TOOL_TIMEOUT_MS) {
@@ -135,6 +137,7 @@ class ToolDispatcher(
                 durableExecutionContext = durableExecutionContext,
                 userApproved = userApproved,
                 cancellationToken = cancellationToken,
+                skillRuntimeBridge = skillRuntimeBridge,
             )
         }
         .also { cancellationToken.throwIfCancelled() }
@@ -162,6 +165,7 @@ class ToolDispatcher(
         durableExecutionContext: AgentLoopExecutionContext? = null,
         userApproved: Boolean = false,
         cancellationToken: CancellationToken = CancellationToken.NONE,
+        skillRuntimeBridge: SkillRuntimeBridge? = null,
     ): ToolResult {
         cancellationToken.throwIfCancelled()
         val schema = BuiltinTools.ALL.firstOrNull { it.name == toolName }
@@ -853,7 +857,12 @@ class ToolDispatcher(
                 val bridge = skillToolBridge
                 if (bridge != null && bridge.handles(toolName)) {
                     LoggingService.info(TAG, "AIRI SKILL_TOOL_DISPATCH tool=$toolName")
-                    val result = bridge.invoke(toolName, args, executionId = executionId)
+                    val result = bridge.invoke(
+                        toolName,
+                        args,
+                        executionId = executionId,
+                        runtimeBridge = skillRuntimeBridge,
+                    )
                     val output = com.airi.assistant.ai.skills.SkillToolResultFormatter.format(result)
                     if (result.success) {
                         ToolResult.Success(output, provenance = ToolProvenance.SKILL, evidence = ToolResult.Evidence(kind = ToolResult.Evidence.Kind.SKILL, provenance = ToolProvenance.SKILL, semanticVerified = result.success && output.isNotBlank(), semanticReference = toolName.take(128)))

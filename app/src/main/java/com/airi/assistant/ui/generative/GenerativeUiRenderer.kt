@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
@@ -135,6 +136,7 @@ fun GenerativeUiRenderer(
                     is GenerativeUiBlock.Route -> RouteBlock(block)
                     is GenerativeUiBlock.Table -> TableBlock(block)
                     is GenerativeUiBlock.Checklist -> ChecklistBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id), effectiveStateStore)
+                    is GenerativeUiBlock.Rating -> RatingBlock(block, requestAction, sourceExecutionId, sourceMessageId, sourceTaskId, sourceRunId, document.version, GenerativeUiStateStore.key(sourceMessageId, block.id), effectiveStateStore)
                 }
             }
         }
@@ -603,6 +605,52 @@ private fun ChecklistBlock(block: GenerativeUiBlock.Checklist, stateKey: String,
                     item.detail?.let { Text(it, color = AiriTheme.onSurfaceVariant, fontSize = 11.sp) }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RatingBlock(
+    block: GenerativeUiBlock.Rating,
+    onAction: (GenerativeUiAction) -> Unit,
+    sourceExecutionId: String?,
+    sourceMessageId: String?,
+    sourceTaskId: String?,
+    sourceRunId: String?,
+    schemaVersion: Int,
+    stateKey: String,
+    stateStore: GenerativeUiStateStore,
+) {
+    var value by rememberSaveable(stateKey) { mutableIntStateOf(stateStore.state(stateKey).ratingValues[block.id] ?: block.initialValue) }
+    val phase = block.actionId?.let { stateStore.actionPhase(sourceMessageId, it) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        block.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
+        Text(block.label, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
+        Row(
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "${block.label}: $value/${block.maximum}" },
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            (1..block.maximum).forEach { candidate ->
+                val selected = candidate <= value
+                TextButton(
+                    enabled = phase == null,
+                    onClick = {
+                        value = candidate
+                        stateStore.update(stateKey) { it.copy(ratingValues = it.ratingValues + (block.id to candidate), submitted = false) }
+                    },
+                    modifier = Modifier.weight(1f).sizeIn(minHeight = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 2.dp),
+                ) { Text(if (selected) "★" else "☆", color = if (selected) AiriTheme.primary else AiriTheme.onSurfaceVariant, fontSize = 24.sp) }
+            }
+        }
+        if (block.actionId != null) {
+            Button(
+                enabled = value in 1..block.maximum && phase == null,
+                onClick = { onAction(GenerativeUiAction(block.actionId, mapOf("value" to value.toString()), sourceExecutionId, sourceMessageId, sourceTaskId, sourceRunId, schemaVersion = schemaVersion)) },
+                modifier = Modifier.align(Alignment.End),
+                shape = AIRIShapes.md,
+            ) { Text(stringResource(R.string.generative_ui_rating_submit)) }
+            ActionPhaseText(phase)
         }
     }
 }

@@ -23,6 +23,7 @@ import com.airi.assistant.ai.skills.impl.TelegramMessengerSkill
 import com.airi.assistant.ai.skills.impl.TranslatorSkill
 import com.airi.assistant.ai.skills.impl.WebSearchSkill
 import com.airi.assistant.ai.skills.impl.WebsiteReaderSkill
+import com.airi.assistant.ai.skills.impl.SkillCreatorSkill
 
 /**
  * OfficialSkillLibrary — the complete catalog of first-party AIRI skills.
@@ -48,6 +49,32 @@ object OfficialSkillLibrary {
     )
 
     val ALL: List<OfficialEntry> = (listOf(
+
+        OfficialEntry(
+            manifest = SkillManifest(
+                id = "skill_creator",
+                name = "Create a reusable skill",
+                description = "Create a reusable skill through chat, or ask permission to create one when no available skill or approved tool fits a recurring task. Saving requires explicit user approval and creates a local instruction-only skill.",
+                version = "1.0.0",
+                author = "AIRI Official",
+                category = "PRODUCTIVITY",
+                isOfficial = true,
+                modelAccess = SkillModelAccess.NONE,
+                riskLevel = SkillRiskLevel.HIGH,
+                requiresConfirmation = true,
+                tags = listOf("skill", "create skill", "skill authoring", "مهارة", "انشاء مهارة"),
+                examples = listOf("Create a reusable skill", "Help me build a skill", "أنشئ مهارة لحفظ تفضيلاتي"),
+                tools = listOf(SkillManifest.ToolDef("create_skill", "Save a user-reviewed local instruction skill", mapOf(
+                    "name" to SkillManifest.ParamDef("string", "Skill name"),
+                    "description" to SkillManifest.ParamDef("string", "Purpose"),
+                    "instructions" to SkillManifest.ParamDef("string", "Natural-language behavior instructions"),
+                    "category" to SkillManifest.ParamDef("string", "Skill category"),
+                    "trigger_phrases" to SkillManifest.ParamDef("string", "Example intents", required = false),
+                )))
+            ),
+            tier = Tier.CORE,
+            factory = ::SkillCreatorSkill,
+        ),
 
         // ── Search ────────────────────────────────────────────────────────────
 

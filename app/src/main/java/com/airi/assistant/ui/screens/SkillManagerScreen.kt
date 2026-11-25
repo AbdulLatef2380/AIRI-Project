@@ -56,7 +56,7 @@ import org.json.JSONObject
 import java.util.UUID
 import java.util.Locale
 
-private enum class ImportSource { STORAGE, GITHUB, AI }
+private enum class ImportSource { STORAGE, GITHUB }
 
 private fun skillIconFor(id: String): ImageVector = when {
     id.contains("web") || id.contains("research") || id.contains("reader") -> Icons.Outlined.Language
@@ -187,10 +187,8 @@ fun SkillManagerScreen(
                         }
                     }
                     DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
-                        AddOption(Icons.Outlined.Edit, stringResource(R.string.skill_menu_create)) { showAddMenu = false; onCreate() }
                         AddOption(Icons.Outlined.FolderOpen, stringResource(R.string.skill_menu_import_storage)) { showAddMenu = false; importSource = ImportSource.STORAGE; filePicker.launch("application/json") }
                         AddOption(Icons.Outlined.Code, stringResource(R.string.skill_menu_import_github)) { showAddMenu = false; importSource = ImportSource.GITHUB }
-                        AddOption(Icons.Outlined.AutoAwesome, stringResource(R.string.skill_menu_create_with_airi)) { showAddMenu = false; importSource = ImportSource.AI }
                     }
                 }
             )
@@ -230,20 +228,6 @@ fun SkillManagerScreen(
                     }
                 }
             }
-            if (importSource == ImportSource.AI) {
-                AiSkillCreateDialog({ importSource = null }) { name, description, endpoint ->
-                    val skill = CustomSkill(
-                        id = UUID.randomUUID().toString(),
-                        name = name,
-                        description = description,
-                        type = SkillType.API,
-                        config = SkillConfig(endpoint = endpoint, method = "POST", bodyTemplate = "{\"input\": \"{{input}}\"}"),
-                        createdAt = System.currentTimeMillis()
-                    )
-                    if (skillRegistry.registerDynamicFromManifest(skill.toManifest(), endpoint, skill.config.method, skill.config.bodyTemplate)) { reload(); importSource = null } else errorMessage = context.getString(R.string.skill_invalid_manifest)
-                }
-            }
-
             Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                 SkillHeroCard(totalCount, activeCount, connectedCount, onCreate)
                 Spacer(Modifier.height(14.dp))
@@ -435,7 +419,12 @@ private fun SkillHeroCard(total: Int, active: Int, connected: Int, onCreate: () 
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(skill.name, color = AiriTheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(skill.description, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(skill.type.name, color = AiriTheme.onSurfaceVariant, fontSize = 10.sp)
+                if (skill.type == SkillType.LOCAL) {
+                    Text(stringResource(R.string.skill_category_label, skill.category ?: "OTHER"), color = AiriTheme.onSurfaceVariant, fontSize = 10.sp)
+                    val triggers = skill.triggerPhrases.orEmpty().joinToString(", ").ifBlank { stringResource(R.string.skill_trigger_unspecified) }
+                    Text(stringResource(R.string.skill_trigger_phrases_label, triggers), color = AiriTheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.skill_type_local), color = AiriTheme.onSurfaceVariant, fontSize = 10.sp)
+                } else Text(skill.type.name, color = AiriTheme.onSurfaceVariant, fontSize = 10.sp)
             }
             IconButton(onClick = onDelete) { Icon(Icons.Outlined.DeleteOutline, stringResource(R.string.cd_delete), tint = SemanticError) }
         }
@@ -497,55 +486,6 @@ private fun GitHubImportDialog(
                 enabled  = rawUrl.isNotBlank() && !isImporting
             ) {
                 Text(stringResource(R.string.import_action), color = CosmicAccent, fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel), color = AiriTheme.onBackground.copy(0.55f))
-            }
-        }
-    )
-}
-@Composable
-private fun AiSkillCreateDialog(
-    onDismiss: () -> Unit,
-    onCreate:  (name: String, description: String, endpoint: String) -> Unit
-) {
-    var name        by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var endpoint    by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor   = AiriTheme.surface,
-        title = {
-            Text(
-                stringResource(R.string.skill_menu_create_with_airi),
-                color      = AiriTheme.onBackground,
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    stringResource(R.string.skill_create_airi_desc),
-                    color    = AiriTheme.onBackground.copy(0.6f),
-                    fontSize = 13.sp
-                )
-                SkillTextField(stringResource(R.string.skill_name_label), name) { name = it }
-                SkillTextField(stringResource(R.string.skill_description_label), description) { description = it }
-                SkillTextField(stringResource(R.string.skill_endpoint_label), endpoint, keyboard = KeyboardType.Uri) { endpoint = it }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    if (name.isNotBlank() && endpoint.isNotBlank())
-                        onCreate(name.trim(), description.trim(), endpoint.trim())
-                },
-                enabled = name.isNotBlank() && endpoint.isNotBlank()
-            ) {
-                Text(stringResource(R.string.create), color = CosmicAccent, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {

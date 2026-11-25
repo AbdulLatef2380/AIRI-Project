@@ -108,6 +108,22 @@ class AgentSandbox(
             workspace.logError(agentId, "RATE_LIMITED")
             workspace.rollback(snap.id)
             throw SandboxViolationException("Agent rate limit exceeded for agent=$agentId", e)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            LoggingService.warn(TAG, "AIRI SANDBOX_CANCELLED agent=$agentId msg=${e.message}")
+            telemetry?.report(AgentTelemetryEvent.AgentFailed(agentId, "CANCELLED"))
+            workspace.logError(agentId, "CANCELLED: ${e.message}")
+            workspace.rollback(snap.id)
+            throw e
+        } catch (e: Exception) {
+            // A skill can fail after mutating its virtual workspace without
+            // throwing a security exception. Roll back those partial effects
+            // as well, while preserving the original execution failure for the
+            // caller's structured error mapping.
+            LoggingService.warn(TAG, "AIRI SANDBOX_EXECUTION_FAILED agent=$agentId type=${e.javaClass.simpleName}")
+            telemetry?.report(AgentTelemetryEvent.AgentFailed(agentId, "EXECUTION_FAILED"))
+            workspace.logError(agentId, "EXECUTION_FAILED: ${e.message}")
+            workspace.rollback(snap.id)
+            throw e
         }
     }
 

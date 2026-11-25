@@ -34,6 +34,14 @@ class GenerativeUiStateStoreTest {
     }
 
     @Test
+    fun ratingSelectionIsScopedByMessageAndBlock() {
+        val store = GenerativeUiStateStore()
+        store.update(GenerativeUiStateStore.key("message-1", "rating")) { it.copy(ratingValues = mapOf("rating" to 4)) }
+        assertEquals(4, store.state(GenerativeUiStateStore.key("message-1", "rating")).ratingValues["rating"])
+        assertEquals(null, store.state(GenerativeUiStateStore.key("message-2", "rating")).ratingValues["rating"])
+    }
+
+    @Test
     fun removingAMessageDropsOnlyItsState() {
         val store = GenerativeUiStateStore()
         store.update(GenerativeUiStateStore.key("1", "form")) { it.copy(submitted = true) }

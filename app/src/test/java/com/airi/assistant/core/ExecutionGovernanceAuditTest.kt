@@ -46,7 +46,7 @@ class ExecutionGovernanceAuditTest {
         val decoded = ExecutionTraceArchive.eventFromJson(ExecutionTraceArchive.eventToJson(event))
         assertEquals(GovernanceAuditType.APPROVAL_APPROVED, decoded.governance?.type)
         assertEquals("APPROVED", decoded.governance?.decision)
-        assertEquals("user_approved", decoded.governance?.reasonCode)
+        assertEquals("USER_APPROVED", decoded.governance?.reasonCode)
         assertEquals("approval-1", decoded.governance?.approvalId)
     }
 }

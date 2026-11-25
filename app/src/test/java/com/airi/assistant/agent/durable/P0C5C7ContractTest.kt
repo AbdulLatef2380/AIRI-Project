@@ -60,6 +60,7 @@ class P0C5C7ContractTest {
         assertNull(tracker.beforeTool())
         assertNull(tracker.recordModelUsage(5))
         assertEquals(5L, tracker.usage.tokens)
+        assertNull(tracker.beforeTool())
         assertEquals(BudgetPauseReason.TOOL_OPERATION_BUDGET_EXHAUSTED, tracker.beforeTool())
         assertEquals(BudgetPauseReason.TOOL_OPERATION_BUDGET_EXHAUSTED, tracker.recordModelUsage(5))
         now = 1000L
@@ -72,6 +73,7 @@ class P0C5C7ContractTest {
         assertTrue(guard.observeCall("read:a"))
         assertTrue(guard.observeCall("read:a"))
         assertFalse(guard.observeCall("read:a"))
+        assertTrue(guard.observeTurn("turn-1"))
         assertTrue(guard.observeTurn("turn-1"))
         assertTrue(guard.observeTurn("turn-1"))
         assertFalse(guard.observeTurn("turn-1"))

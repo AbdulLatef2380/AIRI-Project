@@ -54,4 +54,19 @@ class OfficialSkillLibraryIntegrityTest {
         assertTrue(reminderParams.containsAll(setOf("input", "confirmed", "message")))
         assertTrue(entries.getValue("ocr_analysis").manifest.tools.flatMap { it.parameters.keys }.contains("language"))
     }
+
+    @Test
+    fun skillCreatorRequiresApprovalAndOnlyAdvertisesInstructionSkillFields() {
+        val manifest = OfficialSkillLibrary.manifestFor("skill_creator")
+        assertTrue(manifest != null)
+        assertTrue(manifest!!.requiresConfirmation)
+        assertEquals(SkillRiskLevel.HIGH, manifest.riskLevel)
+        val definition = manifest.tools.single { it.name == "create_skill" }
+        assertTrue(definition.parameters.keys.containsAll(setOf("name", "description", "instructions", "category", "trigger_phrases")))
+        assertTrue(definition.parameters.keys.none { it.contains("endpoint", ignoreCase = true) || it.contains("code", ignoreCase = true) })
+        val procedure = SkillCatalog.find("skill_creator")?.body.orEmpty()
+        assertTrue(procedure.contains("ask permission before starting authoring"))
+        assertTrue(procedure.contains("explicitly asks to save it"))
+        assertTrue(procedure.contains("never represent it as adding code execution"))
+    }
 }

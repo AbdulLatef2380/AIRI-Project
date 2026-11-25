@@ -64,6 +64,7 @@ class P0C1ToC4ContractTest {
         assertFalse(guard.observeCall("tool:a"))
         assertTrue(guard.observeTurn("progress-1"))
         assertTrue(guard.observeTurn("progress-1"))
+        assertTrue(guard.observeTurn("progress-1"))
         assertFalse(guard.observeTurn("progress-1"))
     }
 

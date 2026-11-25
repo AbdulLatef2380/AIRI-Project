@@ -891,7 +891,13 @@ fun AiriApp() {
                     composable(AiriRoute.SKILL_MANAGER) {
                         SkillManagerScreen(
                             onBack    = { navController.popBackStack() },
-                            onCreate  = { navController.navigate(AiriRoute.skillBuilder()) },
+                            onCreate  = {
+                                chatViewModel.createSkillCreationSession()
+                                navController.navigate(AiriRoute.CHAT) {
+                                    popUpTo(AiriRoute.CHAT) { inclusive = true }
+                                    launchSingleTop = true
+                                }
+                            },
                             onEdit    = { skillId -> navController.navigate(AiriRoute.skillBuilder(skillId)) },
                             onOpenOfficial = { skillId -> navController.navigate(AiriRoute.skillDetails(skillId)) }
                         )

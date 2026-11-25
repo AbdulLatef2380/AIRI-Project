@@ -52,7 +52,12 @@ class ExecutionStatusBusTest {
         val events = ExecutionStatusBus.traceSnapshot(executionId)
         assertTrue(events.isNotEmpty())
         assertTrue(events.all { it.taskId == "task-1" && it.runId == "run-1" && it.messageId == 77L })
-        assertEquals(listOf("action-1", "action-1"), events.filter { it.actionId == "action-1" }.map { it.actionId })
+        val actionEvents = events.filter { it.actionId == "action-1" }
+        assertEquals(
+            listOf(ExecutionTraceKind.TOOL_STARTED, ExecutionTraceKind.TOOL_OUTPUT, ExecutionTraceKind.TOOL_COMPLETED),
+            actionEvents.map { it.kind },
+        )
+        assertTrue(actionEvents.all { it.actionId == "action-1" })
         assertEquals(ExecutionTraceKind.COMPLETED, events.last().kind)
         ExecutionStatusBus.reset()
     }
@@ -103,7 +108,8 @@ class ExecutionStatusBusTest {
 
         val events = ExecutionStatusBus.traceSnapshot(executionId)
         assertTrue(events.any { it.kind == ExecutionTraceKind.TOOL_REQUESTED && it.status == ExecutionTraceStatus.PENDING })
-        assertTrue(events.any { it.kind == ExecutionTraceKind.TOOL_OUTPUT && it.outputSummary == "3 lines" })
+        assertTrue(events.any { it.kind == ExecutionTraceKind.TOOL_OUTPUT && it.outputSummary == "Output omitted (7 chars)" })
+        assertTrue(events.none { it.outputSummary?.contains("3 lines") == true })
         assertTrue(events.any { it.kind == ExecutionTraceKind.VERIFICATION_STARTED })
         assertTrue(events.any { it.kind == ExecutionTraceKind.VERIFICATION_PASSED && it.status == ExecutionTraceStatus.COMPLETED })
         ExecutionStatusBus.reset()

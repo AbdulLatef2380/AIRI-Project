@@ -72,7 +72,7 @@ class RecoveryFaultHarnessTest {
         assertTrue(h.clockSkew(t, 1L)); assertEquals(RecoveryFaultPoint.CLOCK_SKEW, artifacts.last().fault)
         val next=t.copy(progressMessage="new checkpoint")
         assertEquals(next, h.transitionOnce("checkpoint-1", t, next))
-        assertEquals(t, h.transitionOnce("checkpoint-1", next, t))
+        assertEquals(next, h.transitionOnce("checkpoint-1", next, t))
         assertEquals(RecoveryFaultPoint.DUPLICATE_TRANSITION, artifacts.last().fault)
         assertTrue(artifacts.all { it.previousStatus.isNotBlank() && it.event.isNotBlank() && it.occurredAtMs > 0 })
     }

@@ -42,6 +42,12 @@ object SkillCatalog {
             ?: Result.failure(IllegalArgumentException("Unknown official skill '$idOrName'. Available: ${officialIds.sorted().joinToString()}"))
 
     private fun workflowFor(manifest: SkillManifest): List<String> = when (manifest.id) {
+        "skill_creator" -> listOf(
+            "Use this skill only when the user explicitly asks to create or revise a reusable skill, or when no available skill or approved tool can actually do a recurring task; for a capability gap, explain what is missing and ask permission before starting authoring.",
+            "In chat, collect the skill name, purpose, supported category, reusable natural-language instructions, trigger phrases, and honest limitations; use the active chat model to draft and refine the proposal.",
+            "Show the complete proposed skill to the user. Do not call create_skill until the user explicitly asks to save it and approves the trusted confirmation requested by SkillToolBridge.",
+            "Save only through the registered create_skill tool. The result is a local instruction-only skill using the active model; never represent it as adding code execution, device control, file/media processing, network access, or a missing provider.",
+        )
         "web_search" -> listOf(
             "Normalize the question into one precise search query; preserve names, dates, and locale.",
             "Call web_search with the query, inspect the returned sources, and distinguish snippets from verified page content.",

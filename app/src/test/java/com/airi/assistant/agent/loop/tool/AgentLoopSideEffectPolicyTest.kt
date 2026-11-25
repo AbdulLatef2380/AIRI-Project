@@ -79,4 +79,25 @@ class AgentLoopSideEffectPolicyTest {
             AgentLoopSideEffectPolicy.decide("write_file", hasDurableExecutionContext = true)
         )
     }
+
+    @Test
+    fun skillToolsAlwaysUseTheDedicatedSandboxRoute() {
+        val readSkill = ToolSchema(
+            name = "skill_reader_lookup",
+            description = "Read skill",
+            sideEffectPolicy = ToolSchema.SideEffectPolicy.READ_ONLY,
+        )
+        val dangerousSkill = readSkill.copy(
+            name = "skill_writer_apply",
+            sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_USER_CONFIRMATION,
+            actionClass = ToolSchema.ActionClass.APPROVAL_REQUIRED,
+        )
+
+        assertEquals(AgentLoopSideEffectPolicy.Decision.ALLOW_SKILL,
+            AgentLoopSideEffectPolicy.decide(readSkill, hasDurableExecutionContext = false))
+        assertEquals(AgentLoopSideEffectPolicy.Decision.ALLOW_SKILL,
+            AgentLoopSideEffectPolicy.decide(dangerousSkill, hasDurableExecutionContext = true))
+        assertEquals(AgentLoopSideEffectPolicy.Decision.DURABLE_CONTEXT_REQUIRED,
+            AgentLoopSideEffectPolicy.decide(dangerousSkill, hasDurableExecutionContext = false))
+    }
 }

@@ -25,6 +25,14 @@ TECHNICAL_RESOURCE_NAMES = {
     "about_stack_body",
     "secret_manager_key_placeholder",
     "zapier_webhook_placeholder",
+    # Non-prose examples and universal technical labels/units; translating
+    # these would corrupt URLs or create inconsistent protocol terminology.
+    "community_url_hint",
+    "marketplace_repo_hint",
+    "runtime_gpu_vulkan",
+    "artifact_size_version",
+    "workspace_artifact_version",
+    "tokens_capacity",
     # These resources intentionally contain only format placeholders; the
     # surrounding labels are localized by the caller.
     "agent_file_card_description",

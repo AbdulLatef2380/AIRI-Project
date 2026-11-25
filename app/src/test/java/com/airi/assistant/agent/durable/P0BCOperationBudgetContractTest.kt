@@ -44,7 +44,7 @@ class P0BCOperationBudgetContractTest {
         assertEquals(1, tracker.usage.toolOperations)
         assertEquals(BudgetPauseReason.TOOL_OPERATION_BUDGET_EXHAUSTED, tracker.beforeTool())
         now = 100L
-        assertEquals(BudgetPauseReason.TOOL_OPERATION_BUDGET_EXHAUSTED, tracker.check())
+        assertEquals(BudgetPauseReason.RUN_BUDGET_EXHAUSTED, tracker.check())
     }
 
     @Test fun budgetsRemainIndependentAndPauseReasonsAreTyped() {

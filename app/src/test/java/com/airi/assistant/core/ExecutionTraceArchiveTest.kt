@@ -2,6 +2,7 @@ package com.airi.assistant.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.json.JSONArray
 import org.junit.Test
 import java.io.File
 
@@ -56,6 +57,17 @@ class ExecutionTraceArchiveTest {
         ExecutionTraceArchive.put(9L, listOf(duplicate, first, duplicate))
         assertEquals(listOf(0L, 1L), ExecutionTraceArchive.getAll(listOf(9L)).getValue(9L).map { it.sequence })
 
+        // Reattach only after the asynchronous atomic write is observably complete.
+        val deadline = System.currentTimeMillis() + 5_000L
+        var persisted = false
+        while (!persisted && System.currentTimeMillis() < deadline) {
+            persisted = runCatching {
+                val records = JSONArray(file.readText())
+                (0 until records.length()).any { records.getJSONObject(it).getLong("messageId") == 9L }
+            }.getOrDefault(false)
+            if (!persisted) Thread.sleep(10L)
+        }
+        assertTrue("archive writer did not persist message 9", persisted)
         // Reattach simulates a new process; the persisted source remains canonical.
         ExecutionTraceArchive.attach(file)
         val rebuilt = ExecutionTraceArchive.getAll(listOf(9L)).getValue(9L)

@@ -565,7 +565,38 @@ class UnifiedCognitiveLoop {
         if (skillId !in directCognitiveSkills) return null
         val bridge = cognitiveSkillBridge
             ?: return CommandResult(false, "Cognitive skill bridge is unavailable.")
-        val result = bridge.invoke("skill_$skillId", params)
+        val toolName = "skill_$skillId"
+        val result = ServiceLocator.agentSandbox.execute(
+            agentId = com.airi.assistant.agent.loop.AgentLoop.SANDBOX_AGENT_ID,
+            goalId = "cognitive:$skillId",
+        ) { sandboxContext ->
+            sandboxContext.guardTool(toolName)
+            val result = bridge.invoke(
+                toolName,
+                params,
+                runtimeBridge = com.airi.assistant.ai.skills.SkillRuntimeBridge(
+                    workspace = sandboxContext.workspace,
+                    fileReader = { path ->
+                        (sandboxContext.workspace.readFile(path) as? com.airi.assistant.agent.workspace.WorkspaceResult.Ok)?.content
+                    },
+                    fileWriter = { path, content ->
+                        sandboxContext.workspace.writeFile(
+                            path,
+                            content,
+                            com.airi.assistant.agent.loop.AgentLoop.SANDBOX_AGENT_ID,
+                        ) is com.airi.assistant.agent.workspace.WorkspaceResult.Ok
+                    },
+                ),
+            )
+            if (!result.success) {
+                sandboxContext.workspace.rollbackLatest()
+                sandboxContext.workspace.logError(
+                    com.airi.assistant.agent.loop.AgentLoop.SANDBOX_AGENT_ID,
+                    "SKILL_FAILED: ${result.metadata["failure_type"].orEmpty()}",
+                )
+            }
+            result
+        }
         val output = com.airi.assistant.ai.skills.SkillToolResultFormatter.format(result)
         Log.i(TAG, "UCL_COGNITIVE_SKILL skill=$skillId success=${result.success} outputChars=${output.length}")
         return CommandResult(result.success, output)

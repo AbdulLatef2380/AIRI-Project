@@ -257,6 +257,8 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     }
 
     fun taskExecutionFlags(): TaskExecutionFlags = executionRollout.flags()
+    fun mayStartNewExecution(): Boolean = executionRollout.mayStartNewExecution()
+    fun recordExecutionRolloutSignal(signal: RolloutSignal, elapsedMs: Long) = executionRollout.record(signal, elapsedMs)
     fun taskExecutionKillSwitchActive(): Boolean = executionRollout.isKillSwitchActive()
     fun setTaskExecutionFlags(flags: TaskExecutionFlags) = executionRollout.setFlags(flags)
     fun setTaskExecutionKillSwitch(active: Boolean) {
@@ -857,7 +859,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
             candidate.approvalContinuations.any { it.approvalId == approvalId }
         } ?: return null
         val now = System.currentTimeMillis()
-        val claimedPair = task.claimApprovedContinuation(approvalId, now) ?: return null
+        val claimedPair = task.claimApprovedContinuation(approvalId, nowMs = now) ?: return null
         val (resumed, claimed) = claimedPair
         if (!executionRollout.mayStartNewExecution() ||
             !acquireExecutionLease(resumed, claimed.runId, acquireProjectWriteLock = true)
@@ -1306,7 +1308,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
                 else -> task.stateVersion
             }
         )
-        val normalized = MissionKernel.normalize(versioned)
+        val normalized = MissionKernel.normalize(task).copy(stateVersion = versioned.stateVersion)
         require(MissionKernel.validate(normalized) is MissionOwnershipValidation.Valid) {
             "Durable task ownership invariant rejected for task=${task.id}"
         }
@@ -1404,7 +1406,14 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
         try {
             val source = java.io.File(context.filesDir, "durable_tasks.json")
             val result = taskStore.importLegacyJsonAndLoad(source)
-            result.tasks.forEach { taskCache[it.id] = it }
+            val list = result.tasks
+            val normalizedTasks = list.map(MissionKernel::normalize)
+            normalizedTasks.forEach { task ->
+                require(MissionKernel.validate(task) is MissionOwnershipValidation.Valid) {
+                    "Persisted task ownership validation failed for id=${task.id}"
+                }
+            }
+            normalizedTasks.forEach { taskCache[it.id] = it }
             emitUpdate()
             Log.i(
                 TAG,
@@ -1515,8 +1524,8 @@ class DurableTaskWorker(
         if (task.status != DurableTaskStatus.QUEUED || task.isTerminal) return Result.success()
         // Emergency stop blocks only new starts. Keep the durable task queued;
         // WorkManager retry allows it to resume after the switch is released.
-        if (!com.airi.assistant.core.ServiceLocator.taskExecutionRollout.mayStartNewExecution()) {
-            com.airi.assistant.core.ServiceLocator.taskExecutionRollout.record(RolloutSignal.PAUSE, 0)
+        if (!manager.mayStartNewExecution()) {
+            manager.recordExecutionRolloutSignal(RolloutSignal.PAUSE, 0)
             return Result.retry()
         }
         // Existing scheduled work from an older app version may not include a

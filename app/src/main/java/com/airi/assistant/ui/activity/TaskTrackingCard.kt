@@ -226,7 +226,7 @@ fun TaskTrackingCard(
                     )
                     recentEvents.forEach { event ->
                         Text(
-                            text = "${event.type.name.lowercase().replace('_', ' ')} · ${safeTaskText(event.summary, sensitiveHidden)}",
+                            text = safeTaskText(event.summary, sensitiveHidden),
                             color = AiriTheme.onSurfaceVariant,
                             fontSize = 11.sp,
                             maxLines = 2,

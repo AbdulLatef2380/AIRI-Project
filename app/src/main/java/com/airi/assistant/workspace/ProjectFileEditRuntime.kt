@@ -9,6 +9,7 @@ import com.airi.assistant.agent.durable.DurableTaskManager
 import com.airi.assistant.agent.durable.DurableTaskStatus
 import com.airi.assistant.agent.durable.ResumableProjectFileWrite
 import com.airi.assistant.agent.durable.TaskApprovalStatus
+import com.airi.assistant.agent.durable.TaskPauseReason
 import com.airi.assistant.core.ExecutionGovernanceAudit
 import com.airi.assistant.core.ExecutionTraceGateway
 import com.airi.assistant.core.GovernanceAuditType
@@ -253,7 +254,7 @@ class ProjectFileEditRuntime(
                 "The project-file proposal is missing or no longer matches its approved operation"
             )
         }
-        if (!workspaceOwns(proposal.projectId) || ownedRunningTask(proposal) == null) {
+        if (ownedApprovedTask(proposal) == null) {
             return@withContext failClaimedContinuation(
                 continuation,
                 proposal,
@@ -413,6 +414,23 @@ class ProjectFileEditRuntime(
         runId = proposal.runId,
         stepId = proposal.stepId
     )
+
+    /** Approval pauses the owner before the side effect; recovery validates that exact pause. */
+    private fun ownedApprovedTask(proposal: Proposal): DurableTask? {
+        val task = durableTaskManager.getTask(proposal.taskId) ?: return null
+        return task.takeIf {
+            workspaceOwns(proposal.projectId) &&
+                it.status == DurableTaskStatus.PAUSED &&
+                it.pauseReason == TaskPauseReason.APPROVAL &&
+                durableTaskManager.ownsConnectorExecution(
+                    proposal.taskId,
+                    proposal.missionId,
+                    proposal.projectId,
+                    proposal.runId,
+                    proposal.stepId,
+                )
+        }
+    }
 
     private fun workspaceOwns(projectId: String): Boolean =
         workspaceRuntime.activeSession.value?.sessionId == projectId

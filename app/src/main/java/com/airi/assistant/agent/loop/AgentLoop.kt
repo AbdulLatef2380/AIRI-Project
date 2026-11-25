@@ -1434,7 +1434,7 @@ the tool returns an actual error.
                 // mutation is a typed calendar proposal, and it is admitted only
                 // after a foreground task owner has created an exact task/run/step.
                 if (
-                    toolName in AgentLoopTaskRuntime.DURABLE_TOOLS &&
+                    (toolName in AgentLoopTaskRuntime.DURABLE_TOOLS || toolName.startsWith("skill_")) &&
                     durableExecutionContext == null &&
                     executionContextFactory != null
                 ) {

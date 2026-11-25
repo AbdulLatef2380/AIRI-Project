@@ -172,7 +172,7 @@ class DurableTaskRoomStoreTest {
         assertEquals(400, journal.size)
         assertEquals("event-1", journal.first().summary)
         assertEquals("event-400", journal.last().summary)
-        assertEquals((0 until 400).toList(), journal.map { it.sequence })
+        assertEquals((0 until 400).map { it.toLong() }, journal.map { it.sequence })
 
         // Retrying the compacted snapshot must not duplicate or corrupt rows.
         store.persist(compacted)

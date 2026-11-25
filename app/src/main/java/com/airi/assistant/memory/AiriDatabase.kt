@@ -435,6 +435,52 @@ abstract class AiriDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE workspace_artifact ADD COLUMN mimeType TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE workspace_artifact ADD COLUMN physicalExtension TEXT NOT NULL DEFAULT ''")
+                // Rebuild the memory table at the schema boundary. Earlier releases
+                // used several ALTER TABLE additions and can contain a valid-looking
+                // table with stale defaults/index metadata; Room validates the full
+                // schema, not only the presence of columns. All message data is
+                // copied, while nullable task/parts fields remain null for legacy rows.
+                db.execSQL("""
+                    CREATE TABLE episodic_memory_v18 (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        sessionId TEXT NOT NULL,
+                        role TEXT NOT NULL,
+                        content TEXT NOT NULL,
+                        timestamp INTEGER NOT NULL,
+                        emotionState TEXT,
+                        isMemory INTEGER NOT NULL,
+                        feedback INTEGER NOT NULL,
+                        attachmentJson TEXT,
+                        projectId TEXT NOT NULL,
+                        memorySource TEXT NOT NULL,
+                        provenance TEXT NOT NULL,
+                        confidence REAL NOT NULL,
+                        importance INTEGER NOT NULL,
+                        memoryScope TEXT NOT NULL,
+                        privacyLevel INTEGER NOT NULL,
+                        expiresAtMs INTEGER NOT NULL,
+                        lastAccessedAtMs INTEGER NOT NULL,
+                        updatedAtMs INTEGER NOT NULL,
+                        taskId TEXT,
+                        taskRunId TEXT,
+                        partsJson TEXT
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    INSERT INTO episodic_memory_v18 (
+                        id, sessionId, role, content, timestamp, emotionState, isMemory,
+                        feedback, attachmentJson, projectId, memorySource, provenance,
+                        confidence, importance, memoryScope, privacyLevel, expiresAtMs,
+                        lastAccessedAtMs, updatedAtMs, taskId, taskRunId, partsJson
+                    )
+                    SELECT id, sessionId, role, content, timestamp, emotionState, isMemory,
+                        feedback, attachmentJson, projectId, memorySource, provenance,
+                        confidence, importance, memoryScope, privacyLevel, expiresAtMs,
+                        lastAccessedAtMs, updatedAtMs, taskId, taskRunId, partsJson
+                    FROM episodic_memory
+                """.trimIndent())
+                db.execSQL("DROP TABLE episodic_memory")
+                db.execSQL("ALTER TABLE episodic_memory_v18 RENAME TO episodic_memory")
                 // Room validates index names as part of the migration contract.
                 // Normalize legacy v9 names once more for databases that were
                 // created during the short-lived index naming transition.

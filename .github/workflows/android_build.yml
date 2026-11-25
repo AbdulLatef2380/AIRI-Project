@@ -322,9 +322,12 @@ jobs:
             memory: 6144
             cores: 4
             target: aosp_atd
-            job_timeout_minutes: 90
-            step_timeout_minutes: 75
-            test_timeout_seconds: 1800
+            # The software-emulated English run reached test 81/92 before the
+            # 30-minute per-attempt cap. Allow a complete suite and one bounded
+            # infrastructure retry without relaxing or skipping any assertions.
+            job_timeout_minutes: 130
+            step_timeout_minutes: 110
+            test_timeout_seconds: 3600
           - api-level: 34
             locale: ar-SA
             memory: 6144

@@ -2233,6 +2233,7 @@ fun ChatMessageList(
     onInteractiveAction: (com.airi.assistant.ui.generative.GenerativeUiAction) -> Unit = {},
     onLocalInteractiveAction: (com.airi.assistant.ui.generative.GenerativeUiAction) -> Unit = {},
     generativeUiStateStore: com.airi.assistant.ui.generative.GenerativeUiStateStore? = null,
+    generativeUiEnabled: Boolean = true,
     profileDisplayName: String = "",
     onEditMessage: (String) -> Unit = {},
     onDeleteMessage: (ChatMessage) -> Unit = {},
@@ -2534,6 +2535,7 @@ fun ChatMessageList(
                                 executionTraceWorking = inlineTraceWorking && msg.executionTraceId == inlineTraceExecutionId,
                                 continuationHops = msg.continuationHops,
                                 generativeUiStateStore = generativeUiStateStore,
+                                generativeUiEnabled = generativeUiEnabled,
                                 conversationContext = CurrentTurnContextResolver.resolve(
                                     messages = messages.map { it.toResponseTurnEvidence() },
                                     assistantMessageId = msg.id,
@@ -3158,6 +3160,7 @@ fun AiBubble(
     conversationContext: AssistantConversationContext = AssistantConversationContext(),
     initialFeedback: Int = 0,
     generativeUiStateStore: com.airi.assistant.ui.generative.GenerativeUiStateStore? = null,
+    generativeUiEnabled: Boolean = true,
     
     onFeedback: (liked: Boolean) -> Unit = {},
     onExportPdf: (String) -> Unit = {},
@@ -3320,7 +3323,7 @@ fun AiBubble(
                                     generativeUiTaskId = generativeUiTaskId,
                                     generativeUiRunId = generativeUiRunId,
                                     generativeUiStateStore = generativeUiStateStore,
-                                    generativeUiEnabled = ExperimentManager.getBool(ExperimentManager.GEN_UI_ROLLOUT),
+                                    generativeUiEnabled = generativeUiEnabled,
                                 )
                             }
                             if (isSelectingText) SelectionContainer { renderContent() } else renderContent()

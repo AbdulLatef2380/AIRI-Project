@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 cpp = (ROOT / "app/src/main/cpp/LlamaBridge.cpp").read_text()
-model_download = (ROOT / "app/src/main/java/com/airi/assistant/tools/ModelDownloadService.kt").read_text()
+model_download = (ROOT / "app/src/main/java/com/airi/assistant/tools/ModelDownloadWorker.kt").read_text()
 hotword = (ROOT / "app/src/main/java/com/airi/assistant/voice/HotwordService.kt").read_text()
 live_voice = (ROOT / "app/src/main/java/com/airi/assistant/voice/LiveVoiceService.kt").read_text()
 r8 = (ROOT / "app/proguard-rules.pro").read_text()
@@ -28,9 +28,12 @@ checks = {
         "g_mmproj_loaded_snapshot.load(std::memory_order_acquire)" in cpp
     ),
     "kv_snapshot_has_publish_points": cpp.count("airi_publish_kv_position();") >= 10,
-    "download_is_not_sticky": "return START_STICKY" not in model_download,
-    "download_has_timeout_path": "override fun onTimeout(startId: Int)" in model_download,
-    "download_prevents_parallel_workers": "DOWNLOAD_IGNORED reason=already_running" in model_download,
+    "download_is_workmanager_backed": "CoroutineWorker" in model_download and "WorkManager" in model_download,
+    "download_has_timeout_path": "connectTimeout = 20_000" in model_download and "readTimeout    = 30_000" in model_download,
+    "download_prevents_parallel_workers": (
+        "ExistingWorkPolicy.KEEP" in model_download
+        and "enqueueUniqueWork" in model_download
+    ),
     "hotword_checks_permission_before_foreground": (
         "RECORD_AUDIO not granted — refusing foreground start" in hotword
         and "FOREGROUND_SERVICE_TYPE_MICROPHONE" in hotword
@@ -40,6 +43,11 @@ checks = {
         and "FOREGROUND_SERVICE_TYPE_MICROPHONE" in live_voice
     ),
     "gson_reflection_models_kept": "ProjectFileManager$ProjectFile" in r8 and "DurableTask" in r8,
+    "gson_type_tokens_kept": (
+        "-keepattributes Signature" in r8
+        and "-keep class com.google.gson.reflect.TypeToken { *; }" in r8
+        and "-keep class * extends com.google.gson.reflect.TypeToken { *; }" in r8
+    ),
     "jna_reflection_bridge_kept": "-keep class com.sun.jna.**" in r8,
 }
 

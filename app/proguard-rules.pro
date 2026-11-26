@@ -58,6 +58,12 @@
 -keepclassmembers class * {
     @com.google.gson.annotations.SerializedName <fields>;
 }
+# Gson resolves generic arguments from the Signature attribute of anonymous
+# TypeToken subclasses. R8 may otherwise remove those subclasses as unused,
+# which makes Gson fail during class initialization with "TypeToken must be
+# created with a type argument" in optimized builds.
+-keep class com.google.gson.reflect.TypeToken { *; }
+-keep class * extends com.google.gson.reflect.TypeToken { *; }
 -keepattributes RuntimeVisibleAnnotations,RuntimeInvisibleAnnotations
 -keepattributes AnnotationDefault
 -keep class com.airi.assistant.tools.ToolDefinition { *; }

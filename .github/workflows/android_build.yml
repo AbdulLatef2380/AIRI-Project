@@ -76,6 +76,8 @@ jobs:
         fi
         python3 tools/verify_core_changes.py
         python3 tools/verify_phase3_runtime_contracts.py --output phase3-runtime-contracts.json
+        python3 scripts/gen_ui_release_gate.py --output gen-ui-source-gate.json
+        python3 -m unittest scripts.test_gen_ui_release_gate scripts.test_legacy_static_audits -v
         python3 scripts/airi_localization_health.py --strict | tee phase7-localization-review.txt
         python3 scripts/airi_release_health.py
         python3 -m unittest discover -s scripts -p 'test_airi_ui_hardcoded_text_lint.py' -v
@@ -95,6 +97,7 @@ jobs:
           phase7-firestore-rules.json
           phase7-localization-review.txt
           phase3-runtime-contracts.json
+          gen-ui-source-gate.json
         if-no-files-found: warn
 
     - name: Build and test shared core
@@ -202,6 +205,13 @@ jobs:
         script: |
           bash .github/scripts/set-emulator-locale.sh "$EXPECTED_LOCALE"
           bash .github/scripts/run-instrumentation.sh
+
+    - name: Enforce GEN-UI Android runtime release gate
+      run: |
+        mkdir -p ci-instrumentation
+        python3 scripts/gen_ui_release_gate.py \
+          --evidence-root app/build/outputs/androidTest-results \
+          --output ci-instrumentation/gen-ui-runtime-gate.json
 
     - name: Collect instrumentation and accessibility evidence
       if: always()

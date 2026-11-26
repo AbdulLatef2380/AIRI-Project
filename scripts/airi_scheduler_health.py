@@ -10,9 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SCHEDULER = ROOT / "app" / "src" / "main" / "java" / "com" / "airi" / "assistant" / "agent" / "scheduler" / "ScheduledJobOrchestrator.kt"
 SERVICE_LOCATOR = ROOT / "app" / "src" / "main" / "java" / "com" / "airi" / "assistant" / "core" / "ServiceLocator.kt"
 SYSTEM_JOB_IDS = (
-    "system_sandbox_reaper",
-    "system_audit_log_pruner",
-    "system_context_cache_pruner",
+    ("MAINTENANCE_SANDBOX_REAPER", "system_sandbox_reaper"),
+    ("MAINTENANCE_AUDIT_PRUNER", "system_audit_log_pruner"),
+    ("MAINTENANCE_CONTEXT_CACHE_PRUNER", "system_context_cache_pruner"),
 )
 
 
@@ -31,8 +31,13 @@ def main() -> int:
     require(scheduler, "AIRI PERIODIC_JOB_REUSED", "Periodic job reuse is not auditable", failures)
     require(scheduler, "id          = stableJobId ?: UUID.randomUUID().toString()", "Stable job identifier is not used for the WorkManager name", failures)
 
-    for job_id in SYSTEM_JOB_IDS:
-        require(service_locator, f'stableJobId     = "{job_id}"', f"Missing stable identifier for {job_id}", failures)
+    for constant_name, legacy_id in SYSTEM_JOB_IDS:
+        require(
+            service_locator,
+            f"stableJobId     = BackgroundWorkNames.{constant_name}",
+            f"Missing stable identifier for {legacy_id}",
+            failures,
+        )
 
     if failures:
         for failure in failures:

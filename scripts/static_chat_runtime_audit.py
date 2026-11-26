@@ -40,11 +40,14 @@ check("terminal tool is dispatched", '"terminal_execute" ->' in text["dispatcher
 check("terminal dispatch uses governed runtime", "ServiceLocator.terminalExecutionGateway" in text["dispatcher"])
 check("terminal dispatch returns output", "execution.output.ifBlank" in text["dispatcher"])
 check("AIRI runtime contract exists", "AIRI RUNTIME CONTRACT" in text["identity"])
-check("runtime contract is always assembled", "AiriIdentityProfile.runtimeContext(capabilityDescriptor)" in text["vm"])
+check(
+    "runtime contract is always assembled",
+    "AiriIdentityProfile.runtimeContext(capabilityDescriptor" in text["vm"],
+)
 check("simple capability-free turns bypass tool protocol", "if (!capabilityIntent.requiresTools &&" in text["vm"] and "queryType == QueryType.SIMPLE" in text["vm"])
 check("agent loop registers execution ownership", "ExecutionStatusBus.onGraphStarted(" in text["loop"])
-check("single-pass success completes status", "ExecutionStatusBus.onGraphCompleted(true, executionId = executionId)" in text["loop"])
-check("single-pass failure completes status", "ExecutionStatusBus.onGraphCompleted(false, executionId = executionId)" in text["loop"])
+check("single-pass success completes status", "ExecutionStatusBus.onGraphCompleted(true, executionId)" in text["loop"])
+check("single-pass failure completes status", "ExecutionStatusBus.onGraphCompleted(false, executionId)" in text["loop"])
 check("unsupported attachment has translated message", "attachment_unsupported_content" in text["strings"] and "UNSUPPORTED_CONTENT" in text["chat"])
 check("attachment is cleared only after acceptance", "viewModel.clearCurrentComposerDraft()" in text["chat"] and "onRejected = { failure" in text["chat"])
 check("agent loop still receives full tools for non-simple turns", "allActiveTools" in text["vm"] and "else {\n                allActiveTools" in text["vm"])

@@ -48,7 +48,24 @@ object ExperimentManager {
         variantB    = "true"
     )
 
-    private val allExperiments = listOf(PAYWALL_HEADLINE, PAYWALL_CTA, PAYWALL_URGENCY)
+    /**
+     * GEN-UI is intentionally dark-launched. Variant A is the safe text
+     * fallback; variant B is enabled only after Android runtime evidence and
+     * bounded rejection/timeout/cancellation telemetry have been reviewed.
+     */
+    val GEN_UI_ROLLOUT = Experiment(
+        key         = "gen_ui_rollout_v1",
+        description = "Gradual rollout for validated assistant GEN-UI surfaces",
+        variantA    = "false",
+        variantB    = "true"
+    )
+
+    private val allExperiments = listOf(
+        PAYWALL_HEADLINE,
+        PAYWALL_CTA,
+        PAYWALL_URGENCY,
+        GEN_UI_ROLLOUT,
+    )
 
     // ── State ─────────────────────────────────────────────────────────────────
 

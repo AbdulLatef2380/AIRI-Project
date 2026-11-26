@@ -58,6 +58,8 @@ fun ContentAwareMessageRenderer(
     generativeUiTaskId: String? = null,
     generativeUiRunId: String? = null,
     generativeUiStateStore: GenerativeUiStateStore? = null,
+    /** Component default stays enabled for isolated previews/tests; ChatScreen supplies rollout. */
+    generativeUiEnabled: Boolean = true,
     suppressInteractiveUi: Boolean = false,
 ) {
     // Streaming is deliberately a cheaper presentation mode. Stable complete
@@ -85,6 +87,7 @@ fun ContentAwareMessageRenderer(
             generativeUiTaskId = generativeUiTaskId,
             generativeUiRunId = generativeUiRunId,
             generativeUiStateStore = generativeUiStateStore,
+            generativeUiEnabled = generativeUiEnabled,
             suppressInteractiveUi = true,
         )
         return
@@ -114,8 +117,9 @@ fun ContentAwareMessageRenderer(
         generativeUiExecutionId,
         generativeUiTaskId,
         generativeUiRunId,
+        generativeUiEnabled,
     ) {
-        if (!presentation.composition.allowGenerativeUi || suppressInteractiveUi ||
+        if (!generativeUiEnabled || !presentation.composition.allowGenerativeUi || suppressInteractiveUi ||
             generativeUiTaskId.isNullOrBlank() || generativeUiRunId.isNullOrBlank() ||
             generativeUiExecutionId.isNullOrBlank() || resolvedMessageId.toLongOrNull() == null
         ) null

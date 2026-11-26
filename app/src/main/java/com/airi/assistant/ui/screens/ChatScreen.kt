@@ -82,6 +82,7 @@ import com.airi.assistant.WakeWordDispatcher
 import com.airi.assistant.analytics.AnalyticsService
 import com.airi.assistant.core.VoiceManager
 import com.airi.assistant.domain.retention.RetentionManager
+import com.airi.assistant.domain.experiment.ExperimentManager
 import com.airi.assistant.domain.LongTextAttachmentPolicy
 import com.airi.assistant.ui.AiriRoute
 import com.airi.assistant.ui.theme.*
@@ -1256,6 +1257,7 @@ fun ChatScreen(
                 onInteractiveAction = { action -> viewModel.handleGenerativeUiAction(action) },
                 onLocalInteractiveAction = { action -> viewModel.recordLocalGenerativeUiAction(action) },
                 generativeUiStateStore = viewModel.generativeUiStateStore,
+                generativeUiEnabled = ExperimentManager.getBool(ExperimentManager.GEN_UI_ROLLOUT),
                 profileDisplayName = profileDisplayName,
                 onEditMessage      = { text -> viewModel.prefillInput(text) },
                 onDeleteMessage    = { message ->
@@ -3318,6 +3320,7 @@ fun AiBubble(
                                     generativeUiTaskId = generativeUiTaskId,
                                     generativeUiRunId = generativeUiRunId,
                                     generativeUiStateStore = generativeUiStateStore,
+                                    generativeUiEnabled = ExperimentManager.getBool(ExperimentManager.GEN_UI_ROLLOUT),
                                 )
                             }
                             if (isSelectingText) SelectionContainer { renderContent() } else renderContent()

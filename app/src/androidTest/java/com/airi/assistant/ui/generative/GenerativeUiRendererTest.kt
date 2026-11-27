@@ -8,9 +8,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -186,8 +188,8 @@ class GenerativeUiRendererTest {
         }
         composeRule.onNodeWithText("لوحة RTL").assertIsDisplayed()
         composeRule.onNodeWithText("يناير").assertIsDisplayed()
-        composeRule.onNodeWithText("المحطة الأولى").assertIsDisplayed()
-        composeRule.onNodeWithText("مهمة").assertIsDisplayed()
+        composeRule.onNodeWithText("المحطة الأولى").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("مهمة").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -209,11 +211,11 @@ class GenerativeUiRendererTest {
             }
         }
         composeRule.onNodeWithText("س").assertIsDisplayed()
-        composeRule.onNodeWithText("بطاقة").assertIsDisplayed()
-        composeRule.onNodeWithText("العقدة").assertIsDisplayed()
-        composeRule.onNodeWithText("الاسم").assertIsDisplayed()
-        composeRule.onNodeWithText("إجراء محلي").assertIsDisplayed()
-        composeRule.onNodeWithText("التقييم").assertIsDisplayed()
+        composeRule.onNodeWithText("بطاقة").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("العقدة").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("الاسم").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("إجراء محلي").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("التقييم").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -222,10 +224,13 @@ class GenerativeUiRendererTest {
 {"version":1,"title":"Breakpoint","blocks":[{"type":"stat","id":"stat","value":"1"}]}
 ```"""
         val compiled = requireNotNull(GenerativeUiCompiler.compile(source))
-        listOf(320 to "compact", 500 to "medium", 720 to "expanded").forEach { (width, name) ->
-            composeRule.setContent {
-                AiriTheme { GenerativeUiRenderer(compiled = compiled, modifier = Modifier.width(width.dp)) }
-            }
+        val width = mutableStateOf(320.dp)
+        composeRule.setContent {
+            AiriTheme { GenerativeUiRenderer(compiled = compiled, modifier = Modifier.width(width.value)) }
+        }
+        listOf(320 to "compact", 500 to "medium", 720 to "expanded").forEach { (widthPx, name) ->
+            width.value = widthPx.dp
+            composeRule.waitForIdle()
             composeRule.onNodeWithContentDescription("Breakpoint, $name layout").assertIsDisplayed()
         }
     }

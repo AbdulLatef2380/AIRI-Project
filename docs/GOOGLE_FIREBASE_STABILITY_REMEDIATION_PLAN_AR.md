@@ -72,7 +72,7 @@
 ## حالة التنفيذ في هذه الجولة
 
 - تم إصلاح مسار localization/Android CI السابق في commit `20fa8690` ورفعه إلى `main`.
-- تم اكتشاف عيب Activity-context في مسار Google login، وسيتم إصلاحه في commit الإصلاح التالي.
+- تم إصلاح عيب Activity-context في مسار Google login في commit `280475a8` عبر تمرير Activity صراحةً إلى Credential Manager.
 - تم التحقق ساكنًا من `google-services.json`: package صحيح، Android OAuth client موجود، SHA-1 موجود، وWeb client موجود.
 - لا توجد شهادات keystore محلية في Sandbox، ولا يمكن إثبات SHA النهائي أو تفعيل provider أو نجاح login الحي دون أسرار/Console وجهاز Android.
 

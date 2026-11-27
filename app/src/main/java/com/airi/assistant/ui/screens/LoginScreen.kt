@@ -143,9 +143,13 @@ fun LoginScreen(
             LoginButton(
                 onClick = {
                     feedback = null
+                    val loginActivity = activity ?: run {
+                        feedback = LoginFeedback.GOOGLE_CREDENTIAL_MANAGER_FAILURE
+                        return@LoginButton
+                    }
                     isLoading = true
                     coroutineScope.launch {
-                        googleCredentialClient.signIn().fold(
+                        googleCredentialClient.signIn(loginActivity).fold(
                             onSuccess = { credential ->
                                 authService.signInWithGoogleCredential(credential.idToken) { error ->
                                     isLoading = false

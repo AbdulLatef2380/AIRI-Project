@@ -3227,4 +3227,9 @@
     <string name="media_creation_settings_missing_key">المزود المحدد هو %1$s، لكن لا يوجد مفتاح API محفوظ له في AIRI. أضف المفتاح من إعدادات النماذج لتفعيل التوليد المدعوم.</string>
     <string name="media_creation_settings_unsupported">لا يوفّر %1$s حاليًا مسارًا مفعّلًا لتوليد الموسيقى أو الفيديو في AIRI. استخدم Google Gemini للموسيقى والفيديو، أو OpenRouter للفيديو.</string>
     <string name="media_creation_settings_unselected">اختر Google Gemini للموسيقى أو الفيديو، أو OpenRouter للفيديو، ثم احفظ مفتاح ذلك المزود. سيستخدم AIRI مفتاح المزود النشط المشفر على الجهاز.</string>
+    <string name="generative_ui_accessible_response_layout">%1$s، تخطيط %2$s</string>
+    <string name="generative_ui_state_selected">محدد</string>
+    <string name="generative_ui_state_not_selected">غير محدد</string>
+    <string name="generative_ui_state_checked">محدد</string>
+    <string name="generative_ui_state_not_checked">غير محدد</string>
 </resources>

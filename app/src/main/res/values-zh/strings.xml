@@ -2952,4 +2952,9 @@
     <string name="task_tracking_wait_recovery">进程/工作线程中断后已暂停；继续前请检查检查点。</string>
     <string name="task_tracking_wait_timer">正在等待下一次定时检查。</string>
     <string name="task_tracking_waiting_reason">等待/暂停原因</string>
+    <string name="generative_ui_accessible_response_layout">%1$s，%2$s布局</string>
+    <string name="generative_ui_state_selected">已选择</string>
+    <string name="generative_ui_state_not_selected">未选择</string>
+    <string name="generative_ui_state_checked">已选中</string>
+    <string name="generative_ui_state_not_checked">未选中</string>
 </resources>

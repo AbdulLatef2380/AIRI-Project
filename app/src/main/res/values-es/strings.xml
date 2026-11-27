@@ -2969,4 +2969,9 @@
     <string name="task_tracking_wait_recovery">En pausa tras una interrupción del proceso o del trabajador; revisa el punto de control antes de reanudar.</string>
     <string name="task_tracking_wait_timer">En espera de la próxima comprobación programada.</string>
     <string name="task_tracking_waiting_reason">Motivo de espera/pausa</string>
+    <string name="generative_ui_accessible_response_layout">%1$s, diseño %2$s</string>
+    <string name="generative_ui_state_selected">seleccionado</string>
+    <string name="generative_ui_state_not_selected">no seleccionado</string>
+    <string name="generative_ui_state_checked">marcado</string>
+    <string name="generative_ui_state_not_checked">no marcado</string>
 </resources>

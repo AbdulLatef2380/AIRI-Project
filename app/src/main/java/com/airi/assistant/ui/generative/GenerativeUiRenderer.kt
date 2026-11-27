@@ -121,11 +121,16 @@ fun GenerativeUiRenderer(
                 maxWidth < 600.dp -> "medium"
                 else -> "expanded"
             }
+            val layoutDescription = stringResource(
+                R.string.generative_ui_accessible_response_layout,
+                accessibleResponseLabel,
+                breakpoint,
+            )
             Column(
                 modifier = Modifier
                     .widthIn(max = 840.dp)
                     .padding(12.dp)
-                    .semantics { contentDescription = "$accessibleResponseLabel, $breakpoint layout" },
+                    .semantics { contentDescription = layoutDescription },
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
             document.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
@@ -348,9 +353,13 @@ private fun TabsBlock(block: GenerativeUiBlock.Tabs, stateKey: String, stateStor
         block.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             block.items.forEachIndexed { index, item ->
+                val tabStateDescription = stringResource(
+                    if (index == selected) R.string.generative_ui_state_selected
+                    else R.string.generative_ui_state_not_selected,
+                )
                 TextButton(
                     onClick = { selected = index; stateStore.update(stateKey) { it.copy(selectedIndex = index) } },
-                    modifier = Modifier.semantics { stateDescription = if (index == selected) "selected" else "not selected" },
+                    modifier = Modifier.semantics { stateDescription = tabStateDescription },
                 ) { Text(item.label) }
             }
         }
@@ -617,10 +626,14 @@ private fun ChecklistBlock(block: GenerativeUiBlock.Checklist, stateKey: String,
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         block.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
         block.items.forEach { item ->
+            val itemStateDescription = stringResource(
+                if (checked[item.id] == true) R.string.generative_ui_state_checked
+                else R.string.generative_ui_state_not_checked,
+            )
             Row(
                 modifier = Modifier.fillMaxWidth().semantics {
                     contentDescription = listOfNotNull(item.label, item.detail).joinToString(", ")
-                    stateDescription = if (checked[item.id] == true) "checked" else "not checked"
+                    stateDescription = itemStateDescription
                 },
                 verticalAlignment = Alignment.CenterVertically,
             ) {

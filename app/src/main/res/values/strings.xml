@@ -2598,6 +2598,11 @@
     <string name="generative_ui_required_fields">Complete the required fields before submitting.</string>
     <string name="generative_ui_date_placeholder">YYYY-MM-DD</string>
     <string name="generative_ui_accessible_response">Interactive AIRI response</string>
+    <string name="generative_ui_accessible_response_layout">%1$s, %2$s layout</string>
+    <string name="generative_ui_state_selected">selected</string>
+    <string name="generative_ui_state_not_selected">not selected</string>
+    <string name="generative_ui_state_checked">checked</string>
+    <string name="generative_ui_state_not_checked">not checked</string>
     <string name="generative_ui_action_preview_title">Review action</string>
     <string name="generative_ui_action_preview_notice">This text will be placed in the composer. Nothing is sent until you press Send.</string>
     <string name="generative_ui_action_preview_use">Use in composer</string>

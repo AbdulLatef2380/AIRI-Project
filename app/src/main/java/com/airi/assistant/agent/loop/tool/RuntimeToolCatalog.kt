@@ -68,6 +68,9 @@ object RuntimeToolCatalog {
         val candidates = builtinContracts + skillContracts + connectorContracts
         val requestedConnectorIds = intent.connectorIds
         val deviceTargetedBuiltins = targetedBuiltinNames(intent, requestText)
+        // generate_* tools are WRITE-class, so the READ-only rule below withheld them even when the
+        // user plainly asked for an image/video/music/document. They are exposed on explicit intent only.
+        val generationTargetedBuiltins = generationTargetedBuiltinNames(intent)
         val exposed = mutableListOf<RuntimeToolContract>()
         val filtered = mutableListOf<FilteredTool>()
 
@@ -85,6 +88,7 @@ object RuntimeToolCatalog {
                 contract.readiness == RuntimeToolContract.Readiness.AVAILABLE &&
                     (contract.schema.actionClass == ToolSchema.ActionClass.READ ||
                         contract.schema.name in deviceTargetedBuiltins ||
+                        contract.schema.name in generationTargetedBuiltins ||
                         contract.schema.name in setOf("terminal_execute", "write_file")) -> exposed += contract
                 else -> filtered += FilteredTool(contract.schema.name, Reason.NOT_READY)
             }
@@ -103,6 +107,7 @@ object RuntimeToolCatalog {
             if (intent.requires(CapabilityIntentDetector.Capability.FILE_WRITE) ||
                 intent.requires(CapabilityIntentDetector.Capability.CODE_TASK)) add("write_file")
             if (intent.requires(CapabilityIntentDetector.Capability.CODE_TASK)) add("load_skill")
+            addAll(generationTargetedBuiltins)
         }
         val requiredConnectorNames = exposed
             .filter { contract ->
@@ -193,6 +198,16 @@ object RuntimeToolCatalog {
             else -> 0
         }
         return lexicalScore + focusedScore
+    }
+
+    private fun generationTargetedBuiltinNames(intent: CapabilityIntentDetector.Intent): Set<String> = buildSet {
+        if (intent.requires(CapabilityIntentDetector.Capability.IMAGE_GENERATE)) add("generate_image_from_prompt")
+        if (intent.requires(CapabilityIntentDetector.Capability.VIDEO_GENERATE)) add("generate_video_from_prompt")
+        if (intent.requires(CapabilityIntentDetector.Capability.MUSIC_GENERATE)) add("generate_music_from_prompt")
+        if (intent.requires(CapabilityIntentDetector.Capability.PRESENTATION_GENERATE)) add("generate_presentation")
+        if (intent.requires(CapabilityIntentDetector.Capability.DOCUMENT_GENERATE)) {
+            addAll(listOf("generate_document", "generate_pdf", "generate_spreadsheet", "generate_text_artifact"))
+        }
     }
 
     private fun targetedBuiltinNames(

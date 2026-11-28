@@ -3544,6 +3544,15 @@ private fun ExecutionErrorBubble(error: ExecutionErrorProjection) {
                     fontSize = 11.sp,
                     lineHeight = 15.sp
                 )
+                if (error.detail.isNotBlank()) {
+                    // Sanitized provider reason (no keys/URLs), e.g. "HTTP 400: ...".
+                    Text(
+                        text = error.detail,
+                        color = AiriTheme.onSurfaceVariant,
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp
+                    )
+                }
                 if (error.providerPauseActionRequired) {
                     Text(
                         text = "Action: open Settings → Models, fix credentials or select a valid provider/model, then resend the same request to resume this task.",

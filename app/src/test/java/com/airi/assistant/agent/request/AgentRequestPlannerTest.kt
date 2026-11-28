@@ -117,4 +117,25 @@ class AgentRequestPlannerTest {
         assertTrue("skill_document_review_extract" in plan.exposedTools)
         assertNull(plan.unfulfillable)
     }
+    @Test
+    fun capabilityInventoryQuestionIsNotBlockedWhenNoConnectorIsConnected() {
+        val plan = AgentRequestPlanner.plan(
+            "من انت وماذا تفعل وهل لديك ادوات موصلات مهارات اخبرني بجميع قدراتك",
+            ModelToolSupport.NATIVE,
+            setOf("web_search", "current_time"),
+        )
+
+        assertNull(plan.unfulfillable)
+    }
+
+    @Test
+    fun connectorUseRequestStillFailsClosedWhenNoConnectorToolExists() {
+        val plan = AgentRequestPlanner.plan(
+            "اقرأ بريدي في Gmail",
+            ModelToolSupport.NATIVE,
+            setOf("web_search"),
+        )
+
+        assertEquals(RequestPlan.Unfulfillable.REQUIRED_TOOL_MISSING, plan.unfulfillable)
+    }
 }

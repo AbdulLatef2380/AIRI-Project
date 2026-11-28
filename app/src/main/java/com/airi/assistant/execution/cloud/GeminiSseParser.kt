@@ -21,7 +21,7 @@ internal object GeminiSseParser {
         val malformed: Boolean = false,
     )
 
-    data class ToolCall(val name: String, val argumentsJson: String)
+    data class ToolCall(val name: String, val argumentsJson: String, val thoughtSignature: String = "")
 
     fun parse(payload: String): Event {
         val root = runCatching { JSONObject(payload) }.getOrNull()
@@ -45,12 +45,18 @@ internal object GeminiSseParser {
                     val parts = content?.optJSONArray("parts") ?: continue
                     for (j in 0 until parts.length()) {
                         val part = parts.optJSONObject(j) ?: continue
-                        append(part.optString("text", ""))
+                        // Thought summaries are never user-visible answer text.
+                        if (!part.optBoolean("thought", false)) append(part.optString("text", ""))
                         part.optJSONObject("functionCall")?.let { call ->
                             val name = call.optString("name", "").trim()
-                            val args = call.optJSONObject("args")
-                            if (name.isNotBlank() && args != null) {
-                                toolCalls += ToolCall(name, args.toString())
+                            // Gemini omits `args` for functions without parameters (for example
+                            // current_time). Requiring it silently dropped those calls.
+                            val args = call.optJSONObject("args") ?: JSONObject()
+                            if (name.isNotBlank()) {
+                                // The signature is a sibling of `functionCall` on the part.
+                                val signature = part.optString("thoughtSignature", "")
+                                    .ifBlank { part.optString("thought_signature", "") }
+                                toolCalls += ToolCall(name, args.toString(), signature)
                             }
                         }
                     }

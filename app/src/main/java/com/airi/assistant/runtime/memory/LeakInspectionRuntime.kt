@@ -89,7 +89,15 @@ object LeakInspectionRuntime {
             Log.i(TAG, "AIRI LEAK_INSPECTOR_STARTED")
             while (isActive) {
                 delay(AUDIT_INTERVAL_MS)
-                audit()
+                try {
+                    audit()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    // An uncaught exception in this root coroutine would reach the thread's
+                    // uncaught-exception handler and terminate the app; a monitor must survive.
+                    Log.e(TAG, "AIRI LEAK_AUDIT_FAILED", error)
+                }
             }
         }
     }

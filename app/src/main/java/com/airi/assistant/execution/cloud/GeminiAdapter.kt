@@ -113,6 +113,7 @@ class GeminiAdapter(
             if (httpCode !in 200..299) {
                 trace?.markProviderResponse(false, attachmentIds)
                 val errBody = conn.errorStream?.bufferedReader()?.readText() ?: "HTTP $httpCode"
+                ProviderFailureDiagnostics.record(httpCode, errBody)
                 val mapped  = CloudErrorMapper.map(httpCode, errBody)
                 Log.w(TAG, "CLOUD_HTTP_FAILURE provider=gemini code=$httpCode errorType=${mapped.type}")
                 return@withContext CloudProviderAdapter.AdapterResult.Failure(
@@ -165,7 +166,7 @@ class GeminiAdapter(
                     val token = event.text
                     if (token.isNotEmpty()) { fullText.append(token); onToken(token) }
                     event.toolCalls.forEach { call ->
-                        nativeCalls += NativeToolCallWire.Call(call.name, call.argumentsJson)
+                        nativeCalls += NativeToolCallWire.Call(call.name, call.argumentsJson, thoughtSignature = call.thoughtSignature)
                     }
                     event.promptTokens?.let { promptTokens = it }
                     event.completionTokens?.let { completeTokens = it }
@@ -257,73 +258,117 @@ class GeminiAdapter(
             append("]}],")
             append(ToolChoiceJson.geminiMember(req.toolChoice, hasTools = true, toolName = req.toolChoiceName))
         }
-        append("\"contents\":[")
-        var first = true
-        for (turn in req.conversationHistory) {
-            if (!first) append(",")
-            first = false
-            val nativeCall = ToolCallHistoryCodec.parseMarker(turn.content)
-            when {
-                turn.kind == "tool_result" -> {
-                    append("{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":")
-                    append(jsonString(turn.toolName))
-                    append(",\"response\":{\"result\":")
-                    append(jsonString(turn.content))
-                    append("}}}]}")
+        // Build provider turns first so adjacent plain-text turns can be merged and a
+        // parallel batch of tool results can be sent as ONE user turn, which is what Gemini
+        // requires (FC1, FC2, FR1, FR2 — interleaving them is a 400).
+        val signaturesRequired = modelRequiresThoughtSignatures(model)
+        val turns = mutableListOf<GeminiTurn>()
+        val history = req.conversationHistory
+        var index = 0
+        while (index < history.size) {
+            val turn = history[index]
+            if (turn.kind == "tool_result") {
+                val responseParts = mutableListOf<String>()
+                while (index < history.size && history[index].kind == "tool_result") {
+                    val result = history[index]
+                    responseParts += buildString {
+                        append("{\"functionResponse\":{\"name\":")
+                        append(jsonString(result.toolName))
+                        append(",\"response\":{\"result\":")
+                        append(jsonString(result.content))
+                        append("}}}")
+                    }
+                    index++
                 }
-                turn.role == "assistant" && nativeCall != null -> {
-                    append("{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":")
-                    append(jsonString(nativeCall.name))
-                    append(",\"args\":").append(nativeCall.arguments.toString())
-                    append("}}]}")
-                }
-                else -> {
-                    val role = if (turn.role == "assistant") "model" else "user"
-                    append("{\"role\":\"$role\",\"parts\":[{\"text\":")
-                    append(jsonString(turn.content))
-                    append("}]}")
-                }
+                turns += GeminiTurn("user", responseParts, mergeable = false)
+                continue
             }
+            val calls = if (turn.role == "assistant") ToolCallHistoryCodec.parseMarkers(turn.content) else emptyList()
+            if (calls.isNotEmpty()) {
+                val callParts = calls.mapIndexed { callIndex, call ->
+                    // Gemini 3+ rejects (HTTP 400) a request whose current-turn function call
+                    // lacks its thought signature. Echo the real one; only when it is absent
+                    // (old history, injected calls) use Google's documented bypass value, and
+                    // only on the first call of a step, which is the one that is validated.
+                    val signature = call.thoughtSignature.ifBlank {
+                        if (signaturesRequired && callIndex == 0) SKIP_SIGNATURE_VALIDATOR else ""
+                    }
+                    buildString {
+                        append("{\"functionCall\":{\"name\":")
+                        append(jsonString(call.name))
+                        append(",\"args\":").append(call.arguments.toString())
+                        append("}")
+                        if (signature.isNotBlank()) append(",\"thoughtSignature\":").append(jsonString(signature))
+                        append("}")
+                    }
+                }.toMutableList()
+                turns += GeminiTurn("model", callParts, mergeable = false)
+                index++
+                continue
+            }
+            index++
+            // An empty text part is a request error on Gemini; a blank turn carries nothing.
+            if (turn.content.isBlank()) continue
+            val role = if (turn.role == "assistant") "model" else "user"
+            val textPart = "{\"text\":${jsonString(turn.content)}}"
+            val last = turns.lastOrNull()
+            if (last != null && last.mergeable && last.role == role) last.parts += textPart
+            else turns += GeminiTurn(role, mutableListOf(textPart), mergeable = true)
         }
         if (req.prompt.isNotBlank() || req.imageParts.isNotEmpty() || req.inlineDataParts.isNotEmpty()) {
-            if (!first) append(",")
-            append("{\"role\":\"user\",\"parts\":[")
-            var hasPart = false
-            if (req.prompt.isNotBlank()) {
-                append("{\"text\":${jsonString(req.prompt)}}")
-                hasPart = true
-            }
+            val promptParts = mutableListOf<String>()
+            if (req.prompt.isNotBlank()) promptParts += "{\"text\":${jsonString(req.prompt)}}"
             req.imageParts.forEach { image ->
                 // Gemini REST expects snake_case inline_data parts. An OpenAI
                 // image_url object is not valid Gemini request JSON.
-                if (hasPart) append(",")
-                append("{\"inline_data\":{\"mime_type\":")
-                append(jsonString(image.mimeType.ifBlank { "image/jpeg" }))
-                append(",\"data\":")
-                append(jsonString(image.base64Data))
-                append("}}")
-                hasPart = true
+                promptParts += buildString {
+                    append("{\"inline_data\":{\"mime_type\":")
+                    append(jsonString(image.mimeType.ifBlank { "image/jpeg" }))
+                    append(",\"data\":")
+                    append(jsonString(image.base64Data))
+                    append("}}")
+                }
             }
             req.inlineDataParts.forEach { part ->
-                if (hasPart) append(",")
-                append("{\"inline_data\":{\"mime_type\":")
-                append(jsonString(part.mimeType))
-                append(",\"data\":")
-                append(jsonString(part.base64Data))
-                append("}}")
-                hasPart = true
+                promptParts += buildString {
+                    append("{\"inline_data\":{\"mime_type\":")
+                    append(jsonString(part.mimeType))
+                    append(",\"data\":")
+                    append(jsonString(part.base64Data))
+                    append("}}")
+                }
             }
+            val last = turns.lastOrNull()
+            if (last != null && last.mergeable && last.role == "user") last.parts += promptParts
+            else turns += GeminiTurn("user", promptParts, mergeable = true)
+        }
+        append("\"contents\":[")
+        turns.forEachIndexed { turnIndex, turn ->
+            if (turnIndex > 0) append(",")
+            append("{\"role\":\"${turn.role}\",\"parts\":[")
+            append(turn.parts.joinToString(","))
             append("]}")
         }
         append("],")
-        append("\"generationConfig\":{\"maxOutputTokens\":${req.maxTokens},\"temperature\":${req.temperature}")
-        req.structuredOutput?.let { spec ->
-            append(",")
-            append(StructuredOutputJson.gemini(spec))
+        // `maxOutputTokens` on thinking models (Gemini 2.5/3) is shared with the model's hidden
+        // reasoning. A 384/2048 cap sized for visible text is exhausted by thinking and the answer
+        // stops mid-word (finishReason MAX_TOKENS). Use a floor; brevity is requested in the prompt.
+        val outputBudget = maxOf(req.maxTokens, MIN_OUTPUT_BUDGET)
+        append("\"generationConfig\":{\"maxOutputTokens\":$outputBudget,\"temperature\":${req.temperature}")
+        // JSON-mode/responseSchema together with function declarations is rejected by Gemini
+        // (HTTP 400). When tools are present the UI document travels through the render_ui
+        // tool call or the fenced airi-ui block instead of provider structured output.
+        if (req.toolDefinitions.isEmpty()) {
+            req.structuredOutput?.let { spec ->
+                append(",")
+                append(StructuredOutputJson.gemini(spec))
+            }
         }
         append("}")
         append("}")
     }
+
+    private class GeminiTurn(val role: String, val parts: MutableList<String>, val mergeable: Boolean)
 
     private fun jsonString(s: String): String = buildString {
         append('"')
@@ -344,6 +389,24 @@ class GeminiAdapter(
         private const val TAG              = "AIRI_GeminiAdapter"
         private const val BASE_URL         = "https://generativelanguage.googleapis.com/v1beta"
         const val DEFAULT_MODEL            = "gemini-flash-latest"
+
+        /** Documented bypass value for function calls that carry no provider signature. */
+        private const val SKIP_SIGNATURE_VALIDATOR = "skip_thought_signature_validator"
+
+        /** Floor for maxOutputTokens: thinking tokens share this budget with the visible answer. */
+        private const val MIN_OUTPUT_BUDGET = 8192
+
+        /**
+         * Gemini 3+ validates thought signatures on function calls. `-latest` aliases move to the
+         * newest generation, and unknown names are treated as modern; only an explicit 1.x/2.x id
+         * is exempt.
+         */
+        internal fun modelRequiresThoughtSignatures(model: String): Boolean {
+            val id = model.lowercase().removePrefix("models/")
+            if (id.contains("latest")) return true
+            val major = Regex("gemini-(\\d+)").find(id)?.groupValues?.get(1)?.toIntOrNull() ?: return true
+            return major >= 3
+        }
         private const val CONNECT_TIMEOUT_MS = 10_000
         private const val READ_TIMEOUT_MS    = 90_000
     }

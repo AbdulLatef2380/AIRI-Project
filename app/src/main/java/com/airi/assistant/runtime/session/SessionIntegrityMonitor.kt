@@ -77,7 +77,15 @@ object SessionIntegrityMonitor {
                 val t0 = System.currentTimeMillis()
                 delay(HEARTBEAT_INTERVAL_MS)
                 val latency = System.currentTimeMillis() - t0 - HEARTBEAT_INTERVAL_MS
-                checkIntegrity(latency.coerceAtLeast(0))
+                try {
+                    checkIntegrity(latency.coerceAtLeast(0))
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    // An uncaught exception in this root coroutine would reach the thread's
+                    // uncaught-exception handler and terminate the app; a monitor must survive.
+                    Log.e(TAG, "AIRI SESSION_INTEGRITY_CHECK_FAILED", error)
+                }
             }
         }
     }

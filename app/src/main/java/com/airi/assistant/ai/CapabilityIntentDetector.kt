@@ -21,6 +21,15 @@ object CapabilityIntentDetector {
         FILE_WRITE,
         /** "Build me a program": needs write_file so the result is delivered as a file. */
         CODE_TASK,
+        /** "Draw/generate an image of ...": delivered by generate_image_from_prompt. */
+        IMAGE_GENERATE,
+        /** "Make a video of ...": delivered by generate_video_from_prompt (needs user approval). */
+        VIDEO_GENERATE,
+        /** "Compose music/a song ...": delivered by generate_music_from_prompt (needs user approval). */
+        MUSIC_GENERATE,
+        /** "Create a PDF/Word/Excel file ...": delivered by the generate_* artifact tools. */
+        DOCUMENT_GENERATE,
+        PRESENTATION_GENERATE,
     }
 
     data class Intent(
@@ -346,7 +355,97 @@ object CapabilityIntentDetector {
             capabilities += Capability.FILE_WRITE
         }
         if (CodingTaskDetector.isCodingTask(text)) capabilities += Capability.CODE_TASK
+        capabilities += detectGenerationCapabilities(text)
         return Intent(capabilities, connectors)
+    }
+
+    // ── Media / document generation ────────────────────────────────────────
+    // The generate_* tools were registered and dispatchable, but no intent ever named them, so
+    // "draw an image" was classified as plain chat, every tool was withheld, and the model
+    // answered "I cannot generate images". A request needs a creation verb followed closely by
+    // the thing to create (same shape as CodingTaskDetector), and never opens as a question.
+
+    private val generationVerbs = normalizedTerms(
+        "انشئ", "انشاء", "انشي", "ولد", "توليد", "اصنع", "ارسم", "صمم", "تصميم", "اعمل", "سوي",
+        "generate", "create", "make", "draw", "design", "produce", "render", "compose", "paint",
+    ).toSet()
+
+    /** Verbs that only make sense for files ("write a PDF", "export to Excel"). */
+    private val documentOnlyVerbs = normalizedTerms(
+        "اكتب", "كتابة", "صدر", "تصدير", "احفظ", "حول", "write", "export", "convert", "save",
+    ).toSet()
+
+    private val imageNouns = normalizedTerms(
+        "صورة", "صوره", "صور", "رسمة", "رسمه", "لوحة", "شعار", "بوستر", "ملصق", "خلفية",
+        "image", "images", "picture", "pictures", "photo", "photos", "illustration", "artwork",
+        "logo", "poster", "wallpaper",
+    ).toSet()
+    private val videoNouns = normalizedTerms("فيديو", "فديو", "video", "videos").toSet()
+    private val musicNouns = normalizedTerms(
+        "موسيقى", "موسيقا", "اغنية", "اغنيه", "لحن", "music", "song", "melody", "soundtrack",
+    ).toSet()
+    private val documentNouns = normalizedTerms(
+        "pdf", "docx", "word", "مستند", "وثيقة", "spreadsheet", "excel", "xlsx", "اكسل", "csv",
+    ).toSet()
+    private val documentPhrases = normalizedTerms("جدول بيانات", "ملف اكسل", "ملف وورد", "ملف pdf")
+    private val presentationNouns = normalizedTerms("presentation", "presentations", "slides", "slide deck", "عرض تقديمي", "عروض تقديمية", "شرائح", "بوربوينت", "powerpoint", "odp")
+
+    /** A first word that makes the message a question or an analysis request, not a build order. */
+    private val generationNonRequestOpeners = normalizedTerms(
+        "ما", "ماذا", "لماذا", "كيف", "من", "هل", "اشرح", "شرح", "حلل", "قارن", "لخص", "راجع",
+        "what", "why", "how", "who", "explain", "analyze", "analyse", "compare", "summarize",
+        "review", "describe", "can", "could", "do", "does", "is", "are", "would",
+    ).toSet()
+
+    private val arabicClitics = listOf("ال", "و", "ف", "ب", "ل", "ك")
+    private val generationTokenRegex = Regex("[\\p{L}\\p{N}+#]+")
+    private const val MAX_VERB_TO_NOUN_DISTANCE = 5
+
+    private fun tokenVariants(token: String): Set<String> {
+        val out = linkedSetOf(token)
+        var frontier = listOf(token)
+        repeat(2) {
+            val next = mutableListOf<String>()
+            frontier.forEach { current ->
+                arabicClitics.forEach { prefix ->
+                    if (current.startsWith(prefix) && current.length - prefix.length >= 2) {
+                        val stripped = current.removePrefix(prefix)
+                        if (out.add(stripped)) next += stripped
+                    }
+                }
+            }
+            frontier = next
+        }
+        if (token.length > 3 && token.endsWith("s") && token.all { it.code < 128 }) out += token.dropLast(1)
+        return out
+    }
+
+    internal fun detectGenerationCapabilities(normalizedText: String): Set<Capability> {
+        val tokens = generationTokenRegex.findAll(normalizedText).map { it.value }.toList()
+        if (tokens.size < 2) return emptySet()
+        val variants = tokens.map(::tokenVariants)
+        if (variants.first().any { it in generationNonRequestOpeners }) return emptySet()
+        // "build a program that draws images" is a code task whose deliverable is a file.
+        if (CodingTaskDetector.isCodingTask(normalizedText)) return emptySet()
+
+        val found = linkedSetOf<Capability>()
+        for (verbIndex in variants.indices) {
+            val isCreationVerb = variants[verbIndex].any { it in generationVerbs }
+            val isDocumentVerb = isCreationVerb || variants[verbIndex].any { it in documentOnlyVerbs }
+            if (!isDocumentVerb) continue
+            val window = (verbIndex + 1)..minOf(tokens.lastIndex, verbIndex + MAX_VERB_TO_NOUN_DISTANCE)
+            fun nounIn(nouns: Set<String>): Boolean = window.any { index -> variants[index].any { it in nouns } }
+            if (isCreationVerb) {
+                if (nounIn(imageNouns)) found += Capability.IMAGE_GENERATE
+                if (nounIn(videoNouns)) found += Capability.VIDEO_GENERATE
+                if (nounIn(musicNouns)) found += Capability.MUSIC_GENERATE
+                if (nounIn(presentationNouns)) found += Capability.PRESENTATION_GENERATE
+            }
+            if (nounIn(documentNouns) || documentPhrases.any { normalizedText.contains(it) }) {
+                found += Capability.DOCUMENT_GENERATE
+            }
+        }
+        return found
     }
 
     /** True when the user asks for a capability inventory, not an action. */

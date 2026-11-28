@@ -79,7 +79,15 @@ class ThermalProfiler(private val context: Context) {
         scope.launch {
             Log.i(TAG, "AIRI THERMAL_PROFILER_STARTED")
             while (isActive) {
-                poll()
+                try {
+                    poll()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    // An uncaught exception in this root coroutine would reach the thread's
+                    // uncaught-exception handler and terminate the app; a monitor must survive.
+                    Log.e(TAG, "AIRI THERMAL_POLL_FAILED", error)
+                }
                 delay(POLL_INTERVAL_MS)
             }
         }

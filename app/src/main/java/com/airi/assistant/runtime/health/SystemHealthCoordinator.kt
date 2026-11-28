@@ -105,10 +105,17 @@ class SystemHealthCoordinator(
             // is identical without it.
             thermalProfiler.throttleLevel
                 .collect { level ->
-                    val action = levelToAction(level)
-                    Log.i(TAG,
-                        "AIRI THERMAL_THROTTLE_ACTION level=$level action=${action::class.simpleName}")
-                    onThrottleChange(action)
+                    try {
+                        val action = levelToAction(level)
+                        Log.i(TAG,
+                            "AIRI THERMAL_THROTTLE_ACTION level=$level action=${action::class.simpleName}")
+                        onThrottleChange(action)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        // A failing consumer must not end the observer (or the process).
+                        Log.e(TAG, "AIRI THERMAL_THROTTLE_ACTION_FAILED level=$level", error)
+                    }
                 }
         }
     }

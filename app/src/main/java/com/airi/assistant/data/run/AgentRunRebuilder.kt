@@ -4,6 +4,7 @@ import com.airi.assistant.ai.agent.trace.AgentStep
 import com.airi.assistant.ai.agent.trace.AgentStepType
 import com.airi.assistant.ai.agent.trace.AgentTrace
 import com.airi.assistant.core.ExecutionTraceKind
+import com.airi.assistant.core.ExecutionTraceEvent
 import com.airi.assistant.core.ExecutionTraceStatus
 
 /**
@@ -22,6 +23,37 @@ object AgentRunRebuilder {
     fun toTrace(run: AgentRunEntity, events: List<AgentRunEventEntity>): AgentTrace {
         val steps = events.sortedBy { it.sequence }.mapIndexed { index, e -> toStep(e, index) }
         val success = run.status == "COMPLETED"
+        val executionId = run.executionId.ifBlank { run.id }
+        val timeline = events.sortedBy { it.sequence }.map { event ->
+            val encodedType = event.type.split('|')
+            val kind = encodedType.drop(1).asSequence()
+                .mapNotNull { value -> runCatching { ExecutionTraceKind.valueOf(value) }.getOrNull() }
+                .firstOrNull()
+                ?: runCatching { ExecutionTraceKind.valueOf(encodedType.first()) }.getOrElse {
+                    when (event.status) {
+                        "COMPLETED" -> ExecutionTraceKind.TOOL_COMPLETED
+                        "CANCELLED" -> ExecutionTraceKind.TOOL_CANCELLED
+                        "RUNNING", "PENDING" -> ExecutionTraceKind.TOOL_STARTED
+                        else -> ExecutionTraceKind.TOOL_FAILED
+                    }
+                }
+            ExecutionTraceEvent(
+                executionId = executionId,
+                sequence = event.sequence,
+                timestampMs = event.timestampMs,
+                kind = kind,
+                summary = event.title,
+                detail = event.outputPreview.ifBlank { null },
+                actionId = event.actionId,
+                durationMs = event.durationMs,
+                errorCode = event.errorCode,
+                sessionId = run.sessionId,
+                messageId = run.messageId,
+                parentId = event.parentId,
+                inputParams = parseParams(event.inputPreview),
+                outputSummary = event.outputPreview.ifBlank { null },
+            )
+        }
         // Schema 2 rows carry the full text; older rows fall back to the title and the preview.
         val answerText = run.answer.ifEmpty { run.resultPreview }
         val finalResult = when {
@@ -38,6 +70,7 @@ object AgentRunRebuilder {
             success = success,
             timestamp = run.startedAtMs,
             executionId = run.executionId,
+            timeline = timeline,
             messageId = run.messageId,
             sessionId = run.sessionId,
             source = AgentTrace.SOURCE_CHAT,

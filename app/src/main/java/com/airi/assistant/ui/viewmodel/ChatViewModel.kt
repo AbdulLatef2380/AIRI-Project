@@ -1910,7 +1910,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * A generation belongs to exactly one conversation. `_isGenerating`, `_agentState` and the
+     * composer lock are ViewModel-wide, so letting a run continue while another conversation is
+     * opened locked that conversation and showed the old run's activity in it. Leaving the owning
+     * conversation now stops the run the same way the Stop button does, and waits (bounded) for
+     * it to release its slot before the switch publishes anything.
+     */
+    private suspend fun stopGenerationOwnedByOtherSession(targetSessionId: String?) {
+        val generationId = activeGenerationId
+        val ownerSessionId = activeGenerationSessionId
+        if (generationId == 0L || ownerSessionId == null || ownerSessionId == targetSessionId) return
+        val job = activeGenerationJob
+        cancelGenerationInternal(clearQueuedRequest = true)
+        if (job != null) kotlinx.coroutines.withTimeoutOrNull(3_000L) { job.join() }
+        // Idempotent: a no-op when the run already released its own slot.
+        finishGeneration(generationId)
+    }
+
     private suspend fun createNewSessionNow() {
+            stopGenerationOwnedByOtherSession(targetSessionId = null)
             val hadMessages = _messages.value.isNotEmpty()
             val generationRunning = activeGenerationId != 0L
             val session = memoryManager.createSession()
@@ -2108,6 +2127,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 return@launch
             }
+            stopGenerationOwnedByOtherSession(targetSessionId = sessionId)
+            if (!sessionLoadGate.isCurrent(loadToken)) return@launch
             val history = page.messages
             oldestLoadedMessageOffset = page.offset
             if (previousId != sessionId) {
@@ -2234,6 +2255,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteSession(sessionId: String) {
         viewModelScope.launch {
+            // Deletion is rejected while this session owns a live generation. This prevents
+            // provider callbacks, durable-task updates, and late assistant messages from
+            // targeting a session whose rows have already been removed.
+            if (activeGenerationId != 0L && activeGenerationSessionId == sessionId) {
+                Log.w("AIRI", "SESSION_DELETE_REJECTED generation_active session=$sessionId generation=$activeGenerationId")
+                _generationNotice.tryEmit(R.string.exec_stop_generation_before_delete)
+                return@launch
+            }
             val wasActive = _currentSessionId.value == sessionId
             // Collected before deletion so GenUI state of inactive sessions is cleaned too.
             val deletedMessageIds = runCatching { memoryManager.loadSession(sessionId).map { it.id.toString() } }
@@ -2574,6 +2603,51 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      * reply) the charge is returned so a failure does not cost the free user a
      * message. A saved partial answer counts as delivered. Report 1, item 26.
      */
+    /**
+     * Terminates an accepted turn (user message already persisted) that is blocked
+     * BEFORE any model call. Every such exit must release the generation slot:
+     * a bare `return@launch` leaves `isWorking`/`activeGenerationId` set, the
+     * composer stays locked, and Stop cannot recover because the job has already
+     * completed normally (`invokeOnCompletion` only handles cancellation).
+     * The notice is persisted (no orphan user turn), published only to the
+     * session that owns it, and the durable task and message quota are closed out.
+     */
+    private suspend fun abortBeforeModel(
+        generationId: Long,
+        sessionId: String,
+        projectId: String,
+        text: String,
+        reason: String,
+    ) {
+        val saved = runCatching {
+            memoryManager.recordChatMessage(
+                sessionId = sessionId,
+                role = "assistant",
+                content = text,
+                projectId = projectId,
+            )
+        }.onFailure { Log.w("AIRI", "ABORT_BEFORE_MODEL persist failed reason=$reason", it) }
+            .getOrNull()
+        if (SessionGenerationPolicy.mayPublishToVisibleSession(sessionId, _currentSessionId.value)) {
+            _messages.update { current ->
+                current + ChatMessage(
+                    text = text,
+                    isUser = false,
+                    id = saved?.id ?: System.currentTimeMillis(),
+                )
+            }
+        }
+        activeDurableTaskId?.let { taskId ->
+            runCatching { ServiceLocator.durableTaskManager.markFailed(taskId, "Blocked before model call: $reason") }
+                .onFailure { Log.e("AIRI_DURABLE_CHAT", "Could not close blocked chat task=$taskId", it) }
+            activeDurableTaskId = null
+        }
+        refundMessageIfNothingDelivered(partialSaved = false, reason = reason)
+        Log.w("AIRI", "ABORT_BEFORE_MODEL reason=$reason")
+        finishGeneration(generationId)
+        runCatching { refreshSessions() }
+    }
+
     private fun refundMessageIfNothingDelivered(partialSaved: Boolean, reason: String) {
         if (partialSaved) return
         runCatching { subscriptionManager.refundMessage() }
@@ -2814,6 +2888,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val attachedForBubble = pendingImageUriForNextSend.takeIf { stagedForSession }
             val attachmentJson = pendingAttachmentJsonForNextSend.takeIf { stagedForSession }
             val rawHistory = memoryManager.loadSession(sessionId)
+            val priorUserInputsForGenUi = rawHistory.asReversed()
+                .asSequence()
+                .filter { it.role.equals("user", ignoreCase = true) }
+                .map { it.content }
+                .take(4)
+                .toList()
+            val genUiRequested = com.airi.assistant.product.GenerativeUiIntent
+                .suggestsStructuredOutput(trimmedInput, priorUserInputsForGenUi)
             val storedSummaryCoverage = com.airi.assistant.ai.prompt.MemoryStore
                 .getSummaryCoverage(appContext, sessionId, activeProjectId, ragPrivacyLevel)
             val summaryCoverageIsValid = storedSummaryCoverage in 0..rawHistory.size
@@ -3164,19 +3246,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 skillsRequested = skillsRequested,
             )
             val failedAdmission = admission.result as? com.airi.assistant.agent.loop.tool.CapabilityAssemblyResult.Failed
-            if (failedAdmission != null) {
+            // Inventory questions are answered from the runtime inventory (which reports
+            // failed/unconnected sources honestly); a failed connector must not block them.
+            val inventoryQuestion = com.airi.assistant.ai.CapabilityIntentDetector.isCapabilityDiscovery(trimmedInput)
+            if (failedAdmission != null && !inventoryQuestion) {
                 val failedSources = failedAdmission.failures.joinToString { it.sourceId }
                 val requestedTargets = capabilityIntent.connectorIds
                     .filter { it != "*" }
                     .joinToString()
                     .ifBlank { "القدرة المطلوبة" }
-                _messages.update { current ->
-                    current + ChatMessage(
-                        text = "لم أرسل الطلب إلى النموذج لأن تجهيز $requestedTargets فشل ($failedSources). أعد المصادقة أو التهيئة ثم أعد المحاولة؛ راجع سجل runtime لمعرفة المرحلة الفاشلة.",
-                        isUser = false,
-                    )
-                }
                 Log.w("AIRI", "CAPABILITY_ADMISSION_FAILED sources=$failedSources decisions=${admission.decisions.count { it.requested }}")
+                abortBeforeModel(
+                    generationId = generationId,
+                    sessionId = sessionId,
+                    projectId = activeProjectId,
+                    text = "لم أرسل الطلب إلى النموذج لأن تجهيز $requestedTargets فشل ($failedSources). أعد المصادقة أو التهيئة ثم أعد المحاولة؛ راجع سجل runtime لمعرفة المرحلة الفاشلة.",
+                    reason = "capability_admission_failed",
+                )
                 return@launch
             }
             val allActiveTools = catalog.schemas
@@ -3209,13 +3295,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     "لا أستطيع تنفيذ هذا الطلب بالأدوات المتاحة حالياً ($reason). اختر نموذجاً يدعم الأدوات أو فعّل القدرة المطلوبة ثم أعد المحاولة."
                 }
-                _messages.update { current ->
-                    current + ChatMessage(
-                        text = message,
-                        isUser = false,
-                    )
-                }
                 Log.w("AIRI", "REQUEST_PLAN_UNFULFILLABLE reason=$reason required=${requestPlan.requiredTools}")
+                abortBeforeModel(
+                    generationId = generationId,
+                    sessionId = sessionId,
+                    projectId = activeProjectId,
+                    text = message,
+                    reason = "plan_unfulfillable_$reason",
+                )
                 return@launch
             }
             val plannerTools = allActiveTools.filter { it.name in requestPlan.exposedTools }
@@ -3252,13 +3339,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             val candidateToolsWithGenUi = if (
-                com.airi.assistant.product.GenerativeUiIntent.suggestsStructuredOutput(trimmedInput) &&
+                genUiRequested &&
                 com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportedProvider(requestedProviderIdAtDispatch)
             ) {
                 (candidateTools + allActiveTools.filter { it.name == "render_ui" }).distinctBy { it.name }
             } else candidateTools
             val requiredToolsWithGenUi = requestPlan.requiredTools + if (
-                com.airi.assistant.product.GenerativeUiIntent.suggestsStructuredOutput(trimmedInput) &&
+                genUiRequested &&
                 com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportedProvider(requestedProviderIdAtDispatch)
             ) setOf("render_ui") else emptySet()
             val toolPromptBudget = com.airi.assistant.ai.prompt.budget.ContributorBudgetPolicy
@@ -3280,13 +3367,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             preTimeline.mark("tool_catalog")
             val omittedRequiredTools = toolSelection.requiredButOmittedToolNames
             if (omittedRequiredTools.isNotEmpty()) {
-                _messages.update { current ->
-                    current + ChatMessage(
-                        text = "لا أستطيع تنفيذ هذا الطلب بأمان لأن أدواته الأساسية (${omittedRequiredTools.joinToString(", ")}) لا تتسع في ميزانية السياق الحالية. اختصر الطلب أو أعد المحاولة بنموذج ذي سياق أكبر.",
-                        isUser = false,
-                    )
-                }
                 Log.w("AIRI", "CAPABILITY_CONTEXT_BUDGET_BLOCKED tools=${omittedRequiredTools.joinToString()}")
+                abortBeforeModel(
+                    generationId = generationId,
+                    sessionId = sessionId,
+                    projectId = activeProjectId,
+                    text = "لا أستطيع تنفيذ هذا الطلب بأمان لأن أدواته الأساسية (${omittedRequiredTools.joinToString(", ")}) لا تتسع في ميزانية السياق الحالية. اختصر الطلب أو أعد المحاولة بنموذج ذي سياق أكبر.",
+                    reason = "context_budget_blocked",
+                )
                 return@launch
             }
             val dispatcherAdmittedNames = activeTools.mapTo(mutableSetOf()) { it.name }
@@ -3538,15 +3626,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 rejectedAnswer = answer,
                                 reason = reason,
                                 systemPrompt = fullSystemPrompt,
-                                priorConversation = history.mapNotNull { turn ->
-                                    when (turn.role.lowercase()) {
-                                        "user", "assistant" -> com.airi.assistant.execution.ExecutionRequest.ConversationTurn(
-                                            role = turn.role.lowercase(),
-                                            content = turn.content,
-                                        )
-                                        else -> null
-                                    }
-                                },
+                                priorConversation = PriorConversationProjection.project(
+                                    history.map { PriorConversationProjection.RawTurn(it.role, it.content, it.attachmentJson) }
+                                ),
                                 providerId = requestedProviderIdAtDispatch,
                                 modelId = requestedModelIdAtDispatch,
                                 sessionId = sessionId,
@@ -3647,15 +3729,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     providerId   = requestedProviderIdAtDispatch,
                     sessionId    = com.airi.assistant.execution.ChatExecutionIdentityContract
                         .normalizeSessionId(sessionId),
-                    priorConversation = history.mapNotNull { turn ->
-                        when (turn.role.lowercase()) {
-                            "user", "assistant" -> com.airi.assistant.execution.ExecutionRequest.ConversationTurn(
-                                role = turn.role.lowercase(),
-                                content = turn.content,
-                            )
-                            else -> null
-                        }
-                    },
+                    priorConversation = PriorConversationProjection.project(
+                        history.map { PriorConversationProjection.RawTurn(it.role, it.content, it.attachmentJson) }
+                    ),
                     visionParts  = visionParts,
                     attachmentParts = attachmentParts,
                     attachmentTrace = attachmentTrace,
@@ -3946,6 +4022,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         _lastExecutionError.value = ExecutionErrorProjection(
                             executionId = "generation-$generationId",
                             message = appContext.getString(failureResId),
+                            detail = com.airi.assistant.execution.cloud.ProviderFailureDiagnostics.consume()
+                                .takeIf { classification.kind.name.startsWith("PROVIDER_") }.orEmpty(),
                             messageResId = failureResId,
                             stage = classification.stage,
                             sessionId = sessionId,
@@ -4206,6 +4284,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     _lastExecutionError.value = ExecutionErrorProjection(
                         executionId = "generation-$generationId",
                         message = appContext.getString(messageResId),
+                        detail = com.airi.assistant.execution.cloud.ProviderFailureDiagnostics.consume()
+                            .takeIf { classification.kind.name.startsWith("PROVIDER_") }.orEmpty(),
                         messageResId = messageResId,
                         stage = classification.stage,
                         sessionId = sessionId,

@@ -8,7 +8,16 @@ internal object NativeToolCallWire {
     /** Envelope member that carries arguments which were not a valid JSON object. */
     const val INVALID_ARGS_KEY = "invalid_arguments_raw"
 
-    data class Call(val name: String, val argumentsJson: String, val id: String = "") {
+    /** Envelope member that carries the provider thought signature of a call. */
+    const val SIGNATURE_KEY = "thought_signature"
+
+    data class Call(
+        val name: String,
+        val argumentsJson: String,
+        val id: String = "",
+        /** Opaque provider reasoning signature (Gemini 3+); must be echoed back unchanged. */
+        val thoughtSignature: String = "",
+    ) {
         /**
          * False when [argumentsJson] is not a JSON object (for example a stream cut off by the
          * output limit). [encode] used to turn that into `{}` silently, so a truncated write_file
@@ -49,10 +58,10 @@ internal object NativeToolCallWire {
                 // Arguments were not a JSON object when the call was encoded (e.g. cut off by the
                 // output limit). Keep the raw text so [Call.argumentsValid] stays false and the
                 // loop reports INVALID_ARGUMENTS instead of running the tool with `{}`.
-                return@mapNotNull Call(name = name, argumentsJson = rawInvalid.ifBlank { "<invalid>" }, id = call.optString("id"))
+                return@mapNotNull Call(name = name, argumentsJson = rawInvalid.ifBlank { "<invalid>" }, id = call.optString("id"), thoughtSignature = call.optString(SIGNATURE_KEY, ""))
             }
             val args = call.optJSONObject("args") ?: call.optJSONObject("arguments") ?: JSONObject()
-            Call(name = name, argumentsJson = args.toString(), id = call.optString("id"))
+            Call(name = name, argumentsJson = args.toString(), id = call.optString("id"), thoughtSignature = call.optString(SIGNATURE_KEY, ""))
         }
     }
 
@@ -64,5 +73,6 @@ internal object NativeToolCallWire {
             put(INVALID_ARGS_KEY, call.argumentsJson)
         }
         if (call.id.isNotBlank()) put("id", call.id)
+        if (call.thoughtSignature.isNotBlank()) put(SIGNATURE_KEY, call.thoughtSignature)
     }
 }

@@ -87,4 +87,22 @@ class AiriIdentityProfileTest {
         assertTrue(GenerativeUiIntent.suggestsStructuredOutput("show a bar chart of sales"))
         assertFalse(GenerativeUiIntent.suggestsStructuredOutput("   "))
     }
+    @Test
+    fun codeRequestsDoNotSwitchOnGenerativeUiEvenWithUiLikeWords() {
+        assertFalse(GenerativeUiIntent.suggestsStructuredOutput("انشئ كود لآلة حاسبة بلغة python"))
+        assertFalse(GenerativeUiIntent.suggestsStructuredOutput("write a python script for a calculator"))
+    }
+
+    @Test
+    fun explicitGenerativeUiRequestsAreRecognised() {
+        assertTrue(GenerativeUiIntent.suggestsStructuredOutput("هل تمتلك شيئ إسمه gen ui"))
+        assertTrue(GenerativeUiIntent.suggestsStructuredOutput("اعرض لي لوحة معلومات للمهام"))
+        assertTrue(GenerativeUiIntent.suggestsStructuredOutput("show me a Gen UI demo"))
+    }
+
+    @Test
+    fun shortConfirmationInheritsExplicitGenUiRequest() {
+        assertTrue(GenerativeUiIntent.suggestsStructuredOutput("نعم قم بذلك", listOf("اعرض لوحة معلومات تفاعلية")))
+        assertFalse(GenerativeUiIntent.suggestsStructuredOutput("نعم قم بذلك", listOf("اكتب كود آلة حاسبة")))
+    }
 }

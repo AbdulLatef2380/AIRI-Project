@@ -23,19 +23,21 @@ import java.io.IOException
  *
  * Configuration:
  *   - `apiKey`  required
- *   - `model`   defaults to `gemini-1.5-flash` (cheap + fast)
+ *   - `model`   defaults to `gemini-flash-latest` (the same alias the chat adapter uses). The previous
+ *               default `gemini-1.5-flash` was discontinued by Google and returns errors.
  *
  * Per-request param overrides:
  *   - `model`        switch model
  *   - `temperature`  Double, default 0.7
- *   - `max_tokens`   Int,    default 1024 (mapped to `maxOutputTokens`)
+ *   - `max_tokens`   Int,    default 1024, raised to a 4096 floor (mapped to `maxOutputTokens`;
+ *                    thinking models spend part of this budget on hidden reasoning)
  *
  * Response shape:
  *   { "candidates": [ { "content": { "parts": [ { "text": "..." } ] } } ] }
  */
 class GeminiProvider(
     private val keyProvider: () -> String?,
-    private val defaultModel: String = "gemini-1.5-flash",
+    private val defaultModel: String = "gemini-flash-latest",
     private val baseUrl: String = "https://generativelanguage.googleapis.com/v1beta",
     private val httpClient: OkHttpClient = OpenAiProvider.defaultHttpClient(),
 ) : RemoteLlmConnector.Provider {
@@ -85,7 +87,7 @@ class GeminiProvider(
                 add("contents", contents)
                 add("generationConfig", JsonObject().apply {
                     addProperty("temperature",     params["temperature"]?.toDoubleOrNull() ?: 0.7)
-                    addProperty("maxOutputTokens", params["max_tokens"]?.toIntOrNull()    ?: 1024)
+                    addProperty("maxOutputTokens", maxOf(params["max_tokens"]?.toIntOrNull() ?: 1024, 4096))
                 })
             }.toString()
 

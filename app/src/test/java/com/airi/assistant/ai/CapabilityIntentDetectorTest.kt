@@ -360,4 +360,38 @@ class CapabilityIntentDetectorTest {
             assertFalse(input, intent.requires(CapabilityIntentDetector.Capability.CONNECTOR_READ))
         }
     }
+    private fun generation(input: String) =
+        CapabilityIntentDetector.detect(input).capabilities.filter {
+            it in setOf(
+                CapabilityIntentDetector.Capability.IMAGE_GENERATE,
+                CapabilityIntentDetector.Capability.VIDEO_GENERATE,
+                CapabilityIntentDetector.Capability.MUSIC_GENERATE,
+                CapabilityIntentDetector.Capability.DOCUMENT_GENERATE,
+            )
+        }.toSet()
+
+    @Test
+    fun imageVideoMusicAndDocumentRequestsNameTheirGenerationCapability() {
+        assertEquals(setOf(CapabilityIntentDetector.Capability.IMAGE_GENERATE), generation("انشئ صورة لشخص يسبح"))
+        assertEquals(setOf(CapabilityIntentDetector.Capability.IMAGE_GENERATE), generation("ارسم لي صورة لقطة"))
+        assertEquals(setOf(CapabilityIntentDetector.Capability.IMAGE_GENERATE), generation("generate an image of a cat"))
+        assertEquals(setOf(CapabilityIntentDetector.Capability.VIDEO_GENERATE), generation("انشئ مقطع فيديو لقطة تلعب"))
+        assertEquals(setOf(CapabilityIntentDetector.Capability.MUSIC_GENERATE), generation("create a song about the sea"))
+        assertEquals(setOf(CapabilityIntentDetector.Capability.DOCUMENT_GENERATE), generation("اكتب تقرير المبيعات في ملف pdf"))
+    }
+
+    @Test
+    fun questionsAnalysisAndCodeRequestsDoNotTriggerGeneration() {
+        assertTrue(generation("حلل الصورة").isEmpty())
+        assertTrue(generation("هل يمكنك انشاء صورة").isEmpty())
+        assertTrue(generation("ماذا حدث").isEmpty())
+        assertTrue(generation("what can you do with images").isEmpty())
+        assertTrue(generation("انشئ كود لآلة حاسبة بلغة python").isEmpty())
+        assertTrue(generation("build an app that generates images").isEmpty())
+    }
+    @Test
+    fun presentationIntentIsDetected() {
+        assertEquals(setOf(CapabilityIntentDetector.Capability.PRESENTATION_GENERATE),
+            CapabilityIntentDetector.detect("Create a presentation about renewable energy").capabilities)
+    }
 }

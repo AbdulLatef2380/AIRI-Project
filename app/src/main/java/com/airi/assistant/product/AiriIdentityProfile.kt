@@ -116,9 +116,29 @@ internal object GenerativeUiIntent {
         "مؤشرات", "خيارات", "ترتيب", "جدولة", "قارنلي",
     )
 
-    fun suggestsStructuredOutput(input: String): Boolean {
+    /**
+     * Phrases that name the generative-UI feature itself. They win over the code-task
+     * exclusion below: "show me a Gen UI dashboard" is a UI request even if it contains
+     * a creation verb.
+     */
+    private val explicitFeature = listOf(
+        "gen ui", "genui", "gen-ui", "generative ui", "airi-ui",
+        "واجهة تفاعلية", "واجهات تفاعلية", "واجهة مولدة", "واجهات مولدة", "المولدة ديناميك",
+        "لوحة معلومات", "لوحة مهام", "لوحة تحكم", "بطاقة ملخصة", "بطاقات ملخصة",
+    )
+
+    fun suggestsStructuredOutput(input: String, priorInputs: List<String> = emptyList()): Boolean {
         val normalized = input.lowercase()
         if (normalized.isBlank()) return false
+        if (explicitFeature.any(normalized::contains)) return true
+        val confirmation = normalized.trim() in setOf("yes", "yes please", "do it", "go ahead", "نعم", "نعم قم بذلك", "قم بذلك", "افعل ذلك")
+        if (confirmation && priorInputs.any { prior -> explicitFeature.any(prior.lowercase()::contains) }) return true
+        // A request to WRITE code or a program ("انشئ كود لآلة حاسبة بلغة python",
+        // "build a calculator in kotlin") is a code task whose deliverable is a file.
+        // Words like "حاسبة/حساب/calculator/plan" must not switch on the UI surface (the
+        // render_ui tool plus provider structured output) for it: that combination is what
+        // turned a plain code request into a provider-rejected request.
+        if (com.airi.assistant.ai.CodingTaskDetector.isCodingTask(normalized)) return false
         return latin.containsMatchIn(normalized) || arabic.any(normalized::contains)
     }
 }

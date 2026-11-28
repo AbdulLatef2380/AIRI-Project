@@ -38,7 +38,8 @@ data class AgentPermissionProfile(
                 (tool.name.startsWith("skill_") && allowSkills) ||
                 (allowApprovedProposals && tool.name == "calendar_create") ||
                     (allowTerminalExecute && tool.name == "terminal_execute") ||
-                    (allowFileWrite && tool.name == "write_file")
+                    (allowFileWrite && tool.name == "write_file") ||
+                    (interactiveGenerationTool(tool.name) && requestMode != QueryType.SIMPLE.name.lowercase())
             )) return false
         if (tool.name.startsWith("skill_") && !allowSkills) return false
         if (tool.name.startsWith("connector_") && !allowConnectorRead) return false
@@ -47,6 +48,9 @@ data class AgentPermissionProfile(
         if (tool.category == ToolSchema.Category.AUTOMATION && !allowAutomation) return false
         return true
     }
+
+    private fun interactiveGenerationTool(name: String): Boolean =
+        name.startsWith("generate_") || name.startsWith("process_") || name == "compress_files"
 
     fun filterTools(tools: List<ToolSchema>): List<ToolSchema> =
         tools.filter(::allows).distinctBy { it.name }

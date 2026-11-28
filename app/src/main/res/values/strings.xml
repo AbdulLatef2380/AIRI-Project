@@ -3297,4 +3297,5 @@
     <string name="media_creation_settings_missing_key">The selected provider is %1$s, but AIRI has no saved API key for it. Add the key in Model Settings to enable supported media creation.</string>
     <string name="media_creation_settings_unsupported">%1$s does not currently provide an enabled music/video generation route in AIRI. Use Google Gemini for music and video, or OpenRouter for video.</string>
     <string name="media_creation_settings_unselected">Choose Google Gemini for music or video, or OpenRouter for video, then save that provider’s API key. AIRI will use the active provider’s own encrypted key.</string>
+    <string name="exec_stop_generation_before_delete">Stop the active response before deleting this conversation.</string>
 </resources>

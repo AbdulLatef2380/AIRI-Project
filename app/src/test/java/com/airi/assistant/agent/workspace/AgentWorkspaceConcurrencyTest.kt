@@ -31,7 +31,7 @@ class AgentWorkspaceConcurrencyTest {
 
         val resolved = workspace.resolveDependency("consumer")
         assertEquals(1 + writerCount * uniqueLinksPerWriter, resolved.size)
-        assertEquals(writerCount * (uniqueLinksPerWriter + repeatedLinksPerWriter), workspace.snapshot().edgeCount)
+        assertEquals(writerCount * uniqueLinksPerWriter, workspace.snapshot().edgeCount)
         workspace.clear()
     }
 

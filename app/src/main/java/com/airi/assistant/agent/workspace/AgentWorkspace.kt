@@ -58,6 +58,7 @@ class AgentWorkspace(
         private const val TAG          = "AgentWorkspace"
         private const val MAX_ENTRIES  = 200
         private const val MAX_TEXT_LEN = 100_000  // 100 KB text cap per artifact
+        private const val MAX_DATA_FLOW_EDGES = 2_000
     }
 
     // ── Artifact storage ─────────────────────────────────────────────────────
@@ -165,14 +166,22 @@ class AgentWorkspace(
      * Declare that [producerTaskId] writes [key] and [consumerTaskId] will read it.
      * The orchestrator can use this to auto-inject the value into the consumer's input.
      */
+    @Synchronized
     fun link(producerTaskId: String, key: String, consumerTaskId: String) {
+        require(producerTaskId.length <= 128 && key.length <= 256 && consumerTaskId.length <= 128) {
+            "Data-flow identifiers exceed the workspace limit"
+        }
         val edgeKey = "${producerTaskId}::$key"
-        dataFlowEdges.computeIfAbsent(edgeKey) { CopyOnWriteArrayList() }.add(
-            DataFlowEdge(producerTaskId, key, consumerTaskId)
-        )
+        val edge = DataFlowEdge(producerTaskId, key, consumerTaskId)
+        val bucket = dataFlowEdges.computeIfAbsent(edgeKey) { CopyOnWriteArrayList() }
+        if (bucket.contains(edge)) return
+        if (dataFlowEdges.values.sumOf { it.size } >= MAX_DATA_FLOW_EDGES) {
+            Log.w(TAG, "Workspace data-flow edge capacity reached; rejecting new edge")
+            return
+        }
+        bucket.add(edge)
         if (com.airi.assistant.BuildConfig.DEBUG) Log.d(TAG, "LINK $producerTaskId[$key] → $consumerTaskId ws=$workspaceId")
     }
-
     /**
      * Resolve all data-flow edges for [consumerTaskId] — returns a map of
      * [artifactKey → value] that the orchestrator can inject into the task input.

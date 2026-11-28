@@ -47,6 +47,10 @@ class ActionCompletionGuard(
         private val TOOLS_FOR: Map<Capability, Set<String>> = mapOf(
             Capability.TERMINAL_EXECUTE to setOf("terminal_execute"),
             Capability.FILE_WRITE to setOf("write_file"),
+            Capability.IMAGE_GENERATE to setOf("generate_image_from_prompt"),
+            Capability.VIDEO_GENERATE to setOf("generate_video_from_prompt"),
+            Capability.MUSIC_GENERATE to setOf("generate_music_from_prompt"),
+            Capability.PRESENTATION_GENERATE to setOf("generate_presentation"),
             Capability.DEVICE_ACTION to setOf(
                 "open_app", "tap", "type_text", "scroll_down", "go_back", "flashlight", "set_alarm",
                 "calendar_create", "create_note",

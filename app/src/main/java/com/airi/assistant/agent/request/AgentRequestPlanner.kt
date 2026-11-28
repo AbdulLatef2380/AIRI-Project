@@ -41,6 +41,13 @@ object AgentRequestPlanner {
         Capability.WEB_SEARCH to setOf("web_search"),
         Capability.CURRENT_TIME to setOf("current_time"),
         Capability.MEMORY_READ to setOf("memory_recall"),
+        Capability.IMAGE_GENERATE to setOf("generate_image_from_prompt"),
+        Capability.VIDEO_GENERATE to setOf("generate_video_from_prompt"),
+        Capability.MUSIC_GENERATE to setOf("generate_music_from_prompt"),
+        Capability.PRESENTATION_GENERATE to setOf("generate_presentation"),
+        Capability.DOCUMENT_GENERATE to setOf(
+            "generate_document", "generate_pdf", "generate_spreadsheet", "generate_text_artifact",
+        ),
     )
 
     /** Capabilities whose request is not satisfied by a text answer. */
@@ -48,6 +55,10 @@ object AgentRequestPlanner {
         Capability.CODE_TASK to "write_file",
         Capability.FILE_WRITE to "write_file",
         Capability.TERMINAL_EXECUTE to "terminal_execute",
+        Capability.IMAGE_GENERATE to "generate_image_from_prompt",
+        Capability.VIDEO_GENERATE to "generate_video_from_prompt",
+        Capability.MUSIC_GENERATE to "generate_music_from_prompt",
+        Capability.PRESENTATION_GENERATE to "generate_presentation",
     )
 
     /**
@@ -129,13 +140,18 @@ object AgentRequestPlanner {
         }
         for (tool in required) if (tool !in availableTools) blocked[tool] = RequestPlan.BlockReason.NOT_AVAILABLE
 
+        val capabilityDiscoveryQuestion = CapabilityIntentDetector.isCapabilityDiscovery(text)
         val matchingConnectorTools = if (connectorRequested) {
             availableTools.filter { isRequestedConnectorTool(it, runtimeIntent.connectorIds) }
         } else emptyList()
         val unfulfillable = when {
             required.isNotEmpty() && !support.canCallTools -> RequestPlan.Unfulfillable.MODEL_HAS_NO_TOOLS
             required.any { it !in availableTools } -> RequestPlan.Unfulfillable.REQUIRED_TOOL_MISSING
-            connectorRequested && matchingConnectorTools.isEmpty() -> RequestPlan.Unfulfillable.REQUIRED_TOOL_MISSING
+            // A capability INVENTORY question ("what tools/connectors do you have?") asks
+            // about connectors, it does not ask to USE one. "No connector is connected" is a
+            // valid answer to it, so an empty connector set must not abort the turn.
+            connectorRequested && matchingConnectorTools.isEmpty() && !capabilityDiscoveryQuestion ->
+                RequestPlan.Unfulfillable.REQUIRED_TOOL_MISSING
             else -> null
         }
         // Forcing is only possible where the provider carries tool declarations. Text-protocol models

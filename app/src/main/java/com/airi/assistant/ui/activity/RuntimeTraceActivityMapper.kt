@@ -139,7 +139,10 @@ internal object RuntimeTraceActivityMapper {
         event: UniversalRuntimeTraceEvent,
         status: ActivityStatus,
     ): ActivityMetadata = ActivityMetadata(
-        phase = if (status == ActivityStatus.COMPLETED) ActivityPhase.RESULT else ActivityPhase.ACTION,
+        // A GEN-UI action remains an action in the activity timeline even after
+        // successful completion; RESULT is reserved for the final tool/model
+        // result milestones.
+        phase = ActivityPhase.ACTION,
         status = status,
         parentId = event.attributes["parentId"] ?: event.attributes["parentExecutionId"],
         actionId = event.attributes["actionId"]

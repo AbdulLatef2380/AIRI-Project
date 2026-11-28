@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -301,7 +301,23 @@ jobs:
           "$APKSIGNER" verify --verbose ci-artifacts/debug.apk || true
         else
           cp ci-artifacts/SHA256SUMS ci-artifacts/UNSIGNED_SHA256SUMS
-        fi
+
+    - name: Publish signed GitHub Release
+      if: always() && github.ref == 'refs/heads/main' && env.RELEASE_SIGNING_READY == 'true' && hashFiles('ci-artifacts/release.apk') != ''
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        TAG="airi-signed-${GITHUB_RUN_NUMBER}"
+        gh release create "$TAG" \
+          ci-artifacts/release.apk \
+          ci-artifacts/release.aab \
+          ci-artifacts/SHA256SUMS \
+          ci-artifacts/mapping.txt \
+          --repo "$GITHUB_REPOSITORY" \
+          --target "$GITHUB_SHA" \
+          --title "AIRI signed build ${GITHUB_RUN_NUMBER}" \
+          --notes "Signed AIRI Android build generated from ${GITHUB_SHA}. Download release.apk for device testing and verify it with SHA256SUMS."
 
     - name: Upload Android release evidence
       if: always()

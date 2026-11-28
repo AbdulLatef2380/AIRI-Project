@@ -87,8 +87,10 @@ jobs:
     - name: Upload Phase 7 inventory evidence
       if: always()
       uses: actions/upload-artifact@v4
+      continue-on-error: true
       with:
         name: AIRI-Phase7-Static-Test-Evidence
+        retention-days: 3
         path: |
           phase7-test-matrix-report.json
           phase7-environment-gates-report.json
@@ -117,8 +119,10 @@ jobs:
 
     - name: Upload debug APK
       uses: actions/upload-artifact@v4
+      continue-on-error: true
       with:
         name: AIRI-Android-Debug-APK
+        retention-days: 3
         path: app/build/outputs/apk/debug/*.apk
         if-no-files-found: error
 
@@ -137,8 +141,10 @@ jobs:
     - name: Upload unit test and lint evidence
       if: always()
       uses: actions/upload-artifact@v4
+      continue-on-error: true
       with:
         name: AIRI-Unit-Lint-Evidence
+        retention-days: 3
         path: ci-unit/
         if-no-files-found: warn
 
@@ -226,8 +232,10 @@ jobs:
     - name: Upload instrumentation evidence
       if: always()
       uses: actions/upload-artifact@v4
+      continue-on-error: true
       with:
         name: AIRI-Android-Instrumentation-Evidence
+        retention-days: 3
         path: ci-instrumentation/
         if-no-files-found: warn
 
@@ -249,8 +257,10 @@ jobs:
     - name: Upload Phase 7 runtime evidence
       if: always()
       uses: actions/upload-artifact@v4
+      continue-on-error: true
       with:
         name: AIRI-Phase7-Runtime-Evidence
+        retention-days: 3
         path: ci-phase7/
         if-no-files-found: warn
 
@@ -290,8 +300,10 @@ jobs:
     - name: Upload Android release evidence
       if: success()
       uses: actions/upload-artifact@v4
+      continue-on-error: true
       with:
         name: AIRI-Android-Release-Evidence
+        retention-days: 3
         path: ci-artifacts/
         if-no-files-found: error
 
@@ -422,7 +434,9 @@ jobs:
     - name: Upload matrix evidence
       if: always()
       uses: actions/upload-artifact@v4
+      continue-on-error: true
       with:
         name: AIRI-Instrumentation-API${{ matrix.api-level }}-${{ matrix.locale }}
+        retention-days: 3
         path: ci-instrumentation-${{ matrix.api-level }}-${{ matrix.locale }}/
         if-no-files-found: warn

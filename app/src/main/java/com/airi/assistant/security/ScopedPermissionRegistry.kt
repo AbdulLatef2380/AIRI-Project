@@ -35,6 +35,9 @@ class ScopedPermissionRegistry {
         READ_CALENDAR,
         WRITE_CALENDAR,
         READ_CONTACTS,
+        /** Audit 8.3: split from READ_FILES — reading mail must not ride on file access. */
+        READ_EMAIL,
+        READ_DRIVE,
         READ_NOTIFICATIONS,
         POST_NOTIFICATIONS,
 
@@ -63,6 +66,8 @@ class ScopedPermissionRegistry {
         READ_LOCATION,
         READ_MICROPHONE,
         MANAGE_SKILLS,
+        /** Invoke an installed skill (distinct from managing/installing skills). */
+        INVOKE_SKILL,
         CLOUD_SYNC,
 
         // Internal orchestration
@@ -99,7 +104,9 @@ class ScopedPermissionRegistry {
             AgentPermission.CALL_CONNECTOR_API,
             AgentPermission.CALL_GITHUB_API, AgentPermission.CALL_TELEGRAM_API,
             AgentPermission.READ_LOCATION,   AgentPermission.READ_MICROPHONE,
-            AgentPermission.MANAGE_SKILLS,   AgentPermission.CLOUD_SYNC,
+            AgentPermission.MANAGE_SKILLS,   AgentPermission.INVOKE_SKILL,
+            AgentPermission.READ_EMAIL,      AgentPermission.READ_DRIVE,
+            AgentPermission.CLOUD_SYNC,
             AgentPermission.SPAWN_SUBAGENT,  AgentPermission.WRITE_NOTES
         )
         grant("terminal", AgentPermission.EXECUTE_TERMINAL)

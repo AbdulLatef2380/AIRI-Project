@@ -5,26 +5,24 @@ import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 /**
- * T31 — Certificate-pinning infrastructure for all LLM API endpoints.
+ * T31 — Certificate-pinning infrastructure for LLM API endpoints. STATUS: DISABLED (audit 2.1).
  *
- * Pins are SHA-256 of the SubjectPublicKeyInfo DER (SPKI).
+ * Nothing in this file is active while [PINNING_ENABLED] is false: OkHttp only applies standard
+ * platform TLS validation. The values below were NOT verified against the live production chains
+ * of the providers, and several comments that used to describe expiry dates and intermediates
+ * (for example a Let's Encrypt R3 pin for openrouter.ai, or a Gemini pin "expiring 2026-12")
+ * were unverified and are removed. Do not turn pinning on from these values.
  *
- * ┌─────────────────────────────────────────────────────────────────────────┐
- * │ IMPORTANT — Certificate rotation procedure documented in docs/RUNBOOK.md│
- * │ Re-verify each pin against a live connection before releasing:          │
- * │   openssl s_client -connect <host>:443 </dev/null \                    │
- * │     | openssl x509 -pubkey -noout \                                    │
- * │     | openssl pkey -pubin -outform der \                               │
- * │     | openssl dgst -sha256 -binary | base64                            │
- * │                                                                         │
- * │ Each host has two pins: one for the current intermediate cert and       │
- * │ one backup so that certificate rotation does NOT lock users out.        │
- * │                                                                         │
- * │ Pin expiry (from Q2 2026 chain audit):                                  │
- * │   api.openai.com                  — 2027-02 (DigiCert SHA2 chain)      │
- * │   api.anthropic.com               — 2027-06 (Amazon RSA 2048 chain)    │
- * │   generativelanguage.googleapis.com — 2026-12 (GTS CA 1C3 chain)      │
- * └─────────────────────────────────────────────────────────────────────────┘
+ * To enable it safely:
+ *  1. Re-derive every pin from a live connection (SPKI SHA-256):
+ *       openssl s_client -connect <host>:443 </dev/null | openssl x509 -pubkey -noout \
+ *         | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64
+ *  2. Prefer `network_security_config.xml` with `<pin-set expiration="...">` and a backup key, so an
+ *     expired pin set fails open to normal validation instead of locking users out.
+ *  3. Do not pin Let's Encrypt intermediates: they rotate. Pin a stable root/backup key.
+ *  4. Add a CI job that checks the live chains against these pins before each release.
+ *  5. Route every cloud call through one OkHttp client (RemoteModelExecutor still uses
+ *     HttpURLConnection and would bypass any pinning).
  */
 object LlmCertPins {
 
@@ -36,26 +34,22 @@ object LlmCertPins {
     const val PINNING_ENABLED = false
 
     // ── OpenAI (api.openai.com) ───────────────────────────────────────────────
-    // Primary:  DigiCert SHA-2 Secure Server CA intermediate (expires 2027-02)
-    // Backup:   DigiCert Global Root CA (long-lived root backup)
+    // Unverified values: see the status note above.
     private const val OPENAI_PIN_PRIMARY = "sha256/DiQYz/e/WEFVBW+LBMaLyoChJcO/5DAkE7m3S3D1h8k="
     private const val OPENAI_PIN_BACKUP  = "sha256/r/mIkG3eEpVdm+u/ko/cwxzOMo1bk4TyHIlByibiA5E="
 
     // ── Anthropic (api.anthropic.com) ─────────────────────────────────────────
-    // Primary:  Amazon RSA 2048 M01 intermediate (expires 2027-06)
-    // Backup:   Amazon Root CA 1 (long-lived root backup)
+    // Unverified values: see the status note above.
     private const val ANTHROPIC_PIN_PRIMARY = "sha256/++MBgDH5WGvL9Bcn5Be30cRcL0f5O+NyoXuWtQdX1aI="
     private const val ANTHROPIC_PIN_BACKUP  = "sha256/f0KW/FtqTjs108NpYj42SrGvOB2PpxIVM8nWxjPqJGE="
 
     // ── Google Gemini (generativelanguage.googleapis.com) ─────────────────────
-    // Primary:  GTS CA 1C3 intermediate (expires 2026-12)
-    // Backup:   GTS Root R1 (long-lived root backup)
+    // Unverified values: see the status note above.
     private const val GEMINI_PIN_PRIMARY = "sha256/zCTnfLwLKbS9S2sbp+uFz4KZOocFvXxkV06Ce9O5M2w="
     private const val GEMINI_PIN_BACKUP  = "sha256/hxqRlPTu1bMS/0DITB1SSu0vd4u/8l8TjPgfaAp63Vg="
 
     // ── OpenRouter (openrouter.ai) ────────────────────────────────────────────
-    // Primary:  Let's Encrypt R3 intermediate (2026-09 expiry)
-    // Backup:   ISRG Root X1 (long-lived root backup)
+    // Unverified values: see the status note above (Let's Encrypt intermediates rotate; do not pin them).
     private const val OPENROUTER_PIN_PRIMARY = "sha256/jQJTbIh0grw0/1TkHSumWb+Fs0Ggogr621gT3PvPKG0="
     private const val OPENROUTER_PIN_BACKUP  = "sha256/C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M="
 

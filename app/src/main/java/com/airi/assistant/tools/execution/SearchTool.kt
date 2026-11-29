@@ -50,7 +50,7 @@ class SearchTool(
     // Report 3, S5/S6: redirects are never followed automatically (each hop is
     // re-checked by SearchSourcePolicy in [executeWithCheckedRedirects]) and
     // names must resolve to public addresses only.
-    private val httpClient = OkHttpClient.Builder()
+    private val httpClient = com.airi.assistant.net.SharedHttp.newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
         .dns(HostAddressPolicy.PublicOnlyDns)

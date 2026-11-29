@@ -13,6 +13,7 @@ import com.airi.assistant.profile.UserPreferences
 import com.airi.assistant.profile.UserProfileRepository
 import com.airi.assistant.system.LanguageSelectionPolicy
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.CoroutineScope
@@ -206,8 +207,12 @@ class CloudSyncCoordinator(
                             .collection("memory").document(mutation.memoryId.toString())
                         val memory = memoryManager.getMemoryForSync(mutation.memoryId)
                         val document = if (mutation.operation == "DELETE_TOMBSTONE" || memory == null) {
+                            // Audit 8.6: SetOptions.merge() would otherwise leave the old text in
+                            // the cloud document; explicitly delete the content-bearing fields.
                             mapOf("memoryId" to mutation.memoryId, "deleted" to true,
-                                "updatedAtMs" to mutation.updatedAtMs)
+                                "updatedAtMs" to mutation.updatedAtMs,
+                                "content" to FieldValue.delete(),
+                                "provenance" to FieldValue.delete())
                         } else {
                             maxUpdated = maxOf(maxUpdated, memory.updatedAtMs)
                             memoryToDocument(memory) + mapOf("deleted" to false)

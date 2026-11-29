@@ -164,7 +164,7 @@ class SkillRegistry(private val context: Context) : SkillRoutingRegistry {
         customSkillRepository.getAllSkills()
             .filter { isSkillEnabled(it.id) && isRunnableCustomSkill(it) }
             .forEach { customSkill ->
-                skills.add(CustomSkillAiriSkillAdapter(customSkill, customSkillExecutor))
+                skills.add(CustomSkillAiriSkillAdapter(customSkill, customSkillExecutor, context))
             }
 
         return skills.distinctBy { it.skillId }
@@ -184,7 +184,7 @@ class SkillRegistry(private val context: Context) : SkillRoutingRegistry {
         customSkillRepository.getAllSkills()
             .filter { isSkillEnabled(it.id) && isRunnableCustomSkill(it) }
             .forEach { customSkill ->
-                skills.add(CustomSkillAiriSkillAdapter(customSkill, customSkillExecutor))
+                skills.add(CustomSkillAiriSkillAdapter(customSkill, customSkillExecutor, context))
             }
         return skills.distinctBy { it.skillId }
     }
@@ -225,6 +225,8 @@ class SkillRegistry(private val context: Context) : SkillRoutingRegistry {
         val id:           String       = name,
         /** Whether execution stays on-device or requires a remote service. */
         val executionKind: ExecutionKind = ExecutionKind.LOCAL,
+        /** Audit 1.9: a prompt/analysis template (model call only), not a tool that performs actions. */
+        val isAnalysisTemplate: Boolean = false,
         /** Human-readable Android/service permissions shown before enabling. */
         val requiredPermissions: List<String> = emptyList(),
         /** Truthful lifecycle projection used by the skill UI and diagnostics. */
@@ -592,6 +594,7 @@ class SkillRegistry(private val context: Context) : SkillRoutingRegistry {
                 dependencies = entry.manifest.dependencies,
                 author = entry.manifest.author,
                 executionKind = if (entry.manifest.modelAccess == SkillModelAccess.NONE) ExecutionKind.LOCAL else ExecutionKind.CLOUD,
+                isAnalysisTemplate = "analysis-template" in entry.manifest.tags,
                 requiredPermissions = entry.manifest.permissions,
                 readiness = SkillReadiness.evaluate(
                     registered = true,

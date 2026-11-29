@@ -116,8 +116,21 @@ sealed class AppEvent(
     // ── OAuth Deep-Link Events ─────────────────────────────────────────────────
     // Redirect parameters are deliberately absent: code/state never cross the
     // event bus, trace, analytics, or logging boundaries.
-    /** Non-sensitive signal emitted after the callback has been consumed and exchanged. */
+    /**
+     * Non-sensitive signal emitted after the callback has been consumed and
+     * exchanged. [provider] is the AIRI runtime connector id the pending state
+     * was issued for ("unknown" when the state was not recognised) and
+     * [outcome] carries only a closed-vocabulary result code.
+     */
     class OAuthCallbackCompleted(
         val provider: String,
+        val outcome: OAuthCallbackOutcome = OAuthCallbackOutcome.Unknown,
     ) : AppEvent()
+
+    /**
+     * A connector tool failed because the user must connect or re-authorize it. Carries only
+     * the connector id (never tokens, codes or messages) so the chat can offer a one-tap
+     * path to that connector's authorization screen.
+     */
+    class ConnectorAuthorizationRequired(val connectorId: String) : AppEvent()
 }

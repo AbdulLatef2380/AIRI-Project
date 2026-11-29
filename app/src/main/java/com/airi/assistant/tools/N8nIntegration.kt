@@ -14,7 +14,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
  */
 class N8nIntegration(private val webhookUrl: String = "http://localhost:5678/webhook/airi") {
 
-    private val client = OkHttpClient()
+    private val client = com.airi.assistant.net.SharedHttp.base
     private val gson = Gson()
 
     data class N8nRequest(

@@ -4,7 +4,7 @@ name: Google Contacts
 provider: Google Contacts
 category: Google
 authentication: OAUTH2
-status: COMING_SOON
+status: PARTIAL
 author: AIRI
 website: https://contacts.google.com
 ---

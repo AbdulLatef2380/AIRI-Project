@@ -4,7 +4,7 @@ name: SharePoint
 provider: SharePoint
 category: Microsoft
 authentication: OAUTH2
-status: COMING_SOON
+status: PARTIAL
 author: AIRI
 website: https://www.sharepoint.com
 ---

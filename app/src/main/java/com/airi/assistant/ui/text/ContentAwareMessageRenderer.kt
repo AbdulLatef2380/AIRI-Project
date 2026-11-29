@@ -62,34 +62,45 @@ fun ContentAwareMessageRenderer(
     generativeUiEnabled: Boolean = true,
     suppressInteractiveUi: Boolean = false,
 ) {
-    // Streaming is deliberately a cheaper presentation mode. Stable complete
-    // lines keep the normal Markdown renderer, while the incomplete tail is
-    // plain text. This prevents reparsing the entire response and compiling
-    // generative UI on every token; the final message is rendered normally
-    // once isStreaming becomes false.
+    // Streaming is a cheaper presentation mode (audit 5.2). The reply is split into a stable
+    // prefix (complete paragraphs / closed code fences) and a short growing tail. The prefix goes
+    // through the normal planner + Markdown path, but its text only changes when a block
+    // completes, so the remember(...) keys below stay valid across tokens and nothing is
+    // re-planned or re-parsed per token. Only the tail is re-rendered while streaming. The final
+    // message is rendered normally once isStreaming becomes false.
     if (isStreaming) {
-        // A streaming snapshot may already contain a complete code fence or an
-        // incomplete one. Route it through the adaptive planner so code remains
-        // a real ContentTarget.Block and keeps copy available while streaming.
-        ContentAwareMessageRenderer(
-            text = text,
-            modifier = modifier,
-            isStreaming = false,
-            messageId = messageId,
-            toolOutputs = toolOutputs,
-            messageParts = messageParts,
-            conversationContext = conversationContext,
-            onContentAction = onContentAction,
-            onCopyResult = onCopyResult,
-            onGenerativeUiAction = onGenerativeUiAction,
-            onLocalGenerativeUiAction = onLocalGenerativeUiAction,
-            generativeUiExecutionId = generativeUiExecutionId,
-            generativeUiTaskId = generativeUiTaskId,
-            generativeUiRunId = generativeUiRunId,
-            generativeUiStateStore = generativeUiStateStore,
-            generativeUiEnabled = generativeUiEnabled,
-            suppressInteractiveUi = true,
-        )
+        val split = remember(text) { StreamingTextSplitter.split(text) }
+        Column(modifier = modifier.fillMaxWidth()) {
+            if (split.stable.isNotEmpty() || toolOutputs.isNotEmpty()) {
+                ContentAwareMessageRenderer(
+                    text = split.stable,
+                    modifier = Modifier.fillMaxWidth(),
+                    isStreaming = false,
+                    messageId = messageId,
+                    toolOutputs = toolOutputs,
+                    // `text` is a slice of the live stream; message parts describe the finished message.
+                    messageParts = emptyList(),
+                    conversationContext = conversationContext,
+                    onContentAction = onContentAction,
+                    onCopyResult = onCopyResult,
+                    onGenerativeUiAction = onGenerativeUiAction,
+                    onLocalGenerativeUiAction = onLocalGenerativeUiAction,
+                    generativeUiExecutionId = generativeUiExecutionId,
+                    generativeUiTaskId = generativeUiTaskId,
+                    generativeUiRunId = generativeUiRunId,
+                    generativeUiStateStore = generativeUiStateStore,
+                    generativeUiEnabled = generativeUiEnabled,
+                    suppressInteractiveUi = true,
+                )
+            }
+            if (split.tail.isNotEmpty()) {
+                BidiAwareMarkdownRenderer(
+                    text = split.tail,
+                    modifier = Modifier.fillMaxWidth(),
+                    isStreaming = true,
+                )
+            }
+        }
         return
     }
     val resolvedMessageId = messageId.ifBlank {

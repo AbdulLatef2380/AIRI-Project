@@ -58,7 +58,7 @@ class NotionMcpConnector(
     tools       = NOTION_TOOLS
 ) {
 
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+    private val httpClient: OkHttpClient = com.airi.assistant.net.SharedHttp.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)

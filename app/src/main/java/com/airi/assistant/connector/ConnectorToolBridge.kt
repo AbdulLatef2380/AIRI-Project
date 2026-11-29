@@ -92,9 +92,13 @@ class ConnectorToolBridge(
                     detail = "No matching user access profile is granted for this connector action",
                 ),
             )
-            ConnectorAccessDecision.CONFIRMATION_REQUIRED -> return ConnectorOutput.Failure(
-                "approval_required", "This action requires a typed approval flow and was not executed"
-            )
+            // P1-11: an action with a working approval path proceeds to the runtime, which
+            // validates it and then creates the durable approval. Anything else stays blocked.
+            ConnectorAccessDecision.CONFIRMATION_REQUIRED -> if (!runtime.canRequestApproval(binding.action)) {
+                return ConnectorOutput.Failure(
+                    "approval_required", "This action requires a typed approval flow and was not executed"
+                )
+            }
         }
         val text = if (binding.action.maxTextChars > 0) {
             args["text"] ?: args["prompt"] ?: args["query"].orEmpty()
@@ -134,7 +138,11 @@ class ConnectorToolBridge(
                 .filter { action -> !onlyGranted ||
                     ConnectorAccessPolicy.evaluate(
                         accessProfiles.get(action.surfaceId ?: connector.id), action
-                    ) == ConnectorAccessDecision.ALLOWED
+                    ).let { decision ->
+                        // Write tools are announced only when they can really complete after approval.
+                        decision == ConnectorAccessDecision.ALLOWED ||
+                            (decision == ConnectorAccessDecision.CONFIRMATION_REQUIRED && runtime.canRequestApproval(action))
+                    }
                 }
                 .forEach { action ->
                     val toolName = toolName(connector.id, action.id)

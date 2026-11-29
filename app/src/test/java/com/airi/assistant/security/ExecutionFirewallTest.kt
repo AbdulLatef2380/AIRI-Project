@@ -47,7 +47,7 @@ class ExecutionFirewallTest {
             ToolPermissionPolicy.permissionFor("connector_github_get_repos")
         )
         assertEquals(
-            ScopedPermissionRegistry.AgentPermission.MANAGE_SKILLS,
+            ScopedPermissionRegistry.AgentPermission.INVOKE_SKILL,
             ToolPermissionPolicy.permissionFor("skill_drive_search")
         )
     }
@@ -72,7 +72,7 @@ class ExecutionFirewallTest {
         registry.grant(
             "agent_loop",
             ScopedPermissionRegistry.AgentPermission.CALL_CONNECTOR_API,
-            ScopedPermissionRegistry.AgentPermission.MANAGE_SKILLS,
+            ScopedPermissionRegistry.AgentPermission.INVOKE_SKILL,
         )
         val firewall = ExecutionFirewall(registry)
 
@@ -88,5 +88,34 @@ class ExecutionFirewallTest {
         assertThrows(ScopedPermissionRegistry.PermissionDeniedException::class.java) {
             firewall.guard("agent_loop", "skill_external_action")
         }
+    }
+}
+
+class ExecutionFirewallAuditP2Test {
+    @Test
+    fun emailAndDriveToolsNoLongerRideOnReadFiles() {
+        assertEquals(ScopedPermissionRegistry.AgentPermission.READ_EMAIL, ToolPermissionPolicy.permissionFor("gmail_list_emails"))
+        assertEquals(ScopedPermissionRegistry.AgentPermission.READ_DRIVE, ToolPermissionPolicy.permissionFor("drive_search_file"))
+    }
+
+    @Test
+    fun readFilesGrantDoesNotAllowEmail() {
+        val registry = ScopedPermissionRegistry()
+        registry.grant("a", ScopedPermissionRegistry.AgentPermission.READ_FILES)
+        val fw = ExecutionFirewall(registry)
+        org.junit.Assert.assertFalse(fw.allows("a", "gmail_list_emails"))
+        org.junit.Assert.assertTrue(fw.allows("a", "file_read"))
+    }
+
+    @Test
+    fun allowsDoesNotConsumeRateBudget() {
+        val registry = ScopedPermissionRegistry()
+        registry.grant("a", ScopedPermissionRegistry.AgentPermission.READ_FILES)
+        val fw = ExecutionFirewall(registry)
+        repeat(ExecutionFirewall.BUCKET_CAPACITY * 3) { fw.allows("a", "file_read") }
+        assertEquals(ExecutionFirewall.BUCKET_CAPACITY, fw.remaining("a"))
+        fw.guard("a", "file_read")
+        assertEquals(ExecutionFirewall.BUCKET_CAPACITY - 1, fw.remaining("a"))
+        assertEquals(ExecutionFirewall.BUCKET_CAPACITY - 1, fw.rateLimitSnapshot()["a"])
     }
 }

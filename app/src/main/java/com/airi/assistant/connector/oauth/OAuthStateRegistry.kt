@@ -15,8 +15,15 @@ import java.util.concurrent.ConcurrentHashMap
  *    with the same state returns null, preventing replay attacks.
  *  - Tokens expire after 5 minutes. An attacker intercepting a deep link and
  *    replaying it after expiry is denied.
- *  - The registry is in-process only (never persisted), so a fresh install
- *    starts with an empty store — no stale tokens survive app updates.
+ *  - Pending requests survive process death: once a durable
+ *    [OAuthPendingStateStore] is installed (see [install]), every issue and
+ *    consume is mirrored to encrypted storage, so a process kill while the user
+ *    is in the external browser still ends in success or a clear "session
+ *    expired" outcome. Expired entries are dropped on load and never revived;
+ *    consumption is persisted before the entry is handed to the caller, so a
+ *    state can never be redeemed twice across restarts.
+ *  - Without an installed store (JVM tests, early startup) it behaves as a
+ *    pure in-memory registry.
  *
  * USAGE PATTERN:
  *  1. [issue] before launching the OAuth browser intent — keep the returned
@@ -56,6 +63,58 @@ object OAuthStateRegistry {
 
     private val store = ConcurrentHashMap<String, Entry>()
 
+    @Volatile private var persistence: OAuthPendingStateStore? = null
+    private val persistLock = Any()
+
+    /**
+     * Installs the durable store and rehydrates still-fresh pending requests.
+     * Safe to call repeatedly; the latest store wins. Entries already issued in
+     * memory are kept (memory is authoritative for this process).
+     */
+    fun install(durable: OAuthPendingStateStore?) {
+        synchronized(persistLock) {
+            persistence = durable
+            if (durable == null) return
+            val now = System.currentTimeMillis()
+            val restored = runCatching { OAuthPendingStateCodec.decode(durable.read()) }.getOrDefault(emptyList())
+            restored
+                .filter { OAuthStateTtlPolicy.isFresh(it.issuedAtMs, now, TOKEN_EXPIRY_MS) }
+                .forEach { e ->
+                    this.store.putIfAbsent(
+                        e.state,
+                        Entry(e.connectorId, e.codeVerifier, e.requestedScopes, e.ownerBinding, e.issuedAtMs),
+                    )
+                }
+            persistLocked()
+        }
+    }
+
+    /** Test/diagnostic hook: drops memory and the durable copy. */
+    internal fun resetForTesting() {
+        synchronized(persistLock) {
+            store.clear()
+            persistence?.clear()
+            persistence = null
+        }
+    }
+
+    /** Test hook: forgets in-memory entries only, as if the process had been killed. */
+    internal fun simulateProcessDeathForTesting() {
+        synchronized(persistLock) { store.clear() }
+    }
+
+    /** Mirrors the live, fresh entries to the durable store (no-op when none is installed). */
+    private fun persist() = synchronized(persistLock) { persistLocked() }
+
+    private fun persistLocked() {
+        val target = persistence ?: return
+        val now = System.currentTimeMillis()
+        val live = store.entries
+            .filter { (_, v) -> OAuthStateTtlPolicy.isFresh(v.issuedAtMs, now, TOKEN_EXPIRY_MS) }
+            .map { (k, v) -> PersistedOAuthEntry(k, v.connectorId, v.codeVerifier, v.requestedScopes, v.ownerBinding, v.issuedAtMs) }
+        runCatching { if (live.isEmpty()) target.clear() else target.write(OAuthPendingStateCodec.encode(live)) }
+    }
+
     /**
      * Issue a fresh CSRF state token for [connectorId].
      * Returns a 144-bit URL-safe Base64 token.
@@ -93,6 +152,7 @@ object OAuthStateRegistry {
         val token = urlEncoder.encodeToString(bytes)
         evictExpired()
         store[token] = Entry(connectorId, codeVerifier, requestedScopes.toSet(), ownerBinding)
+        persist()
         return token to codeVerifier
     }
 
@@ -106,6 +166,9 @@ object OAuthStateRegistry {
 
     fun consumeRequest(state: String): ConsumedRequest? {
         val entry = store.remove(state) ?: return null
+        // Persist the removal first: if the process dies right after this line the
+        // state is already burned, so it can never be redeemed a second time.
+        persist()
         return if (OAuthStateTtlPolicy.isFresh(entry.issuedAtMs, System.currentTimeMillis(), TOKEN_EXPIRY_MS)) {
             ConsumedRequest(entry.connectorId, entry.codeVerifier, entry.requestedScopes, entry.ownerBinding)
         } else {
@@ -140,6 +203,7 @@ object OAuthStateRegistry {
     private fun evictExpired() {
         val now = System.currentTimeMillis()
         store.entries.removeAll { (_, v) -> !OAuthStateTtlPolicy.isFresh(v.issuedAtMs, now, TOKEN_EXPIRY_MS) }
+        // The durable copy is rewritten by the caller's persist(), which only keeps fresh entries.
     }
 }
 

@@ -62,7 +62,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -75,7 +74,6 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
@@ -91,9 +89,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.airi.assistant.R
 import com.airi.assistant.core.ServiceLocator
 import com.airi.assistant.connector.ConnectorAccessProfile
+import com.airi.assistant.connector.ConnectorRolloutRegistry
 import com.airi.assistant.connector.app.github.GithubAuthorizationFailureCode
 import com.airi.assistant.connector.app.github.GithubAuthorizationState
 import com.airi.assistant.ui.components.ConnectorAccessProfileDialog
+import com.airi.assistant.ui.components.OnResumeEffect
 import com.airi.assistant.ui.viewmodel.IntegrationsViewModel
 import com.airi.assistant.ui.viewmodel.IntegrationReadiness
 import com.airi.assistant.ui.viewmodel.IntegrationReadinessPolicy
@@ -101,7 +101,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val providerTokenConnectorIds = setOf("gitlab", "linear", "slack", "discord", "asana", "todoist", "figma")
+private val providerTokenConnectorIds = setOf("gitlab", "linear", "slack", "discord", "asana", "todoist", "figma", "airtable", "zoom")
 
 private fun integrationIcon(id: String) = when {
     id.contains("github") -> Icons.Outlined.Code
@@ -137,18 +137,13 @@ fun IntegrationsScreen(
         }
     }
     val focusedIntegration = items.firstOrNull { it.id == initialConnectorId }
+    val authorizationAvailable = initialConnectorId == null ||
+        ConnectorRolloutRegistry.isAuthorizationAvailable(initialConnectorId)
     val locale = LocalConfiguration.current.locales[0]
     val snackbarHostState = remember { SnackbarHostState() }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                vm.refreshGithubProjectAuthorization()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
+    // Returning from the external browser (or any other screen) re-reads the state of
+    // every connector card, not only GitHub.
+    OnResumeEffect { vm.onScreenResumed() }
     LaunchedEffect(googleFeedback) {
         googleFeedback?.let { feedback ->
             snackbarHostState.showSnackbar(context.getString(feedback))
@@ -184,11 +179,10 @@ fun IntegrationsScreen(
             }
         }
     }
-    // When entered from a connector detail route, authorize only that selected connector.
-    LaunchedEffect(initialConnectorId) {
-        initialConnectorId?.takeIf(String::isNotBlank)?.takeUnless { it == "github" }
-            ?.let(vm::beginConnectorAuthorization)
-    }
+    // Entering this screen never starts authorization by itself. A provider
+    // flow starts only from an explicit user action (the connect button below):
+    // an automatic launch re-opened the browser every time the screen was
+    // re-created, which produced the "same button again" loop.
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -297,10 +291,20 @@ fun IntegrationsScreen(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = AiriTheme.onSurfaceVariant,
                             )
-                            androidx.compose.material3.OutlinedButton(
-                                onClick = { vm.beginConnectorAuthorization(initialConnectorId, context) },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) { Text(stringResource(R.string.connector_auth_retry)) }
+                            if (authorizationAvailable) {
+                                androidx.compose.material3.OutlinedButton(
+                                    onClick = { vm.beginConnectorAuthorization(initialConnectorId, context) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) { Text(stringResource(R.string.connector_auth_retry)) }
+                            } else {
+                                // Not ready yet: report it honestly instead of offering a
+                                // button that can only end in an error message.
+                                Text(
+                                    stringResource(R.string.connector_auth_unavailable_hint),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = AiriTheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }

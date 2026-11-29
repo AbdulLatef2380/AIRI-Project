@@ -8,9 +8,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.airi.assistant.R
 import com.airi.assistant.connector.ConnectorAccessProfile
+import com.airi.assistant.connector.ConnectorAuthFailureReason
 import com.airi.assistant.connector.ConnectorAuthManager
 import com.airi.assistant.connector.ConnectorAuthorizationManager
 import com.airi.assistant.connector.app.github.GithubAuthorizationFailure
+import com.airi.assistant.connector.oauth.OAuthCallbackFeedbackLedger
 import com.airi.assistant.connector.app.github.GithubAuthorizationResult
 import com.airi.assistant.connector.app.github.GithubAuthorizationState
 import com.airi.assistant.connector.app.github.GithubRepositoryGrant
@@ -165,6 +167,14 @@ class IntegrationsViewModel(application: Application) : AndroidViewModel(applica
     fun refresh() {
         _items.value = buildItems()
         refreshGithubProjectAuthorizationState()
+    }
+
+    /**
+     * ON_RESUME hook for every connector card (not only GitHub): the browser,
+     * a consent screen, or another app may have changed the real state.
+     */
+    fun onScreenResumed() {
+        refreshGithubProjectAuthorizationState(forceRepositoryRefresh = true)
     }
 
     /** Refreshes only the OAuth projection for the currently selected workspace/project. */
@@ -425,13 +435,22 @@ class IntegrationsViewModel(application: Application) : AndroidViewModel(applica
                 }
                 is ConnectorAuthorizationManager.StartResult.Ready -> refresh()
                 is ConnectorAuthorizationManager.StartResult.Failed -> {
+                    // One message per failure reason. Only codes produced by the Google
+                    // identity/consent path use the Google-specific mapping; every other
+                    // code (and every provider) resolves through its own reason so a
+                    // configuration gap is never reported as a Google sign-in failure.
+                    // Developer-side diagnostics are separate from user-facing text: record
+                    // that AIRI itself is missing configuration (code only, no secrets).
+                    if (ConnectorAuthFailureReason.fromCode(result.code).isDeveloperConfiguration) {
+                        android.util.Log.w("AIRI_CONNECTOR_CONFIG", "authorization unavailable code=${result.code}")
+                    }
                     _googleFeedback.value = when {
                         result.code == "github_broker_required" -> R.string.github_project_error_broker_not_configured
-                        authorizationId == "google" || authorizationId.startsWith("google_") ->
+                        result.code.startsWith("google_") ->
                             GoogleIntegrationSignInPolicy.failureFeedback(
                                 GoogleSignInFailureClassifier.classifyCode(result.code, result.message)
                             )
-                        else -> R.string.integration_google_sign_in_failed
+                        else -> ConnectorAuthFeedback.forCode(result.code)
                     }
                 }
             }
@@ -533,11 +552,24 @@ class IntegrationsViewModel(application: Application) : AndroidViewModel(applica
     val dialog: StateFlow<DialogState> = _dialog.asStateFlow()
 
     fun openTelegramDialog() { activeConnectorId = "telegram"; _dialog.value = DialogState.Telegram() }
-    fun openNotionDialog() { activeConnectorId = "notion"; _dialog.value = DialogState.Notion() }
+    fun openNotionDialog() {
+        if (!manualEntryAllowed("notion")) return
+        activeConnectorId = "notion"; _dialog.value = DialogState.Notion()
+    }
     fun openProviderTokenDialog(connectorId: String, provider: String, credentialLabel: String) {
         if (connectorId.isBlank()) return
+        if (!manualEntryAllowed(connectorId)) return
         activeConnectorId = connectorId
         _dialog.value = DialogState.ProviderToken(connectorId, provider, credentialLabel)
+    }
+    /**
+     * Single gate for every pasted-credential dialog. When entry is not offered the user
+     * gets the honest "not available right now" message, never a credential form.
+     */
+    private fun manualEntryAllowed(connectorId: String): Boolean {
+        if (com.airi.assistant.connector.ManualCredentialEntryPolicy.userEntryAllowed(connectorId, com.airi.assistant.BuildConfig.DEBUG)) return true
+        _googleFeedback.value = R.string.connector_auth_unavailable_now
+        return false
     }
     fun closeDialog()        {
         _dialog.value = DialogState.None
@@ -824,10 +856,33 @@ class IntegrationsViewModel(application: Application) : AndroidViewModel(applica
         _googleFeedback.value = null
     }
 
-    /** Refreshes the UI after MainActivity completes a one-use OAuth callback. */
-    fun handleOAuthCallbackCompleted(provider: String) {
-        if (provider != "github") return
-        refreshGithubProjectAuthorizationState()
+    /**
+     * Refreshes the UI after MainActivity completes a one-use OAuth callback.
+     * Handles every provider: refreshes the projection and shows the outcome
+     * once (the ledger stops EventBus replay from re-showing old results).
+     */
+    fun handleOAuthCallbackCompleted(event: com.airi.assistant.domain.event.AppEvent.OAuthCallbackCompleted) {
+        refreshAfterCallback(event.provider)
+        val claimed = OAuthCallbackFeedbackLedger.claim(
+            eventId = event.eventId,
+            eventTimestampMs = event.timestamp,
+            nowMs = System.currentTimeMillis(),
+        )
+        if (!claimed) return
+        // A cancelled consent screen is not an error worth interrupting for, but it
+        // must still be reported: the user asked for a connection and got none.
+        _googleFeedback.value = if (event.outcome.success) {
+            ConnectorAuthFeedback.connected()
+        } else {
+            ConnectorAuthFeedback.forCode(event.outcome.code)
+        }
+    }
+
+    /** Backward-compatible provider-only entry point (no outcome available). */
+    fun handleOAuthCallbackCompleted(provider: String) = refreshAfterCallback(provider)
+
+    private fun refreshAfterCallback(provider: String) {
+        if (provider == "github") refreshGithubProjectAuthorizationState() else refresh()
     }
 
     init {
@@ -837,13 +892,11 @@ class IntegrationsViewModel(application: Application) : AndroidViewModel(applica
             }
         }
 
-        // Subscribe to OAuth deep-link callbacks from MainActivity
+        // Subscribe to OAuth callback outcomes from MainActivity (all providers).
         viewModelScope.launch {
             com.airi.assistant.domain.event.EventBus.events.collect { event ->
                 if (event is com.airi.assistant.domain.event.AppEvent.OAuthCallbackCompleted) {
-                    if (event.provider == "github") {
-                        handleOAuthCallbackCompleted(event.provider)
-                    }
+                    handleOAuthCallbackCompleted(event)
                 }
             }
         }

@@ -4,7 +4,7 @@ name: Linear
 provider: Linear
 category: Development
 authentication: API_KEY
-status: COMING_SOON
+status: PARTIAL
 author: AIRI
 website: https://linear.app
 ---

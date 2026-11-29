@@ -16,7 +16,7 @@ class PromptService(private val context: Context) {
 
     private val toolRegistry  = ToolRegistry(context)
     private val skillRegistry = SkillRegistry.shared(context)
-    private val preferenceProfileStore = UserPreferenceProfileStore(context)
+    private val preferenceProfileStore = UserPreferenceProfileStore.get(context)
 
     // ── Quality rules injected into every system prompt ───────────────────────
     private val QUALITY_RULES = """
@@ -111,7 +111,9 @@ The example demonstrates structure and conversational continuity, not text to co
         ragContextBlock: String          = "",
         memorySummary:   String          = "",
         contextBudget:   ContextBudget   = ContextBudget.UNLOADED,
-        hasAgentTools:   Boolean         = false
+        hasAgentTools:   Boolean         = false,
+        /** Tone / persona-name hint from [GenerationSettings.personaHint]; empty for defaults. */
+        personaHint:     String          = ""
     ): String {
         // SPRINT 2: Mint a fresh PromptBudgetLedger for this prompt build.
         // forBudget() pre-allocates SYSTEM, GENERATION, SUMMARY, and RAG slots.
@@ -152,6 +154,7 @@ The example demonstrates structure and conversational continuity, not text to co
                 "detailed" -> append("\nProvide detailed, comprehensive responses with examples and explanations where helpful.")
                 else       -> append("\nBalance detail and brevity.")
             }
+            if (personaHint.isNotBlank()) append(personaHint)
 
             // ── 5. Explicit user preference context ───────────────────────────────
             // This data is supplied and explicitly shared by the user. It remains

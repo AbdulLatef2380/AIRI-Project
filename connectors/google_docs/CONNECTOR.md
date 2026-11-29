@@ -4,7 +4,7 @@ name: Google Docs
 provider: Google Docs
 category: Google
 authentication: OAUTH2
-status: COMING_SOON
+status: PARTIAL
 author: AIRI
 website: https://docs.google.com
 ---

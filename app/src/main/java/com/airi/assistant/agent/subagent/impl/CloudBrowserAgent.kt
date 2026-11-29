@@ -50,7 +50,7 @@ class CloudBrowserAgent(
     }
 
     private val httpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        com.airi.assistant.net.SharedHttp.newBuilder()
             .connectTimeout(TIMEOUT_SEC, TimeUnit.SECONDS)
             .readTimeout(TIMEOUT_SEC, TimeUnit.SECONDS)
             .followRedirects(false)

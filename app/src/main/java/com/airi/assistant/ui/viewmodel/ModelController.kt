@@ -90,6 +90,8 @@ internal class ModelController(
         val requestId = loadRequestSequence.incrementAndGet()
         val previousState = modelState.value
         val file       = File(model.path)
+        // Audit 4.5: an explicit load lifts the post-crash auto-load suppression for this file.
+        com.airi.assistant.ai.NativeInferenceGuard.clearSuppression(file.absolutePath)
         val requiredRamMb = model.ramRequiredMb.takeIf { it > 0 }
             ?: ModelValidator.estimateRequiredRamMb(file.length())
         val validation = ModelValidator.validate(file, appContext, requiredRamMb)

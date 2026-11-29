@@ -80,13 +80,13 @@ class MarketplaceRepository(
     )
 
     private val prefs  = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val client = OkHttpClient.Builder()
+    private val client = com.airi.assistant.net.SharedHttp.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
     // Skill definitions come from catalog-supplied URLs: no automatic redirects, public hosts only.
-    private val definitionClient = OkHttpClient.Builder()
+    private val definitionClient = com.airi.assistant.net.SharedHttp.newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
         .dns(HostAddressPolicy.PublicOnlyDns)

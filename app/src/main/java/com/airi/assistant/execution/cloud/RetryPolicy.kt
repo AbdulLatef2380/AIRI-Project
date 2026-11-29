@@ -32,6 +32,9 @@ object RetryPolicy {
     private const val BASE_DELAY_MS = 1_000L
     private const val MAX_DELAY_MS  = 30_000L
 
+    /** A provider asking for a longer pause than this is not waited out; the failure is returned instead. */
+    const val MAX_RETRY_AFTER_MS = 60_000L
+
     /** Avoid repeatedly billing full, very large prompts after transient failures. */
     fun maxAttemptsForPrompt(estimatedPromptTokens: Int, configuredMaxAttempts: Int): Int {
         val configured = configuredMaxAttempts.coerceAtLeast(1)
@@ -68,8 +71,10 @@ object RetryPolicy {
                 lastResult is CloudProviderAdapter.AdapterResult.Failure && !lastResult.retryable -> return lastResult
                 attempt >= maxAttempts - 1 -> return lastResult   // exhausted
                 else -> {
-                    val delayMs = computeDelay(attempt)
                     val failure = lastResult as CloudProviderAdapter.AdapterResult.Failure
+                    val advised = failure.retryAfterMs
+                    if (advised != null && advised > MAX_RETRY_AFTER_MS) return lastResult
+                    val delayMs = computeDelay(attempt, advised)
                     Log.i(
                         TAG,
                         "attempt=${attempt + 1}/$maxAttempts type=${failure.errorType} retry_in=${delayMs}ms"
@@ -85,10 +90,12 @@ object RetryPolicy {
      * Compute the back-off delay for a given attempt index (0-based).
      * Returns milliseconds.
      */
-    fun computeDelay(attempt: Int): Long {
+    fun computeDelay(attempt: Int, retryAfterMs: Long? = null): Long {
         val uncapped = BASE_DELAY_MS * (1L shl min(attempt, 5))  // × 1, 2, 4, 8, 16, 32
         val capped   = min(uncapped, MAX_DELAY_MS)
         val jitter   = Random.nextDouble(0.75, 1.25)
-        return (capped * jitter).toLong()
+        val own = (capped * jitter).toLong()
+        // Retry-After is a lower bound: never retry earlier than the provider asked.
+        return if (retryAfterMs != null && retryAfterMs > 0) maxOf(own, retryAfterMs) else own
     }
 }

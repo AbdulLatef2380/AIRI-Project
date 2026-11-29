@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.BufferedReader
@@ -43,6 +44,14 @@ class RemoteModelExecutor {
         private const val READ_TIMEOUT     = 90_000
         private const val MAX_RETRIES      = 2
         private const val RETRY_DELAY_MS   = 1_500L
+        private const val ERROR_BODY_LIMIT = 200
+        /** Audit 2.5: a custom server must not be able to flood memory with a non-streaming reply. */
+        private const val MAX_RESPONSE_CHARS = 4_000_000
+
+        /** Streaming: max wait for the first byte of the SSE body (reasoning models can be slow). */
+        internal const val FIRST_BYTE_TIMEOUT_MS = 90_000L
+        /** Streaming: max silence between two received lines once the stream has started. */
+        internal const val IDLE_TIMEOUT_MS = 60_000L
 
         /**
          * Only transient failures that happened before any token was delivered are retried:
@@ -58,16 +67,20 @@ class RemoteModelExecutor {
         }
     }
 
-    /** Current in-flight connection. Volatile for cross-thread visibility. */
-    @Volatile private var activeConnection: HttpURLConnection? = null
+    /**
+     * In-flight connections (audit 4.3). A single shared field let a second concurrent request
+     * overwrite the first one's reference and let its `finally` erase the other's; each request
+     * now registers and removes only its own connection.
+     */
+    private val activeConnections: MutableSet<HttpURLConnection> =
+        java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<HttpURLConnection, Boolean>())
 
     /**
      * Cancel the in-flight request immediately by disconnecting the socket.
      * Thread-safe. No-op if no request is in flight.
      */
     fun cancelCurrentRequest() {
-        val conn = activeConnection
-        if (conn != null) {
+        for (conn in activeConnections.toList()) {
             Log.i(TAG, "cancelCurrentRequest: disconnecting active connection")
             try { conn.disconnect() } catch (e: Exception) {
                 Log.w(TAG, "cancelCurrentRequest: disconnect failed: ${e.message}")
@@ -137,19 +150,18 @@ class RemoteModelExecutor {
         for (attempt in 0..MAX_RETRIES) {
             ensureActive()
             var tokensDelivered = false
-            result = withTimeoutOrNull(TIMEOUT_MS) {
-                runCatching {
-                    executeStreamingRequest(model, prompt, systemPrompt, maxTokens, temperature) { token ->
-                        tokensDelivered = true
-                        onToken(token)
-                    }
-                }.getOrElse { e ->
-                    if (e is CancellationException) throw e
-                    // A watcher-triggered disconnect after the timeout fired surfaces as an IOException.
-                    currentCoroutineContext().ensureActive()
-                    RemoteResult.Failure(e.message ?: "Remote streaming failed")
+            // Audit 4.2: no total deadline. A reply that keeps streaming must never be cut;
+            // only a stalled connection (no first byte / no data for a while) is aborted.
+            result = runCatching {
+                executeStreamingRequest(model, prompt, systemPrompt, maxTokens, temperature) { token ->
+                    tokensDelivered = true
+                    onToken(token)
                 }
-            } ?: RemoteResult.Failure("Remote model timed out after ${TIMEOUT_MS / 1000}s")
+            }.getOrElse { e ->
+                if (e is CancellationException) throw e
+                currentCoroutineContext().ensureActive()
+                RemoteResult.Failure(e.message ?: "Remote streaming failed")
+            }
             val failure = result as? RemoteResult.Failure ?: break
             if (!shouldRetryStream(failure.error, tokensDelivered) || attempt >= MAX_RETRIES) break
             Log.w(TAG, "Remote stream attempt ${attempt + 1} failed before first token; retrying in ${RETRY_DELAY_MS}ms")
@@ -195,7 +207,7 @@ class RemoteModelExecutor {
     ): String {
         val conn = (URL("${normalizeUrl(model.serverUrl)}/v1/chat/completions")
             .openConnection() as HttpURLConnection)
-        activeConnection = conn
+        activeConnections.add(conn)
         val watcher = watchConnectionForCancellation(conn)
         try {
             conn.requestMethod = "POST"
@@ -207,20 +219,18 @@ class RemoteModelExecutor {
                 conn.setRequestProperty("Authorization", "Bearer ${model.apiKey}")
             }
 
-            val messages = buildMessagesJson(systemPrompt, prompt)
-            val body = "{\"model\":${jsonString(model.name)},\"messages\":$messages,\"max_tokens\":$maxTokens,\"temperature\":$temperature,\"stream\":false}"
+            val body = RemoteJson.buildChatRequest(model.name, systemPrompt, prompt, maxTokens, temperature, stream = false)
             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
 
             val code = conn.responseCode
             if (code !in 200..299) {
-                val err = conn.errorStream?.bufferedReader()?.readText() ?: "HTTP $code"
-                throw RuntimeException("HTTP $code: $err")
+                throw RuntimeException(httpErrorMessage(code, conn))
             }
 
-            return parseCompletionText(conn.inputStream.bufferedReader().readText())
+            return parseCompletionText(readBounded(conn.inputStream, MAX_RESPONSE_CHARS))
         } finally {
             watcher.cancel()
-            activeConnection = null
+            activeConnections.remove(conn)
             conn.disconnect()
         }
     }
@@ -236,9 +246,23 @@ class RemoteModelExecutor {
         val startMs  = System.currentTimeMillis()
         val conn     = (URL("${normalizeUrl(model.serverUrl)}/v1/chat/completions")
             .openConnection() as HttpURLConnection)
-        activeConnection = conn
+        activeConnections.add(conn)
         val watcher = watchConnectionForCancellation(conn)
         val fullResponse = StringBuilder()
+        val lastActivityMs = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
+        val streamStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+        val stalled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val stallWatchdog = kotlinx.coroutines.CoroutineScope(currentCoroutineContext()).launch {
+            while (true) {
+                delay(1_000L)
+                val limit = if (streamStarted.get()) IDLE_TIMEOUT_MS else FIRST_BYTE_TIMEOUT_MS
+                if (System.currentTimeMillis() - lastActivityMs.get() > limit) {
+                    stalled.set(true)
+                    try { conn.disconnect() } catch (_: Exception) {}
+                    break
+                }
+            }
+        }
         try {
             conn.requestMethod = "POST"
             conn.connectTimeout = CONNECT_TIMEOUT
@@ -250,19 +274,19 @@ class RemoteModelExecutor {
                 conn.setRequestProperty("Authorization", "Bearer ${model.apiKey}")
             }
 
-            val messages = buildMessagesJson(systemPrompt, prompt)
-            val body = "{\"model\":${jsonString(model.name)},\"messages\":$messages,\"max_tokens\":$maxTokens,\"temperature\":$temperature,\"stream\":true}"
+            val body = RemoteJson.buildChatRequest(model.name, systemPrompt, prompt, maxTokens, temperature, stream = true)
             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
 
             val code = conn.responseCode
             if (code !in 200..299) {
-                val err = conn.errorStream?.bufferedReader()?.readText() ?: "HTTP $code"
-                throw RuntimeException("HTTP $code: $err")
+                throw RuntimeException(httpErrorMessage(code, conn))
             }
 
-            BufferedReader(InputStreamReader(conn.inputStream)).use { reader ->
+            BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
                 while (true) {
                     val raw = reader.readLine() ?: break
+                    lastActivityMs.set(System.currentTimeMillis())
+                    streamStarted.set(true)
                     currentCoroutineContext().ensureActive()
                     val line = raw.trim()
                     if (!line.startsWith("data:")) continue
@@ -275,64 +299,56 @@ class RemoteModelExecutor {
                     }
                 }
             }
+            // A watchdog disconnect can surface as a clean EOF; never report that as success.
+            if (stalled.get()) throw java.io.IOException("stream stalled")
             return RemoteResult.Success(fullResponse.toString(), System.currentTimeMillis() - startMs)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            if (stalled.get()) {
+                val secs = (if (streamStarted.get()) IDLE_TIMEOUT_MS else FIRST_BYTE_TIMEOUT_MS) / 1000
+                // Message keeps "timed out after" so shouldRetryStream() treats it as final.
+                return RemoteResult.Failure("Remote model timed out after ${secs}s without data")
+            }
+            throw e
         } finally {
+            stallWatchdog.cancel()
             watcher.cancel()
-            activeConnection = null
+            activeConnections.remove(conn)
             try { conn.disconnect() } catch (_: Exception) {}
         }
     }
 
-    // ── JSON builders ─────────────────────────────────────────────────────────
-
-    private fun buildMessagesJson(systemPrompt: String, userPrompt: String): String = buildString {
-        append("[")
-        if (systemPrompt.isNotBlank()) {
-            append("{\"role\":\"system\",\"content\":${jsonString(systemPrompt)}},")
+    private fun readBounded(stream: java.io.InputStream, maxChars: Int): String {
+        val out = StringBuilder()
+        stream.bufferedReader(Charsets.UTF_8).use { r ->
+            val buf = CharArray(8 * 1024)
+            while (true) {
+                val n = r.read(buf)
+                if (n < 0) break
+                if (out.length + n > maxChars) throw java.io.IOException("Response too large")
+                out.append(buf, 0, n)
+            }
         }
-        append("{\"role\":\"user\",\"content\":${jsonString(userPrompt)}}")
-        append("]")
+        return out.toString()
     }
 
-    // ── Parsers ───────────────────────────────────────────────────────────────
-
-    private fun parseCompletionText(json: String): String {
-        val choicesStart = json.indexOf("\"choices\"")
-        if (choicesStart < 0) return json
-        val contentStart = json.indexOf("\"content\"", choicesStart)
-        if (contentStart < 0) return json
-        val colonIdx = json.indexOf(":", contentStart)
-        if (colonIdx < 0) return json
-        val valueStart = json.indexOf("\"", colonIdx + 1)
-        if (valueStart < 0) return json
-        val valueEnd = findStringEnd(json, valueStart + 1)
-        if (valueEnd < 0) return json
-        return json.substring(valueStart + 1, valueEnd)
-            .replace("\\n", "\n").replace("\\\"", "\"").replace("\\\\", "\\").trim()
+    /** "HTTP <code>: <body>" with the body capped so provider error bodies cannot flood logs/UI. */
+    private fun httpErrorMessage(code: Int, conn: HttpURLConnection): String {
+        val body = runCatching {
+            conn.errorStream?.bufferedReader()?.use { r ->
+                val buf = CharArray(ERROR_BODY_LIMIT)
+                val n = r.read(buf)
+                if (n > 0) String(buf, 0, n) else ""
+            }
+        }.getOrNull().orEmpty().trim()
+        return if (body.isEmpty()) "HTTP $code" else "HTTP $code: $body"
     }
 
-    private fun parseDeltaText(json: String): String {
-        val deltaStart   = json.indexOf("\"delta\"")
-        val contentStart = if (deltaStart >= 0) json.indexOf("\"content\"", deltaStart)
-                          else json.indexOf("\"content\"")
-        if (contentStart < 0) return ""
-        val colonIdx = json.indexOf(":", contentStart)
-        if (colonIdx < 0) return ""
-        val afterColon = json.substring(colonIdx + 1).trimStart()
-        if (!afterColon.startsWith("\"")) return ""
-        val e = findStringEnd(afterColon, 1)
-        if (e < 0) return ""
-        return afterColon.substring(1, e)
-            .replace("\\n", "\n").replace("\\\"", "\"").replace("\\\\", "\\")
-    }
+    // ── JSON (spec-compliant, see RemoteJson) ─────────────────────────────────
 
-    private fun findStringEnd(s: String, start: Int): Int {
-        var i = start
-        while (i < s.length) {
-            when { s[i] == '\\' -> i += 2; s[i] == '"' -> return i; else -> i++ }
-        }
-        return -1
-    }
+    private fun parseCompletionText(json: String): String = RemoteJson.parseCompletionText(json)
+
+    private fun parseDeltaText(json: String): String = RemoteJson.parseDeltaText(json)
 
     /**
      * Normalise a server URL for use as a base path.
@@ -351,7 +367,4 @@ class RemoteModelExecutor {
         val trimmed = url.trimEnd('/')
         return if (trimmed.endsWith("/v1")) trimmed.dropLast(3).trimEnd('/') else trimmed
     }
-
-    private fun jsonString(s: String): String =
-        "\"${s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")}\""
 }

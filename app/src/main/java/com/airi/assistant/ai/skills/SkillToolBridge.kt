@@ -101,6 +101,10 @@ class SkillToolBridge(
             return SkillInvocationAccessPolicy.Decision.Deny(
                 reason = SkillInvocationAccessPolicy.DenyReason.APPROVAL_UNAVAILABLE,
                 userMessage = "This skill requires explicit approval, but a trusted approval flow is not configured. It cannot run yet.",
+                message = LocalizedText(
+                    com.airi.assistant.R.string.skill_denied_approval,
+                    fallback = "This skill requires explicit approval, but a trusted approval flow is not configured. It cannot run yet.",
+                ),
             )
         }
         val providedContext = readinessCtx()
@@ -215,7 +219,7 @@ class SkillToolBridge(
                 return SkillResult(
                     success = false,
                     data = "",
-                    error = accessDecision.userMessage,
+                    error = accessDecision.message?.resolve(context) ?: accessDecision.userMessage,
                     skillName = skill.skillId,
                     metadata = mapOf(
                         "failure_type" to "authorization",
@@ -293,7 +297,7 @@ class SkillToolBridge(
                 isConnectorHealthy = isConnectorHealthy,
             )) {
                 is SkillInvocationAccessPolicy.Decision.Deny -> return SkillResult(
-                    false, "", finalAccess.userMessage, skill.skillId,
+                    false, "", finalAccess.message?.resolve(context) ?: finalAccess.userMessage, skill.skillId,
                     metadata = mapOf("failure_type" to "authorization_changed", "deny_reason" to finalAccess.reason.name),
                 )
                 is SkillInvocationAccessPolicy.Decision.Allow -> Unit

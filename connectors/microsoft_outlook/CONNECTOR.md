@@ -4,7 +4,7 @@ name: Outlook Mail
 provider: Outlook Mail
 category: Microsoft
 authentication: OAUTH2
-status: COMING_SOON
+status: PARTIAL
 author: AIRI
 website: https://outlook.live.com
 ---

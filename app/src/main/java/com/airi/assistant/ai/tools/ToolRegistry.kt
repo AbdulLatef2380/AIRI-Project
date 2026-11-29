@@ -148,6 +148,8 @@ internal class CustomSkillTool(
     override val parameters: Map<String, String> = mapOf(
         "user_input" to "The user's request or message to send to this custom skill"
     )
+    /** LOCAL skills only call the active model, not a remote endpoint. */
+    override val requiresNetwork: Boolean = skill.type != com.airi.assistant.domain.customskill.SkillType.LOCAL
 
     override suspend fun execute(params: Map<String, String>): ToolResult {
         val result = executor.execute(skill, params)

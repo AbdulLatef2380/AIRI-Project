@@ -19,7 +19,7 @@ class MicrosoftGraphConnector(
     private val authManager: ConnectorAuthManager,
     private val configProvider: () -> OAuthConfiguration = MicrosoftOAuthConfiguration::current,
     private val tokenService: MicrosoftGraphTokenService = MicrosoftGraphTokenService(authManager, configProvider),
-    private val http: OkHttpClient = OkHttpClient.Builder()
+    private val http: OkHttpClient = com.airi.assistant.net.SharedHttp.newBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build(),
@@ -246,7 +246,10 @@ class MicrosoftGraphConnector(
     private fun boundedTop(raw: String?): Int = raw?.toIntOrNull()?.coerceIn(1, 50) ?: 10
 
     private fun update(connected: Boolean, message: String): ConnectorState {
-        val state = ConnectorState(connected, connected, message, System.currentTimeMillis(), if (connected) null else message)
+        val state = ConnectorState(
+            connected, connected, message, System.currentTimeMillis(), if (connected) null else message,
+            grantedScopes = if (connected) authManager.getTokenScopes(id).ifEmpty { null } else null,
+        )
         _state.value = state
         return state
     }

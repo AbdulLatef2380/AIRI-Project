@@ -4,7 +4,7 @@ name: Figma
 provider: Figma
 category: Design
 authentication: OAUTH2
-status: COMING_SOON
+status: PARTIAL
 author: AIRI
 website: https://www.figma.com
 ---

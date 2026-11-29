@@ -5,8 +5,6 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
 import android.util.Log
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import com.airi.assistant.analytics.AnalyticsService
 import com.airi.assistant.domain.logging.LoggingService
 import java.security.MessageDigest
@@ -247,16 +245,7 @@ object ReferralManager {
      * Keystore failure so callers can fall back to the plaintext store.
      */
     private fun buildEncryptedPrefs(context: Context): SharedPreferences? = runCatching {
-        val masterKey = MasterKey.Builder(context)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        EncryptedSharedPreferences.create(
-            context,
-            SECURE_PREFS_NAME,
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
+        com.airi.assistant.security.prefs.SecurePrefs.openMigrating(context, SECURE_PREFS_NAME).prefs
     }.onFailure { e ->
         Log.w(TAG, "AIRI REFERRAL_PREFS_ENCRYPT_FAILED — falling back to plaintext: ${e.message}")
     }.getOrNull()

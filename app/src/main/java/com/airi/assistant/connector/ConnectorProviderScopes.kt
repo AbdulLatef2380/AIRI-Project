@@ -5,6 +5,8 @@ object ConnectorProviderScopes {
     const val GOOGLE_GMAIL_READONLY = "https://www.googleapis.com/auth/gmail.readonly"
     const val GOOGLE_CALENDAR_EVENTS_OWNED_READONLY = "https://www.googleapis.com/auth/calendar.events.owned.readonly"
     const val GOOGLE_DRIVE_METADATA_READONLY = "https://www.googleapis.com/auth/drive.metadata.readonly"
+    /** Per-file access for files the user picks. Not wired to a surface until the file picker exists (P5 item 27). */
+    const val GOOGLE_DRIVE_FILE = "https://www.googleapis.com/auth/drive.file"
     const val GOOGLE_DOCS_READONLY = "https://www.googleapis.com/auth/documents.readonly"
     const val GOOGLE_SHEETS_READONLY = "https://www.googleapis.com/auth/spreadsheets.readonly"
     const val GOOGLE_CONTACTS_READONLY = "https://www.googleapis.com/auth/contacts.readonly"

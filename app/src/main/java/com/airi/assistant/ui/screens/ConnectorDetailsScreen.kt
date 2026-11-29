@@ -84,6 +84,7 @@ import com.airi.assistant.connector.ConnectorAuthMode
 import com.airi.assistant.connector.ConnectorAuthStrategies
 import com.airi.assistant.connector.ConnectorAvailability
 import com.airi.assistant.connector.ConnectorMeta
+import com.airi.assistant.connector.ConnectorRolloutRegistry
 import com.airi.assistant.execution.privacy.PrivacyGuard
 import com.airi.assistant.ui.components.ConnectorAccessProfileDialog
 import com.airi.assistant.ui.theme.AIRIShapes
@@ -140,6 +141,7 @@ fun ConnectorDetailsScreen(
 ) {
     val row = viewModel.items.collectAsState().value.firstOrNull { it.meta.id == connectorId }
     val profiles by viewModel.accessProfiles.collectAsState()
+    com.airi.assistant.ui.components.OnResumeEffect { viewModel.onResume() }
     val selectedProfile = profiles[connectorId] ?: ConnectorAccessProfile.NOT_CONFIGURED
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -163,7 +165,14 @@ fun ConnectorDetailsScreen(
     val authStrategy = remember(meta) { ConnectorAuthStrategies.forMeta(meta) }
     val state = detailConnectionState(meta.availability, row.state.connected, row.state.healthy, authStrategy.mode)
     val active = state == DetailConnectionState.CONNECTED || state == DetailConnectionState.NEEDS_ATTENTION
+    // A connector whose adapter or configuration is not ready must not offer a
+    // setup path: the only possible outcome would be an error message.
+    val canStartAuthorization = remember(meta.id) { ConnectorRolloutRegistry.isAuthorizationAvailable(meta.id) }
+    val setupUnavailable = !active && !canStartAuthorization && state != DetailConnectionState.COMING_SOON
     val accessOptions = remember(meta.id, meta.runtimeId) { viewModel.selectableAccessProfiles(connectorId) }
+    // P1-13: connected, but the provider grant is narrower than the chosen profile. Offer
+    // re-authorization; the connection is kept until the new consent succeeds.
+    val needsReauthorization = remember(selectedProfile, row.state) { viewModel.needsReauthorization(connectorId) }
 
     Scaffold(
         containerColor = AiriTheme.background,
@@ -217,14 +226,18 @@ fun ConnectorDetailsScreen(
                         }
                         if (active) scope.launch { snackbar.showSnackbar(disconnectedMessage) }
                     },
-                    enabled = state != DetailConnectionState.COMING_SOON,
+                    enabled = state != DetailConnectionState.COMING_SOON && !setupUnavailable,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).height(52.dp),
                     shape = AIRIShapes.md,
                     colors = ButtonDefaults.buttonColors(containerColor = if (active) AiriTheme.surfaceVariant else AiriTheme.onSurfaceVariant)
                 ) {
                     Icon(if (active) Icons.Outlined.Close else Icons.Outlined.CheckCircle, null)
                     Spacer(Modifier.width(8.dp))
-                    Text(primaryActionLabel(state, authStrategy), fontWeight = FontWeight.Bold, color = if (active) AiriTheme.onBackground else Color.White)
+                    Text(
+                        if (setupUnavailable) stringResource(R.string.connector_auth_unavailable_now) else primaryActionLabel(state, authStrategy),
+                        fontWeight = FontWeight.Bold,
+                        color = if (active) AiriTheme.onBackground else Color.White,
+                    )
                 }
             }
         }
@@ -257,7 +270,20 @@ fun ConnectorDetailsScreen(
                 }
             }
 
-            if (state == DetailConnectionState.NEEDS_ATTENTION || state == DetailConnectionState.AUTHORIZATION_REQUIRED || state == DetailConnectionState.CONFIGURATION_REQUIRED) {
+            if (setupUnavailable) {
+                Text(
+                    stringResource(R.string.connector_auth_unavailable_hint),
+                    color = AiriTheme.onSurfaceVariant,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            val needsSetupStep = needsReauthorization || state == DetailConnectionState.NEEDS_ATTENTION ||
+                state == DetailConnectionState.AUTHORIZATION_REQUIRED ||
+                state == DetailConnectionState.CONFIGURATION_REQUIRED
+            if (needsSetupStep && (active || canStartAuthorization)) {
                 OutlinedButton(onClick = { onManageAuthorization(connectorId) }, modifier = Modifier.fillMaxWidth(), shape = AIRIShapes.md) {
                     Icon(Icons.Outlined.Link, null)
                     Spacer(Modifier.width(8.dp))

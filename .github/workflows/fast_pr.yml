@@ -23,6 +23,19 @@ jobs:
           python-version: '3.x'
       - name: Validate risk-linked test matrix
         run: python3 scripts/phase7_test_matrix.py --output phase7-test-matrix-report.json
+      - name: Connector catalog / rollout / docs drift (P4 #26)
+        run: python3 scripts/check_connector_drift.py
+      - name: P5 gates (report mode)
+        run: |
+          python3 scripts/google_scope_release_gate.py
+          python3 scripts/privacy_policy_gate.py
+          python3 scripts/release_connector_config_gate.py
+      - name: Set up Node (broker tests)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Broker unit tests (P3)
+        run: cd functions && npm test
       - name: Test runtime evidence classifier
         run: python3 -m unittest scripts/test_phase7_test_matrix.py -v
       - name: Classify environment-dependent gates

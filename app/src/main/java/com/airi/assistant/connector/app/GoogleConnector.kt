@@ -124,7 +124,7 @@ class GoogleConnector(private val googleAuthService: GoogleAuthService) : Connec
         return googleAuthService.stateForSurface(surfaceId).value
     }
 
-    private val http = OkHttpClient.Builder()
+    private val http = com.airi.assistant.net.SharedHttp.newBuilder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()

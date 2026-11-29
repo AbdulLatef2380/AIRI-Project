@@ -66,6 +66,10 @@ abstract class McpConnector(
             fixedParams = mapOf("tool" to tool.name),
             permission = tool.permission,
             requiresConfirmation = tool.requiresConfirmation,
+            // P1-11: Notion is the first MCP connector wired to the shared approval gate.
+            supportsApprovedContinuation = id == "notion_mcp" &&
+                tool.permission == com.airi.assistant.connector.ConnectorPermissionLevel.WRITE &&
+                tool.requiresConfirmation,
             providerGrants = tool.providerGrants,
         )
     }

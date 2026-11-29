@@ -1,0 +1,528 @@
+# تقرير مقارنة `AIRI-Project-P4-updated.zip` مع `main`
+
+> تاريخ الفحص: 2026-11-30
+> SHA-256 للأرشيف: `cd093e53c7362b2adc67a3a2bf5e1f69a9739915eec37a917692a9ddcf9dab2c`
+
+## النطاق والمنهجية
+
+قورنت جميع الملفات العادية تحت `AIRI-Project-main/` مع شجرة `main` عند commit `4d2aefb2`. استُبعدت مجلدات Git/Gradle/build من الحساب. المقارنة تعتمد SHA-256، ولذلك تميز بين الملف المتطابق والمعدّل فعلياً. لم يُنفّذ حذف آلي للملفات الموجودة في `main` عندما لم تظهر في الأرشيف؛ راجعت تلك الحذوفات يدوياً لأن بعضها ملفات OCR وملفات سياق قديمة وليست بالضرورة حذفاً وظيفياً مقصوداً.
+
+## الملخص الرقمي
+
+| الفئة | العدد |
+|---|---:|
+| archive_files | 2501 |
+| repo_files | 2530 |
+| added | 146 |
+| modified | 148 |
+| deleted | 175 |
+| same | 2207 |
+
+## قرارات الدمج والتنظيف
+
+- تم تطبيق ملفات الأرشيف الجديدة والمعدلة فوق `main` مع الاحتفاظ بالملفات القديمة غير الموجودة في الأرشيف إلى حين وجود دليل أنها حذوفات مقصودة.
+- لم تُضف ملفات Python bytecode (`__pycache__/*.pyc`) إلى النسخة النهائية؛ أزيلت النسخ المتتبعة من المستودع.
+- أزيلت JARs المحلية الثلاثة تحت `libs/` لأنها غير مستعملة في Gradle وتكرر اعتماديات Coroutines المعلنة من Maven؛ يعتمد البناء على Gradle dependency resolution.
+- أُبقي `app/src/main/assets/tessdata/ara.traineddata` لأنه أصل runtime مستخدم من مسار Tesseract رغم غيابه عن الأرشيف.
+- لا توجد مراجع XML إلى `Theme.Material3.DayNight.NoActionBar`؛ الثيم الحالي يعتمد Android framework، وCompose Material3 موجود كاعتمادية مستقلة.
+
+## الملفات الجديدة (146 قبل تنظيف bytecode/JAR)
+
+- `.github/workflows/p5_release_gate.yml`
+- `P0_FIXES_REPORT_AR.md`
+- `P2_10_5_SMART_REPLIES_REPORT_AR.md`
+- `P2_FIXES_REPORT_AR.md`
+- `P3_FIXES_REPORT_AR.md`
+- `app/src/debug/java/com/airi/assistant/debug/JankMonitor.kt`
+- `app/src/main/cpp/tests/utf8_stream_test.cpp`
+- `app/src/main/cpp/utf8_stream.h`
+- `app/src/main/java/com/airi/assistant/accessibility/security/AppAccessConsent.kt`
+- `app/src/main/java/com/airi/assistant/accessibility/security/AppAllowlist.kt`
+- `app/src/main/java/com/airi/assistant/accessibility/security/AppAllowlistStore.kt`
+- `app/src/main/java/com/airi/assistant/accessibility/security/ConfirmationTermMatcher.kt`
+- `app/src/main/java/com/airi/assistant/accessibility/security/SensitiveApps.kt`
+- `app/src/main/java/com/airi/assistant/accessibility/security/SensitiveFieldPolicy.kt`
+- `app/src/main/java/com/airi/assistant/agent/execution/command/LabelMatcher.kt`
+- `app/src/main/java/com/airi/assistant/agent/execution/command/NodeApprovalBinding.kt`
+- `app/src/main/java/com/airi/assistant/ai/NativeInferenceGuard.kt`
+- `app/src/main/java/com/airi/assistant/ai/remote/RemoteJson.kt`
+- `app/src/main/java/com/airi/assistant/ai/skills/ArabicTextNormalizer.kt`
+- `app/src/main/java/com/airi/assistant/ai/skills/LocalizedText.kt`
+- `app/src/main/java/com/airi/assistant/ai/smartreply/SmartReplyPlanner.kt`
+- `app/src/main/java/com/airi/assistant/connector/ConnectorApprovalGate.kt`
+- `app/src/main/java/com/airi/assistant/connector/ConnectorAuthFailureReason.kt`
+- `app/src/main/java/com/airi/assistant/connector/ConnectorScopeCoverage.kt`
+- `app/src/main/java/com/airi/assistant/connector/GoogleScopeReleasePolicy.kt`
+- `app/src/main/java/com/airi/assistant/connector/ManualCredentialEntryPolicy.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/GenericPkceAuthorization.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/GithubDeviceFlowAuthorization.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/OAuthCallbackFeedbackLedger.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/OAuthPendingStatePersistence.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/OAuthPkcePolicy.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/SecureStorageOAuthPendingStateStore.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/broker/BrokerApi.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/broker/BrokerAuthorization.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/broker/BrokerCanonical.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/broker/BrokerDeviceKey.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/broker/BrokerPendingStore.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/broker/BrokerProviderSpec.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/broker/BrokerTokenService.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/broker/FirebaseBrokerCredentials.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/engine/AuthManagerTokenVault.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/engine/DeviceFlowEngine.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/engine/OAuthHttpTransport.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/engine/OAuthProviderConfigs.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/engine/OAuthRedirectResolver.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/engine/OAuthTokenRefresher.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/engine/OAuthTokenSet.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/engine/PkceAuthorizationUrl.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/engine/PkceCodeExchanger.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/engine/PkceProviderSpec.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/engine/SecureStorageOAuthTokenVault.kt`
+- `app/src/main/java/com/airi/assistant/domain/event/OAuthCallbackOutcome.kt`
+- `app/src/main/java/com/airi/assistant/domain/prompt/GenerationSettings.kt`
+- `app/src/main/java/com/airi/assistant/execution/cloud/ProviderCircuitBreaker.kt`
+- `app/src/main/java/com/airi/assistant/execution/network/ConnectivityGate.kt`
+- `app/src/main/java/com/airi/assistant/integrations/google/GoogleRestorePolicy.kt`
+- `app/src/main/java/com/airi/assistant/marketplace/SkillImportPolicy.kt`
+- `app/src/main/java/com/airi/assistant/memory/embedding/VectorMath.kt`
+- `app/src/main/java/com/airi/assistant/net/SharedHttp.kt`
+- `app/src/main/java/com/airi/assistant/profile/GenerationSettingsMigration.kt`
+- `app/src/main/java/com/airi/assistant/security/prefs/SecurePrefs.kt`
+- `app/src/main/java/com/airi/assistant/security/prefs/TinkPrefsCodec.kt`
+- `app/src/main/java/com/airi/assistant/security/prefs/TinkSharedPreferences.kt`
+- `app/src/main/java/com/airi/assistant/ui/components/OnResumeEffect.kt`
+- `app/src/main/java/com/airi/assistant/ui/screens/AppAccessSettingsScreen.kt`
+- `app/src/main/java/com/airi/assistant/ui/screens/SmartReplyBar.kt`
+- `app/src/main/java/com/airi/assistant/ui/text/LongResponseCollapsePolicy.kt`
+- `app/src/main/java/com/airi/assistant/ui/text/StreamingTextSplitter.kt`
+- `app/src/main/java/com/airi/assistant/ui/viewmodel/ChatAttachmentSupport.kt`
+- `app/src/main/java/com/airi/assistant/ui/viewmodel/ConnectorAuthFeedback.kt`
+- `app/src/main/java/com/airi/assistant/ui/viewmodel/StreamCheckpointStore.kt`
+- `app/src/main/java/com/airi/assistant/voice/realtime/ReconnectBackoff.kt`
+- `app/src/test/java/com/airi/assistant/accessibility/ConfirmationTermMatcherTest.kt`
+- `app/src/test/java/com/airi/assistant/accessibility/security/AppAllowlistTest.kt`
+- `app/src/test/java/com/airi/assistant/accessibility/security/SensitiveAppsAndFieldsTest.kt`
+- `app/src/test/java/com/airi/assistant/agent/execution/command/LabelMatcherTest.kt`
+- `app/src/test/java/com/airi/assistant/agent/execution/command/NodeApprovalBindingTest.kt`
+- `app/src/test/java/com/airi/assistant/ai/NativeInferenceGuardTest.kt`
+- `app/src/test/java/com/airi/assistant/ai/remote/RemoteJsonTest.kt`
+- `app/src/test/java/com/airi/assistant/ai/skills/ArabicTextNormalizerTest.kt`
+- `app/src/test/java/com/airi/assistant/ai/skills/SkillPackageVerifierTest.kt`
+- `app/src/test/java/com/airi/assistant/ai/smartreply/SmartReplyPlannerTest.kt`
+- `app/src/test/java/com/airi/assistant/auth/SecureStorageRecoveryTest.kt`
+- `app/src/test/java/com/airi/assistant/connector/ConnectorApprovalDescriptionTest.kt`
+- `app/src/test/java/com/airi/assistant/connector/ConnectorApprovalGateRuntimeTest.kt`
+- `app/src/test/java/com/airi/assistant/connector/ConnectorAuthFailureReasonTest.kt`
+- `app/src/test/java/com/airi/assistant/connector/ConnectorScopeCoverageTest.kt`
+- `app/src/test/java/com/airi/assistant/connector/GoogleScopeReleasePolicyTest.kt`
+- `app/src/test/java/com/airi/assistant/connector/ManualCredentialEntryPolicyTest.kt`
+- `app/src/test/java/com/airi/assistant/connector/OAuthCallbackWiringContractTest.kt`
+- `app/src/test/java/com/airi/assistant/connector/oauth/OAuthCallbackFeedbackLedgerTest.kt`
+- `app/src/test/java/com/airi/assistant/connector/oauth/OAuthPkcePolicyTest.kt`
+- `app/src/test/java/com/airi/assistant/connector/oauth/OAuthStatePersistenceTest.kt`
+- `app/src/test/java/com/airi/assistant/connector/oauth/broker/BrokerCanonicalTest.kt`
+- `app/src/test/java/com/airi/assistant/connector/oauth/broker/BrokerProviderSpecsTest.kt`
+- `app/src/test/java/com/airi/assistant/connector/oauth/broker/BrokerTokenServiceTest.kt`
+- `app/src/test/java/com/airi/assistant/connector/oauth/engine/DeviceFlowEngineTest.kt`
+- `app/src/test/java/com/airi/assistant/connector/oauth/engine/FakeOAuthTransport.kt`
+- `app/src/test/java/com/airi/assistant/connector/oauth/engine/GithubDeviceFlowAuthorizationTest.kt`
+- `app/src/test/java/com/airi/assistant/connector/oauth/engine/OAuthTokenRefresherTest.kt`
+- `app/src/test/java/com/airi/assistant/connector/oauth/engine/PkceEngineTest.kt`
+- `app/src/test/java/com/airi/assistant/domain/event/OAuthCallbackOutcomeTest.kt`
+- `app/src/test/java/com/airi/assistant/execution/cloud/ProviderCircuitBreakerTest.kt`
+- `app/src/test/java/com/airi/assistant/execution/cloud/RetryPolicyRetryAfterTest.kt`
+- `app/src/test/java/com/airi/assistant/integrations/google/GoogleRestorePolicyTest.kt`
+- `app/src/test/java/com/airi/assistant/marketplace/SkillImportPolicyTest.kt`
+- `app/src/test/java/com/airi/assistant/memory/VectorMathTest.kt`
+- `app/src/test/java/com/airi/assistant/security/prefs/TinkPrefsCodecTest.kt`
+- `app/src/test/java/com/airi/assistant/support/ProjectFiles.kt`
+- `app/src/test/java/com/airi/assistant/ui/text/LongResponseCollapsePolicyTest.kt`
+- `app/src/test/java/com/airi/assistant/ui/text/StreamingTextSplitterTest.kt`
+- `app/src/test/java/com/airi/assistant/ui/viewmodel/ChatAttachmentSupportTest.kt`
+- `app/src/test/java/com/airi/assistant/ui/viewmodel/StreamCheckpointPolicyTest.kt`
+- `app/src/test/java/com/airi/assistant/voice/realtime/ReconnectBackoffTest.kt`
+- `docs/P0_STATUS.md`
+- `docs/P2_OAUTH_ENGINE_STATUS.md`
+- `docs/P3_BROKER_STATUS.md`
+- `docs/P4_STATUS.md`
+- `docs/p5/GOOGLE_FIRST_WAVE_DECISION.md`
+- `docs/p5/P5_STATUS.md`
+- `docs/p5/PLAY_DATA_SAFETY_DRAFT.md`
+- `docs/p5/PRIVACY_SCOPE_MATRIX.md`
+- `docs/p5/PROVIDER_SUBMISSIONS.md`
+- `docs/p5/google-scope-classification.json`
+- `functions/.env.example`
+- `functions/accountDeletion.js`
+- `functions/broker/callables.js`
+- `functions/broker/canonical.js`
+- `functions/broker/core.js`
+- `functions/broker/hpke.js`
+- `functions/broker/providers.js`
+- `functions/broker/store.js`
+- `functions/test/accountDeletion.test.js`
+- `functions/test/core.test.js`
+- `functions/test/hpke.test.js`
+- `public/.well-known/assetlinks.json.template`
+- `public/privacy.html`
+- `scripts/__pycache__/airi_ui_hardcoded_text_lint.cpython-313.pyc`
+- `scripts/__pycache__/check_connector_drift.cpython-312.pyc`
+- `scripts/__pycache__/test_airi_ui_hardcoded_text_lint.cpython-313.pyc`
+- `scripts/apk_secret_scan.py`
+- `scripts/check_connector_drift.py`
+- `scripts/generate-assetlinks.sh`
+- `scripts/google_scope_release_gate.py`
+- `scripts/privacy_policy_gate.py`
+- `scripts/release_connector_config_gate.py`
+
+## الملفات المعدلة (148 قبل إصلاحات التحقق الإضافية)
+
+- `.github/workflows/android_build.yml`
+- `.github/workflows/fast_pr.yml`
+- `CHANGELOG.md`
+- `app/build.gradle.kts`
+- `app/proguard-rules.pro`
+- `app/src/androidTest/java/com/airi/assistant/agent/loop/AgentLoopSkillSandboxInstrumentedTest.kt`
+- `app/src/main/AndroidManifest.xml`
+- `app/src/main/cpp/LlamaBridge.cpp`
+- `app/src/main/java/com/airi/assistant/MainActivity.kt`
+- `app/src/main/java/com/airi/assistant/accessibility/security/AccessibilityActionGateway.kt`
+- `app/src/main/java/com/airi/assistant/accessibility/security/AccessibilityPolicyGuard.kt`
+- `app/src/main/java/com/airi/assistant/accessibility/security/AccessibilityScopePolicy.kt`
+- `app/src/main/java/com/airi/assistant/accessibility/service/AiriAccessibilityService.kt`
+- `app/src/main/java/com/airi/assistant/agent/durable/DurableTaskRoomStore.kt`
+- `app/src/main/java/com/airi/assistant/agent/execution/command/AccessibilityCommandBridge.kt`
+- `app/src/main/java/com/airi/assistant/agent/execution/command/CommandResult.kt`
+- `app/src/main/java/com/airi/assistant/agent/execution/node/NodeActionExecutor.kt`
+- `app/src/main/java/com/airi/assistant/agent/loop/AgentLoop.kt`
+- `app/src/main/java/com/airi/assistant/agent/loop/tool/ToolDispatcher.kt`
+- `app/src/main/java/com/airi/assistant/agent/loop/tool/ToolResultContract.kt`
+- `app/src/main/java/com/airi/assistant/agent/subagent/impl/CloudBrowserAgent.kt`
+- `app/src/main/java/com/airi/assistant/ai/LlamaManager.kt`
+- `app/src/main/java/com/airi/assistant/ai/remote/RemoteModelExecutor.kt`
+- `app/src/main/java/com/airi/assistant/ai/skills/CustomSkillAiriSkillAdapter.kt`
+- `app/src/main/java/com/airi/assistant/ai/skills/OfficialSkillLibrary.kt`
+- `app/src/main/java/com/airi/assistant/ai/skills/SkillInvocationAccessPolicy.kt`
+- `app/src/main/java/com/airi/assistant/ai/skills/SkillManifest.kt`
+- `app/src/main/java/com/airi/assistant/ai/skills/SkillModelBridge.kt`
+- `app/src/main/java/com/airi/assistant/ai/skills/SkillPackageVerifier.kt`
+- `app/src/main/java/com/airi/assistant/ai/skills/SkillRegistry.kt`
+- `app/src/main/java/com/airi/assistant/ai/skills/SkillToolBridge.kt`
+- `app/src/main/java/com/airi/assistant/ai/tools/Tool.kt`
+- `app/src/main/java/com/airi/assistant/ai/tools/ToolExecutor.kt`
+- `app/src/main/java/com/airi/assistant/ai/tools/ToolRegistry.kt`
+- `app/src/main/java/com/airi/assistant/app/AIRIApplication.kt`
+- `app/src/main/java/com/airi/assistant/attachments/PromptMediaGenerationProviders.kt`
+- `app/src/main/java/com/airi/assistant/auth/SecureStorage.kt`
+- `app/src/main/java/com/airi/assistant/billing/StripeManager.kt`
+- `app/src/main/java/com/airi/assistant/community/CommunitySkillHub.kt`
+- `app/src/main/java/com/airi/assistant/connector/ConnectorAuthManager.kt`
+- `app/src/main/java/com/airi/assistant/connector/ConnectorAuthStrategy.kt`
+- `app/src/main/java/com/airi/assistant/connector/ConnectorAuthorizationManager.kt`
+- `app/src/main/java/com/airi/assistant/connector/ConnectorBootstrap.kt`
+- `app/src/main/java/com/airi/assistant/connector/ConnectorDefinition.kt`
+- `app/src/main/java/com/airi/assistant/connector/ConnectorProviderScopes.kt`
+- `app/src/main/java/com/airi/assistant/connector/ConnectorRolloutRegistry.kt`
+- `app/src/main/java/com/airi/assistant/connector/ConnectorRuntimeManager.kt`
+- `app/src/main/java/com/airi/assistant/connector/ConnectorToolBridge.kt`
+- `app/src/main/java/com/airi/assistant/connector/N8nConnector.kt`
+- `app/src/main/java/com/airi/assistant/connector/ProviderAdapterContract.kt`
+- `app/src/main/java/com/airi/assistant/connector/api/LlmCertPins.kt`
+- `app/src/main/java/com/airi/assistant/connector/app/BoxConnector.kt`
+- `app/src/main/java/com/airi/assistant/connector/app/DropboxConnector.kt`
+- `app/src/main/java/com/airi/assistant/connector/app/GoogleConnector.kt`
+- `app/src/main/java/com/airi/assistant/connector/app/IftttConnector.kt`
+- `app/src/main/java/com/airi/assistant/connector/app/MicrosoftGraphConnector.kt`
+- `app/src/main/java/com/airi/assistant/connector/app/MicrosoftGraphTokenService.kt`
+- `app/src/main/java/com/airi/assistant/connector/app/ProviderTokenConnector.kt`
+- `app/src/main/java/com/airi/assistant/connector/app/TelegramConnector.kt`
+- `app/src/main/java/com/airi/assistant/connector/app/ZapierConnector.kt`
+- `app/src/main/java/com/airi/assistant/connector/local/DeviceAppsConnector.kt`
+- `app/src/main/java/com/airi/assistant/connector/mcp/McpConnector.kt`
+- `app/src/main/java/com/airi/assistant/connector/mcp/NotionMcpConnector.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/OAuthCallbackUriPolicy.kt`
+- `app/src/main/java/com/airi/assistant/connector/oauth/OAuthStateRegistry.kt`
+- `app/src/main/java/com/airi/assistant/core/ServiceLocator.kt`
+- `app/src/main/java/com/airi/assistant/domain/event/AppEvent.kt`
+- `app/src/main/java/com/airi/assistant/domain/growth/ReferralManager.kt`
+- `app/src/main/java/com/airi/assistant/domain/prompt/PromptService.kt`
+- `app/src/main/java/com/airi/assistant/execution/backend/CloudBackend.kt`
+- `app/src/main/java/com/airi/assistant/execution/cloud/AnthropicAdapter.kt`
+- `app/src/main/java/com/airi/assistant/execution/cloud/CloudProviderAdapter.kt`
+- `app/src/main/java/com/airi/assistant/execution/cloud/GeminiAdapter.kt`
+- `app/src/main/java/com/airi/assistant/execution/cloud/LocalEndpointPolicy.kt`
+- `app/src/main/java/com/airi/assistant/execution/cloud/OpenAIAdapter.kt`
+- `app/src/main/java/com/airi/assistant/execution/cloud/RetryPolicy.kt`
+- `app/src/main/java/com/airi/assistant/execution/prefs/ExecModePreferences.kt`
+- `app/src/main/java/com/airi/assistant/integrations/google/GoogleAuthService.kt`
+- `app/src/main/java/com/airi/assistant/integrations/telegram/TelegramService.kt`
+- `app/src/main/java/com/airi/assistant/marketplace/GitHubSkillImporter.kt`
+- `app/src/main/java/com/airi/assistant/marketplace/MarketplaceRepository.kt`
+- `app/src/main/java/com/airi/assistant/memory/dao/EmbeddingDao.kt`
+- `app/src/main/java/com/airi/assistant/memory/embedding/EmbeddingService.kt`
+- `app/src/main/java/com/airi/assistant/profile/UserPreferenceProfile.kt`
+- `app/src/main/java/com/airi/assistant/security/ExecutionFirewall.kt`
+- `app/src/main/java/com/airi/assistant/security/ScopedPermissionRegistry.kt`
+- `app/src/main/java/com/airi/assistant/security/ToolPermissionPolicy.kt`
+- `app/src/main/java/com/airi/assistant/sync/CloudSyncCoordinator.kt`
+- `app/src/main/java/com/airi/assistant/tools/N8nIntegration.kt`
+- `app/src/main/java/com/airi/assistant/tools/execution/SearchTool.kt`
+- `app/src/main/java/com/airi/assistant/ui/AiriApp.kt`
+- `app/src/main/java/com/airi/assistant/ui/screens/AdvancedInputBar.kt`
+- `app/src/main/java/com/airi/assistant/ui/screens/ChatScreen.kt`
+- `app/src/main/java/com/airi/assistant/ui/screens/ConnectorDetailsScreen.kt`
+- `app/src/main/java/com/airi/assistant/ui/screens/ConnectorsScreen.kt`
+- `app/src/main/java/com/airi/assistant/ui/screens/CustomizationSettingsScreen.kt`
+- `app/src/main/java/com/airi/assistant/ui/screens/IntegrationsScreen.kt`
+- `app/src/main/java/com/airi/assistant/ui/screens/MarketplaceScreen.kt`
+- `app/src/main/java/com/airi/assistant/ui/screens/ModelLibraryScreen.kt`
+- `app/src/main/java/com/airi/assistant/ui/screens/ModelSettingsScreen.kt`
+- `app/src/main/java/com/airi/assistant/ui/screens/SecurityScannerScreen.kt`
+- `app/src/main/java/com/airi/assistant/ui/screens/SettingsScreen.kt`
+- `app/src/main/java/com/airi/assistant/ui/screens/SkillManagerScreen.kt`
+- `app/src/main/java/com/airi/assistant/ui/text/ContentAwareMessageRenderer.kt`
+- `app/src/main/java/com/airi/assistant/ui/viewmodel/ChatViewModel.kt`
+- `app/src/main/java/com/airi/assistant/ui/viewmodel/ConnectorsViewModel.kt`
+- `app/src/main/java/com/airi/assistant/ui/viewmodel/IntegrationsViewModel.kt`
+- `app/src/main/java/com/airi/assistant/ui/viewmodel/ModelController.kt`
+- `app/src/main/java/com/airi/assistant/voice/realtime/GeminiLiveProvider.kt`
+- `app/src/main/java/com/airi/assistant/voice/realtime/OpenAIRealtimeProvider.kt`
+- `app/src/main/res/values-ar/strings.xml`
+- `app/src/main/res/values-es/strings.xml`
+- `app/src/main/res/values-zh/strings.xml`
+- `app/src/main/res/values/strings.xml`
+- `app/src/main/res/xml/accessibility_service_config.xml`
+- `app/src/main/res/xml/network_security_config.xml`
+- `app/src/test/java/com/airi/assistant/connector/ConnectorAuthStrategyTest.kt`
+- `app/src/test/java/com/airi/assistant/connector/ConnectorRolloutRegistryTest.kt`
+- `app/src/test/java/com/airi/assistant/connector/ProviderAdapterContractTest.kt`
+- `app/src/test/java/com/airi/assistant/connector/app/ProviderTokenConnectorTest.kt`
+- `app/src/test/java/com/airi/assistant/security/ExecutionFirewallTest.kt`
+- `connectors/airtable/CONNECTOR.md`
+- `connectors/asana/CONNECTOR.md`
+- `connectors/box/CONNECTOR.md`
+- `connectors/discord/CONNECTOR.md`
+- `connectors/dropbox/CONNECTOR.md`
+- `connectors/figma/CONNECTOR.md`
+- `connectors/gitlab/CONNECTOR.md`
+- `connectors/google_contacts/CONNECTOR.md`
+- `connectors/google_docs/CONNECTOR.md`
+- `connectors/google_sheets/CONNECTOR.md`
+- `connectors/google_tasks/CONNECTOR.md`
+- `connectors/linear/CONNECTOR.md`
+- `connectors/microsoft_calendar/CONNECTOR.md`
+- `connectors/microsoft_onedrive/CONNECTOR.md`
+- `connectors/microsoft_outlook/CONNECTOR.md`
+- `connectors/microsoft_sharepoint/CONNECTOR.md`
+- `connectors/microsoft_teams/CONNECTOR.md`
+- `connectors/microsoft_todo/CONNECTOR.md`
+- `connectors/slack/CONNECTOR.md`
+- `connectors/todoist/CONNECTOR.md`
+- `connectors/zoom/CONNECTOR.md`
+- `firebase.json`
+- `firestore.indexes.json`
+- `firestore.rules`
+- `functions/index.js`
+- `functions/package.json`
+- `gradle/libs.versions.toml`
+
+## الملفات الموجودة في main وغير الموجودة في الأرشيف (175)
+
+هذه قائمة مرجعية فقط؛ لم تُحذف آلياً. تضم ملفات `attached_assets` وتقارير قديمة وprototype وملف OCR، ويجب اعتبارها فرقاً محتملاً في سياسة تنظيف مستقبلية لا جزءاً من إصلاح البناء الحالي.
+
+- `app/src/main/assets/tessdata/ara.traineddata`
+- `attached_assets/ACTIVATION_PLAN_PART1_1783397036575.md`
+- `attached_assets/ACTIVATION_PLAN_PART2_1783397036402.md`
+- `attached_assets/ACTIVATION_PLAN_PART3_1783397036609.md`
+- `attached_assets/AIRI-Project-architecture-refactor_1782708067209.zip`
+- `attached_assets/AIRI_Engineering_Blueprint_#U2014_Phase_2_Implementatio_1782685442675.md`
+- `attached_assets/AIRI_Engineering_Blueprint_#U2014_Phase_2_Implementatio_1782708067010.md`
+- `attached_assets/AIRI_Engineering_Blueprint_#U2014_Phase_2_Implementatio_1782769062212.md`
+- `attached_assets/AIRI_Engineering_Blueprint_#U2014_Phase_2_Implementatio_1782772446955.md`
+- `attached_assets/Capability_9_#U2014_Integrations_1782685442798.md`
+- `attached_assets/Capability_9_#U2014_Integrations_1782708067108.md`
+- `attached_assets/Capability_9_#U2014_Integrations_1782769062091.md`
+- `attached_assets/Capability_9_#U2014_Integrations_1782772446814.md`
+- `attached_assets/Dependency_Trees_(Concise)_1782685442843.md`
+- `attached_assets/Dependency_Trees_(Concise)_1782708067154.md`
+- `attached_assets/Dependency_Trees_(Concise)_1782769062307.md`
+- `attached_assets/Dependency_Trees_(Concise)_1782772446578.md`
+- `attached_assets/MULTI_AGENT_DESIGN_1783397036647.md`
+- `attached_assets/Pasted--That-s-what-I-said-earlier-Starting-full-production-ve_1781796985502.txt`
+- `attached_assets/Pasted--We-were-solving-the-language-problem-in-Airi-and-this-_1781848457609.txt`
+- `attached_assets/Pasted--We-were-solving-the-language-problem-in-Airi-and-this-_1781848568408.txt`
+- `attached_assets/Pasted-AIRI-Patch-A-Patch-B-Implementation-Task-Context-A-full_1782296010474.txt`
+- `attached_assets/Pasted-Skip-to-content-1-2-AIRI-Project-Repository-navigation-_1783805341470.txt`
+- `attached_assets/Pasted-Skip-to-content-AIRI-Project-Repository-navigation-Code_1780522814149.txt`
+- `attached_assets/Pasted-Skip-to-content-AIRI-Project-Repository-navigation-Code_1780523482063.txt`
+- `attached_assets/Pasted-Skip-to-content-AIRI-Project-Repository-navigation-Code_1780524155751.txt`
+- `attached_assets/Pasted-Skip-to-content-AIRI-Project-Repository-navigation-Code_1780524975111.txt`
+- `attached_assets/Pasted-Skip-to-content-AIRI-Project-Repository-navigation-Code_1781818565117.txt`
+- `attached_assets/Pasted-Skip-to-content-AIRI-Project-Repository-navigation-Code_1781820327257.txt`
+- `attached_assets/Pasted-Skip-to-content-AIRI-Project-Repository-navigation-Code_1781850718563.txt`
+- `attached_assets/Pasted-Skip-to-content-AIRI-Project-Repository-navigation-Code_1782856111687.txt`
+- `attached_assets/Pasted-Skip-to-content-AIRI-Project-Repository-navigation-Code_1783571712537.txt`
+- `attached_assets/Pasted-You-are-continuing-an-existing-AIRI-production-audit-IM_1782238211478.txt`
+- `attached_assets/Pasted-You-are-continuing-an-existing-AIRI-production-audit-IM_1782238289373.txt`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0661#U0669_#U0660#U0665#U0665#U0669#U0662#U0660_com_airi_assistant_MainActivity_1781842755709.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0661#U0669_#U0660#U0665#U0665#U0669#U0663#U0660_com_airi_assistant_MainActivity_1781842682749.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0661#U0669_#U0660#U0666#U0660#U0667#U0664#U0660_1781842755676.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0661#U0669_#U0660#U0666#U0662#U0660#U0660#U0660_com_airi_assistant_MainActivity_1781842842421.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0661#U0669_#U0660#U0666#U0662#U0660#U0660#U0665_com_airi_assistant_MainActivity_1781842842398.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0661#U0669_#U0660#U0666#U0662#U0660#U0661#U0661_com_airi_assistant_MainActivity_1781842842376.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0661#U0669_#U0660#U0666#U0662#U0660#U0662#U0661_com_airi_assistant_MainActivity_1781842842353.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0662#U0664_#U0661#U0669#U0663#U0660#U0665#U0661_com_airi_assistant_MainActivity_1782326960638.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0662#U0664_#U0661#U0669#U0663#U0661#U0663#U0664_com_airi_assistant_MainActivity_1782326960616.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0662#U0664_#U0661#U0669#U0663#U0662#U0664#U0663_com_airi_assistant_MainActivity_1782326960591.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0662#U0664_#U0661#U0669#U0663#U0663#U0660#U0661_com_airi_assistant_MainActivity_1782326960572.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0662#U0664_#U0661#U0669#U0663#U0664#U0665#U0662_com_airi_assistant_MainActivity_1782326960553.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0662#U0664_#U0661#U0669#U0663#U0664#U0665#U0668_com_airi_assistant_MainActivity_1782326960533.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0662#U0664_#U0661#U0669#U0663#U0665#U0660#U0660_com_airi_assistant_MainActivity_1782326960514.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0662#U0664_#U0661#U0669#U0663#U0665#U0660#U0662_com_airi_assistant_MainActivity_1782326960492.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0662#U0664_#U0661#U0669#U0663#U0665#U0660#U0664_com_airi_assistant_MainActivity_1782326960470.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0662#U0664_#U0661#U0669#U0663#U0665#U0661#U0665_com_airi_assistant_MainActivity_1782326960449.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0662#U0664_#U0661#U0669#U0663#U0665#U0664#U0664_com_airi_assistant_MainActivity_1782326960428.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0662#U0664_#U0661#U0669#U0663#U0666#U0660#U0660_com_airi_assistant_MainActivity_1782326960408.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0662#U0664_#U0661#U0669#U0663#U0666#U0660#U0668_com_airi_assistant_MainActivity_1782326960388.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0662#U0664_#U0661#U0669#U0663#U0666#U0661#U0665_com_airi_assistant_MainActivity_1782326960367.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0662#U0664_#U0661#U0669#U0663#U0666#U0662#U0663_com_airi_assistant_MainActivity_1782326960347.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0662#U0664_#U0661#U0669#U0663#U0666#U0664#U0668_com_airi_assistant_MainActivity_1782326960328.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0662#U0664_#U0661#U0669#U0663#U0667#U0663#U0662_com_airi_assistant_MainActivity_1782326960309.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0662#U0664_#U0661#U0669#U0663#U0667#U0663#U0667_com_airi_assistant_MainActivity_1782326960291.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0662#U0664_#U0661#U0669#U0663#U0668#U0660#U0661_com_airi_assistant_MainActivity_1782326960270.jpg`
+- `attached_assets/Screenshot_#U0662#U0660#U0662#U0666#U0660#U0666#U0662#U0664_#U0661#U0669#U0663#U0668#U0661#U0666_com_airi_assistant_MainActivity_1782326960241.jpg`
+- `attached_assets/engineering_report_phase2_tasks19_35_1783397036685.md`
+- `attached_assets/verification_report_phase2_tasks19_35_1783397036727.md`
+- `prototypes/web-ui/README.md`
+- `prototypes/web-ui/index.html`
+- `prototypes/web-ui/package-lock.json`
+- `prototypes/web-ui/package.json`
+- `prototypes/web-ui/src/App.jsx`
+- `prototypes/web-ui/src/components/ArchitecturePanel.jsx`
+- `prototypes/web-ui/src/components/FeatureGrid.jsx`
+- `prototypes/web-ui/src/components/Footer.jsx`
+- `prototypes/web-ui/src/components/Header.jsx`
+- `prototypes/web-ui/src/components/HeroSection.jsx`
+- `prototypes/web-ui/src/components/PhaseStatus.jsx`
+- `prototypes/web-ui/src/index.css`
+- `prototypes/web-ui/src/main.jsx`
+- `prototypes/web-ui/vite.config.js`
+- `reports/APPROVAL_CONTINUATION_BATCH_2026-11-21.md`
+- `reports/DURABLE_OPERATION_LEDGER_BATCH_2026-11-21.md`
+- `reports/DURABLE_STEP_EXECUTION_BOUNDARY_BATCH_2026-11-21.md`
+- `reports/FINAL-DELIVERY-REPORT.md`
+- `reports/FINAL-FORENSIC-AUDIT-phases9-15.md`
+- `reports/FORENSIC-VERIFICATION-REPORT.md`
+- `reports/INTEGRATION_AUDIT_2026-11-19.md`
+- `reports/P0_B_C_COMPLETION_REPORT.md`
+- `reports/P0_EXECUTION_STATUS_2026-11-19.md`
+- `reports/P2_EVIDENCE_REGISTER_2026-11-20.md`
+- `reports/VERIFIED-AUDIT-final.md`
+- `reports/build-fix-root-cause-report.md`
+- `reports/google-oauth-official-findings.md`
+- `reports/main-live-trace-security-audit-2026-10-14.md`
+- `reports/multiplatform/cross_platform_health.json`
+- `reports/multiplatform/platform_dependency_scan.json`
+- `reports/multiplatform/toolchain_health.json`
+- `reports/phase0-architecture-inventory.md`
+- `reports/phase0-risks-and-next-steps.md`
+- `reports/phase1-stabilization-report.md`
+- `reports/phase1-summary.md`
+- `reports/phase2-executeGraph-migration-plan.md`
+- `reports/phase2-inference-unification-report.md`
+- `reports/phase2-pre-migration-summary.md`
+- `reports/phase3-5-implementation.md`
+- `reports/phase3-summary.md`
+- `reports/phase4-dead-runtime-elimination-report.md`
+- `reports/phase5-viewmodel-split-report.md`
+- `reports/phase6-dead-code-isolation-report.md`
+- `reports/phase7-startup-optimization-report.md`
+- `reports/phase7/phase7-coverage-report.json`
+- `reports/phase7/phase7-environment-gates-report.json`
+- `reports/phase7/phase7-test-matrix-report.json`
+- `reports/phase8-final-verification-report.md`
+- `reports/semantic-intent-implementation.md`
+- `reports/verification/REPORT_1_unresolved_symbols.md`
+- `reports/verification/REPORT_2_invalid_signatures.md`
+- `reports/verification/REPORT_3_override_mismatches.md`
+- `reports/verification/REPORT_4_constructor_mismatches.md`
+- `reports/verification/REPORT_5_compile_blockers.md`
+- `reports/verification/REPORT_A_compile_failures.md`
+- `reports/verification/REPORT_B_runtime_failures.md`
+- `reports/verification/REPORT_C_removed_symbol_verification.md`
+- `reports/verification/REPORT_D_build_blockers.md`
+- `reports/verification/build_blockers.json`
+- `reports/verification/compiler_summary.json`
+- `reports/verification/report1_compile_risk.md`
+- `reports/verification/report2_dependency_graph.md`
+- `reports/verification/report3_dead_code.md`
+- `reports/verification/report4_runtime_crash_risk.md`
+- `reports/verification/report5_high_confidence_breakages.md`
+- `reports/verification/summary.json`
+- `scripts/__pycache__/airi_android_regression.cpython-312.pyc`
+- `scripts/__pycache__/airi_attachment_flow_health.cpython-312.pyc`
+- `scripts/__pycache__/airi_attachment_security_scan.cpython-312.pyc`
+- `scripts/__pycache__/airi_color_inventory.cpython-312.pyc`
+- `scripts/__pycache__/airi_component_safety_test.cpython-312.pyc`
+- `scripts/__pycache__/airi_core_health.cpython-312.pyc`
+- `scripts/__pycache__/airi_cross_platform_health.cpython-312.pyc`
+- `scripts/__pycache__/airi_firestore_rules_test.cpython-312.pyc`
+- `scripts/__pycache__/airi_localization_health.cpython-312.pyc`
+- `scripts/__pycache__/airi_phase8_release_readiness.cpython-312.pyc`
+- `scripts/__pycache__/airi_platform_dependency_scan.cpython-312.pyc`
+- `scripts/__pycache__/airi_release_health.cpython-312.pyc`
+- `scripts/__pycache__/airi_remote_control_health.cpython-312.pyc`
+- `scripts/__pycache__/airi_remote_control_security.cpython-312.pyc`
+- `scripts/__pycache__/airi_scheduler_health.cpython-312.pyc`
+- `scripts/__pycache__/airi_toolchain_health.cpython-312.pyc`
+- `scripts/__pycache__/airi_ui_hardcoded_text_lint.cpython-312.pyc`
+- `scripts/__pycache__/analyze_kotlin_errors.cpython-312.pyc`
+- `scripts/__pycache__/apply_localization_candidates.cpython-312.pyc`
+- `scripts/__pycache__/audit_full.cpython-312.pyc`
+- `scripts/__pycache__/connector_lifecycle_static_scan.cpython-312.pyc`
+- `scripts/__pycache__/gen_ui_release_gate.cpython-312.pyc`
+- `scripts/__pycache__/generate_localization_candidates.cpython-312.pyc`
+- `scripts/__pycache__/generate_sbom.cpython-312.pyc`
+- `scripts/__pycache__/phase10_release_gate.cpython-312.pyc`
+- `scripts/__pycache__/phase7_coverage_observability.cpython-312.pyc`
+- `scripts/__pycache__/phase7_environment_gates.cpython-312.pyc`
+- `scripts/__pycache__/phase7_test_matrix.cpython-312.pyc`
+- `scripts/__pycache__/phase9_repository_cleanup_gate.cpython-312.pyc`
+- `scripts/__pycache__/phase9_repository_inventory.cpython-312.pyc`
+- `scripts/__pycache__/runtime_state_simulation.cpython-312.pyc`
+- `scripts/__pycache__/static_chat_runtime_audit.cpython-312.pyc`
+- `scripts/__pycache__/supply_chain_inventory.cpython-312.pyc`
+- `scripts/__pycache__/telemetry_privacy_scan.cpython-312.pyc`
+- `scripts/__pycache__/terminal_security_audit.cpython-312.pyc`
+- `scripts/__pycache__/test_airi_attachment_security_scan.cpython-312.pyc`
+- `scripts/__pycache__/test_airi_color_inventory.cpython-312.pyc`
+- `scripts/__pycache__/test_airi_ui_hardcoded_text_lint.cpython-312.pyc`
+- `scripts/__pycache__/test_gen_ui_release_gate.cpython-312.pyc`
+- `scripts/__pycache__/test_google_oauth_config.cpython-312.pyc`
+- `scripts/__pycache__/test_legacy_static_audits.cpython-312.pyc`
+- `scripts/__pycache__/test_phase7_test_matrix.cpython-312.pyc`
+- `scripts/__pycache__/verify_build.cpython-312.pyc`
+- `scripts/__pycache__/verify_compiler.cpython-312.pyc`
+- `scripts/__pycache__/verify_google_oauth_config.cpython-312.pyc`
+- `tools/__pycache__/verify_core_changes.cpython-312.pyc`
+
+## الإصلاحات التي أضيفت بعد الفحص
+
+- أضيف مفتاح `exec_stop_generation_before_delete` إلى `values-ar`, `values-es`, و`values-zh` حتى تتطابق مفاتيح الموارد مع `values/strings.xml`.
+- أزيلت استثناءات cleartext من ملف release `network_security_config.xml`; بقيت استثناءات localhost و`10.0.2.2` في debug فقط.
+- حدّث شرط فحص التفضيلات في `tools/verify_core_changes.py` ليقبل الملكية singleton الصحيحة `UserPreferenceProfileStore.get(context)` بدلاً من فرض constructor غير مستخدم.
+
+## نتائج التحقق
+
+| الفحص | النتيجة |
+|---|---|
+| `git diff --check` | PASS |
+| `scripts/airi_core_health.py` | PASS — 100/100 |
+| `tools/verify_core_changes.py` | PASS — 101/101 |
+| `scripts/connector_lifecycle_static_scan.py` | PASS — 13/13 |
+| `scripts/runtime_state_simulation.py` | PASS — 19/19 |
+| `scripts/telemetry_privacy_scan.py` | PASS — 12/12 |
+| Python compileall و`node --check functions/index.js` | PASS |
+| Gradle configuration / `assembleDebug` | BLOCKED — Android SDK غير متوفر في Sandbox (`SDK location not found`) |
+
+لم يُعلن نجاح `assembleDebug` أو اختبارات Android؛ يلزم تشغيل GitHub Actions/بيئة Android فعلية لإثبات البناء. فاحص `verify_compiler.py` الساكن أصدر إنذارات واسعة عن رموز مصنفة قديماً كمحذوفة رغم وجودها فعلياً في الشجرة (مثل `DurableTaskManager`, `PlanGenerator`, و`CosmicAccent`)، لذلك لم تُعامل مخرجاته كدليل مترجم Kotlin؛ الدليل الحاسم ما زال build حقيقياً في CI.

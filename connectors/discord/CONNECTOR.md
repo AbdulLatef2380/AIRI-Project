@@ -4,7 +4,7 @@ name: Discord
 provider: Discord
 category: Communication
 authentication: OAUTH2_AND_API
-status: COMING_SOON
+status: PARTIAL
 author: AIRI
 website: https://discord.com
 ---

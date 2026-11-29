@@ -75,7 +75,9 @@ interface CloudProviderAdapter {
             val error:     String,
             val errorType: CloudErrorType,
             val retryable: Boolean,
-            val httpCode:  Int = -1
+            val httpCode:  Int = -1,
+            /** Provider-advised minimum wait (Retry-After), already normalized to ms (audit 4.4). */
+            val retryAfterMs: Long? = null
         ) : AdapterResult()
     }
 }

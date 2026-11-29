@@ -93,6 +93,7 @@ import com.airi.assistant.util.ChatExporter
 import com.airi.assistant.ui.viewmodel.AgentState
 import com.airi.assistant.ui.viewmodel.AgentMode
 import com.airi.assistant.ui.viewmodel.AttachmentDispatchFailure
+import com.airi.assistant.ai.smartreply.SmartReply
 import com.airi.assistant.ui.viewmodel.ChatInputSuggestion
 import com.airi.assistant.ui.viewmodel.ChatMessage
 import com.airi.assistant.ui.viewmodel.ChatMainAction
@@ -119,6 +120,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.airi.assistant.ui.text.BidiAwareMarkdownRenderer
@@ -131,6 +133,7 @@ import com.airi.assistant.ui.text.canPerform
 import com.airi.assistant.ui.text.AssistantToolOutput
 import com.airi.assistant.ui.text.AssistantConversationContext
 import com.airi.assistant.ui.text.ArtifactReferenceResolver
+import com.airi.assistant.ui.text.LongResponseCollapsePolicy
 import com.airi.assistant.ui.text.CurrentTurnContextResolver
 import com.airi.assistant.ui.text.ResponseTurnMessageEvidence
 import com.airi.assistant.ui.trace.InlineExecutionTrace
@@ -239,7 +242,9 @@ fun ChatScreen(
     val messages      by viewModel.messages.collectAsStateWithLifecycle()
     val agentState    by viewModel.agentState.collectAsStateWithLifecycle()
     val generationStoppedNotice by viewModel.generationStoppedNotice.collectAsStateWithLifecycle()
-    val agentActivityEvents by AgentActivityBus.recentEvents.collectAsStateWithLifecycle()
+    // Audit 5.4: kept as State holders and read inside derivedStateOf / list items, so a burst of
+    // agent events does not recompose the top bar, composer and the rest of the screen.
+    val agentActivityState = AgentActivityBus.recentEvents.collectAsStateWithLifecycle()
     val lastExecutionError by viewModel.lastExecutionError.collectAsStateWithLifecycle()
     val modelState    by viewModel.modelState.collectAsStateWithLifecycle()
     val voiceCapability by viewModel.voiceCapability.collectAsStateWithLifecycle()
@@ -263,11 +268,15 @@ fun ChatScreen(
     val currentSessionId      by viewModel.currentSessionId.collectAsStateWithLifecycle()
     val messageFocus          by viewModel.messageFocus.collectAsStateWithLifecycle()
     val sessionLoadState      by viewModel.sessionLoadState.collectAsStateWithLifecycle()
-    val sessions              by viewModel.sessions.collectAsStateWithLifecycle()
     val favoriteSessionIds    by viewModel.favoriteSessionIds.collectAsStateWithLifecycle()
     val composerDrafts        by viewModel.composerDrafts.collectAsStateWithLifecycle()
     val currentComposerDraft = composerDrafts[currentSessionId]
-    val currentSession = sessions.firstOrNull { it.id == currentSessionId }
+    // Audit 5.4: only the active session is needed here; the history panel collects the full list itself.
+    val currentSession by remember(viewModel) {
+        kotlinx.coroutines.flow.combine(viewModel.sessions, viewModel.currentSessionId) { all, id ->
+            all.firstOrNull { it.id == id }
+        }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null)
     val generationBelongsToCurrentSession = agentState.isWorking &&
         (agentState.sessionId.isBlank() || agentState.sessionId == currentSessionId)
     val visibleExecutionError = lastExecutionError?.takeIf {
@@ -321,6 +330,23 @@ fun ChatScreen(
         if (paywallTrigger) {
             viewModel.clearPaywallTrigger()
             onNavigate(AiriRoute.PAYWALL)
+        }
+    }
+
+    // P1-10: a connector tool that needs authorization offers a one-tap path to that connector.
+    LaunchedEffect(Unit) {
+        com.airi.assistant.domain.event.EventBus.events.collect { event ->
+            if (event is com.airi.assistant.domain.event.AppEvent.ConnectorAuthorizationRequired) {
+                val result = snackbarHost.showSnackbar(
+                    message = context.getString(R.string.chat_connector_authorization_needed),
+                    actionLabel = context.getString(R.string.connector_action_continue_setup),
+                    withDismissAction = true,
+                    duration = SnackbarDuration.Long
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    onNavigate(AiriRoute.connectorDetails(event.connectorId))
+                }
+            }
         }
     }
 
@@ -409,7 +435,7 @@ fun ChatScreen(
     }
     val isPanelVisible by agentPlanViewModel.isVisible.collectAsStateWithLifecycle()
     val showPanel      by agentPlanViewModel.showPanel.collectAsStateWithLifecycle()
-    val executionTrace by ExecutionStatusBus.trace.collectAsStateWithLifecycle()
+    val executionTraceState = ExecutionStatusBus.trace.collectAsStateWithLifecycle()
 
     LaunchedEffect(voiceState) {
         viewModel.updateVoiceState(voiceState.name)
@@ -643,7 +669,7 @@ fun ChatScreen(
         }
     }
 
-    val voicePrefs by VoicePreferencesStore.snapshotFlow.collectAsState()
+    val voicePrefs by VoicePreferencesStore.snapshotFlow.collectAsStateWithLifecycle()
     LaunchedEffect(voiceChatInput) {
         val input = voiceChatInput
         if (input.isNotBlank() && (modelState.isModelReady || modelState.isCloudReady) && !agentState.isWorking) {
@@ -841,16 +867,22 @@ fun ChatScreen(
     // History panel state (replaces drawer for RTL history side panel)
     var showHistoryPanel by remember { mutableStateOf(false) }
     var showTaskInfo by remember { mutableStateOf(false) }
-    val taskMetrics = remember(agentActivityEvents, agentState.executionId) {
-        taskActivityMetrics(agentActivityEvents, agentState.executionId.takeIf { it.isNotBlank() })
+    val taskMetrics by remember {
+        derivedStateOf {
+            taskActivityMetrics(agentActivityState.value, agentState.executionId.takeIf { it.isNotBlank() })
+        }
     }
     // The assistant turn owns the live trace when it has an execution-scoped
     // event stream. Do not render a second copy above the composer.
-    val hasInlineExecutionSurface = agentState.executionId.isNotBlank() && (
-        agentState.isWorking || executionTrace.any {
-            it.executionId == agentState.executionId && it.sessionId == currentSessionId
+    val hasInlineExecutionSurface by remember {
+        derivedStateOf {
+            agentState.executionId.isNotBlank() && (
+                agentState.isWorking || executionTraceState.value.any {
+                    it.executionId == agentState.executionId && it.sessionId == currentSessionId
+                }
+            )
         }
-    )
+    }
 
     Scaffold(
         modifier             = Modifier.fillMaxSize(),
@@ -1044,6 +1076,9 @@ fun ChatScreen(
                         liveChatActiveRef.value = false
                     },
                     onSmartReply  = { reply -> viewModel.clearSmartReplies(); viewModel.sendMessage(reply) },
+                    // Edit first: the full request goes into the composer instead of being sent.
+                    onSmartReplyEdit    = { reply -> viewModel.clearSmartReplies(); viewModel.prefillInput(reply) },
+                    onSmartReplyDismiss = viewModel::clearSmartReplies,
                     onPickImage   = { imagePicker.launch("image/*") },
                     onPickVideo   = { videoPicker.launch("video/*") },
                     onPickText    = { textPicker.launch(arrayOf("text/*", "application/json", "application/xml")) },
@@ -1227,12 +1262,14 @@ fun ChatScreen(
                 isProPlan      = isProPlan,
                 executionError = visibleExecutionError,
                 inlineTraceExecutionId = agentState.executionId,
-                inlineTraceEntries = executionTrace.filter {
-                    it.executionId == agentState.executionId &&
-                        it.sessionId == currentSessionId
+                inlineTraceEntries = {
+                    executionTraceState.value.filter {
+                        it.executionId == agentState.executionId &&
+                            it.sessionId == currentSessionId
+                    }
                 },
-                inlineActivityEvents = agentActivityEvents.filter {
-                    it.executionId == agentState.executionId
+                inlineActivityEvents = {
+                    agentActivityState.value.filter { it.executionId == agentState.executionId }
                 },
                 inlineTraceWorking = agentState.isWorking &&
                     agentState.sessionId == currentSessionId,
@@ -2215,8 +2252,8 @@ fun ChatMessageList(
     isProPlan: Boolean = false,
     executionError: ExecutionErrorProjection? = null,
     inlineTraceExecutionId: String = "",
-    inlineTraceEntries: List<ExecutionTraceEvent> = emptyList(),
-    inlineActivityEvents: List<com.airi.assistant.ui.activity.ActivityEvent> = emptyList(),
+    inlineTraceEntries: () -> List<ExecutionTraceEvent> = { emptyList() },
+    inlineActivityEvents: () -> List<com.airi.assistant.ui.activity.ActivityEvent> = { emptyList() },
     inlineTraceWorking: Boolean = false,
     sessionLoadState: com.airi.assistant.ui.viewmodel.SessionLoadState = com.airi.assistant.ui.viewmodel.SessionLoadState.NotStarted,
     onRetrySession: (String?) -> Unit = {},
@@ -2249,8 +2286,15 @@ fun ChatMessageList(
     val streamingText by streamingTextFlow.collectAsStateWithLifecycle()
     val reversedMessages = remember(messages) { messages.reversed() }
     val messageKeys = remember(reversedMessages) { ChatUiPolicy.messageKeys(reversedMessages) }
-    val conversationContext = remember(messages) {
-        CurrentTurnContextResolver.resolve(messages.map { it.toResponseTurnEvidence() })
+    // P0 (audit 5.3): project the evidence list once per `messages` change, and cache the
+    // per-assistant-message context lazily so each visible row costs O(1) on recomposition
+    // instead of rebuilding and re-analysing the whole conversation.
+    val turnEvidence = remember(messages) { messages.map { it.toResponseTurnEvidence() } }
+    val conversationContext = remember(turnEvidence) {
+        CurrentTurnContextResolver.resolve(turnEvidence)
+    }
+    val perMessageContexts = remember(turnEvidence) {
+        HashMap<Long, AssistantConversationContext>()
     }
     val isPinnedToBottom by remember {
         derivedStateOf {
@@ -2316,17 +2360,27 @@ fun ChatMessageList(
     // conversation end. Once a manual gesture moves away, isPinnedToBottom
     // becomes false and the user's reading position is preserved. Returning
     // to the end re-enables follow mode naturally.
-    LaunchedEffect(streamingText.length, isPinnedToBottom, isGenerating) {
-        if (!isGenerating || !isPinnedToBottom) return@LaunchedEffect
-        val len = streamingText.length
-        if (len == 0) {
-            lastScrolledStreamLen = 0
-            return@LaunchedEffect
-        }
-        val grew = len - lastScrolledStreamLen
-        if (grew >= 24 || (grew in 1..23 && len < 60)) {
-            lastScrolledStreamLen = len
-            listState.scrollToItem(0)
+    // Audit 5.6: one collector for the whole generation instead of a new effect per token. With
+    // reverseLayout the list stays glued to the bottom while offset 0 is kept, so a forced
+    // scrollToItem(0) (which triggers another measure pass) is only needed when the list has
+    // actually drifted away from it.
+    LaunchedEffect(isGenerating) {
+        if (!isGenerating) return@LaunchedEffect
+        snapshotFlow { streamingText.length }.collect { len ->
+            if (len == 0) {
+                lastScrolledStreamLen = 0
+                return@collect
+            }
+            if (!isPinnedToBottom) return@collect
+            if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
+                lastScrolledStreamLen = len
+                return@collect
+            }
+            val grew = len - lastScrolledStreamLen
+            if (grew >= 24 || (grew in 1..23 && len < 60)) {
+                lastScrolledStreamLen = len
+                listState.scrollToItem(0)
+            }
         }
     }
 
@@ -2418,6 +2472,10 @@ fun ChatMessageList(
                     fontSize = 13.sp,
                     textAlign = TextAlign.Center
                 )
+                if (isModelReady || isCloudReady) {
+                    Spacer(Modifier.height(20.dp))
+                    StarterSuggestions(onPick = onSuggestionClick)
+                }
                 Spacer(Modifier.height(28.dp))
             }
         }
@@ -2447,8 +2505,8 @@ fun ChatMessageList(
                         Box(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                             AiResponseTurn(
                                 traceExecutionId = inlineTraceExecutionId,
-                                traceEntries = inlineTraceEntries,
-                                activityEvents = inlineActivityEvents,
+                                traceEntries = inlineTraceEntries(),
+                                activityEvents = inlineActivityEvents(),
                                 traceWorking = inlineTraceWorking,
                                 content = {
                                     AiStreamingBubble(
@@ -2468,9 +2526,9 @@ fun ChatMessageList(
                             if (inlineTraceWorking && inlineTraceExecutionId.isNotBlank()) {
                                 InlineExecutionTrace(
                                     executionId = inlineTraceExecutionId,
-                                    entries = inlineTraceEntries,
+                                    entries = inlineTraceEntries(),
                                     isWorking = true,
-                                    activityEvents = inlineActivityEvents,
+                                    activityEvents = inlineActivityEvents(),
                                 )
                             }
                             AiriThinkingRow(label = stringResource(R.string.chat_airi_thinking))
@@ -2498,11 +2556,17 @@ fun ChatMessageList(
                             )
                         } else {
                             val artifactResolution = remember(msg.text, currentSessionId) {
-                                ArtifactReferenceResolver.resolveDetailed(
-                                    text = msg.text,
-                                    projectId = currentSessionId,
-                                    artifactManager = ServiceLocator.artifactManager,
-                                )
+                                // Audit 5.8: most messages carry no artifact link; skip touching the
+                                // lazily-built ArtifactManager (and ServiceLocator) on the UI thread for them.
+                                if (!msg.text.contains("airi://artifact/")) {
+                                    emptyList()
+                                } else {
+                                    ArtifactReferenceResolver.resolveDetailed(
+                                        text = msg.text,
+                                        projectId = currentSessionId,
+                                        artifactManager = ServiceLocator.artifactManager,
+                                    )
+                                }
                             }
                             val artifactReferences = artifactResolution.mapNotNull { it.artifact.takeIf { artifact -> it.isUsable && artifact != null } }
                             val unresolvedArtifactReferences = artifactResolution.count { !it.isUsable }
@@ -2527,19 +2591,21 @@ fun ChatMessageList(
                                 generativeUiTaskId = msg.durableTaskId,
                                 generativeUiRunId = msg.durableTaskRunId,
                                 executionTraceEntries = msg.executionTraceSnapshot.ifEmpty {
-                                    if (msg.executionTraceId == inlineTraceExecutionId) inlineTraceEntries else emptyList()
+                                    if (msg.executionTraceId == inlineTraceExecutionId) inlineTraceEntries() else emptyList()
                                 },
                                 executionActivityEvents = msg.executionActivitySnapshot.ifEmpty {
-                                    if (msg.executionTraceId == inlineTraceExecutionId) inlineActivityEvents else emptyList()
+                                    if (msg.executionTraceId == inlineTraceExecutionId) inlineActivityEvents() else emptyList()
                                 },
                                 executionTraceWorking = inlineTraceWorking && msg.executionTraceId == inlineTraceExecutionId,
                                 continuationHops = msg.continuationHops,
                                 generativeUiStateStore = generativeUiStateStore,
                                 generativeUiEnabled = generativeUiEnabled,
-                                conversationContext = CurrentTurnContextResolver.resolve(
-                                    messages = messages.map { it.toResponseTurnEvidence() },
-                                    assistantMessageId = msg.id,
-                                ),
+                                conversationContext = perMessageContexts.getOrPut(msg.id) {
+                                    CurrentTurnContextResolver.resolve(
+                                        messages = turnEvidence,
+                                        assistantMessageId = msg.id,
+                                    )
+                                },
                                 onFeedback      = { liked -> onFeedback(msg.uid, liked) },
                                 onExportPdf     = onExportPdf,
                                 onExportMarkdown = onExportMarkdown,
@@ -3285,6 +3351,12 @@ fun AiBubble(
             Spacer(Modifier.height(6.dp))
         }
 
+        // Audit 5.7: collapse very long replies so one LazyColumn item stays cheap to measure.
+        var longReplyExpanded by remember(messageId) { mutableStateOf(false) }
+        val longReplyCollapsed = !longReplyExpanded && LongResponseCollapsePolicy.shouldCollapse(text)
+        val displayText = remember(text, longReplyCollapsed) {
+            if (longReplyCollapsed) LongResponseCollapsePolicy.collapsedPrefix(text) else text
+        }
         TraceAndContent(
             traceExecutionId = executionTraceId,
             traceEntries = executionTraceEntries,
@@ -3301,7 +3373,7 @@ fun AiBubble(
                         CompositionLocalProvider(LocalLayoutDirection provides textDirection) {
                             val renderContent: @Composable () -> Unit = {
                                 ContentAwareMessageRenderer(
-                                    text = text,
+                                    text = displayText,
                                     modifier = Modifier.fillMaxWidth(),
                                     messageId = messageId,
                                     toolOutputs = toolOutputs,
@@ -3326,7 +3398,14 @@ fun AiBubble(
                                     generativeUiEnabled = generativeUiEnabled,
                                 )
                             }
-                            if (isSelectingText) SelectionContainer { renderContent() } else renderContent()
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                if (isSelectingText) SelectionContainer { renderContent() } else renderContent()
+                                if (longReplyCollapsed) {
+                                    TextButton(onClick = { longReplyExpanded = true }) {
+                                        Text(stringResource(R.string.show_more), color = AiriTheme.primary)
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -3973,10 +4052,12 @@ fun AiriChatInputBar(
     voicePartial: String = "",
     voiceState: VoiceSessionState = VoiceSessionState.IDLE,
     isVadInterrupting: Boolean = false,
-    smartReplies: List<String> = emptyList(),
+    smartReplies: List<SmartReply> = emptyList(),
     onSend: (String, () -> Unit) -> Unit,
     onCancel: () -> Unit = {},
     onSmartReply: (String) -> Unit = {},
+    onSmartReplyEdit: (String) -> Unit = {},
+    onSmartReplyDismiss: () -> Unit = {},
     onPickImage: () -> Unit = {},
     onPickVideo: () -> Unit = {},
     onPickText: () -> Unit = {},
@@ -4277,57 +4358,15 @@ fun AiriChatInputBar(
             }
         }
 
-        // Smart reply cards are intentionally wide enough for complete,
-        // contextual follow-up requests. They wrap to several lines instead
-        // of reducing a useful continuation to a short chip.
+        // Compact follow-up chips (see SmartReplyBar): one tap sends the full request,
+        // the pencil edits it in the composer first, and the row can be dismissed.
         if (smartReplies.isNotEmpty() && !isGenerating) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                smartReplies.forEach { reply ->
-                    Row(
-                        modifier = Modifier
-                            .widthIn(min = 230.dp, max = 350.dp)
-                            .heightIn(min = 68.dp)
-                            .clip(AIRIShapes.md)
-                            .background(AiriTheme.surfaceVariant.copy(alpha = 0.78f))
-                            .border(1.dp, AiriTheme.outline.copy(alpha = 0.32f), AIRIShapes.md)
-                            .clickable { onSmartReply(reply) }
-                            .semantics {
-                                contentDescription = reply
-                                role = Role.Button
-                            }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.AutoAwesome,
-                            contentDescription = null,
-                            tint = AiriTheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .padding(top = 1.dp)
-                                .size(16.dp),
-                        )
-                        CompositionLocalProvider(LocalLayoutDirection provides chatTextDirection(reply)) {
-                            Text(
-                                text = reply,
-                                color = AiriTheme.onSurface,
-                                fontSize = 13.sp,
-                                lineHeight = 19.sp,
-                                fontWeight = FontWeight.Medium,
-                                softWrap = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                }
-            }
+            SmartReplyBar(
+                replies = smartReplies,
+                onSend = { reply -> onSmartReply(reply.prompt) },
+                onEdit = { reply -> onSmartReplyEdit(reply.prompt) },
+                onDismiss = onSmartReplyDismiss,
+            )
         }
 
         // Voice state banner
@@ -5397,7 +5436,7 @@ private fun GenerationSettingsDialog(viewModel: ChatViewModel, onDismiss: () -> 
                         Text(stringResource(R.string.temperature), fontSize = 13.sp)
                         Text("%.1f".format(temperature), color = CosmicAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
-                    Slider(value = temperature, onValueChange = { viewModel.setTemperature(it) }, valueRange = 0.1f..2.0f,
+                    Slider(value = temperature, onValueChange = { viewModel.setTemperature(it) }, valueRange = 0.1f..1.0f,
                         colors = SliderDefaults.colors(thumbColor = CosmicAccent, activeTrackColor = CosmicAccent))
                     Text(stringResource(R.string.temperature_hint), color = AiriTheme.onBackground.copy(0.35f), fontSize = 11.sp)
                 }

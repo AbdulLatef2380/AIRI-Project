@@ -46,13 +46,15 @@ class ConnectorAuthStrategyTest {
             "microsoft_sharepoint" to ConnectorAuthMode.OAUTH2_PKCE,
             "microsoft_todo" to ConnectorAuthMode.OAUTH2_PKCE,
             "zapier" to ConnectorAuthMode.OAUTH2_CONFIDENTIAL,
-            "gitlab" to ConnectorAuthMode.PERSONAL_ACCESS_TOKEN,
-            "linear" to ConnectorAuthMode.API_KEY,
-            "slack" to ConnectorAuthMode.API_KEY,
+            "gitlab" to ConnectorAuthMode.OAUTH2_PKCE,
+            "linear" to ConnectorAuthMode.OAUTH2_PKCE,
+            "slack" to ConnectorAuthMode.OAUTH2_PKCE,
+            "airtable" to ConnectorAuthMode.OAUTH2_PKCE,
+            "zoom" to ConnectorAuthMode.OAUTH2_PKCE,
             "discord" to ConnectorAuthMode.API_KEY,
-            "asana" to ConnectorAuthMode.PERSONAL_ACCESS_TOKEN,
-            "todoist" to ConnectorAuthMode.API_KEY,
-            "figma" to ConnectorAuthMode.PERSONAL_ACCESS_TOKEN,
+            "asana" to ConnectorAuthMode.OAUTH2_CONFIDENTIAL,
+            "todoist" to ConnectorAuthMode.OAUTH2_CONFIDENTIAL,
+            "figma" to ConnectorAuthMode.OAUTH2_CONFIDENTIAL,
         )
         expected.forEach { (id, mode) ->
             val strategy = ConnectorAuthStrategies.forMeta(
@@ -71,5 +73,20 @@ class ConnectorAuthStrategyTest {
         assertFalse(strategy.publicClientOnly)
         assertEquals(ConnectorAdapterReadiness.CONFIGURATION_REQUIRED, ConnectorRolloutRegistry.get("zapier")!!.readiness)
         assertFalse(ConnectorRolloutRegistry.get("zapier")!!.canStartAuthorization)
+    }
+
+    /** P2 item 20: only Telegram (no user OAuth exists) and Discord (identity/guilds only) may still ask for a credential. */
+    @Test
+    fun no_ordinary_connector_asks_for_a_pasted_credential() {
+        val allowed = setOf("telegram", "discord")
+        OfficialConnectorCatalog.all
+            .filter { it.status != ConnectorAvailability.COMING_SOON && it.id !in allowed }
+            .forEach { definition ->
+                val mode = ConnectorAuthStrategies.forMeta(definition.toConnectorMeta()).mode
+                assertFalse(
+                    "${definition.id} must not use a manual credential mode ($mode)",
+                    mode == ConnectorAuthMode.PERSONAL_ACCESS_TOKEN || mode == ConnectorAuthMode.API_KEY,
+                )
+            }
     }
 }

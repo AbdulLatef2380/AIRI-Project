@@ -28,17 +28,6 @@ class ToolExecutor(
             AppErrorHandler.log(error)
             return ToolResult(false, "", AppErrorHandler.toUserMessage(error))
         }
-        val networkService = runCatching { ServiceLocator.networkService }.getOrNull()
-        val isOnline = networkService?.isOnline() ?: registry.isNetworkAvailable()
-
-        if (!isOnline) {
-            val error = AppError.NetworkUnavailable(
-                "This feature requires a connection. Tool: ${toolCall.toolName.replace("_", " ")}"
-            )
-            AppErrorHandler.log(error)
-            return ToolResult(success = false, data = "", error = AppErrorHandler.toUserMessage(error))
-        }
-
         val tool = registry.getToolByName(toolCall.toolName)
             ?: return ToolResult(
                 success = false,
@@ -46,6 +35,18 @@ class ToolExecutor(
                 error   = "Tool '${toolCall.toolName}' is not available. " +
                           "Make sure the required integration is connected."
             )
+
+        if (tool.requiresNetwork) {
+            val networkService = runCatching { ServiceLocator.networkService }.getOrNull()
+            val isOnline = networkService?.isOnline() ?: registry.isNetworkAvailable()
+            if (!isOnline) {
+                val error = AppError.NetworkUnavailable(
+                    "This feature requires a connection. Tool: ${toolCall.toolName.replace("_", " ")}"
+                )
+                AppErrorHandler.log(error)
+                return ToolResult(success = false, data = "", error = AppErrorHandler.toUserMessage(error))
+            }
+        }
 
         if (toolCall.toolName.startsWith("custom_skill_")) {
             val customSkill = CustomSkillRepository.shared(context).getAllSkills()

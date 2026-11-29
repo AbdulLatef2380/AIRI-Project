@@ -4,7 +4,7 @@ name: Slack
 provider: Slack
 category: Communication
 authentication: OAUTH2
-status: COMING_SOON
+status: PARTIAL
 author: AIRI
 website: https://slack.com
 ---

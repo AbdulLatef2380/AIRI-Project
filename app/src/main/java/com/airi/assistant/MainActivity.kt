@@ -22,10 +22,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.lifecycleScope
 import com.airi.assistant.ui.AiriApp
 import com.airi.assistant.core.ServiceLocator
+import com.airi.assistant.connector.app.github.GithubAuthorizationResult
 import com.airi.assistant.connector.oauth.OAuthCallbackUriPolicy
+import com.airi.assistant.connector.oauth.OAuthStateRegistry
+import com.airi.assistant.domain.event.AppEvent
+import com.airi.assistant.domain.event.EventBus
+import com.airi.assistant.domain.event.OAuthCallbackCodes
+import com.airi.assistant.domain.event.OAuthCallbackOutcome
 import com.airi.assistant.domain.growth.ReferralManager
 import com.airi.assistant.domain.permission.AccessibilityReadiness
 import com.airi.assistant.system.LanguageManager
@@ -33,6 +38,7 @@ import com.airi.assistant.ui.theme.AiriTheme
 import com.airi.assistant.voice.HotwordService
 import com.airi.assistant.voice.VoicePreferencesStore
 import com.airi.assistant.R
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -43,6 +49,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (BuildConfig.DEBUG) {
+            // Audit 5.11: debug-only JankStats; the class exists only in the debug source set.
+            runCatching {
+                Class.forName("com.airi.assistant.debug.JankMonitor")
+                    .getMethod("install", android.app.Activity::class.java)
+                    .invoke(null, this)
+            }
+        }
         ReferralManager.captureReferralIntent(intent)
         if (intent?.action == HotwordService.ACTION_WAKE_WORD_TRIGGERED ||
             intent?.action == Intent.ACTION_ASSIST ||
@@ -64,8 +78,14 @@ class MainActivity : ComponentActivity() {
         runCatching { ServiceLocator.systemHealthCoordinator }
             .onFailure { Log.w(TAG, "SystemHealthCoordinator startup failed: ${it.message}") }
 
-        // Cold-start OAuth callback — handles CustomTab redirects that launch the app fresh
-        intent?.let { dispatchOAuthCallback(it) }
+        // Cold-start OAuth callback — handles redirects that launch the app fresh.
+        // Never replay the callback when the Activity is merely re-created
+        // (rotation, locale change, restore from Recents): the one-use state was
+        // already consumed, so a replay would overwrite a success with a bogus
+        // "invalid state" failure.
+        if (savedInstanceState == null && !launchedFromHistory(intent)) {
+            intent?.let { dispatchOAuthCallback(it) }
+        }
         com.airi.assistant.ui.run.AgentRunDeepLink.offer(intent?.dataString)
 
         setContent {
@@ -135,58 +155,88 @@ class MainActivity : ComponentActivity() {
         com.airi.assistant.ui.run.AgentRunDeepLink.offer(intent.dataString)
     }
 
+    private fun launchedFromHistory(intent: Intent?): Boolean =
+        intent != null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+
     /**
-     * Handle an OAuth deep-link callback from airi://oauth/callback.
+     * Handle an OAuth redirect (airi://oauth/callback).
      *
-     * Called from both [onNewIntent] (warm start) and [onCreate] (cold start
-     * via CustomTab redirect) so the validation path is shared.
+     * Called from both [onNewIntent] (warm start, `singleTop`) and [onCreate]
+     * (cold start) so the validation path is shared.
      *
      * CSRF and PKCE protection: the inbound `state` is consumed against
      * [OAuthStateRegistry]. Unknown, expired, or replayed states are dropped
      * before any token exchange is attempted.
      *
-     * Every browser callback must carry a state value created by the registry.
-     * Token-paste integrations are not browser callbacks and must use their own
-     * explicit settings flow rather than this deep-link entry point.
+     * Every provider (not only GitHub) reports a non-sensitive
+     * [OAuthCallbackOutcome] on the event bus: success, or a closed-vocabulary
+     * failure code. The provider `error` parameter is mapped to such a code;
+     * `error_description`, `code`, `state` and any verifier are never read into
+     * an event, trace, analytics stream, or log.
+     *
+     * The exchange runs on the process scope, not the Activity lifecycle scope: an Activity
+     * re-creation during the exchange must not cancel it after the one-use
+     * state was already consumed.
      */
     private fun dispatchOAuthCallback(intent: Intent) {
         val data = intent.data ?: return
-        if (!OAuthCallbackUriPolicy.accepts(data.scheme, data.host, data.path, data.fragment)) return
+        if (!OAuthCallbackUriPolicy.accepts(data.scheme, data.host, data.path, data.fragment, BuildConfig.OAUTH_APP_LINK_HOST)) return
+        // Read everything needed from the Uri synchronously; the coroutine below
+        // must not depend on the Activity or on this Intent afterwards.
+        val state = data.getQueryParameter("state").orEmpty()
+        val hasProviderError = data.getQueryParameter("error") != null
+        val authorizationCode = data.getQueryParameter("code").orEmpty()
+        val providerErrorCode = if (hasProviderError) {
+            OAuthCallbackCodes.fromProviderError(data.getQueryParameter("error"))
+        } else null
+        val pendingRoute = OAuthStateRegistry.pendingRoute(state)
+        val provider = pendingRoute?.connectorId ?: UNKNOWN_PROVIDER
+        // The callback has been read; drop it from the Intent so a later
+        // re-delivery of the same Intent (re-creation) cannot dispatch it again.
+        intent.data = null
 
-        lifecycleScope.launch {
-            val state = data.getQueryParameter("state").orEmpty()
-            val pendingRoute = com.airi.assistant.connector.oauth.OAuthStateRegistry.pendingRoute(state)
-            if (pendingRoute?.connectorId == "github") {
-                val coordinator = ServiceLocator.githubAuthorizationCoordinator
-                val projectId = pendingRoute.ownerBinding.orEmpty()
-                val result = when {
-                    projectId.isBlank() -> coordinator.rejectCallback(projectId, state)
-                    data.getQueryParameter("error") != null -> coordinator.rejectCallback(projectId, state)
-                    else -> coordinator.completeCallback(
-                        projectId = projectId,
-                        state = state,
-                        authorizationCode = data.getQueryParameter("code").orEmpty(),
-                    )
+        ServiceLocator.applicationScope.launch {
+            val outcome = try {
+                if (pendingRoute?.connectorId == "github") {
+                    val coordinator = ServiceLocator.githubAuthorizationCoordinator
+                    val projectId = pendingRoute.ownerBinding.orEmpty()
+                    val result = when {
+                        projectId.isBlank() -> coordinator.rejectCallback(projectId, state)
+                        hasProviderError -> coordinator.rejectCallback(projectId, state)
+                        else -> coordinator.completeCallback(
+                            projectId = projectId,
+                            state = state,
+                            authorizationCode = authorizationCode,
+                        )
+                    }
+                    when (result) {
+                        is GithubAuthorizationResult.Success -> OAuthCallbackOutcome.Success
+                        is GithubAuthorizationResult.Failure ->
+                            OAuthCallbackOutcome.failure(providerErrorCode ?: result.failure.code.name)
+                    }
+                } else {
+                    when (val completion = ServiceLocator.connectorAuthorizationManager.completeOAuth(data)) {
+                        is com.airi.assistant.connector.ConnectorAuthorizationManager.CompletionResult.Ready ->
+                            OAuthCallbackOutcome.Success
+                        is com.airi.assistant.connector.ConnectorAuthorizationManager.CompletionResult.Failed ->
+                            OAuthCallbackOutcome.failure(completion.code)
+                        is com.airi.assistant.connector.ConnectorAuthorizationManager.CompletionResult.ConsentRequired ->
+                            OAuthCallbackOutcome.failure(OAuthCallbackCodes.UNKNOWN)
+                    }
                 }
-                // MainActivity owns the one-time callback consumption and code
-                // exchange. Publish only a non-sensitive completion signal;
-                // authorization code and state must never enter an event bus,
-                // trace, analytics stream, or log.
-                com.airi.assistant.domain.event.EventBus.emitSync(
-                    com.airi.assistant.domain.event.AppEvent.OAuthCallbackCompleted(
-                        provider = "github",
-                    )
-                )
-                return@launch
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // No message: exception text can carry URLs or response fragments.
+                OAuthCallbackOutcome.failure(OAuthCallbackCodes.UNKNOWN)
             }
-            // Failure details remain in the typed result/UI state only. Never
-            // log provider error codes or redirect parameters from this path.
-            ServiceLocator.connectorAuthorizationManager.completeOAuth(data)
+            EventBus.emitSync(AppEvent.OAuthCallbackCompleted(provider = provider, outcome = outcome))
         }
     }
 
     private companion object {
         private const val TAG = "AIRI_MAIN"
+        private const val UNKNOWN_PROVIDER = "unknown"
     }
 }
 

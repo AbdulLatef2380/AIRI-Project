@@ -33,7 +33,7 @@ import kotlin.coroutines.resumeWithException
 
 /** Concrete, provider-specific routes for prompt-based music/video creation. */
 internal object PromptMediaGenerationProviders {
-    private val client = OkHttpClient.Builder()
+    private val client = com.airi.assistant.net.SharedHttp.newBuilder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(480, TimeUnit.SECONDS)
         .callTimeout(480, TimeUnit.SECONDS)

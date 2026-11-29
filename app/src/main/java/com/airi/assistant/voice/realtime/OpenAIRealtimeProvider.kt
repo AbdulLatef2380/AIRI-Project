@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -129,7 +130,14 @@ class OpenAIRealtimeProvider(
     private val httpClient = OkHttpClient.Builder()
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
+        // Audit 10.7: without pings a half-open socket (network switch, NAT) is never detected.
+        .pingInterval(20, TimeUnit.SECONDS)
         .build()
+
+    // Reconnect state (audit 10.7). The key stays in memory only for the life of the session.
+    @Volatile private var userDisconnected = false
+    @Volatile private var sessionApiKey: String = ""
+    private var reconnectJob: kotlinx.coroutines.Job? = null
 
     // ─────────────────────────────────────────────────────────────────────────
     // Session lifecycle
@@ -141,6 +149,8 @@ class OpenAIRealtimeProvider(
         voiceId:      String
     ): RealtimeVoiceProvider.ConnectResult {
         if (_connected.get()) return RealtimeVoiceProvider.ConnectResult.Success
+        userDisconnected = false
+        sessionApiKey = apiKey
         _phase.value = Phase.CONNECTING
         val ready = CompletableDeferred<RealtimeVoiceProvider.ConnectResult>()
         connectResult = ready
@@ -170,19 +180,26 @@ class OpenAIRealtimeProvider(
             }
 
             override fun onFailure(ws: WebSocket, t: Throwable, response: okhttp3.Response?) {
+                // Audit 10.7: a late failure of an older socket must not flip the new session to ERROR.
+                if (webSocket != null && webSocket !== ws) return
+                val wasConnected = _connected.get()
                 val code = response?.code ?: -1
                 val msg  = response?.let { "HTTP $code" } ?: (t.message ?: "Unknown")
                 Log.e(TAG, "WebSocket failure: $msg")
                 _connected.set(false)
                 _phase.value = Phase.ERROR
                 ready.complete(RealtimeVoiceProvider.ConnectResult.Failure(msg, code))
+                if (wasConnected) scheduleReconnect()
             }
 
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {
+                if (webSocket != null && webSocket !== ws) return
                 Log.i(TAG, "WebSocket closed: $code $reason")
+                val wasConnected = _connected.get()
                 _connected.set(false)
                 _phase.value = Phase.DISCONNECTED
                 ready.complete(RealtimeVoiceProvider.ConnectResult.Failure("WebSocket closed: $code $reason", code))
+                if (wasConnected && !userDisconnected) scheduleReconnect()
             }
         }
 
@@ -191,7 +208,32 @@ class OpenAIRealtimeProvider(
             ?: RealtimeVoiceProvider.ConnectResult.Failure("Timed out waiting for OpenAI Realtime connection")
     }
 
+    /** Exponential backoff reconnect after a connection that had been established was lost. */
+    private fun scheduleReconnect() {
+        if (userDisconnected || sessionApiKey.isBlank()) return
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            for (attempt in 1..ReconnectBackoff.MAX_ATTEMPTS) {
+                if (userDisconnected) return@launch
+                _phase.value = Phase.CONNECTING
+                kotlinx.coroutines.delay(ReconnectBackoff.delayMs(attempt, jitterMs = (0L..500L).random()))
+                if (userDisconnected) return@launch
+                val result = connect(sessionInstructions, sessionApiKey, sessionVoice)
+                if (result is RealtimeVoiceProvider.ConnectResult.Success) {
+                    Log.i(TAG, "AIRI OPENAI_REALTIME_RECONNECTED attempt=$attempt")
+                    return@launch
+                }
+            }
+            Log.w(TAG, "AIRI OPENAI_REALTIME_RECONNECT_GAVE_UP")
+            _phase.value = Phase.ERROR
+        }
+    }
+
     override suspend fun disconnect() {
+        userDisconnected = true
+        reconnectJob?.cancel()
+        reconnectJob = null
+        sessionApiKey = ""
         webSocket?.close(1000, "AIRI disconnect")
         webSocket = null
         connectResult?.complete(RealtimeVoiceProvider.ConnectResult.Failure("Disconnected"))

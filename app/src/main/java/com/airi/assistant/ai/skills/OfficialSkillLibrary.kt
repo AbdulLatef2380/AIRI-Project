@@ -630,7 +630,7 @@ object OfficialSkillLibrary {
             modelAccess = SkillModelAccess.CHAT,
             permissions = emptyList(),
             tools = listOf(SkillManifest.ToolDef(spec.id, spec.description, mapOf("input" to SkillManifest.ParamDef("string", "Source, logs, configuration, or report")))),
-            tags = spec.keywords + if (spec.defensive) listOf("defensive", "authorized", "analysis-only") else emptyList(),
+            tags = spec.keywords + listOf("analysis-template") + if (spec.defensive) listOf("defensive", "authorized", "analysis-only") else emptyList(),
             inputSchema = mapOf("input" to "string"),
             outputSchema = mapOf("findings" to "string", "safe_actions" to "string", "verification" to "string"),
             instructions = spec.stages.joinToString(" ") { it.instruction },

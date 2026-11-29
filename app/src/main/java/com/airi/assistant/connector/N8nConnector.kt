@@ -53,7 +53,7 @@ class N8nConnector(
         )
     )
 
-    private val healthClient = OkHttpClient.Builder()
+    private val healthClient = com.airi.assistant.net.SharedHttp.newBuilder()
         .connectTimeout(3, TimeUnit.SECONDS)
         .readTimeout(3, TimeUnit.SECONDS)
         .callTimeout(5, TimeUnit.SECONDS)

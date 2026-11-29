@@ -49,7 +49,7 @@ class CommunitySkillHub(private val context: Context) {
     }
 
     private val prefs  = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val client = OkHttpClient.Builder()
+    private val client = com.airi.assistant.net.SharedHttp.newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
         .dns(HostAddressPolicy.PublicOnlyDns)

@@ -32,6 +32,19 @@ object ToolErrorCodes {
         else -> CONNECTOR_FAILED
     }
 
+    /**
+     * Codes that no amount of re-calling can fix: the user must act (connect,
+     * re-authorize, approve, or widen the access profile). Retrying them only
+     * burns steps and, for side-effecting tools, risks duplicate actions.
+     */
+    private val USER_ACTION_CODES = setOf(AUTH_REQUIRED, NOT_CONNECTED, PERMISSION_DENIED, APPROVAL_REQUIRED)
+
+    fun isUserActionRequired(code: String): Boolean = code.lowercase() in USER_ACTION_CODES
+
+    /** A connector may claim `retryable`, but a user-action code is never retryable. */
+    fun isRetryable(code: String, connectorSaidRetryable: Boolean): Boolean =
+        connectorSaidRetryable && !isUserActionRequired(code)
+
     fun fromSkillFailure(metadata: Map<String, String>, message: String?): String =
         when (metadata["error_code"]?.lowercase()) {
             AUTH_REQUIRED, PERMISSION_DENIED, NOT_CONNECTED, APPROVAL_REQUIRED ->

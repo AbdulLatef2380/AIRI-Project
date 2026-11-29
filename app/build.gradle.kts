@@ -16,6 +16,29 @@ plugins {
     id("com.google.firebase.crashlytics")
 }
 
+// Audit 5.5: Compose stability reports are opt-in (`-PcomposeReports=true`) so recomposition
+// hot spots can be measured before changing code. Output: app/build/compose_reports.
+// Strong skipping is the default with the Kotlin 2.x Compose plugin.
+composeCompiler {
+    if (providers.gradleProperty("composeReports").orNull == "true") {
+        reportsDestination.set(layout.buildDirectory.dir("compose_reports"))
+        metricsDestination.set(layout.buildDirectory.dir("compose_reports"))
+    }
+}
+
+// Audit 8.10: debug ABI selection (see the debug buildType). First entry is the one
+// the native-APK verification task asserts.
+val airiDebugAbis: List<String> = run {
+    val mode = providers.gradleProperty("abiMode").orNull
+        ?: if (System.getenv("CI") == "true") "emulator" else "device"
+    when (mode.lowercase()) {
+        "emulator" -> listOf("x86_64")
+        "device"   -> listOf("arm64-v8a")
+        "all"      -> listOf("arm64-v8a", "x86_64")
+        else -> error("Unknown -PabiMode='$mode' (expected emulator | device | all)")
+    }
+}
+
 android {
     namespace = "com.airi.assistant"
     compileSdk = 36
@@ -116,6 +139,33 @@ android {
         buildConfigField("String", "BOX_CLIENT_ID", "\"" + boxClientId.replace("\"", "\\\"") + "\"")
         buildConfigField("String", "BOX_OAUTH_BROKER_URL", "\"" + boxOAuthBrokerUrl.replace("\"", "\\\"") + "\"")
 
+        // P2 shared OAuth engine: public identifiers only, supplied by CI. Blank means
+        // "not configured": the connector reports that honestly and never asks the user.
+        fun oauthPublicValue(property: String, env: String): String =
+            ((project.findProperty(property) as? String).orEmpty().ifBlank { System.getenv(env).orEmpty() })
+                .replace("\"", "")
+        listOf(
+            "GITHUB_APP_CLIENT_ID" to ("githubAppClientId" to "GITHUB_APP_CLIENT_ID"),
+            "SLACK_CLIENT_ID" to ("slackClientId" to "SLACK_CLIENT_ID"),
+            "LINEAR_CLIENT_ID" to ("linearClientId" to "LINEAR_CLIENT_ID"),
+            "GITLAB_CLIENT_ID" to ("gitlabClientId" to "GITLAB_CLIENT_ID"),
+            "AIRTABLE_CLIENT_ID" to ("airtableClientId" to "AIRTABLE_CLIENT_ID"),
+            "ZOOM_CLIENT_ID" to ("zoomClientId" to "ZOOM_CLIENT_ID"),
+            // P3 Broker (strategy D): public client ids + the Broker's HTTPS base URL, e.g.
+            // https://us-central1-<project>.cloudfunctions.net . No secret ever ships in the APK.
+            "ASANA_CLIENT_ID" to ("asanaClientId" to "ASANA_CLIENT_ID"),
+            "TODOIST_CLIENT_ID" to ("todoistClientId" to "TODOIST_CLIENT_ID"),
+            "BROKER_BASE_URL" to ("brokerBaseUrl" to "BROKER_BASE_URL"),
+            // Verified App Link host for https OAuth redirects (e.g. a Firebase Hosting domain).
+            "OAUTH_APP_LINK_HOST" to ("oauthAppLinkHost" to "OAUTH_APP_LINK_HOST"),
+        ).forEach { (field, source) ->
+            buildConfigField("String", field, "\"" + oauthPublicValue(source.first, source.second) + "\"")
+        }
+        // Manifest needs a syntactically valid host even when none is configured; the reserved
+        // ".invalid" TLD can never match a real link.
+        manifestPlaceholders["oauthAppLinkHost"] =
+            oauthPublicValue("oauthAppLinkHost", "OAUTH_APP_LINK_HOST").ifBlank { "airi-oauth.invalid" }
+
 
         // Native (llama.cpp + JNI bridge) is built from source — see
         // app/src/main/cpp/CMakeLists.txt. No prebuilt .so is shipped; if
@@ -198,12 +248,14 @@ android {
             // Keep debug builds unminified for readable stack traces.
             isMinifyEnabled = false
 
-            // CI instrumentation runs on an x86_64 emulator. Clear the
-            // default arm64 filter so the declared Debug artifact is exactly
-            // the emulator ABI rather than an accidental fat APK.
+            // Audit 8.10: the debug ABI is selectable. Use -PabiMode=emulator
+            // (x86_64), -PabiMode=device (arm64-v8a) or -PabiMode=all. Default:
+            // x86_64 on CI (emulator instrumentation), arm64-v8a locally so that
+            // installDebug works on a real phone. Cleared first so the artifact is
+            // exactly the chosen ABI rather than an accidental fat APK.
             ndk {
                 abiFilters.clear()
-                abiFilters.add("x86_64")
+                abiFilters.addAll(airiDebugAbis)
             }
         }
     }
@@ -274,6 +326,8 @@ dependencies {
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+    // Audit 5.11: debug-only frame-jank logging (see src/debug/.../JankMonitor.kt)
+    debugImplementation("androidx.metrics:metrics-performance:1.0.0-beta01")
 
     // Compose
     implementation(platform(libs.androidx.compose.bom))
@@ -311,6 +365,10 @@ dependencies {
     // only after the user grants telemetry consent in OnboardingScreen.
     implementation(platform(libs.firebase.bom))
     implementation("com.google.firebase:firebase-auth")
+    // P3 Broker: App Check (Play Integrity) is the app/device-authenticity layer, independent of Auth.
+    implementation("com.google.firebase:firebase-appcheck-playintegrity")
+    // P3 Broker: HPKE (RFC 9180) to open the server-sealed token result with a one-time device key.
+    implementation(libs.tink.android)
     implementation("com.google.firebase:firebase-firestore")
     implementation("com.google.firebase:firebase-analytics")
 
@@ -402,7 +460,7 @@ fun registerNativeApkVerification(variant: String) {
     val taskName = "airiVerifyNativeIn${variant.replaceFirstChar { it.titlecase() }}Apk"
     tasks.register(taskName) {
         group = "verification"
-        val abi = if (variant.equals("debug", ignoreCase = true)) "x86_64" else "arm64-v8a"
+        val abi = if (variant.equals("debug", ignoreCase = true)) airiDebugAbis.first() else "arm64-v8a"
         description = "Asserts lib/$abi/libairi_native.so is present in the $variant APK."
         doLast {
             val apkDir = layout.buildDirectory.dir("outputs/apk/$variant").get().asFile

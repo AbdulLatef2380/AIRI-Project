@@ -83,7 +83,7 @@ class StripeManager(
     private val _subscriptionState = MutableStateFlow<SubscriptionStatus>(SubscriptionStatus.Unknown)
     val subscriptionState: StateFlow<SubscriptionStatus> = _subscriptionState.asStateFlow()
 
-    private val client = OkHttpClient.Builder()
+    private val client = com.airi.assistant.net.SharedHttp.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()

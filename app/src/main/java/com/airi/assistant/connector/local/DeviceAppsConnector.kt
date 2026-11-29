@@ -87,9 +87,11 @@ class DeviceAppsConnector(private val appContext: Context) : Connector {
             when (input.action) {
 
                 "list_apps" -> {
-                    val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
-                        .filter { pm.getLaunchIntentForPackage(it.packageName) != null }
-                        .map    { "${it.loadLabel(pm)} (${it.packageName})" }
+                    // Audit 10.4: launcher activities are visible through the manifest <queries> entry;
+                    // getInstalledApplications() is filtered by package visibility since Android 11.
+                    val apps = pm.queryIntentActivities(launcherIntent(), 0)
+                        .map    { "${it.loadLabel(pm)} (${it.activityInfo.packageName})" }
+                        .distinct()
                         .sorted()
                         .take(50)
                     ConnectorOutput.Success(
@@ -103,13 +105,14 @@ class DeviceAppsConnector(private val appContext: Context) : Connector {
                     val query = input.params["query"]?.lowercase()
                         ?: return@withContext ConnectorOutput.Failure(
                             "missing_param", "Required param 'query' not provided")
-                    val found = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+                    val found = pm.queryIntentActivities(launcherIntent(), 0)
                         .filter {
                             val label = it.loadLabel(pm).toString().lowercase()
-                            label.contains(query) || it.packageName.lowercase().contains(query)
+                            label.contains(query) || it.activityInfo.packageName.lowercase().contains(query)
                         }
+                        .distinctBy { it.activityInfo.packageName }
                         .take(10)
-                        .map { "${it.loadLabel(pm)} (${it.packageName})" }
+                        .map { "${it.loadLabel(pm)} (${it.activityInfo.packageName})" }
                     ConnectorOutput.Success(
                         text = if (found.isEmpty()) "No apps found for '$query'"
                                else "Found ${found.size}: ${found.first()}",
@@ -146,4 +149,7 @@ class DeviceAppsConnector(private val appContext: Context) : Connector {
                     "Unknown action '${input.action}'. Valid: list_apps, find_app, open_app, open_url")
             }
         }
+
+    private fun launcherIntent(): Intent =
+        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
 }

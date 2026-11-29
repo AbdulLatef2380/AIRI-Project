@@ -99,15 +99,25 @@ service cloud.firestore {
         && request.resource.data.memoryId == memoryId
         && request.resource.data.deleted is bool
         && request.resource.data.updatedAtMs is int
-        && (request.resource.data.deleted == true || (
-          request.resource.data.isMemory == true
-          && request.resource.data.content is string
-          && request.resource.data.content.size() > 0
-          && request.resource.data.content.size() <= 2000
-          && request.resource.data.role is string
-          && request.resource.data.sessionId is string
-          && request.resource.data.provenance.size() <= 500
-        ));
+        && (
+          // Audit 8.6: a soft-delete tombstone must not keep the memory text in the cloud
+          // (the document cannot be hard-deleted by clients: `allow delete: if false`).
+          (request.resource.data.deleted == true
+            && !('content' in request.resource.data)
+            && !('provenance' in request.resource.data))
+          || (
+            request.resource.data.deleted == false
+            && request.resource.data.isMemory == true
+            && request.resource.data.content is string
+            && request.resource.data.content.size() > 0
+            && request.resource.data.content.size() <= 2000
+            && request.resource.data.role is string
+            && request.resource.data.sessionId is string
+            // provenance is optional; .size() on a missing field would make the rule error out.
+            && (!('provenance' in request.resource.data)
+                || request.resource.data.provenance.size() <= 500)
+          )
+        );
     }
 
     function validMemoryCursor() {
@@ -148,8 +158,29 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Audit 8.6: bound the preferences document (field allow-list + string sizes) so it cannot be
+    // used as a ~1 MiB arbitrary blob. Keys mirror CloudSyncCoordinator.prefsToDocument().
+    function validPreferences() {
+      return request.resource.data.keys().hasOnly([
+          'displayName', 'username', 'avatarUrl', 'preferredLanguage',
+          'airiPersonaName', 'airiPersonaTone', 'airiResponseLength', 'airiCreativityLevel',
+          'preferredRemoteProvider', 'preferLocalModel', 'enableEpisodicMemory',
+          'enableSemanticMemory', 'enableLongTermMemory', 'memoryRetentionDays',
+          'analyticsOptIn', 'crashReportingOptIn', 'sendAgentTelemetry', 'cloudSyncEnabled',
+          'taskContinuitySyncEnabled', 'darkMode', 'lastUpdatedAtMs'
+        ])
+        && (!('displayName' in request.resource.data) || request.resource.data.displayName.size() <= 200)
+        && (!('username' in request.resource.data) || request.resource.data.username.size() <= 100)
+        && (!('avatarUrl' in request.resource.data) || request.resource.data.avatarUrl.size() <= 2048)
+        && (!('airiPersonaName' in request.resource.data) || request.resource.data.airiPersonaName.size() <= 100)
+        && (!('preferredLanguage' in request.resource.data) || request.resource.data.preferredLanguage.size() <= 16)
+        && (!('preferredRemoteProvider' in request.resource.data) || request.resource.data.preferredRemoteProvider.size() <= 64);
+    }
+
     match /users/{userId}/profile/{profileId} {
-      allow read, write: if ownsUser(userId) && profileId == 'preferences';
+      allow read: if ownsUser(userId) && profileId == 'preferences';
+      allow create, update: if ownsUser(userId) && profileId == 'preferences' && validPreferences();
+      allow delete: if ownsUser(userId) && profileId == 'preferences';
     }
 
     match /users/{userId}/sync_meta/{metaId} {
@@ -221,5 +252,10 @@ service cloud.firestore {
         allow create, update, delete: if false;
       }
     }
+    // P3 Broker state (operations, refresh leases, rate counters). Written ONLY by the Admin SDK in
+    // Cloud Functions; clients can neither read nor write it. Expiry is enforced by TTL on `expiresAt`.
+    match /brokerOperations/{id} { allow read, write: if false; }
+    match /brokerLeases/{id} { allow read, write: if false; }
+    match /brokerRate/{id} { allow read, write: if false; }
   }
 }

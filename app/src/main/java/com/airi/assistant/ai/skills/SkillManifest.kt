@@ -69,9 +69,9 @@ data class SkillManifest(
     val createdAt:         Long               = 0L,
     /** Unix-ms timestamp of the most recent update. */
     val updatedAt:         Long               = 0L,
-    /** Optional Ed25519 signature of the canonical manifest JSON (future enforcement). */
+    /** Base64 Ed25519 signature of the canonical manifest (see [SkillPackageVerifier]); checked against [TrustedPublisherKeys]. */
     val signature:         String?            = null,
-    /** SHA-256 hex checksum of the raw skill.json. Verified by [SkillPackageVerifier]. */
+    /** SHA-256 hex of the canonical manifest (no checksum/signature fields, sorted keys). Verified by [SkillPackageVerifier]. */
     val checksum:          String?            = null,
     /** URL to the skill's support / issue tracker. */
     val supportUrl:        String?            = null,

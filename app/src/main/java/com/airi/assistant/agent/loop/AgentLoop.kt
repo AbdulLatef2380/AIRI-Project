@@ -5,6 +5,7 @@ import com.airi.assistant.domain.logging.LoggingService
 import com.airi.assistant.ai.agent.SelfHealingExecutor
 import com.airi.assistant.agent.calendar.CalendarCreateRuntime
 import com.airi.assistant.agent.loop.tool.AgentLoopSideEffectPolicy
+import com.airi.assistant.agent.loop.tool.ToolErrorCodes
 import com.airi.assistant.agent.loop.tool.ToolDispatcher
 import com.airi.assistant.agent.loop.tool.ToolSchema
 import com.airi.assistant.agent.loop.tool.ToolSpecAdapter
@@ -103,7 +104,9 @@ class AgentLoop(
     private val timeoutMs: Long = TIMEOUT_MS,
     executionBudget: ExecutionBudget = ExecutionBudget(),
     executionUsage: ExecutionUsage = ExecutionUsage(),
-    private val executionClock: ExecutionClock = SystemExecutionClock
+    private val executionClock: ExecutionClock = SystemExecutionClock,
+    /** User persona settings (audit 3.1); null keeps the fixed 0.3 decision temperature. */
+    private val generationSettingsProvider: () -> com.airi.assistant.domain.prompt.GenerationSettings.Snapshot? = { null },
 ) {
     // Reserve one decision inside the hard run ceiling for a final, tool-free
     // synthesis after the tool-cycle limit is reached. It remains budgeted.
@@ -1865,7 +1868,11 @@ the tool returns an actual error.
                 } else when (toolResult) {
                     is ToolDispatcher.ToolResult.Success -> toolResult.output
                     is ToolDispatcher.ToolResult.Error ->
-                        "Error [${toolResult.code}${if (toolResult.retryable) ", retryable" else ""}]: ${toolResult.message}"
+                        "Error [${toolResult.code}${if (toolResult.retryable) ", retryable" else ""}]: ${toolResult.message}" +
+                            if (ToolErrorCodes.isUserActionRequired(toolResult.code) && toolResult.approval == null) {
+                                " This needs the user to connect or re-authorize the connector or change its access profile. " +
+                                    "Do not call this tool again; tell the user what to open and stop."
+                            } else ""
                 }
 
                 val verificationPassed = if (!approvalPending) {
@@ -2358,7 +2365,11 @@ the tool returns an actual error.
                     estimatedPromptTokens = estimatedTokens,
                     providerId = providerId,
                 ),
-                temperature           = 0.3f,   // low temp for structured decisions
+                // Low default for structured decisions; the user's creativity setting moves it within
+                // a tool-safe range (see GenerationSettings.temperatureFor).
+                temperature           = generationSettingsProvider()?.let {
+                    com.airi.assistant.domain.prompt.GenerationSettings.temperatureFor(it.creativity, hasTools = tools.isNotEmpty())
+                } ?: 0.3f,
                 queryType             = queryType,
                 requiresStreaming      = true,
                 requiresLongContext   = estimatedTokens > longContextThreshold,

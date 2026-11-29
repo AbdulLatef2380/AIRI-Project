@@ -28,7 +28,7 @@ object NodeActionExecutor {
                 )
             }
             val result = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-            Log.d(TAG, "Type result: $result for text='$text'")
+            Log.d(TAG, "Type result: $result chars=${text.length}") // never log typed content
             result
         } catch (e: Exception) {
             Log.e(TAG, "Type failed: ${e.message}")

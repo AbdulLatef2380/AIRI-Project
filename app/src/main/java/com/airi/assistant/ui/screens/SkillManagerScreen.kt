@@ -224,7 +224,7 @@ fun SkillManagerScreen(
                                     )
                                 }
                             }
-                        } else { errorMessage = context.getString(R.string.skill_import_github_failed, result.errors.take(3).joinToString("; ")); importSource = null }
+                        } else { errorMessage = context.getString(R.string.skill_import_github_failed, GitHubSkillImporter.displayErrors(result, context).take(3).joinToString("; ")); importSource = null }
                     }
                 }
             }
@@ -403,6 +403,7 @@ private fun SkillHeroCard(total: Int, active: Int, connected: Int, onCreate: () 
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Surface(shape = AIRIShapes.pill, color = AiriTheme.onSurface.copy(alpha = 0.07f)) { Text(stringResource(if (info.executionKind == SkillRegistry.ExecutionKind.LOCAL) R.string.skill_type_local else R.string.skill_type_cloud), color = AiriTheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) }
+                if (info.isAnalysisTemplate) { Surface(shape = AIRIShapes.pill, color = AiriTheme.onSurface.copy(alpha = 0.07f)) { Text(stringResource(R.string.skill_type_template), color = AiriTheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) } }
                 Text("v${info.version} · ${info.author}", color = AiriTheme.onSurfaceVariant.copy(0.75f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.weight(1f))
                 Icon(Icons.Outlined.ChevronLeft, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))

@@ -11,8 +11,8 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * ## Why this exists
  * [com.airi.assistant.accessibility.service.AiriAccessibilityService] subscribes
- * to `typeAllMask` accessibility events, meaning it receives events from every
- * app on the device. Without gating, agent features like "what's on my screen?"
+ * to window-state / window-content accessibility events from every app on the
+ * device (audit 10.5: no longer `typeAllMask`). Without gating, agent features like "what's on my screen?"
  * would expose content from banking apps, password managers, OTP apps, and
  * other high-sensitivity surfaces.
  *

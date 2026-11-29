@@ -4,7 +4,7 @@ name: Dropbox
 provider: Dropbox
 category: Files
 authentication: OAUTH2
-status: COMING_SOON
+status: PARTIAL
 author: AIRI
 website: https://www.dropbox.com
 ---

@@ -3,7 +3,12 @@ package com.airi.assistant.voice.realtime
 import android.util.Base64
 import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.Channel
@@ -76,6 +81,14 @@ class GeminiLiveProvider(
     @Volatile private var apiKey: String = ""
     @Volatile private var turnText = StringBuilder()
 
+    // Reconnect state (audit 10.7 / P1 "Gemini reconnect"). The key and prompt stay in memory only
+    // for the life of the session and are cleared by an explicit disconnect().
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var userDisconnected = false
+    @Volatile private var sessionPrompt: String = ""
+    @Volatile private var sessionVoice: String = ""
+    private var reconnectJob: Job? = null
+
     enum class GeminiPhase { DISCONNECTED, CONNECTING, SETUP, CONNECTED, ERROR }
 
     private val httpClient = OkHttpClient.Builder()
@@ -97,7 +110,10 @@ class GeminiLiveProvider(
         require(apiKey.isNotBlank()) { "Gemini Live API key must not be blank" }
         if (connected.get()) return RealtimeVoiceProvider.ConnectResult.Success
 
-        disconnect()
+        userDisconnected = false
+        sessionPrompt = systemPrompt
+        sessionVoice = voiceId
+        teardownSocket()
         this.apiKey = apiKey.trim()
         phaseState.value = GeminiPhase.CONNECTING
         val ready = CompletableDeferred<SetupResult>()
@@ -125,7 +141,18 @@ class GeminiLiveProvider(
         }
     }
 
+    /** Explicit stop: cancels any pending reconnect and forgets the session credentials. */
     override suspend fun disconnect() = withContext(Dispatchers.IO) {
+        userDisconnected = true
+        reconnectJob?.cancel()
+        reconnectJob = null
+        sessionPrompt = ""
+        sessionVoice = ""
+        teardownSocket()
+    }
+
+    /** Drops the current socket without touching reconnect state, so a reconnect can reuse it. */
+    private fun teardownSocket() {
         setupResult?.complete(SetupResult.Failure("Disconnected during setup"))
         setupResult = null
         connected.set(false)
@@ -133,6 +160,27 @@ class GeminiLiveProvider(
         webSocket?.close(1000, "AIRI disconnect")
         webSocket = null
         turnText = StringBuilder()
+    }
+
+    /** Exponential backoff reconnect after an established session was lost (not after a failed setup). */
+    private fun scheduleReconnect() {
+        if (userDisconnected || apiKey.isBlank()) return
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            for (attempt in 1..ReconnectBackoff.MAX_ATTEMPTS) {
+                if (userDisconnected) return@launch
+                phaseState.value = GeminiPhase.CONNECTING
+                delay(ReconnectBackoff.delayMs(attempt, jitterMs = (0L..500L).random()))
+                if (userDisconnected) return@launch
+                val result = connect(sessionPrompt, apiKey, sessionVoice)
+                if (result is RealtimeVoiceProvider.ConnectResult.Success) {
+                    Log.i(tag, "GEMINI_LIVE_RECONNECTED attempt=$attempt")
+                    return@launch
+                }
+            }
+            Log.w(tag, "GEMINI_LIVE_RECONNECT_GAVE_UP")
+            phaseState.value = GeminiPhase.ERROR
+        }
     }
 
     /** Queues one PCM frame as a Gemini Live realtime audio message. */
@@ -217,17 +265,19 @@ class GeminiLiveProvider(
                 apiKey
             )
             Log.e(tag, "GEMINI_LIVE_FAILURE code=$code reason=$reason")
-            connected.set(false)
+            val wasConnected = connected.getAndSet(false)
             phaseState.value = GeminiPhase.ERROR
             setupResult?.complete(SetupResult.Failure(reason, code))
+            if (wasConnected && !userDisconnected) scheduleReconnect()
         }
 
         override fun onClosed(ws: WebSocket, code: Int, reason: String) {
             if (webSocket !== ws) return
-            connected.set(false)
+            val wasConnected = connected.getAndSet(false)
             phaseState.value = GeminiPhase.DISCONNECTED
             setupResult?.complete(SetupResult.Failure("WebSocket closed: $code $reason", code))
             Log.i(tag, "GEMINI_LIVE_CLOSED code=$code reason=$reason")
+            if (wasConnected && !userDisconnected) scheduleReconnect()
         }
     }
 

@@ -496,6 +496,7 @@ private fun GitHubImportTab(
     var repoUrl by remember { mutableStateOf("") }
     var isImporting by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(stringResource(R.string.marketplace_import_title), fontWeight = FontWeight.Bold, color = AiriTheme.onBackground)
@@ -522,7 +523,7 @@ private fun GitHubImportTab(
                             onImported(result.skill?.id ?: "skill")
                             repoUrl = ""
                         } else {
-                            onError(result.errors.joinToString("; "))
+                            onError(GitHubSkillImporter.displayErrors(result, context).joinToString("; "))
                         }
                     }
                 }

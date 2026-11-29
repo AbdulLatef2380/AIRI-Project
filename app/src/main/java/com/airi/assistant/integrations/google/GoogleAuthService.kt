@@ -169,6 +169,16 @@ class GoogleAuthService(
                 setSurfaceState(surfaceId, disconnectedState())
                 return@forEach
             }
+            // Snapshot before touching anything: authorizationFromResult marks the
+            // surface "needs authorization" on any non-success, which would downgrade
+            // a healthy surface during a mere background restoration.
+            val before = surfaceStates[surfaceId]?.value
+            val keepHealthy = GoogleRestorePolicy.shouldKeepHealthyState(
+                wasConnected = before?.connected == true,
+                wasHealthy = before?.healthy == true,
+                liveSessionScopes = sessions[surfaceId]?.scopes,
+                grantedScopes = scopes,
+            )
             try {
                 val request = AuthorizationRequest.builder()
                     .setRequestedScopes(GoogleDataScopes.fromActionScopes(scopes))
@@ -176,13 +186,20 @@ class GoogleAuthService(
                 val result = Tasks.await(Identity.getAuthorizationClient(context).authorize(request))
                 when (authorizationFromResult(surfaceId, result, scopes)) {
                     GoogleDataAuthorization.Authorized -> Unit
-                    is GoogleDataAuthorization.ConsentRequired -> Unit // State is marked; UI may launch it on explicit request.
+                    is GoogleDataAuthorization.ConsentRequired -> {
+                        // State is marked; UI may launch it on explicit request.
+                        if (keepHealthy && before != null) setSurfaceState(surfaceId, before)
+                    }
                     GoogleDataAuthorization.Cancelled,
                     GoogleDataAuthorization.Unavailable,
-                    is GoogleDataAuthorization.Failed -> markNeedsAuthorization(surfaceId, "Google authorization needs attention")
+                    is GoogleDataAuthorization.Failed -> {
+                        if (keepHealthy && before != null) setSurfaceState(surfaceId, before)
+                        else markNeedsAuthorization(surfaceId, "Google authorization needs attention")
+                    }
                 }
             } catch (_: Exception) {
-                markNeedsAuthorization(surfaceId, "Google authorization could not be restored")
+                if (keepHealthy && before != null) setSurfaceState(surfaceId, before)
+                else markNeedsAuthorization(surfaceId, "Google authorization could not be restored")
             }
         }
     }

@@ -254,7 +254,9 @@ fun ModelLibraryScreen(
         )
     }
     localEndpointDialog?.let { config ->
-        val endpointAllowed = com.airi.assistant.execution.cloud.LocalEndpointPolicy.isAllowed(localEndpointDraft)
+        var cleartextOptIn by remember { mutableStateOf(com.airi.assistant.execution.cloud.LocalEndpointPolicy.userCleartextOptIn) }
+        // Reading cleartextOptIn keeps this recomputed when the switch below changes the policy.
+        val endpointAllowed = cleartextOptIn.let { com.airi.assistant.execution.cloud.LocalEndpointPolicy.isAllowed(localEndpointDraft) }
         AlertDialog(
             onDismissRequest = { localEndpointDialog = null },
             title = { Text(stringResource(R.string.local_endpoint_title, config.displayLabel)) },
@@ -272,6 +274,20 @@ fun ModelLibraryScreen(
                     )
                     if (localEndpointDraft.isNotBlank() && !endpointAllowed) {
                         Text(stringResource(R.string.local_endpoint_invalid), color = AiriTheme.colorScheme.error, fontSize = 12.sp)
+                    }
+                    // Audit 3.4: explicit, informed opt-in for plain HTTP to localhost / *.local.
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Switch(
+                            checked = cleartextOptIn,
+                            onCheckedChange = {
+                                com.airi.assistant.execution.cloud.LocalEndpointPolicy.setUserCleartextOptIn(context, it)
+                                cleartextOptIn = it
+                            },
+                        )
+                        Text(stringResource(R.string.local_endpoint_allow_http), fontSize = 13.sp, color = AiriTheme.onBackground)
+                    }
+                    if (cleartextOptIn) {
+                        Text(stringResource(R.string.local_endpoint_http_warning), fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
                     }
                 }
             },

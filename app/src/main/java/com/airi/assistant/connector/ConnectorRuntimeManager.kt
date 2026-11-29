@@ -29,6 +29,8 @@ class ConnectorRuntimeManager(
     private val accessProfiles: ConnectorAccessProfileStore = InMemoryConnectorAccessProfileStore(),
     private val diagnosticsStore: ConnectorDiagnosticsStore = ConnectorDiagnosticsStore(),
     private val operationLedger: OperationLedger? = null,
+    /** P1-11: shared approval step. Null keeps the previous behaviour (write actions stay blocked). */
+    private val approvalGate: ConnectorApprovalGate? = null,
 ) {
     private val TAG = "ConnectorRuntimeManager"
 
@@ -43,6 +45,14 @@ class ConnectorRuntimeManager(
     val operationStates: StateFlow<Map<Long, ConnectorOperationState>> = _operationStates.asStateFlow()
     /** Bounded, redacted request diagnostics for connector health surfaces. */
     val diagnostics: StateFlow<Map<String, ConnectorDiagnosticSnapshot>> = diagnosticsStore.snapshots
+    /**
+     * True when a not-yet-approved call to [action] can be turned into a durable user
+     * approval instead of a dead-end refusal. Used by the tool bridge so write tools are
+     * announced to the model only when they can actually complete after approval.
+     */
+    fun canRequestApproval(action: ConnectorAgentAction): Boolean =
+        approvalGate != null && action.supportsApprovedContinuation
+
     suspend fun execute(connectorId: String, input: ConnectorInput, maxRetries: Int = 2, timeoutMs: Long = 20_000L): ConnectorOutput =
         executeInternal(connectorId, input, maxRetries, timeoutMs, approvedContinuation = false)
 
@@ -86,6 +96,7 @@ class ConnectorRuntimeManager(
         if (governedAction.runtimeAction != input.action) {
             return ConnectorOutput.Failure("permission_denied", "The requested action does not match its authorization declaration")
         }
+        var needsNewApproval = false
         when (ConnectorAccessPolicy.evaluate(
             accessProfiles.get(governedAction.surfaceId ?: connectorId), governedAction
         )) {
@@ -98,13 +109,46 @@ class ConnectorRuntimeManager(
                 val mayResume = approvedContinuation && governedAction.supportsApprovedContinuation &&
                     input.authorizationActionId == governedAction.id && execution != null &&
                     execution.isComplete && !execution.continuationId.isNullOrBlank()
-                if (!mayResume) return ConnectorOutput.Failure(
-                    "approval_required", "This action requires a typed approval flow and was not executed"
-                )
+                if (mayResume) {
+                    // The gate (when present) proves this is the exact claimed, unconsumed invocation.
+                    if (approvalGate != null && !approvalGate.isClaimedContinuation(connectorId, input)) {
+                        return ConnectorOutput.Failure(
+                            "invalid_approved_continuation",
+                            "The approved action is stale, consumed, or does not match this task step",
+                            retryable = false,
+                        )
+                    }
+                } else if (!approvedContinuation && canRequestApproval(governedAction)) {
+                    needsNewApproval = true
+                } else {
+                    return ConnectorOutput.Failure(
+                        "approval_required", "This action requires a typed approval flow and was not executed"
+                    )
+                }
             }
+        }
+        // P1-12: the user's profile allowing an action is not enough; the provider must
+        // have actually granted the scopes the action needs. Unknown (adapter does not
+        // report granted scopes) never blocks. Scope names are not secrets.
+        val coverage = ConnectorScopeCoverage.evaluate(
+            required = governedAction.requiredOAuthScopes,
+            granted = connector.stateForAction(governedAction).takeIf { it.connected }?.grantedScopes,
+        )
+        if (coverage is ConnectorScopeCoverage.Missing) {
+            return ConnectorOutput.Failure(
+                "authorization_required",
+                "Connector '$connectorId' is connected with limited permissions. Missing provider scopes: " +
+                    coverage.scopes.joinToString(", ") + ". Re-authorize the connector to grant them.",
+                retryable = false,
+            )
         }
         validateInput(governedAction, input)?.let { (code, message) ->
             return ConnectorOutput.Failure(code, message, retryable = false)
+        }
+        // Only a call that already passed profile, provider-scope and input validation may ask
+        // the user for approval: the user is never asked to approve something that cannot run.
+        if (needsNewApproval) {
+            return approvalGate!!.request(connectorId, governedAction, input)
         }
         val writeLedger = operationLedger != null && governedAction.permission != ConnectorPermissionLevel.READ
         var ledgerClaimVersion: Long? = null
@@ -149,7 +193,8 @@ class ConnectorRuntimeManager(
                     return@withTimeout ConnectorOutput.Failure(
                         if (authRequired) "authorization_required" else "unhealthy",
                         if (authRequired) "Authorization is required for connector action '${governedAction.id}'" else "Connector '$connectorId' is not healthy after connection check",
-                        retryable = true
+                        // P1-10: an authorization failure is never retryable; only plain unhealthy is.
+                        retryable = !authRequired
                     )
                 }
                 // A legitimate health reconnect advances the registry

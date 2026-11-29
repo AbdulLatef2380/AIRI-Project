@@ -4,7 +4,7 @@ name: Airtable
 provider: Airtable
 category: Automation
 authentication: OAUTH2_AND_API
-status: COMING_SOON
+status: PARTIAL
 author: AIRI
 website: https://www.airtable.com
 ---

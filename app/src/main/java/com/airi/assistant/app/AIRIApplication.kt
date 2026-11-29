@@ -6,6 +6,7 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import com.airi.assistant.ai.NativeInferenceGuard
 import com.airi.assistant.ai.agent.trace.AgentTraceManager.TraceRemoval
 import com.airi.assistant.ui.activity.GlobalAgentEventDispatcher
 import com.airi.assistant.ai.remote.RemoteModelRegistry
@@ -49,6 +50,24 @@ class AIRIApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Audit 10.5: the app allowlist must be enforced from the first accessibility event.
+        // Installing is instant (lazy snapshot); the disk read is warmed off the main thread.
+        com.airi.assistant.accessibility.security.AppAllowlistStore.install(this).let { store ->
+            Thread({ runCatching { store.warm() } }, "airi-app-allowlist").start()
+        }
+        com.airi.assistant.execution.cloud.LocalEndpointPolicy.loadUserCleartextOptIn(this)
+
+        // Audit 8.1: surface disk I/O on the main thread (e.g. Room writes under runBlocking)
+        // in debug builds. Log-only: it never crashes and costs nothing in release.
+        if (com.airi.assistant.BuildConfig.DEBUG) {
+            android.os.StrictMode.setThreadPolicy(
+                android.os.StrictMode.ThreadPolicy.Builder()
+                    .detectDiskReads()
+                    .detectDiskWrites()
+                    .penaltyLog()
+                    .build()
+            )
+        }
 
         // Keep resource alerts alive when the settings screen is not open.
         ResourceMonitorWorker.schedule(applicationContext)
@@ -58,6 +77,16 @@ class AIRIApplication : Application() {
         try {
             ServiceLocator.context = applicationContext
             LoggingService.info(TAG, " ServiceLocator initialized")
+            // P3 Broker: App Check (Play Integrity) must be installed before any Broker call.
+            com.airi.assistant.connector.oauth.broker.FirebaseBrokerCredentials.installAppCheck()
+
+            // Audit 4.5: detect a previous native (llama.cpp) crash before anything auto-loads a model.
+            NativeInferenceGuard.onProcessStart(File(filesDir, "runtime"))?.let { crash ->
+                LoggingService.warn(
+                    TAG,
+                    "Previous run died in native inference phase=${crash.phase} consecutive=${crash.consecutive}",
+                )
+            }
 
             // Secret providers must never observe the process before the
             // Keystore-backed broker is ready. This is synchronous by design:
@@ -204,17 +233,29 @@ class AIRIApplication : Application() {
                 // is confirmed, then setting "install_open_logged" to true.
             }
 
+            // Onboarding state decides the first screen, so it stays synchronous.
             OnboardingManager.init(this)
-            ReferralManager.init(this)
-            LoggingService.info(TAG, " Growth managers initialized")
+            LoggingService.info(TAG, " OnboardingManager initialized")
 
-            PaywallTriggerEngine.init(this)
-            LoggingService.info(TAG, " PaywallTriggerEngine initialized")
-
-            RetentionManager.init(this)
-            RetentionManager.incrementSession()
-            RetentionManager.scheduleReEngagementReminder(this)
-            LoggingService.info(TAG, " RetentionManager initialized")
+            // Audit 8.8: Referral / Paywall / Retention are not read before the first
+            // frame (their getters are null-safe and default conservatively), so they
+            // are initialised off the main thread to shorten cold start.
+            applicationScope.launchGuarded(
+                monitor = ServiceLocator.runtimeHealthMonitor,
+                crashReporter = ServiceLocator.crashReporter,
+                component = "AIRIApplication.growth_init",
+            ) {
+                runCatching {
+                    ReferralManager.init(applicationContext)
+                    PaywallTriggerEngine.init(applicationContext)
+                    RetentionManager.init(applicationContext)
+                    RetentionManager.incrementSession()
+                    RetentionManager.scheduleReEngagementReminder(applicationContext)
+                    LoggingService.info(TAG, " Growth managers initialized (deferred)")
+                }.onFailure { e ->
+                    LoggingService.warn(TAG, "Growth init error (non-fatal): ${e.message}")
+                }
+            }
 
             ExperimentManager.init(this)
             LoggingService.info(TAG, " ExperimentManager initialized")

@@ -4,7 +4,7 @@ name: Box
 provider: Box
 category: Files
 authentication: OAUTH2
-status: COMING_SOON
+status: PARTIAL
 author: AIRI
 website: https://www.box.com
 ---

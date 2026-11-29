@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
 
 class TelegramService(private val secureStorage: SecureStorage) {
 
-    private val client = OkHttpClient.Builder()
+    private val client = com.airi.assistant.net.SharedHttp.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()

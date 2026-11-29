@@ -232,9 +232,9 @@ object OfficialConnectorCatalog {
             limitations = listOf("Read-only metadata and search first slice. Box download requires root_readwrite according to Box documentation and is not exposed.", "OAuth code exchange requires AIRI's server-side confidential broker; the Box client secret is never shipped in Android."),
         ),
         soon("canva", "Canva", "Design", ConnectorAuthenticationType.OAUTH2, website = "https://www.canva.com", tags = listOf("design")),
-        soon("airtable", "Airtable", "Automation", ConnectorAuthenticationType.OAUTH2_AND_API, website = "https://www.airtable.com", tags = listOf("data", "automation")),
+        tokenReadOnly("airtable", "Airtable", "Automation", ConnectorAuthenticationType.OAUTH2, website = "https://www.airtable.com", docs = "https://airtable.com/developers/web/api/oauth-reference", capabilityId = "bases.read", capabilityDescription = "List the Airtable bases the authorized user granted", credentialNote = "authorizes through Airtable OAuth (PKCE) with schema.bases:read", tags = listOf("data", "automation")),
         partial("zapier", "Zapier", "Automation", ConnectorAuthenticationType.OAUTH2, website = "https://zapier.com", docs = "https://docs.zapier.com/powered-by-zapier/api-reference/oauth-scopes", requiredScopes = listOf(ConnectorProviderScopes.ZAPIER_ZAP_READ), tags = listOf("automation", "webhook")),
-        soon("zoom", "Zoom", "Meetings", ConnectorAuthenticationType.OAUTH2, website = "https://zoom.us", tags = listOf("meetings", "video")),
+        tokenReadOnly("zoom", "Zoom", "Meetings", ConnectorAuthenticationType.OAUTH2, website = "https://zoom.us", docs = "https://developers.zoom.us/docs/integrations/oauth/", capabilityId = "meetings.read", capabilityDescription = "List the authorized user's upcoming Zoom meetings", credentialNote = "authorizes through Zoom OAuth (PKCE); scopes come from the AIRI app registration", tags = listOf("meetings", "video")),
     )
 
     private val byId = all.associateBy { it.id }

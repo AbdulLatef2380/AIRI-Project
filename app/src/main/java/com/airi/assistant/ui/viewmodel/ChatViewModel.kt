@@ -101,6 +101,8 @@ import java.io.FileOutputStream
 import com.airi.assistant.ai.QueryClassifier
 import com.airi.assistant.ai.QueryType
 import com.airi.assistant.ai.ResponseOptimizer
+import com.airi.assistant.ai.smartreply.SmartReply
+import com.airi.assistant.ai.smartreply.SmartReplyPlanner
 import com.airi.assistant.system.LanguageManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -117,6 +119,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -168,6 +172,8 @@ import com.airi.assistant.memory.entity.ArtifactMessagePart
 import com.airi.assistant.memory.entity.FinalMessagePart
 
 private const val MAX_TOOL_OUTPUT_TRACE_CHARS = 4_000
+/** Minimum gap between two published streaming snapshots (audit 5.1). */
+private const val STREAM_PUBLISH_INTERVAL_MS = 48L
 private const val CHAT_HISTORY_PAGE_SIZE = 40
 
 data class ChatMessage(
@@ -440,6 +446,8 @@ data class DebugState(
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val appContext        = application.applicationContext
+    // Declared next to appContext so it is initialised before any init-time coroutine can use it.
+    private val attachmentHistory = ChatAttachmentHistory(appContext)
     /** Conversation-scoped interactive GenUI state; cleared with this ViewModel. */
     val generativeUiStateStore = GenerativeUiStateStore()
     private val preferences       = appContext.getSharedPreferences("airi_ui_state", Context.MODE_PRIVATE)
@@ -645,6 +653,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // SPRINT 1: wire live ContextBudget so AgentLoop derives its long-context
         // routing threshold from LlamaNative.getNCtx() instead of a hardcoded 8192.
         contextBudgetProvider = { llamaManager.contextBudget },
+        // Audit 3.1: the user's creativity setting reaches the sampling temperature.
+        generationSettingsProvider = {
+            com.airi.assistant.domain.prompt.GenerationSettings.snapshotOf(ServiceLocator.userProfileRepository.current)
+        },
         // : wire AgentSandbox so every tool dispatch is permission-checked
         // and workspace-logged before execution.
         agentSandbox          = com.airi.assistant.core.ServiceLocator.agentSandbox,
@@ -732,9 +744,41 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     // Using a StringBuilder avoids O(n²) String concatenation — each token
     // previously caused `current + tokenBatch` to copy the entire response
     // string. With a StringBuilder each append is O(1) amortised. The
-    // accumulated string is published to _streamingText on each token so
-    // the UI still sees every incremental update.
+    // accumulated string is published to _streamingText at a throttled
+    // cadence (see publishStreamingThrottled) rather than per token.
     private val streamAccumulator = StringBuilder(1024)
+    // Audit 8.9: periodic on-disk copy of the reply being streamed (see StreamCheckpointStore).
+    private val streamCheckpoint = StreamCheckpointStore(appContext)
+
+    // Audit 5.1: StringBuilder.toString() copies the whole reply, so publishing it on every token
+    // is O(n²) over a response. Publish at a fixed cadence instead (~20 Hz) with a trailing flush
+    // so the last tokens of a burst are never left unpublished.
+    private var lastStreamPublishMs = 0L
+    private var streamFlushJob: Job? = null
+
+    private fun clearStreamingText() {
+        streamFlushJob?.cancel()
+        streamFlushJob = null
+        _streamingText.value = ""
+    }
+
+    private fun publishStreamingThrottled(canPublish: () -> Boolean) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val sinceLast = now - lastStreamPublishMs
+        if (sinceLast >= STREAM_PUBLISH_INTERVAL_MS) {
+            streamFlushJob?.cancel()
+            streamFlushJob = null
+            lastStreamPublishMs = now
+            if (canPublish()) _streamingText.value = streamAccumulator.toString()
+        } else if (streamFlushJob?.isActive != true) {
+            streamFlushJob = viewModelScope.launch(Dispatchers.Main.immediate) {
+                delay(STREAM_PUBLISH_INTERVAL_MS - sinceLast)
+                lastStreamPublishMs = android.os.SystemClock.elapsedRealtime()
+                streamFlushJob = null
+                if (canPublish()) _streamingText.value = streamAccumulator.toString()
+            }
+        }
+    }
 
     /**
      * True while the active generation has produced at least one token but
@@ -1017,6 +1061,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         onClose = {
             ServiceLocator.voiceConfirmationGate = null
             com.airi.assistant.accessibility.security.ScreenReadConsent.approver = null
+            com.airi.assistant.accessibility.security.AppAccessConsent.approver = null
             conversationExecutionCoordinator.closeOnce()
             modelLifecycleCoordinator.stopOnce()
             RuntimeEventLog.clear()
@@ -1027,6 +1072,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     init {
         VoicePreferencesStore.load(appContext)
         chatLifecycleCoordinator.startOnce()
+        recoverInterruptedReply()
+    }
+
+    /**
+     * Audit 8.9: a checkpoint still on disk at startup means the process died while a reply was
+     * streaming. Keep what had been generated as a normal (partial) assistant message.
+     */
+    private fun recoverInterruptedReply() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val checkpoint = runCatching { streamCheckpoint.takeInterrupted() }.getOrNull() ?: return@launch
+            runCatching {
+                memoryManager.recordChatMessage(
+                    sessionId = checkpoint.sessionId,
+                    role = "assistant",
+                    content = checkpoint.text,
+                    projectId = checkpoint.projectId,
+                )
+            }.onFailure { Log.w("AIRI_LOOP", "Could not restore interrupted reply type=${it.javaClass.simpleName}") }
+        }
     }
 
     private fun persistRegistry() = modelController.persistRegistry()
@@ -1267,8 +1331,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     )
     val agentMode: StateFlow<AgentMode> = _agentMode.asStateFlow()
 
-    private val _temperature = MutableStateFlow(preferences.getFloat("gen_temperature", 0.7f))
-    val temperature: StateFlow<Float> = _temperature.asStateFlow()
+    // Audit 3.1/3.3: temperature, response length and tone have ONE owner, UserPreferences (via
+    // UserProfileRepository). These flows are read-only views of it, so they follow account switches,
+    // cloud merges and the Customization screen without a second copy that could go stale.
+    val temperature: StateFlow<Float> = ServiceLocator.userProfileRepository.profile
+        .map { com.airi.assistant.domain.prompt.GenerationSettings.temperatureFor(it.airiCreativityLevel, hasTools = false) }
+        .distinctUntilChanged()
+        .stateIn(
+            viewModelScope, SharingStarted.Eagerly,
+            com.airi.assistant.domain.prompt.GenerationSettings.temperatureFor(
+                ServiceLocator.userProfileRepository.current.airiCreativityLevel, hasTools = false,
+            ),
+        )
 
     private val _maxTokens = MutableStateFlow(preferences.getInt("gen_max_tokens", 512))
     val maxTokens: StateFlow<Int> = _maxTokens.asStateFlow()
@@ -1278,10 +1352,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     )
     val systemPrompt: StateFlow<String> = _systemPrompt.asStateFlow()
 
-    private val _responseStyle = MutableStateFlow(
-        preferences.getString("gen_response_style", "balanced") ?: "balanced"
-    )
-    val responseStyle: StateFlow<String> = _responseStyle.asStateFlow()
+    val responseStyle: StateFlow<String> = ServiceLocator.userProfileRepository.profile
+        .map { com.airi.assistant.domain.prompt.GenerationSettings.styleCode(it.airiResponseLength) }
+        .distinctUntilChanged()
+        .stateIn(
+            viewModelScope, SharingStarted.Eagerly,
+            com.airi.assistant.domain.prompt.GenerationSettings.styleCode(
+                ServiceLocator.userProfileRepository.current.airiResponseLength,
+            ),
+        )
 
     private val _memoryEntries = MutableStateFlow<List<MemoryChatMessage>>(emptyList())
     val memoryEntries: StateFlow<List<MemoryChatMessage>> = _memoryEntries.asStateFlow()
@@ -1306,11 +1385,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         )
         _performanceMode.value = mode
         _maxTokens.value = mode.maxTokens
-        _temperature.value = mode.temperature
+        // The user's creativity setting owns temperature; a performance mode no longer overrides it.
         modelConfigManager.setPerformanceMode(mode)
         preferences.edit()
             .putInt("gen_max_tokens", mode.maxTokens)
-            .putFloat("gen_temperature", mode.temperature)
             .apply()
         // Hot-swap the native context (n_ctx + threads) without unloading the
         // model. KV is wiped; next message re-primes via reconcileSession.
@@ -1344,8 +1422,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     // ── Smart reply suggestions ───────────────────────────────────────────────
 
-    private val _smartReplies = MutableStateFlow<List<String>>(emptyList())
-    val smartReplies: StateFlow<List<String>> = _smartReplies.asStateFlow()
+    private val _smartReplies = MutableStateFlow<List<SmartReply>>(emptyList())
+    val smartReplies: StateFlow<List<SmartReply>> = _smartReplies.asStateFlow()
 
     fun clearSmartReplies() { _smartReplies.value = emptyList() }
 
@@ -1444,7 +1522,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         streamAccumulator.setLength(0)
-        _streamingText.value = ""
+        clearStreamingText()
         runScopedAllowances.clear()
         _agentState.value = AgentState()
         _generationPhase.value = GenerationPhase.IDLE
@@ -1570,7 +1648,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         loadInitialSession()
         val savedModel = ModelRegistry.getById(_modelState.value.selectedModelId)
         if (savedModel != null && File(savedModel.path).exists()) {
-            modelLifecycleCoordinator.loadModel(savedModel)
+            // Audit 4.5: if the last run died while loading this very file, do not crash-loop on start;
+            // the user can still load it manually (which clears the suppression).
+            if (com.airi.assistant.ai.NativeInferenceGuard.shouldSkipAutoLoad(File(savedModel.path).absolutePath)) {
+                com.airi.assistant.domain.logging.LoggingService.warn("ChatViewModel", "Auto-load skipped: previous native crash while loading this model")
+            } else {
+                modelLifecycleCoordinator.loadModel(savedModel)
+            }
         }
         // Restore cloud readiness on startup — if a remote model was active
         // in the previous session, re-enable cloud inference immediately so
@@ -1621,6 +1705,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     "Read your screen",
                     "AIRI wants to read the text on your screen (app: $pkg). If you are using a cloud model, " +
                         "this text is sent to the AI provider. Password fields are never read."
+                )
+            }
+
+            // Audit 10.5: first-use approval for apps outside the user's allowlist.
+            com.airi.assistant.accessibility.security.AppAccessConsent.approver = { pkg ->
+                val label = runCatching {
+                    val pm = appContext.packageManager
+                    pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+                }.getOrNull()?.takeIf { it.isNotBlank() } ?: pkg
+                awaitAccessibilityConfirmation(
+                    appContext.getString(R.string.app_access_prompt_title, label),
+                    appContext.getString(R.string.app_access_prompt_body, label)
                 )
             }
 
@@ -1934,11 +2030,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val generationRunning = activeGenerationId != 0L
             val session = memoryManager.createSession()
             rejectSummary()
+            _smartReplies.value = emptyList()
             pendingGenerativeUiActions.clear()
             _currentSessionId.value = session.id
             preferences.edit().putString(KEY_SESSION_ID, session.id).apply()
             _messages.value = emptyList()
-            _streamingText.value = ""
+            clearStreamingText()
             if (generationRunning) {
                 deferredLlamaHistory = DeferredLlamaHistory(session.id, emptyList())
             } else {
@@ -1984,7 +2081,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             preferences.edit().putString(KEY_SESSION_ID, replacement.id).apply()
             _messages.value = emptyList()
             streamAccumulator.setLength(0)
-            _streamingText.value = ""
+            clearStreamingText()
             runScopedAllowances.clear()
             _agentState.value = AgentState()
             llamaManager.setHistory(emptyList())
@@ -2086,6 +2183,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             )
             return
         }
+        _smartReplies.value = emptyList()
         val loadToken = sessionLoadGate.begin()
         _sessionLoadState.value = SessionLoadState.Loading
         ServiceLocator.privacyTelemetryReporter.report(
@@ -2535,24 +2633,36 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             recordRejectedGenerativeUiAction(action, source.executionTraceId, currentSession)
             return false
         }
-        val persisted = ServiceLocator.durableTaskManager.stageGenerativeUiAction(
-            com.airi.assistant.agent.durable.DurableUiActionState(
-                sourceTaskId = sourceIdentity.taskId!!,
-                sourceRunId = sourceIdentity.runId!!,
-                sourceMessageId = sourceIdentity.messageId,
-                sourceExecutionId = sourceIdentity.executionId!!,
-                actionId = verified.id,
-                source = com.airi.assistant.agent.durable.DurableUiActionSource.GENERATIVE_UI,
-                schemaVersion = verified.schemaVersion,
-                phase = com.airi.assistant.agent.durable.DurableUiActionPhase.STAGED,
-            ),
+        // Audit 8.1: persisting touches Room under a manager-wide lock. It must never run on the
+        // Main thread (a tap on a generated-UI button froze the UI until the commit finished).
+        // Validation above stays synchronous; persistence runs on IO and the staged prompt is
+        // applied on Main once the write is durable. A failed write is reported the same way a
+        // refused action always was (FAILED phase + notice).
+        val durableState = com.airi.assistant.agent.durable.DurableUiActionState(
+            sourceTaskId = sourceIdentity.taskId!!,
+            sourceRunId = sourceIdentity.runId!!,
+            sourceMessageId = sourceIdentity.messageId,
+            sourceExecutionId = sourceIdentity.executionId!!,
+            actionId = verified.id,
+            source = com.airi.assistant.agent.durable.DurableUiActionSource.GENERATIVE_UI,
+            schemaVersion = verified.schemaVersion,
+            phase = com.airi.assistant.agent.durable.DurableUiActionPhase.STAGED,
         )
-        if (!persisted) {
-            recordRejectedGenerativeUiAction(action, source.executionTraceId, currentSession)
-            return false
+        val sourceExecutionTraceId = source.executionTraceId
+        viewModelScope.launch(Dispatchers.IO) {
+            val persisted = runCatching {
+                ServiceLocator.durableTaskManager.stageGenerativeUiAction(durableState)
+            }.getOrDefault(false)
+            withContext(Dispatchers.Main.immediate) {
+                if (!persisted) {
+                    recordRejectedGenerativeUiAction(action, sourceExecutionTraceId, currentSession)
+                    _generationNotice.tryEmit(R.string.generative_ui_action_rejected)
+                } else if (_currentSessionId.value == currentSession) {
+                    pendingGenerativeUiActions.stage(verified)
+                    updateComposerText(verified.prompt)
+                }
+            }
         }
-        pendingGenerativeUiActions.stage(verified)
-        updateComposerText(verified.prompt)
         return true
     }
 
@@ -3073,14 +3183,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                 }
-                _smartReplies.value = ResponseOptimizer.generateSuggestions(
+                _smartReplies.value = SmartReplyPlanner.plan(
                     userInput = trimmedInput,
                     response = fastHit,
                     languageCode = LanguageManager.getCurrentLanguage(appContext),
                     queryType = queryType,
                     recentContext = history.takeLast(10).map { it.content },
                 )
-                streamAccumulator.setLength(0); _streamingText.value = ""
+                streamAccumulator.setLength(0); clearStreamingText()
                 finishGeneration(generationId)
                 refreshSessions()
                 return@launch
@@ -3091,7 +3201,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             if (!isCurrentGeneration(generationId)) return@launch
 
             _agentState.update { it.copy(currentAction = appContext.getString(R.string.generating)) }
-            _streamingText.value = ""
+            clearStreamingText()
 
             // ── Agent execution ───────────────────────────────────────────────
             _isGenerating.value = true
@@ -3759,8 +3869,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             Log.i("AIRI_PREFILL", "stages=${preTimeline.toLogLine()} sizes=${promptSizeReport.toLogLine()}")
                         }
                         streamAccumulator.append(visibleToken)
-                        if (SessionGenerationPolicy.mayPublishToVisibleSession(sessionId, _currentSessionId.value)) {
-                            _streamingText.value = streamAccumulator.toString()
+                        streamCheckpoint.maybeSave(generationId, sessionId, activeProjectId, android.os.SystemClock.elapsedRealtime()) {
+                            streamAccumulator.toString()
+                        }
+                        publishStreamingThrottled {
+                            isCurrentGeneration(generationId) && !_isCancelled.get() &&
+                                SessionGenerationPolicy.mayPublishToVisibleSession(sessionId, _currentSessionId.value)
                         }
                     },
                     onStepComplete = { stepEvent ->
@@ -4165,7 +4279,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     // interaction credit, which would exhaust the visible budget.
                     refreshTodayTokens()
                     if (SessionGenerationPolicy.mayPublishToVisibleSession(sessionId, _currentSessionId.value)) {
-                        _smartReplies.value = ResponseOptimizer.generateSuggestions(
+                        _smartReplies.value = SmartReplyPlanner.plan(
                             userInput = trimmedInput,
                             response = normalizedAnswer,
                             languageCode = LanguageManager.getCurrentLanguage(appContext),
@@ -4300,6 +4414,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } finally {
+                streamCheckpoint.clearIfOwner(generationId)
                 if (!isCurrentGeneration(generationId)) return@launch
                 // Safety net for setup/provider failures that bypass a normal
                 // response-status branch: every started execution must leave a
@@ -4734,7 +4849,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         hasAgentTools: Boolean         = false
     ): String = promptService.buildSystemPromptWithContext(
         modePrompt      = _agentMode.value.prompt,
-        responseStyle   = _responseStyle.value,
+        responseStyle   = responseStyle.value,
+        personaHint     = com.airi.assistant.domain.prompt.GenerationSettings.personaHint(
+            com.airi.assistant.domain.prompt.GenerationSettings.snapshotOf(ServiceLocator.userProfileRepository.current),
+        ),
         customPrompt    = listOf(_systemPrompt.value.trim(), identityContext.trim())
             .filter { it.isNotBlank() }
             .joinToString("\n\n"),
@@ -6030,39 +6148,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    private fun detectImageMime(bytes: ByteArray): String? = when {
-        bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte() -> "image/jpeg"
-        bytes.size >= 8 && bytes.copyOfRange(0, 8).contentEquals(
-            byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
-        ) -> "image/png"
-        bytes.size >= 6 && String(bytes, 0, 6, Charsets.US_ASCII) in setOf("GIF87a", "GIF89a") -> "image/gif"
-        bytes.size >= 12 && String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
-            String(bytes, 8, 12, Charsets.US_ASCII) == "WEBP" -> "image/webp"
-        bytes.size >= 12 && String(bytes, 4, 8, Charsets.US_ASCII) == "ftyp" &&
-            String(bytes, 8, 12, Charsets.US_ASCII) in setOf("heic", "heix", "hevc", "hevx") -> "image/heic"
-        else -> null
-    }
+    private fun detectImageMime(bytes: ByteArray): String? = ImageMimeSniffer.detect(bytes)
 
     /** Reads only after a size check, then rejects growth/truncation during the read. */
-    private fun readFileBounded(file: File, maxBytes: Long): ByteArray? {
-        val expectedLength = file.length()
-        if (!file.isFile || expectedLength <= 0L || expectedLength > maxBytes || expectedLength > Int.MAX_VALUE) return null
-        val bytes = ByteArray(expectedLength.toInt())
-        return runCatching {
-            java.io.FileInputStream(file).use { input ->
-                var offset = 0
-                while (offset < bytes.size) {
-                    val count = input.read(bytes, offset, bytes.size - offset)
-                    if (count <= 0) throw java.io.EOFException("Attachment changed while being read")
-                    offset += count
-                }
-                if (input.read() != -1 || file.length() != expectedLength) {
-                    throw java.io.IOException("Attachment changed while being read")
-                }
-            }
-            bytes
-        }.getOrNull()
-    }
+    private fun readFileBounded(file: File, maxBytes: Long): ByteArray? = BoundedFileReader.read(file, maxBytes)
 
     fun sendMessageWithImage(
         input: String,
@@ -6166,7 +6255,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
             _agentState.update { it.copy(currentAction = appContext.getString(R.string.generating)) }
             if (SessionGenerationPolicy.mayPublishToVisibleSession(sessionId, _currentSessionId.value)) {
-                _streamingText.value = ""
+                clearStreamingText()
             }
 
             // ── Bitmap prep (off the main thread) ────────────────────────
@@ -6487,8 +6576,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setTemperature(value: Float) {
-        _temperature.value = value
-        preferences.edit().putFloat("gen_temperature", value).apply()
+        val creativity = com.airi.assistant.domain.prompt.GenerationSettings.creativityFor(value)
+        ServiceLocator.userProfileRepository.update { copy(airiCreativityLevel = creativity) }
+    }
+
+    fun setPersonaTone(tone: com.airi.assistant.profile.UserPreferences.Tone) {
+        ServiceLocator.userProfileRepository.update { copy(airiPersonaTone = tone) }
+    }
+
+    fun setPersonaName(name: String) {
+        val clean = com.airi.assistant.domain.prompt.GenerationSettings.sanitizePersonaName(name)
+            .ifBlank { com.airi.assistant.domain.prompt.GenerationSettings.DEFAULT_PERSONA_NAME }
+        ServiceLocator.userProfileRepository.update { copy(airiPersonaName = clean) }
     }
 
     fun setMaxTokens(value: Int) {
@@ -6497,13 +6596,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setSystemPrompt(value: String) {
-        _systemPrompt.value = value
-        preferences.edit().putString("gen_system_prompt", value).apply()
+        // Audit 3.2: one bound for every editor (customization screen, chat dialog, model settings).
+        val bounded = value.take(MAX_SYSTEM_PROMPT_CHARS)
+        if (bounded == _systemPrompt.value) return
+        _systemPrompt.value = bounded
+        preferences.edit().putString("gen_system_prompt", bounded).apply()
     }
 
     fun setResponseStyle(style: String) {
-        _responseStyle.value = style
-        preferences.edit().putString("gen_response_style", style).apply()
+        val length = com.airi.assistant.domain.prompt.GenerationSettings.lengthFor(style)
+        ServiceLocator.userProfileRepository.update { copy(airiResponseLength = length) }
     }
 
     fun clearMessages()  { createNewSession() }
@@ -7030,89 +7132,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     // ── Internal helpers ──────────────────────────────────────────────────────
 
-    private fun attachmentMetadataJson(
-        attachments: List<com.airi.assistant.domain.ChatAttachment>
-    ): String? {
-        val entries = org.json.JSONArray()
-        attachments.forEach { attachment ->
-            val metadata = attachment.metadata
-            val storedName = attachment.persistedPath
-                ?.let(::File)
-                ?.name
-                ?.takeIf { it.isNotBlank() }
-                ?: return@forEach
-            entries.put(
-                org.json.JSONObject()
-                    .put("file_name", storedName)
-                    .put("kind", metadata.kind.name)
-                    .put("display_name", metadata.safeDisplayName)
-                    .put("mime_type", metadata.normalizedMimeType)
-                    .put("size_bytes", metadata.sizeBytes ?: 0L)
-            )
-        }
-        return entries.takeIf { it.length() > 0 }?.toString()
-    }
+    // Audit 5.10: attachment helpers live in ChatAttachmentSupport.kt.
+    private fun attachmentMetadataJson(attachments: List<com.airi.assistant.domain.ChatAttachment>): String? =
+        attachmentHistory.metadataJson(attachments)
 
-    private fun attachmentPreviewUri(metadata: String?): String? {
-        if (metadata.isNullOrBlank()) return null
-        val item = runCatching {
-            val entries = org.json.JSONArray(metadata)
-            (0 until entries.length())
-                .asSequence()
-                .map { entries.optJSONObject(it) }
-                .firstOrNull { entry ->
-                    entry != null && (entry.optString("kind") == "IMAGE" || entry.optString("kind") == "CAMERA")
-                }
-        }.getOrNull() ?: return null
-        val storedName = item.optString("file_name")
-        if (storedName.isBlank() || storedName != File(storedName).name) return null
-        val file = File(File(appContext.filesDir, "attachments"), storedName)
-        if (!file.isFile) return null
-        return runCatching {
-            androidx.core.content.FileProvider.getUriForFile(
-                appContext,
-                "${appContext.packageName}.fileprovider",
-                file
-            ).toString()
-        }.getOrNull()
-    }
+    private fun attachmentPreviewUri(metadata: String?): String? = attachmentHistory.previewUri(metadata)
 
     /** Rebuilds safe, openable attachment descriptors for history and sent bubbles. */
-    private fun attachmentPreviews(metadata: String?): List<ChatAttachment> {
-        if (metadata.isNullOrBlank()) return emptyList()
-        return runCatching {
-            val root = File(appContext.filesDir, "attachments").canonicalFile
-            val entries = org.json.JSONArray(metadata)
-            buildList {
-                for (index in 0 until entries.length()) {
-                    val entry = entries.optJSONObject(index) ?: continue
-                    val storedName = entry.optString("file_name")
-                    if (storedName.isBlank() || storedName != File(storedName).name) continue
-                    val file = File(root, storedName).canonicalFile
-                    if (file.parentFile != root || !file.isFile) continue
-                    val kind = runCatching {
-                        ChatAttachment.Kind.valueOf(entry.optString("kind"))
-                    }.getOrDefault(ChatAttachment.Kind.FILE)
-                    val uri = runCatching {
-                        androidx.core.content.FileProvider.getUriForFile(
-                            appContext,
-                            "${appContext.packageName}.fileprovider",
-                            file,
-                        )
-                    }.getOrNull()
-                    add(ChatAttachment(
-                        id = "history-${file.name}",
-                        kind = kind,
-                        uri = uri,
-                        displayName = entry.optString("display_name").ifBlank { file.name },
-                        mimeType = entry.optString("mime_type").ifBlank { null },
-                        sizeBytes = entry.optLong("size_bytes", file.length()),
-                        persistedPath = file.absolutePath,
-                    ))
-                }
-            }
-        }.getOrDefault(emptyList())
-    }
+    private fun attachmentPreviews(metadata: String?): List<ChatAttachment> = attachmentHistory.previews(metadata)
 
     /** Hides transport/context markers from the bubble while preserving them for the model. */
     private fun attachmentBubbleText(content: String, attachments: List<ChatAttachment>): String {
@@ -7138,6 +7165,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // KEY_MODEL_ID, KEY_MODEL_PATH, KEY_MODEL_REGISTRY, KEY_SCANNED_IDS
         // moved to ModelController (iewModel decomposition).
         const val KEY_SESSION_ID = "current_session_id"
+        /** Hard bound for the user's custom instructions (audit 3.2); matches the customization screen. */
+        const val MAX_SYSTEM_PROMPT_CHARS = 2_000
         /** Upper bound for the single GenUI repair retry; the original answer is kept on timeout. */
         const val GENUI_REPAIR_TIMEOUT_MS = 25_000L
         const val KEY_AUTO_TITLE_SESSIONS = "auto_title_sessions"

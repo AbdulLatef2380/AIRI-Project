@@ -3,8 +3,6 @@ package com.airi.assistant.auth
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,31 +48,63 @@ class SecureStorage(context: Context) {
 
     private val prefs: SharedPreferences
 
+    /**
+     * True when the encrypted file was unreadable (key invalidated / file corrupt) and was deleted
+     * and recreated empty (audit 2.2). Stored tokens are gone, so the UI should ask the user to
+     * sign in again. Cleared with [acknowledgeRecovery].
+     */
+    private val _recoveredFromCorruption = MutableStateFlow(false)
+    val recoveredFromCorruption: StateFlow<Boolean> = _recoveredFromCorruption.asStateFlow()
+
+    fun acknowledgeRecovery() { _recoveredFromCorruption.value = false }
+
     init {
         var encrypted = false
         prefs = try {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            val real = EncryptedSharedPreferences.create(
-                context,
-                "airi_secure_integrations",
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
+            val real = createEncryptedPrefs(context)
             encrypted = true
             real
-        } catch (e: Exception) {
-            Log.e(
-                "SecureStorage",
-                "EncryptedSharedPreferences init failed; falling back to IN-MEMORY only " +
-                    "(no plaintext disk writes). Cause: ${e.message}"
-            )
-            InMemorySharedPreferences()
+        } catch (first: Exception) {
+            if (isUnrecoverableKeyOrFileError(first)) {
+                // Corrupt file or permanently invalid keystore key: nothing stored can be decrypted
+                // anyway. Delete the file and the master key, then rebuild once.
+                Log.e("SecureStorage", "Encrypted store unreadable (${first.javaClass.simpleName}); resetting it")
+                runCatching { resetEncryptedStore(context) }
+                try {
+                    val rebuilt = createEncryptedPrefs(context)
+                    encrypted = true
+                    _recoveredFromCorruption.value = true
+                    rebuilt
+                } catch (second: Exception) {
+                    Log.e("SecureStorage", "Rebuild failed; IN-MEMORY only. Cause: ${second.message}")
+                    InMemorySharedPreferences()
+                }
+            } else {
+                // Possibly transient (e.g. locked device). Never delete data for that; never write plaintext.
+                Log.e(
+                    "SecureStorage",
+                    "EncryptedSharedPreferences init failed; falling back to IN-MEMORY only " +
+                        "(no plaintext disk writes). Cause: ${first.message}"
+                )
+                InMemorySharedPreferences()
+            }
         }
         isEncrypted = encrypted
         publishIntegrationConnections()
+    }
+
+    private fun createEncryptedPrefs(context: Context): SharedPreferences {
+        // Audit 2.2: Tink-backed store; migrates the legacy EncryptedSharedPreferences file once.
+        val result = com.airi.assistant.security.prefs.SecurePrefs.openMigrating(context, PREFS_FILE)
+        if (result.legacyUnreadable) _recoveredFromCorruption.value = true
+        return result.prefs
+    }
+
+    private fun resetEncryptedStore(context: Context) {
+        context.deleteSharedPreferences(PREFS_FILE) // legacy file, if the migration never completed
+        com.airi.assistant.security.prefs.SecurePrefs.reset(context, PREFS_FILE)
+        // The shared Keystore master key is intentionally NOT deleted: other stores' keysets are
+        // wrapped by it and would become unreadable.
     }
 
     private fun publishIntegrationConnections() {
@@ -394,6 +424,34 @@ class SecureStorage(context: Context) {
     }
 
     companion object {
+        private const val PREFS_FILE = "airi_secure_integrations"
+        /** Alias used by androidx.security MasterKey.Builder(context) when no alias is given. */
+        private const val MASTER_KEY_ALIAS = "_androidx_security_master_key_"
+
+        private val UNRECOVERABLE_ERRORS = setOf(
+            "AEADBadTagException",
+            "BadPaddingException",
+            "InvalidKeyException",
+            "KeyPermanentlyInvalidatedException",
+            "UnrecoverableKeyException",
+            "InvalidProtocolBufferException",
+        )
+
+        /**
+         * True when [error] (or any cause) means the stored ciphertext can never be decrypted again:
+         * a bad authentication tag, an invalidated/missing key, or a corrupt keyset. Transient
+         * failures such as a locked device are NOT matched, so they never trigger data deletion.
+         */
+        internal fun isUnrecoverableKeyOrFileError(error: Throwable): Boolean {
+            var cur: Throwable? = error
+            var depth = 0
+            while (cur != null && depth++ < 8) {
+                if (cur.javaClass.simpleName in UNRECOVERABLE_ERRORS) return true
+                cur = cur.cause
+            }
+            return false
+        }
+
         private const val KEY_DEVICE_FP        = "device_fingerprint"
         private const val KEY_INSTALL_UUID     = "install_uuid"
 

@@ -37,6 +37,8 @@ interface EmbeddingDao {
               OR (m.memoryScope = 'PROJECT' AND :projectId != '' AND m.projectId = :projectId)
               OR (m.memoryScope = 'SESSION' AND m.sessionId = :sessionId)
           )
+        ORDER BY e.rowid DESC
+        LIMIT :limit
     """)
     suspend fun getScopedCandidates(
         sessionId: String,
@@ -44,6 +46,8 @@ interface EmbeddingDao {
         maxPrivacyLevel: Int,
         nowMs: Long,
         dim: Int,
+        /** Audit 8.7: USER/PROJECT scope spans every session, so the scan must be bounded (newest first). */
+        limit: Int = MAX_SCAN_CANDIDATES,
     ): List<MessageEmbedding>
 
     @Query("SELECT * FROM message_embedding WHERE messageId = :messageId LIMIT 1")
@@ -71,4 +75,9 @@ interface EmbeddingDao {
 
     @Query("SELECT COUNT(*) FROM message_embedding")
     suspend fun count(): Int
+
+    companion object {
+        /** 3 000 x 384 floats is about 4.6 MB per query instead of the whole memory. */
+        const val MAX_SCAN_CANDIDATES = 3_000
+    }
 }

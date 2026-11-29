@@ -224,6 +224,8 @@ class ToolDispatcher(
                 } else {
                     val activePackage = try { service.rootInActiveWindow?.packageName?.toString().orEmpty() }
                     catch (_: Exception) { "" }
+                    // Audit 10.5: first use of an app that is not on the allowlist asks the person once.
+                    com.airi.assistant.accessibility.security.AppAccessConsent.ensure(activePackage)
                     when (val gate = AccessibilityActionGateway.authorize(activePackage, "read_screen")) {
                         is AccessibilityActionGateway.Decision.Denied -> return ToolResult.Error(gate.reason, code = ToolErrorCodes.UNSUPPORTED)
                         is AccessibilityActionGateway.Decision.NeedsConfirmation -> return ToolResult.Error(gate.reason, code = ToolErrorCodes.UNSUPPORTED)
@@ -255,7 +257,12 @@ class ToolDispatcher(
             // ── App launch ─────────────────────────────────────────────────────
             "open_app" -> {
                 val appName = args["app_name"] ?: return ToolResult.Error("Missing app_name", code = ToolErrorCodes.INVALID_ARGUMENT)
-                val result = AccessibilityCommandBridge.launchApp(appName, userApproved)
+                var result = AccessibilityCommandBridge.launchApp(appName, userApproved)
+                result.appAccessPackage?.let { pkg ->
+                    if (com.airi.assistant.accessibility.security.AppAccessConsent.ensure(pkg)) {
+                        result = AccessibilityCommandBridge.launchApp(appName, userApproved)
+                    }
+                }
                 if (result.success) ToolResult.Success("Launched $appName", evidence = ToolResult.Evidence(ToolResult.Evidence.Kind.GENERIC, semanticVerified = true, semanticReference = appName.take(128)))
                 else ToolResult.Error(result.message ?: "", code = ToolErrorCodes.EXECUTION_FAILED)
             }
@@ -913,12 +920,24 @@ class ToolDispatcher(
                                 expiresAtMs = result.expiresAtMs,
                             ),
                         )
-                        is com.airi.assistant.connector.ConnectorOutput.Failure -> ToolResult.Error(
-                            result.message,
-                            code = ToolErrorCodes.fromConnector(result.code),
-                            retryable = result.retryable,
-                            provenance = ToolProvenance.CONNECTOR,
-                        )
+                        is com.airi.assistant.connector.ConnectorOutput.Failure -> {
+                            val mappedCode = ToolErrorCodes.fromConnector(result.code)
+                            if (mappedCode == ToolErrorCodes.AUTH_REQUIRED || mappedCode == ToolErrorCodes.NOT_CONNECTED) {
+                                connectorToolBridge.connectorIdForTool(toolName)?.let { connectorId ->
+                                    com.airi.assistant.domain.event.EventBus.emitSync(
+                                        com.airi.assistant.domain.event.AppEvent.ConnectorAuthorizationRequired(connectorId)
+                                    )
+                                }
+                            }
+                            ToolResult.Error(
+                                result.message,
+                                code = mappedCode,
+                                // P1-10: authorization/permission/approval failures need the user,
+                                // never a blind retry, whatever the connector claimed.
+                                retryable = ToolErrorCodes.isRetryable(mappedCode, result.retryable),
+                                provenance = ToolProvenance.CONNECTOR,
+                            )
+                        }
                     }
                 } else {
                     LoggingService.warn(TAG, "Unknown tool: $toolName")

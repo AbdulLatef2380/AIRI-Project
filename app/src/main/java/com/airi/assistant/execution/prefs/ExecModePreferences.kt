@@ -3,8 +3,6 @@ package com.airi.assistant.execution.prefs
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import com.airi.assistant.execution.CloudProvider
 import com.airi.assistant.execution.ExecutionMode
 import com.airi.assistant.execution.PrivacyLevel
@@ -67,16 +65,7 @@ class ExecModePreferences(context: Context) : RoutingPreferences {
     init {
         var encrypted = false
         prefs = try {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            val real = EncryptedSharedPreferences.create(
-                context,
-                PREFS_FILE,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
+            val real = com.airi.assistant.security.prefs.SecurePrefs.openMigrating(context, PREFS_FILE).prefs
             encrypted = true
             real
         } catch (e: Exception) {

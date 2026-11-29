@@ -28,7 +28,9 @@ import java.util.concurrent.TimeUnit
 class BoxConnector(
     private val authManager: ConnectorAuthManager,
     private val configProvider: () -> OAuthConfiguration = BoxOAuthConfiguration::current,
-    private val http: OkHttpClient = OkHttpClient.Builder()
+    /** P3: when set, tokens (and refresh) come from the generic Broker path; null keeps the legacy broker path. */
+    private val freshAccessToken: (suspend (String) -> String?)? = null,
+    private val http: OkHttpClient = com.airi.assistant.net.SharedHttp.newBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build(),
@@ -192,6 +194,10 @@ class BoxConnector(
     )
 
     private suspend fun accessToken(): Result<String> = withContext(Dispatchers.IO) {
+        freshAccessToken?.let { hook ->
+            return@withContext hook(id)?.let { Result.success(it) }
+                ?: Result.failure(IllegalStateException("Box authorization is required"))
+        }
         if (authManager.isTokenValid(id)) return@withContext Result.success(authManager.getToken(id)!!)
         val refresh = authManager.getRefreshToken(id) ?: return@withContext Result.failure(IllegalStateException("Box authorization is required"))
         val config = configProvider() as? OAuthConfiguration.Configured ?: return@withContext Result.failure(IllegalStateException("Box OAuth broker is not configured"))
@@ -224,7 +230,10 @@ class BoxConnector(
         else -> ConnectorOutput.Failure("provider_error", "Box request failed (${response.code})", false)
     }
 
-    private fun update(connected: Boolean, message: String) = ConnectorState(connected, connected, message, System.currentTimeMillis()).also { _state.value = it }
+    private fun update(connected: Boolean, message: String) = ConnectorState(
+        connected, connected, message, System.currentTimeMillis(),
+        grantedScopes = if (connected) authManager.getTokenScopes(id).ifEmpty { null } else null,
+    ).also { _state.value = it }
     private fun validId(value: String) = value.matches(Regex("[0-9]+"))
     private fun enc(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name())
 }

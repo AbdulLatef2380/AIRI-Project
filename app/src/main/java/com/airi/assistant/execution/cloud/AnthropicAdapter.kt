@@ -119,13 +119,14 @@ class AnthropicAdapter(
             if (httpCode !in 200..299) {
                 trace?.markProviderResponse(false, attachmentIds)
                 val errBody = conn.errorStream?.bufferedReader()?.readText() ?: "HTTP $httpCode"
-                val mapped  = CloudErrorMapper.map(httpCode, errBody)
+                val mapped  = CloudErrorMapper.map(httpCode, errBody, retryAfterHeader = conn.getHeaderField("Retry-After"))
                 Log.w(TAG, "CLOUD_HTTP_FAILURE provider=anthropic code=$httpCode errorType=${mapped.type}")
                 return@withContext CloudProviderAdapter.AdapterResult.Failure(
                     error     = mapped.message,
                     errorType = mapped.type,
                     retryable = mapped.retryable,
-                    httpCode  = httpCode
+                    httpCode  = httpCode,
+                    retryAfterMs = mapped.retryAfterMs
                 )
             }
 

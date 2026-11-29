@@ -28,7 +28,7 @@ import java.util.concurrent.TimeUnit
 class DropboxConnector(
     private val authManager: ConnectorAuthManager,
     private val configProvider: () -> OAuthConfiguration = DropboxOAuthConfiguration::current,
-    private val http: OkHttpClient = OkHttpClient.Builder()
+    private val http: OkHttpClient = com.airi.assistant.net.SharedHttp.newBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build(),
@@ -199,11 +199,27 @@ class DropboxConnector(
         ),
     )
 
+    /** Audit 10.8: one refresh at a time; parallel tool calls re-check the token after taking the lock. */
+    private val refreshMutex = kotlinx.coroutines.sync.Mutex()
+
+    private fun currentValidToken(): String? =
+        if (authManager.isTokenValid(id)) authManager.getToken(id)?.takeIf { it.isNotBlank() } else null
+
     private suspend fun accessToken(): Result<String> = withContext(Dispatchers.IO) {
-        if (authManager.isTokenValid(id)) return@withContext Result.success(authManager.getToken(id)!!)
-        val refresh = authManager.getRefreshToken(id) ?: return@withContext Result.failure(IllegalStateException("Dropbox authorization is required"))
-        val config = configProvider() as? OAuthConfiguration.Configured ?: return@withContext Result.failure(IllegalStateException("Dropbox OAuth is not configured"))
-        runCatching {
+        currentValidToken()?.let { return@withContext Result.success(it) }
+        refreshMutex.lock()
+        try {
+            currentValidToken()?.let { return@withContext Result.success(it) }
+            refreshAccessToken()
+        } finally {
+            refreshMutex.unlock()
+        }
+    }
+
+    private fun refreshAccessToken(): Result<String> {
+        val refresh = authManager.getRefreshToken(id) ?: return Result.failure(IllegalStateException("Dropbox authorization is required"))
+        val config = configProvider() as? OAuthConfiguration.Configured ?: return Result.failure(IllegalStateException("Dropbox OAuth is not configured"))
+        return runCatching {
             val body = FormBody.Builder().add("grant_type", "refresh_token").add("refresh_token", refresh).add("client_id", config.clientId).build()
             http.newCall(Request.Builder().url(DropboxOAuthConfiguration.TOKEN_URL).post(body).build()).execute().use { response ->
                 val json = JSONObject(response.body?.string() ?: "{}")
@@ -236,6 +252,9 @@ class DropboxConnector(
         else -> ConnectorOutput.Failure("provider_error", "Dropbox request failed (${response.code})", false)
     }
 
-    private fun update(connected: Boolean, message: String): ConnectorState = ConnectorState(connected, connected, message, System.currentTimeMillis()).also { _state.value = it }
+    private fun update(connected: Boolean, message: String): ConnectorState = ConnectorState(
+        connected, connected, message, System.currentTimeMillis(),
+        grantedScopes = if (connected) authManager.getTokenScopes(id).ifEmpty { null } else null,
+    ).also { _state.value = it }
     private fun enc(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name())
 }

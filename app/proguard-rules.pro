@@ -7,6 +7,9 @@
 
 # ── JNI bridge — must be kept or the native layer cannot call Kotlin ──────────
 -keep class com.airi.assistant.ai.LlamaBridge { *; }
+# Audit 8.10: the real JNI symbols are Java_com_airi_assistant_ai_LlamaNative_*; keep them
+# explicitly instead of relying on proguard-android-optimize.txt's default native rule.
+-keep class com.airi.assistant.ai.LlamaNative { native <methods>; }
 -keepclassmembers class * {
     native <methods>;
 }

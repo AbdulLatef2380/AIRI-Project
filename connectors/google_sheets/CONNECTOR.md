@@ -4,7 +4,7 @@ name: Google Sheets
 provider: Google Sheets
 category: Google
 authentication: OAUTH2
-status: COMING_SOON
+status: PARTIAL
 author: AIRI
 website: https://sheets.google.com
 ---

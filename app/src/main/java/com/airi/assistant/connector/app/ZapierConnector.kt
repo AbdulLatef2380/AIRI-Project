@@ -66,7 +66,7 @@ class ZapierConnector(private val authManager: ConnectorAuthManager) : Connector
 
     private val _state = MutableStateFlow(ConnectorState(connected = false, statusLine = "Not connected"))
 
-    private val client = OkHttpClient.Builder()
+    private val client = com.airi.assistant.net.SharedHttp.newBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .followRedirects(false)

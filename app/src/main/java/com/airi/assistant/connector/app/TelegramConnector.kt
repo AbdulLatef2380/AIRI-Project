@@ -73,6 +73,7 @@ class TelegramConnector(private val secureStorage: SecureStorage) : Connector {
             id = "send_message",
             description = "Send a Telegram message only after a separate typed user approval.",
             permission = ConnectorPermissionLevel.WRITE,
+            supportsApprovedContinuation = true,
             parameters = mapOf(
                 "chat_id" to ConnectorAgentParameter(description = "Telegram chat identifier", required = true, maxLength = 128),
                 "text" to ConnectorAgentParameter(description = "Message text", required = true, maxLength = 4_096),
@@ -89,7 +90,7 @@ class TelegramConnector(private val secureStorage: SecureStorage) : Connector {
     )
     override fun state(): StateFlow<ConnectorState> = _state.asStateFlow()
 
-    private val http = OkHttpClient.Builder()
+    private val http = com.airi.assistant.net.SharedHttp.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()

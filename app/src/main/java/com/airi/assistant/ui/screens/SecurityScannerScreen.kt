@@ -93,10 +93,16 @@ fun SecurityScannerScreen(onBack: () -> Unit) {
                 runCatching {
                     val pins = com.airi.assistant.connector.api.LlmCertPins.pins
                     val hasPlaceholders = pins.values.flatten().any { it.contains("PLACEHOLDER") || it.length < 40 }
+                    // Audit 2.1: pins stored in code are not a protection while pinning is off.
+                    val pinningOn = com.airi.assistant.connector.api.LlmCertPins.PINNING_ENABLED
                     scanResults += ScanResult(
                         label  = tlsPinsLabel,
-                        passed = !hasPlaceholders,
-                        detail = if (hasPlaceholders) "Placeholder pins detected — cloud calls may fail" else "Production pins set"
+                        passed = pinningOn && !hasPlaceholders,
+                        detail = when {
+                            !pinningOn -> "Certificate pinning is not enabled; standard TLS validation applies"
+                            hasPlaceholders -> "Placeholder pins detected — cloud calls may fail"
+                            else -> "Pinning enabled"
+                        }
                     )
                 }
             }

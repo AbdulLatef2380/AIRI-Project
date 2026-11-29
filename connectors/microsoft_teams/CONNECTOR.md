@@ -4,7 +4,7 @@ name: Microsoft Teams
 provider: Microsoft Teams
 category: Microsoft
 authentication: OAUTH2
-status: COMING_SOON
+status: PARTIAL
 author: AIRI
 website: https://teams.microsoft.com
 ---

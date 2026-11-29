@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import com.airi.assistant.R
 import com.airi.assistant.ui.theme.*
+import com.airi.assistant.ai.smartreply.SmartReply
 import com.airi.assistant.ui.viewmodel.ChatInputSuggestion
 import com.airi.assistant.ui.viewmodel.ModelUiState
 
@@ -58,10 +59,12 @@ fun AdvancedChatInputBar(
     voicePartial:           String                  = "",
     voiceState:             VoiceSessionState       = VoiceSessionState.IDLE,
     isVadInterrupting:      Boolean                 = false,
-    smartReplies:           List<String>            = emptyList(),
+    smartReplies:           List<SmartReply>        = emptyList(),
     onSend:                 (String, () -> Unit) -> Unit,
     onCancel:               () -> Unit              = {},
     onSmartReply:           (String) -> Unit        = {},
+    onSmartReplyEdit:       (String) -> Unit        = {},
+    onSmartReplyDismiss:    () -> Unit              = {},
     onPickImage:            () -> Unit              = {},
     onPickVideo:            () -> Unit              = {},
     onPickText:             () -> Unit              = {},
@@ -152,6 +155,8 @@ fun AdvancedChatInputBar(
             onSend                  = onSend,
             onCancel                = onCancel,
             onSmartReply            = onSmartReply,
+            onSmartReplyEdit        = onSmartReplyEdit,
+            onSmartReplyDismiss     = onSmartReplyDismiss,
                         onPickImage             = onPickImage,
             onPickVideo             = onPickVideo,
             onPickText              = onPickText,

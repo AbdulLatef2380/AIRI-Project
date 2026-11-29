@@ -11,10 +11,15 @@ import com.airi.assistant.connector.app.ZapierConnector
 import com.airi.assistant.connector.mcp.NotionMcpConnector
 import com.airi.assistant.connector.mcp.saveNotionToken
 import com.airi.assistant.connector.mcp.getNotionToken
+import com.airi.assistant.connector.oauth.GenericPkceAuthorization
+import com.airi.assistant.connector.oauth.broker.BrokerAuthorization
+import com.airi.assistant.connector.oauth.broker.BrokerProviderSpecs
 import com.airi.assistant.connector.oauth.OAuthStateRegistry
+import com.airi.assistant.connector.oauth.engine.PkceProviderSpecs
 import com.airi.assistant.connector.oauth.MicrosoftOAuthConfiguration
 import com.airi.assistant.connector.oauth.OAuthConfiguration
 import com.airi.assistant.core.ServiceLocator
+import com.airi.assistant.domain.event.OAuthCallbackCodes
 import com.airi.assistant.domain.release.ReleaseScopePolicy
 import com.airi.assistant.integrations.google.GoogleAuthService
 import com.airi.assistant.integrations.google.GoogleDataAuthorization
@@ -40,6 +45,9 @@ class ConnectorAuthorizationManager(
     private val googleAuthService: GoogleAuthService,
     private val accessProfileStore: ConnectorAccessProfileStore = InMemoryConnectorAccessProfileStore(),
     private val telegramService: TelegramService = TelegramService(secureStorage),
+    private val genericPkce: GenericPkceAuthorization = GenericPkceAuthorization(authManager),
+    /** P3: Broker path (strategy D) for providers whose token exchange needs a server-held secret. */
+    private val brokerAuth: BrokerAuthorization = BrokerAuthorization.createDefault(authManager) { secureStorage },
 ) {
     private companion object {
         // A credential submission must always resolve to a UI-visible outcome.
@@ -73,7 +81,31 @@ class ConnectorAuthorizationManager(
     }
 
     /** Starts the provider-appropriate flow for a catalog or runtime id. */
-    suspend fun begin(id: String): StartResult = withContext<StartResult>(Dispatchers.IO) {
+    suspend fun begin(id: String): StartResult = enforcePkce(beginProviderFlow(id))
+
+    /**
+     * Audit 2.3: one central gate instead of trusting each adapter. Any browser flow whose URL is
+     * not PKCE-S256 with a state is refused before it is shown to the user.
+     */
+    /**
+     * Providers without PKCE support that authorize through a verified https App Link (see
+     * OAuthRedirectResolver). Their begin-time URL is still checked by [enforcePkce].
+     */
+    private fun pkceExempt(connectorId: String): Boolean =
+        connectorId == BoxConnector.CONNECTOR_ID ||
+            BrokerProviderSpecs.get(connectorId)?.let { !it.pkce } == true
+
+    private fun enforcePkce(result: StartResult): StartResult {
+        if (result !is StartResult.OAuthBrowser) return result
+        val violation = com.airi.assistant.connector.oauth.OAuthPkcePolicy.violation(result.url) ?: return result
+        android.util.Log.e("ConnectorAuth", "Refused OAuth start for ${result.connectorId}: $violation")
+        return StartResult.Failed(
+            "oauth_pkce_required",
+            "This sign-in was blocked because it does not use PKCE protection.",
+        )
+    }
+
+    private suspend fun beginProviderFlow(id: String): StartResult = withContext<StartResult>(Dispatchers.IO) {
         val runtimeId = resolveRuntimeId(id)
         if (isReleaseBlocked(runtimeId)) {
             return@withContext StartResult.Failed(
@@ -87,6 +119,18 @@ class ConnectorAuthorizationManager(
             ?: registry.get(runtimeId)?.meta()
             ?: return@withContext StartResult.Failed("not_found", "Connector '$id' is not registered")
         val strategy = ConnectorAuthStrategies.forMeta(meta)
+        // Release builds do not start a pasted-credential flow for restricted connectors; the
+        // user sees the honest "not available right now" state instead of a Token form.
+        val hasOAuthPath = PkceProviderSpecs.get(runtimeId) != null || BrokerProviderSpecs.get(runtimeId) != null
+        if (!hasOAuthPath && ManualCredentialEntryPolicy.blocksCredentialSubmission(com.airi.assistant.BuildConfig.DEBUG, id, runtimeId)) {
+            return@withContext StartResult.Failed(
+                "integration_unavailable",
+                "This connector is not available right now."
+            )
+        }
+        GoogleScopeReleasePolicy.blockedReason(id, com.airi.assistant.BuildConfig.DEBUG)?.let { reason ->
+            return@withContext StartResult.Failed("integration_unavailable", reason) // closed vocabulary: shown as "not available right now"
+        }
         ConnectorRolloutRegistry.get(id)?.takeUnless { it.canStartAuthorization }?.let { rollout ->
             return@withContext StartResult.Failed(
                 "configuration_required",
@@ -138,6 +182,8 @@ class ConnectorAuthorizationManager(
             )
             "telegram" -> StartResult.CredentialRequired(runtimeId, "Telegram bot token", "Telegram")
             "notion_mcp" -> StartResult.CredentialRequired(runtimeId, "Notion integration token", "Notion")
+            in genericPkceRuntimeIds -> beginGenericPkce(runtimeId)
+            in brokerRuntimeIds -> beginBroker(runtimeId)
             in ProviderTokenConnector.configs().map { it.id } -> {
                 val config = ProviderTokenConnector.configs().first { it.id == runtimeId }
                 StartResult.CredentialRequired(runtimeId, config.credentialLabel, config.provider)
@@ -162,6 +208,29 @@ class ConnectorAuthorizationManager(
         runtimeId = resolveRuntimeId(id),
         targetSurfaceId = registry.catalogMeta().firstOrNull { it.id == id }?.id,
     )
+
+    /**
+     * P1-13: does the CURRENT grant at the provider cover what the user's selected
+     * access profile now allows? [ConnectorScopeCoverage.Missing] means the connector
+     * stays connected and usable for what it already may do, but needs an explicit
+     * re-authorization (via [begin], which never disconnects) before the wider profile
+     * works. [ConnectorScopeCoverage.Unknown] means the provider does not report scopes.
+     */
+    fun scopeCoverageFor(id: String): ConnectorScopeCoverage {
+        val runtimeId = resolveRuntimeId(id)
+        val required = requiredOAuthScopesFor(id)
+        if (required.isEmpty()) return ConnectorScopeCoverage.Covered
+        if (runtimeId == "google" && id in GoogleDataScopes.surfaceIds) {
+            return if (googleAuthService.hasAuthorizedDataScopes(id, required)) ConnectorScopeCoverage.Covered
+            else ConnectorScopeCoverage.Missing(required)
+        }
+        val state = registry.get(runtimeId)?.state()?.value ?: return ConnectorScopeCoverage.Unknown
+        if (!state.connected) return ConnectorScopeCoverage.Unknown
+        return ConnectorScopeCoverage.evaluate(required, state.grantedScopes)
+    }
+
+    /** True only for a connected connector whose provider grant is narrower than the chosen profile. */
+    fun needsReauthorization(id: String): Boolean = scopeCoverageFor(id) is ConnectorScopeCoverage.Missing
 
     private fun isDataAccessAuthorizedFor(surfaceId: String, scopes: Set<String>): Boolean =
         surfaceId in GoogleDataScopes.surfaceIds &&
@@ -225,12 +294,62 @@ class ConnectorAuthorizationManager(
         }
     }
 
+    private val genericPkceRuntimeIds: Set<String> =
+        PkceProviderSpecs.all.map { it.connectorId }.filterNot { it == DropboxConnector.CONNECTOR_ID }.toSet()
+
+    /**
+     * Strategy A for providers described in [PkceProviderSpecs]. When the build lacks the public
+     * Client ID or the App Link host, debug builds keep the legacy developer credential form
+     * (nothing is removed); release builds report an honest configuration state and never show
+     * a Token field to the user.
+     */
+    private fun beginGenericPkce(runtimeId: String): StartResult {
+        val spec = PkceProviderSpecs.get(runtimeId)
+            ?: return StartResult.Failed("oauth_provider_unsupported", "No OAuth adapter is registered for '$runtimeId'")
+        return when (val begun = genericPkce.begin(spec, requiredOAuthScopesFor(runtimeId))) {
+            is GenericPkceAuthorization.Begin.Browser -> StartResult.OAuthBrowser(runtimeId, begun.url)
+            is GenericPkceAuthorization.Begin.NotConfigured ->
+                if (com.airi.assistant.BuildConfig.DEBUG) {
+                    ProviderTokenConnector.configs().firstOrNull { it.id == runtimeId }
+                        ?.let { StartResult.CredentialRequired(runtimeId, it.credentialLabel, it.provider) }
+                        ?: StartResult.Failed("configuration_required", "${spec.providerName} sign-in is not configured for this build.")
+                } else {
+                    StartResult.Failed("configuration_required", "${spec.providerName} sign-in is not available yet.")
+                }
+        }
+    }
+
+    private val brokerRuntimeIds: Set<String> = BrokerProviderSpecs.all.map { it.connectorId }.toSet()
+
+    /**
+     * Strategy D: official provider page + the AIRI Broker for the code exchange. Same honesty rules
+     * as strategy A: a build lacking the Broker URL, public Client ID or verified App Link host
+     * reports configuration state; debug keeps the legacy developer credential form (nothing removed).
+     */
+    private fun beginBroker(runtimeId: String): StartResult {
+        val spec = BrokerProviderSpecs.get(runtimeId)
+            ?: return StartResult.Failed("oauth_provider_unsupported", "No OAuth adapter is registered for '$runtimeId'")
+        return when (val begun = brokerAuth.begin(spec, requiredOAuthScopesFor(runtimeId))) {
+            is BrokerAuthorization.Begin.Browser -> StartResult.OAuthBrowser(runtimeId, begun.url)
+            is BrokerAuthorization.Begin.NotConfigured ->
+                if (com.airi.assistant.BuildConfig.DEBUG) {
+                    ProviderTokenConnector.configs().firstOrNull { it.id == runtimeId }
+                        ?.let { StartResult.CredentialRequired(runtimeId, it.credentialLabel, it.provider) }
+                        ?: StartResult.Failed("configuration_required", "${spec.providerName} sign-in is not configured for this build.")
+                } else {
+                    StartResult.Failed("configuration_required", "${spec.providerName} sign-in is not available yet.")
+                }
+        }
+    }
+
     private fun beginBox(runtimeId: String): StartResult {
         val connector = registry.get(runtimeId) as? BoxConnector
             ?: return StartResult.Failed("not_registered", "Box runtime adapter is not registered")
         if (requiredOAuthScopesFor(runtimeId) != setOf(ConnectorProviderScopes.BOX_ROOT_READONLY)) {
             return StartResult.Failed("access_profile_required", "Box read-only access profile is required before authorization.")
         }
+        // P3: the generic Broker owns the Box exchange when this build is configured for it.
+        if (BrokerProviderSpecs.box.let { BrokerAuthorization.isConfiguredForBuild(it) }) return beginBroker(runtimeId)
         return when (connector.oauthConfiguration()) {
             is OAuthConfiguration.Configured -> connector.buildAuthUrl().fold(
                 onSuccess = { StartResult.OAuthBrowser(runtimeId, it) },
@@ -257,6 +376,14 @@ class ConnectorAuthorizationManager(
     suspend fun submitCredential(id: String, credential: String): CompletionResult = withContext(Dispatchers.IO) {
         val runtimeId = resolveRuntimeId(id)
         GithubCredentialSubmissionPolicy.rejection(runtimeId)?.let { return@withContext it }
+        // Product decision (P0 item 6): release builds never accept a pasted Token for the
+        // restricted connectors, whatever UI path reached this point. Nothing is stored.
+        if (ManualCredentialEntryPolicy.blocksCredentialSubmission(com.airi.assistant.BuildConfig.DEBUG, id, runtimeId)) {
+            return@withContext CompletionResult.Failed(
+                "manual_entry_unavailable",
+                "This connector cannot be connected with a pasted credential in this release."
+            )
+        }
         if (!authManager.isSecureStorageAvailable || !secureStorage.isEncrypted) {
             return@withContext CompletionResult.Failed(
                 "secure_storage_unavailable",
@@ -321,10 +448,29 @@ class ConnectorAuthorizationManager(
             ?: return@withContext CompletionResult.Failed("oauth_state_missing", "OAuth callback did not contain state")
         val pending = OAuthStateRegistry.consumeRequest(state)
             ?: return@withContext CompletionResult.Failed("oauth_state_invalid", "OAuth state is invalid, expired, or already consumed")
+        // A provider-reported error (RFC 6749 §4.1.2.1) is handled only after the
+        // one-use state has been consumed, so it cannot be replayed. Neither the
+        // raw `error` value nor `error_description` is propagated: both are
+        // provider/attacker-controlled free text. Only an AIRI code leaves here.
+        if (uri.getQueryParameter("error") != null) {
+            return@withContext CompletionResult.Failed(
+                OAuthCallbackCodes.fromProviderError(uri.getQueryParameter("error")),
+                "The provider reported that authorization was not completed.",
+            )
+        }
         if (isReleaseBlocked(pending.connectorId)) {
             return@withContext CompletionResult.Failed(
                 "integration_unavailable",
                 "External automation integrations are unavailable in this release."
+            )
+        }
+        // Audit 2.3: every browser OAuth request must have been issued with a PKCE verifier.
+        if (!pkceExempt(pending.connectorId) &&
+            !com.airi.assistant.connector.oauth.OAuthPkcePolicy.hasVerifier(pending.codeVerifier)
+        ) {
+            return@withContext CompletionResult.Failed(
+                "oauth_verifier_missing",
+                "Authorization was not completed because the request had no PKCE protection."
             )
         }
         when (pending.connectorId) {
@@ -346,6 +492,30 @@ class ConnectorAuthorizationManager(
         }
         val code = uri.getQueryParameter("code")
             ?: return@withContext CompletionResult.Failed("oauth_code_missing", "OAuth callback did not contain an authorization code")
+        val brokerSpec = BrokerProviderSpecs.get(pending.connectorId)?.takeIf { BrokerAuthorization.isConfiguredForBuild(it) }
+        if (brokerSpec != null) {
+            val expected = requiredOAuthScopesFor(pending.connectorId).ifEmpty { brokerSpec.defaultReadScopes }
+            if (pending.requestedScopes != expected) {
+                return@withContext CompletionResult.Failed("oauth_scope_set_changed", "The access profile changed during authorization; start the consent flow again.")
+            }
+            return@withContext when (val done = brokerAuth.complete(pending, code)) {
+                is BrokerAuthorization.Complete.Failed -> CompletionResult.Failed(done.code, "Authorization was not completed.", done.retryable)
+                is BrokerAuthorization.Complete.Connected -> connectAndVerify(pending.connectorId).toCompletion(pending.connectorId)
+            }
+        }
+        if (pending.connectorId in genericPkceRuntimeIds) {
+            val expected = requiredOAuthScopesFor(pending.connectorId)
+                .ifEmpty { PkceProviderSpecs.get(pending.connectorId)?.defaultReadScopes.orEmpty() }
+            if (pending.requestedScopes != expected) {
+                return@withContext CompletionResult.Failed("oauth_scope_set_changed", "The access profile changed during authorization; start the consent flow again.")
+            }
+            return@withContext when (val done = genericPkce.complete(pending, code)) {
+                is GenericPkceAuthorization.Complete.Failed -> CompletionResult.Failed(
+                    done.code, "Authorization was not completed.", done.retryable,
+                )
+                is GenericPkceAuthorization.Complete.Connected -> connectAndVerify(pending.connectorId).toCompletion(pending.connectorId)
+            }
+        }
         if (pending.connectorId != "zapier" && pending.connectorId != MicrosoftOAuthConfiguration.CONNECTOR_ID && pending.connectorId != DropboxConnector.CONNECTOR_ID && pending.connectorId != BoxConnector.CONNECTOR_ID) {
             return@withContext CompletionResult.Failed("oauth_provider_unsupported", "No OAuth adapter is registered for '${pending.connectorId}'")
         }
@@ -414,6 +584,8 @@ class ConnectorAuthorizationManager(
 
     suspend fun disconnect(id: String): Boolean = withContext(Dispatchers.IO) {
         val runtimeId = resolveRuntimeId(id)
+        // P3: best-effort provider revoke through the Broker; local credentials are cleared regardless.
+        if (runtimeId in brokerRuntimeIds) runCatching { brokerAuth.revoke(runtimeId) }
         if (runtimeId == "google" && id != "google" && id in GoogleDataScopes.surfaceIds) {
             val cleared = googleAuthService.disconnectSurface(id)
             if (secureStorage.getGoogleSurfaceGrants().isEmpty()) registry.clearPersistedConnection("google")

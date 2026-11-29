@@ -72,10 +72,36 @@ class ExecutionFirewall(
                 if (tokens.compareAndSet(available, available - 1)) return true
             }
         }
+
+        /** Non-consuming: tokens left in the current window (refill-aware). */
+        fun remaining(): Int {
+            val now = System.currentTimeMillis()
+            return if (now - windowStart.get() >= REFILL_WINDOW_MS) BUCKET_CAPACITY
+            else tokens.get().coerceAtLeast(0)
+        }
+
+        /** True when this bucket has been idle for longer than [IDLE_EVICT_MS]. */
+        fun isIdle(now: Long): Boolean = now - lastUsed.get() >= IDLE_EVICT_MS
+
+        val lastUsed = AtomicLong(System.currentTimeMillis())
     }
 
-    private fun bucketFor(agentId: String): AgentRateBucket =
-        buckets.getOrPut(agentId) { AgentRateBucket() }
+    private fun bucketFor(agentId: String): AgentRateBucket {
+        evictIdleBucketsIfNeeded()
+        return buckets.getOrPut(agentId) { AgentRateBucket() }.also {
+            it.lastUsed.set(System.currentTimeMillis())
+        }
+    }
+
+    private val lastSweep = AtomicLong(System.currentTimeMillis())
+
+    /** Audit 8.3: buckets were never cleaned (one entry per sub-agent forever). */
+    private fun evictIdleBucketsIfNeeded() {
+        val now = System.currentTimeMillis()
+        val last = lastSweep.get()
+        if (now - last < SWEEP_INTERVAL_MS || !lastSweep.compareAndSet(last, now)) return
+        buckets.entries.removeIf { it.value.isIdle(now) }
+    }
 
     // ── Public API ────────────────────────────────────────────────────────────
 
@@ -108,7 +134,9 @@ class ExecutionFirewall(
      * Non-throwing guard — returns false if denied or rate-limited instead of throwing.
      */
     fun allows(agentId: String, toolName: String, onDecision: ((allowed: Boolean, reasonCode: String) -> Unit)? = null): Boolean {
-        if (!bucketFor(agentId).tryConsume()) {
+        // Audit 8.3: a pure "is it allowed?" query must not spend rate budget —
+        // it only checks that budget remains. Actual execution goes through guard().
+        if (bucketFor(agentId).remaining() <= 0) {
             onDecision?.invoke(false, "firewall_rate_limited")
             return false
         }
@@ -126,15 +154,10 @@ class ExecutionFirewall(
      * Returns a snapshot: agentId → remaining tokens in current window.
      */
     fun rateLimitSnapshot(): Map<String, Int> =
-        buckets.mapValues { (_, bucket) ->
-            // Non-mutating read — just peek at the bucket's atomic counter.
-            // A race here is benign; this is telemetry only.
-            @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
-            bucket.javaClass.getDeclaredField("tokens")
-                .also { it.isAccessible = true }
-                .let { (it.get(bucket) as AtomicInteger).get() }
-                .coerceAtLeast(0)
-        }
+        buckets.mapValues { (_, bucket) -> bucket.remaining() }
+
+    /** Remaining calls for [agentId] in the current window (full capacity if unseen). */
+    fun remaining(agentId: String): Int = buckets[agentId]?.remaining() ?: BUCKET_CAPACITY
 
     class UnknownToolException(agentId: String, toolName: String) :
         SecurityException("Agent '$agentId' tried to call unknown tool: '$toolName'")
@@ -147,5 +170,8 @@ class ExecutionFirewall(
         const val BUCKET_CAPACITY   = 60
         /** Window duration in milliseconds (1 minute). */
         const val REFILL_WINDOW_MS  = 60_000L
+        /** Buckets untouched for this long are evicted. */
+        const val IDLE_EVICT_MS     = 10 * 60_000L
+        const val SWEEP_INTERVAL_MS = 60_000L
     }
 }

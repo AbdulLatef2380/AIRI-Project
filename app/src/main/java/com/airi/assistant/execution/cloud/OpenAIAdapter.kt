@@ -128,13 +128,14 @@ open class OpenAIAdapter(
             val httpCode = conn.responseCode
             if (httpCode !in 200..299) {
                 val errBody = conn.errorStream?.bufferedReader()?.readText() ?: "HTTP $httpCode"
-                val mapped  = CloudErrorMapper.map(httpCode, errBody)
+                val mapped  = CloudErrorMapper.map(httpCode, errBody, retryAfterHeader = conn.getHeaderField("Retry-After"))
                 Log.w(TAG, "CLOUD_HTTP_FAILURE provider=$providerId code=$httpCode errorType=${mapped.type}")
                 return@withContext CloudProviderAdapter.AdapterResult.Failure(
                     error     = mapped.message,
                     errorType = mapped.type,
                     retryable = mapped.retryable,
-                    httpCode  = httpCode
+                    httpCode  = httpCode,
+                    retryAfterMs = mapped.retryAfterMs
                 )
             }
 
@@ -320,12 +321,13 @@ open class OpenAIAdapter(
             if (httpCode !in 200..299) {
                 trace?.markProviderResponse(false, attachmentIds)
                 val errBody = conn.errorStream?.bufferedReader()?.readText() ?: "HTTP $httpCode"
-                val mapped = CloudErrorMapper.map(httpCode, errBody)
+                val mapped = CloudErrorMapper.map(httpCode, errBody, retryAfterHeader = conn.getHeaderField("Retry-After"))
                 return CloudProviderAdapter.AdapterResult.Failure(
                     error = mapped.message,
                     errorType = mapped.type,
                     retryable = mapped.retryable,
                     httpCode = httpCode,
+                    retryAfterMs = mapped.retryAfterMs,
                 )
             }
             BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->

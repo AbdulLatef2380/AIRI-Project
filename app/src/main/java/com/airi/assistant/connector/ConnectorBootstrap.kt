@@ -106,10 +106,20 @@ object ConnectorBootstrap {
         // Dropbox user-linked OAuth 2 + PKCE public-client adapter.
         registry.register(DropboxConnector(authManager))
         // Box OAuth is confidential; the adapter uses AIRI's HTTPS broker.
-        registry.register(BoxConnector(authManager))
+        val brokerAuthorization = com.airi.assistant.connector.oauth.broker.BrokerAuthorization.createDefault(authManager) { storage }
+        fun brokerHookFor(connectorId: String): (suspend (String) -> String?)? =
+            com.airi.assistant.connector.oauth.broker.BrokerProviderSpecs.get(connectorId)
+                ?.takeIf { com.airi.assistant.connector.oauth.broker.BrokerAuthorization.isConfiguredForBuild(it) }
+                ?.let { { id: String -> brokerAuthorization.freshAccessToken(id) } }
+        registry.register(BoxConnector(authManager, freshAccessToken = brokerHookFor("box")))
+        val pkceAuthorization = com.airi.assistant.connector.oauth.GenericPkceAuthorization(authManager)
         // Seven read-only provider adapters with isolated encrypted token slots.
         ProviderTokenConnector.configs().forEach { config ->
-            registry.register(ProviderTokenConnector(config, authManager))
+            val oauthHook: (suspend (String) -> String?)? =
+                if (com.airi.assistant.connector.oauth.engine.PkceProviderSpecs.get(config.id) != null) {
+                    { connectorId -> pkceAuthorization.freshAccessToken(connectorId) }
+                } else brokerHookFor(config.id)
+            registry.register(ProviderTokenConnector(config, authManager, oauthHook))
         }
 
         // Older releases persisted a successful provider connection but did not

@@ -63,7 +63,7 @@ class IftttConnector(private val authManager: ConnectorAuthManager) : Connector 
     private val _state = MutableStateFlow(ConnectorState(connected = false, statusLine = "Not configured"))
     private val triggerMutex = Mutex()
 
-    private val client = OkHttpClient.Builder()
+    private val client = com.airi.assistant.net.SharedHttp.newBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()

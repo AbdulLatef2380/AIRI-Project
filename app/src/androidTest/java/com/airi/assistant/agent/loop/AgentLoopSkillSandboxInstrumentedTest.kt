@@ -78,7 +78,7 @@ class AgentLoopSkillSandboxInstrumentedTest {
         }
         val bridge = SkillToolBridge(context, registry, approvalGate = approval)
         val permissions = ScopedPermissionRegistry().apply {
-            grant("agent_loop", ScopedPermissionRegistry.AgentPermission.MANAGE_SKILLS)
+            grant("agent_loop", ScopedPermissionRegistry.AgentPermission.INVOKE_SKILL)
         }
         return Fixture(
             dispatcher = ToolDispatcher(skillToolBridge = bridge),

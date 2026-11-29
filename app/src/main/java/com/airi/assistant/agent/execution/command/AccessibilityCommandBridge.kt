@@ -4,6 +4,8 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import com.airi.assistant.accessibility.service.ScreenContextHolder
 import com.airi.assistant.accessibility.security.AccessibilityActionGateway
+import com.airi.assistant.accessibility.security.AppAllowlist
+import com.airi.assistant.accessibility.security.SensitiveFieldPolicy
 import com.airi.assistant.agent.execution.context.ContextProvider
 import com.airi.assistant.agent.execution.node.NodeActionExecutor
 import com.airi.assistant.agent.execution.node.NodeScanner
@@ -52,13 +54,31 @@ object AccessibilityCommandBridge {
             val context = ContextProvider.getAppContext(service)
             val packageManager = context.packageManager
 
-            val apps = packageManager.getInstalledApplications(0)
-            val targetApp = apps.find { app ->
-                packageManager.getApplicationLabel(app).toString()
-                    .lowercase().contains(appName.lowercase())
+            // Audit 10.4: query launchable activities (covered by <queries> in the manifest) instead of
+            // getInstalledApplications(), which only returns a small subset since Android 11.
+            val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val launchables = packageManager.queryIntentActivities(launcherIntent, 0)
+            val picked = LabelMatcher.pick(
+                launchables.map { info ->
+                    LabelMatcher.Candidate(info, listOf(info.loadLabel(packageManager).toString()))
+                },
+                appName,
+                preferShortestOnTie = true,
+            )
+            val targetApp = (picked as? LabelMatcher.Pick.One)?.item?.activityInfo?.applicationInfo
+            if (picked is LabelMatcher.Pick.Ambiguous) {
+                return CommandResult(false, "More than one app matches '$appName'; say the exact app name.")
             }
-
             if (targetApp != null) {
+                // Audit 10.5: the app about to be opened must be allowed too, not only the current one.
+                val verdict = AppAllowlist.verdictFor(targetApp.packageName)
+                if (verdict != AppAllowlist.Verdict.ALLOWED) {
+                    return CommandResult(
+                        success = false,
+                        message = AppAllowlist.denialReason(targetApp.packageName, verdict),
+                        appAccessPackage = targetApp.packageName.takeIf { verdict == AppAllowlist.Verdict.UNKNOWN },
+                    )
+                }
                 val launchIntent = packageManager.getLaunchIntentForPackage(targetApp.packageName)
                 if (launchIntent != null) {
                     launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -108,27 +128,57 @@ object AccessibilityCommandBridge {
 
         val nodes = NodeScanner.collectAllNodes(root)
 
-        val targetNode = nodes.find { node ->
-            val text = node.text?.toString()?.lowercase() ?: ""
-            val desc = node.contentDescription?.toString()?.lowercase() ?: ""
-            text.contains(target.lowercase()) || desc.contains(target.lowercase())
+        // Audit 10.3: ranked match (exact, prefix, whole word, substring) and no guessing when
+        // several nodes fit equally well.
+        val picked = LabelMatcher.pick(
+            nodes.map { node ->
+                LabelMatcher.Candidate(
+                    node,
+                    listOf(node.text?.toString().orEmpty(), node.contentDescription?.toString().orEmpty())
+                )
+            },
+            target,
+        )
+        if (picked is LabelMatcher.Pick.Ambiguous) {
+            return CommandResult(false, "More than one element matches '$target'; be more specific.")
         }
+        val targetNode = (picked as? LabelMatcher.Pick.One)?.item
 
         // V1: judge the element that will ACTUALLY be clicked (its own text / description /
         // view id), not only the planner's target string or the user's wording.
-        if (targetNode != null && !userApproved) {
+        // Audit 10.3: an approval is for one specific element, not for "whatever matches the text now".
+        if (targetNode != null) {
             val label = listOfNotNull(
                 targetNode.text?.toString(),
                 targetNode.contentDescription?.toString(),
                 targetNode.viewIdResourceName
             ).joinToString(" ")
             if (AccessibilityActionGateway.labelRequiresConfirmation(label)) {
-                return CommandResult(
-                    success = false,
-                    message = "Explicit, request-bound user approval is required for this action.",
-                    needsConfirmation = true,
-                    confirmationLabel = label.take(80)
+                val fingerprint = NodeApprovalBinding.fingerprint(
+                    packageName = root.packageName?.toString(),
+                    viewId = targetNode.viewIdResourceName,
+                    text = targetNode.text?.toString(),
+                    description = targetNode.contentDescription?.toString(),
+                    className = targetNode.className?.toString(),
                 )
+                if (!userApproved) {
+                    NodeApprovalBinding.remember(fingerprint)
+                    return CommandResult(
+                        success = false,
+                        message = "Explicit, request-bound user approval is required for this action.",
+                        needsConfirmation = true,
+                        confirmationLabel = label.take(80)
+                    )
+                }
+                if (NodeApprovalBinding.verify(fingerprint) == NodeApprovalBinding.Verdict.MISMATCH) {
+                    NodeApprovalBinding.remember(fingerprint)
+                    return CommandResult(
+                        success = false,
+                        message = "The screen changed after approval; the element to click is different. Approval is required again.",
+                        needsConfirmation = true,
+                        confirmationLabel = label.take(80)
+                    )
+                }
             }
         }
 
@@ -154,12 +204,34 @@ object AccessibilityCommandBridge {
             ?: return CommandResult(false, "No active window")
         gatePackage(root.packageName?.toString().orEmpty(), "type_text", userApproved = userApproved)?.let { return it }
 
-        val nodes = NodeScanner.collectAllNodes(root)
-        val editable = nodes.find { it.isEditable }
+        // Audit 10.6: target the field that actually has input focus; only fall back to the
+        // first editable field when nothing is focused.
+        val focused = runCatching { root.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT) }
+            .getOrNull()?.takeIf { it.isEditable }
+        val editable = focused
+            ?: NodeScanner.collectAllNodes(root).find { it.isEditable }
             ?: return CommandResult(false, "No editable field found")
 
+        if (editable.isPassword) {
+            return CommandResult(false, "Refused: the agent never fills password fields.")
+        }
+        val fieldLabel = listOfNotNull(
+            editable.hintText?.toString(),
+            editable.contentDescription?.toString(),
+            editable.viewIdResourceName,
+        ).joinToString(" ")
+        if (!userApproved && SensitiveFieldPolicy.isSensitive(fieldLabel)) {
+            return CommandResult(
+                success = false,
+                message = "Explicit, request-bound user approval is required to type into this field.",
+                needsConfirmation = true,
+                confirmationLabel = fieldLabel.take(80),
+            )
+        }
+
         val success = NodeActionExecutor.typeText(editable, text)
-        return CommandResult(success, if (success) "Typed: $text" else "Failed to type text")
+        // The typed text is deliberately NOT echoed: tool results enter the model context and logs.
+        return CommandResult(success, if (success) "Typed ${text.length} characters" else "Failed to type text")
     }
 
     fun performBack(userApproved: Boolean = false): CommandResult {

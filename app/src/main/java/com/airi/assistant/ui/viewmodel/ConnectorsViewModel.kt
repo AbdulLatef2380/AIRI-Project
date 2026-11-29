@@ -53,6 +53,10 @@ class ConnectorsViewModel(application: Application) : AndroidViewModel(applicati
         val meta = registry.catalogMeta().firstOrNull { it.id == id } ?: return
         if (meta.runtimeId == id && registry.get(id) == null) return
         if (meta.availability == ConnectorAvailability.COMING_SOON) return
+        // P1-14: ConnectorAuthorizationManager is the single owner of every provider
+        // authorization. This ViewModel only wires up local/no-account connectors and must
+        // never start a provider connection on its own.
+        if (com.airi.assistant.connector.ConnectorAuthStrategies.forMeta(meta).officialAuthorizationRequired) return
         viewModelScope.launch { registry.connect(meta.runtimeId, persistConnection = true) }
     }
 
@@ -73,17 +77,33 @@ class ConnectorsViewModel(application: Application) : AndroidViewModel(applicati
         return ConnectorAccessProfile.selectableFor(permissions)
     }
 
+    /**
+     * Records the user's access ceiling. Choosing an access level is separate from
+     * connection state: it never disconnects a healthy connector. A level that needs
+     * scopes the current grant lacks is enforced at execution time (the action is
+     * refused with an authorization-required result) and is upgraded through an
+     * explicit re-authorization, which keeps the existing connection until it succeeds.
+     */
     fun setAccessProfile(surfaceId: String, profile: ConnectorAccessProfile) {
         if (_items.value.none { it.meta.id == surfaceId }) return
-        val previous = accessProfileStore.get(surfaceId)
         accessProfileStore.set(surfaceId, profile)
         _accessProfiles.value = _accessProfiles.value.toMutableMap().apply {
             if (profile == ConnectorAccessProfile.NOT_CONFIGURED) remove(surfaceId)
             else put(surfaceId, profile)
         }
-        if (profile != previous && surfaceId in GoogleDataScopes.surfaceIds) {
-            viewModelScope.launch { ServiceLocator.connectorAuthorizationManager.disconnect(surfaceId) }
-        }
+    }
+
+    /**
+     * True when the connector is connected but its provider grant is narrower than the
+     * selected access profile. The UI offers "continue setup" (re-authorization) and the
+     * existing connection stays intact until the new consent succeeds.
+     */
+    fun needsReauthorization(surfaceId: String): Boolean =
+        runCatching { ServiceLocator.connectorAuthorizationManager.needsReauthorization(surfaceId) }.getOrDefault(false)
+
+    /** ON_RESUME hook: re-reads user grants after returning from a browser or consent screen. */
+    fun onResume() {
+        refreshAccessProfiles(registry.catalogMeta().map { it.id })
     }
 
     private fun refreshAccessProfiles(surfaceIds: List<String>) {

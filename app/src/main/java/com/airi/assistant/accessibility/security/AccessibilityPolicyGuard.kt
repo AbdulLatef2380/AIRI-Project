@@ -35,57 +35,17 @@ object AccessibilityPolicyGuard {
     //   Government   — tax, ID, benefits apps; identity fraud vector
     //   2FA          — OTP apps; allows confirmation bypass attacks
 
-    private val DENIED_PACKAGE_PREFIXES = setOf(
-        // ── Banking (global major banks) ──────────────────────────────────────
-        "com.chase", "com.bankofamerica", "com.wellsfargo", "com.citibank",
-        "com.usbank", "com.capitalone", "com.tdbank", "com.pnc",
-        "com.regions", "com.truist", "com.ally",
-        // UK / EU banks
-        "com.barclays", "com.hsbc", "com.lloydsbank", "com.natwest",
-        "com.santander", "com.revolut", "com.monzo", "com.starlingbank",
-        "com.n26", "com.bunq",
-        // Saudi / Gulf
-        "com.sab", "com.alrajhibank", "com.ncb", "com.riyadbank",
-        "sa.gov.nic.myid",
-        // India
-        "com.sbi", "com.boi", "com.hdfcbank", "com.icicibank", "com.axisbank",
-        // Generic banking patterns
-        "com.mobilebanking", "net.mobilebanking",
-        // ── Password managers ─────────────────────────────────────────────────
-        "com.lastpass", "com.onepassword", "com.agilebits",  // 1Password
-        "com.dashlane", "com.keepassdroid", "keepass",
-        "com.bitwarden", "org.keepassj", "net.tjado.passwds",
-        // ── Payment ───────────────────────────────────────────────────────────
-        "com.paypal", "com.venmo", "com.squareup.cash",      // Cash App
-        "com.zellepay", "com.google.android.apps.walletnfcrel", // Google Pay
-        "com.samsung.android.spay",                           // Samsung Pay
-        "com.apple.mobile.apple_pay",
-        // ── 2FA / Authenticator ───────────────────────────────────────────────
-        "com.google.android.apps.authenticator2",
-        "com.authy.authy", "com.microsoft.authenticator",
-        "org.fedorahosted.freeotp", "com.yubico.yubioath",
-        // ── Health records ────────────────────────────────────────────────────
-        "com.epic.mychart", "com.cerner", "com.healtheon",
-        "com.apple.healthkit",
-        // ── Government ───────────────────────────────────────────────────────
-        "gov.irs", "gov.ssa.pressroom", "sa.gov.absher"
-    )
-
-    // Exact package names that don't share a distinctive prefix
-    private val DENIED_PACKAGE_EXACT = setOf(
-        "com.android.settings.intelligence" // device admin settings
-    )
+    // Audit 10.5: the deny list now lives in [SensitiveApps] (single source of truth, dot-boundary
+    // matching instead of raw startsWith).
 
     /**
      * Returns true if AIRI is allowed to execute accessibility actions inside [packageName].
      * Returns false if the package matches the deny-list — caller must abort.
      */
     fun checkPackage(packageName: String): PolicyDecision {
-        val pkg = packageName.lowercase()
-        val denied = DENIED_PACKAGE_PREFIXES.any { pkg.startsWith(it) }
-                  || DENIED_PACKAGE_EXACT.contains(pkg)
-        return if (denied) {
-            Log.w(TAG, "AIRI PACKAGE_DENIED pkg=$packageName")
+        return if (SensitiveApps.isActionDenied(packageName)) {
+            // Pure decision (JVM-testable); the platform boundary logs.
+            runCatching { Log.w(TAG, "AIRI PACKAGE_DENIED pkg=$packageName") }
             PolicyDecision.Denied("AIRI cannot automate actions inside $packageName for security reasons.")
         } else {
             PolicyDecision.Allowed

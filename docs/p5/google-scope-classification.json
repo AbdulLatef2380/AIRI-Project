@@ -1,0 +1,13 @@
+{
+  "_comment": "P5-27. Fill console_verified=true ONLY after reading the scope's sensitivity on Google Cloud Console > Google Auth Platform > Data Access. classification: non_sensitive | sensitive | restricted. Nothing here was read from the Console by the author of this file.",
+  "scopes": {
+    "https://www.googleapis.com/auth/calendar.events.owned.readonly": {"classification": null, "console_verified": false, "verified_by": null, "verified_on": null},
+    "https://www.googleapis.com/auth/documents.readonly":            {"classification": null, "console_verified": false, "verified_by": null, "verified_on": null},
+    "https://www.googleapis.com/auth/spreadsheets.readonly":         {"classification": null, "console_verified": false, "verified_by": null, "verified_on": null},
+    "https://www.googleapis.com/auth/contacts.readonly":             {"classification": null, "console_verified": false, "verified_by": null, "verified_on": null},
+    "https://www.googleapis.com/auth/tasks.readonly":                {"classification": null, "console_verified": false, "verified_by": null, "verified_on": null},
+    "https://www.googleapis.com/auth/drive.file":                    {"classification": null, "console_verified": false, "verified_by": null, "verified_on": null, "note": "not wired to any surface until the file picker exists"},
+    "https://www.googleapis.com/auth/gmail.readonly":                {"classification": "restricted", "console_verified": false, "verified_by": null, "verified_on": null, "note": "documented Restricted in the audited plan; disabled in release"},
+    "https://www.googleapis.com/auth/drive.metadata.readonly":       {"classification": "restricted", "console_verified": false, "verified_by": null, "verified_on": null, "note": "documented Restricted in the audited plan; disabled in release"}
+  }
+}

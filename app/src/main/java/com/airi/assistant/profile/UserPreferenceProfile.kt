@@ -72,10 +72,22 @@ class UserPreferenceProfileStore(context: Context) {
         shareWithResponses = preferences.getBoolean(KEY_SHARE_WITH_RESPONSES, false)
     ).normalized()
 
-    private companion object {
-        const val PREFS_NAME = "airi_user_preference_profile"
-        const val KEY_WORK_CONTEXT = "work_context"
-        const val KEY_CURRENT_GOAL = "current_goal"
-        const val KEY_SHARE_WITH_RESPONSES = "share_with_responses"
+    companion object {
+        /**
+         * One process-wide instance (audit 3.3). Each instance keeps its own in-memory StateFlow, so the
+         * settings screen and PromptService used to hold two diverging copies: an edit was saved to disk
+         * but the prompt builder kept serving the value it read at construction.
+         */
+        @Volatile private var instance: UserPreferenceProfileStore? = null
+
+        fun get(context: Context): UserPreferenceProfileStore =
+            instance ?: synchronized(this) {
+                instance ?: UserPreferenceProfileStore(context.applicationContext).also { instance = it }
+            }
+
+        private const val PREFS_NAME = "airi_user_preference_profile"
+        private const val KEY_WORK_CONTEXT = "work_context"
+        private const val KEY_CURRENT_GOAL = "current_goal"
+        private const val KEY_SHARE_WITH_RESPONSES = "share_with_responses"
     }
 }

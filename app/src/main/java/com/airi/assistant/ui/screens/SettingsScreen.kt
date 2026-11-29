@@ -216,6 +216,36 @@ fun SettingsScreen(
                     }
                 }
             }
+            // Audit 2.2: the encrypted store was corrupt/invalidated and was rebuilt empty.
+            val storageRecovered by remember {
+                runCatching { ServiceLocator.secureStorage.recoveredFromCorruption }
+                    .getOrDefault(kotlinx.coroutines.flow.MutableStateFlow(false))
+            }.collectAsState()
+            if (storageRecovered) {
+                Surface(
+                    shape = AIRIShapes.md,
+                    color = SemanticWarnContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(
+                            stringResource(R.string.settings_storage_recovered_title),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SemanticWarn
+                        )
+                        Text(
+                            stringResource(R.string.settings_storage_recovered_body),
+                            fontSize = 11.sp,
+                            color = SemanticWarn.copy(alpha = 0.80f),
+                            lineHeight = 15.sp
+                        )
+                        TextButton(onClick = { runCatching { ServiceLocator.secureStorage.acknowledgeRecovery() } }) {
+                            Text(stringResource(R.string.settings_storage_recovered_dismiss))
+                        }
+                    }
+                }
+            }
             SettingsGroup {
                 SettingsNavItem(
                     icon     = Icons.Outlined.History,
@@ -236,6 +266,13 @@ fun SettingsScreen(
                     iconTint = AiriTheme.onSurfaceVariant,
                     label    = stringResource(R.string.settings_data_controls),
                     onClick  = { onNavigate(AiriRoute.SETTINGS_PRIVACY) }
+                )
+                SettingsDivider()
+                SettingsNavItem(
+                    icon     = Icons.Outlined.Apps,
+                    iconTint = AiriTheme.onSurfaceVariant,
+                    label    = stringResource(R.string.app_access_title),
+                    onClick  = { onNavigate(AiriRoute.SETTINGS_APP_ACCESS) }
                 )
                 SettingsDivider()
                 SettingsNavItem(

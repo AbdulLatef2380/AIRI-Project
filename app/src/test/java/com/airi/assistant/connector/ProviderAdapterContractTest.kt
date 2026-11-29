@@ -18,7 +18,7 @@ class ProviderAdapterContractTest {
             val contract = RemainingProviderAdapterContracts.get(definition.id)
             assertNotNull("missing adapter contract: ${definition.id}", contract)
             assertTrue(when (contract!!.authMode) {
-                ConnectorAuthMode.OAUTH2_PKCE -> definition.authenticationType == ConnectorAuthenticationType.OAUTH2 || definition.authenticationType == ConnectorAuthenticationType.OAUTH2_AND_API
+                ConnectorAuthMode.OAUTH2_PKCE, ConnectorAuthMode.OAUTH2_CONFIDENTIAL -> definition.authenticationType == ConnectorAuthenticationType.OAUTH2 || definition.authenticationType == ConnectorAuthenticationType.OAUTH2_AND_API || definition.authenticationType == ConnectorAuthenticationType.OAUTH2_CONFIDENTIAL
                 ConnectorAuthMode.API_KEY -> definition.authenticationType == ConnectorAuthenticationType.API_KEY
                 ConnectorAuthMode.PERSONAL_ACCESS_TOKEN -> definition.authenticationType == ConnectorAuthenticationType.PERSONAL_ACCESS_TOKEN
                 else -> true
@@ -37,6 +37,9 @@ class ProviderAdapterContractTest {
                     "microsoft_sharepoint",
                     "dropbox",
                     "box",
+                    // P4 (#24): real ProviderTokenConnector adapters over PKCE; historical contracts stay non-executable.
+                    "airtable",
+                    "zoom",
                 )) {
                 assertEquals(ConnectorAvailability.PARTIAL, definition.status)
             } else {

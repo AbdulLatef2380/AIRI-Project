@@ -149,6 +149,7 @@ object AiriRoute {
     const val SETTINGS_AI_MODELS     = "screen_settings_ai_models"
     const val SETTINGS_CUSTOMIZATION = "screen_settings_customization"
     const val SETTINGS_PRIVACY       = "screen_settings_privacy"
+    const val SETTINGS_APP_ACCESS    = "screen_settings_app_access"
     const val SETTINGS_RESOURCES     = "screen_settings_resources"
     const val SETTINGS_ABOUT         = "screen_settings_about"
     const val AGENT_TASKS            = "screen_agent_tasks"
@@ -213,6 +214,11 @@ fun AiriApp() {
 
     LaunchedEffect(authService.currentUserId) {
         ServiceLocator.userProfileRepository.activateAccount(authService.currentUserId)
+        com.airi.assistant.profile.GenerationSettingsMigration.run(
+            context = context.applicationContext,
+            repository = ServiceLocator.userProfileRepository,
+            accountId = authService.currentUserId,
+        )
     }
 
     // Part 5 §1: airi://agent/run/{id}. A run that no longer exists falls back to the run list.
@@ -612,6 +618,12 @@ fun AiriApp() {
                                     launchSingleTop = true
                                 }
                             }
+                        )
+                    }
+
+                    composable(AiriRoute.SETTINGS_APP_ACCESS) {
+                        com.airi.assistant.ui.screens.AppAccessSettingsScreen(
+                            onBack = { navController.popBackStack() }
                         )
                     }
 

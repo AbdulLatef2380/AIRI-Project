@@ -490,28 +490,40 @@ static void airi_install_log_callback_once() {
     }
 }
 
-// Validate that `s` is a *complete* UTF-8 string (no truncated codepoint at end).
-// Used to decide when it is safe to hand a token chunk to JNI NewStringUTF.
-static bool is_valid_utf8(const std::string& s) {
-    const unsigned char* p = reinterpret_cast<const unsigned char*>(s.data());
-    size_t n = s.size();
-    size_t i = 0;
-    while (i < n) {
-        unsigned char c = p[i];
-        size_t need;
-        if      ((c & 0x80) == 0x00) need = 1;
-        else if ((c & 0xE0) == 0xC0) need = 2;
-        else if ((c & 0xF0) == 0xE0) need = 3;
-        else if ((c & 0xF8) == 0xF0) need = 4;
-        else return false;
-        if (i + need > n) return false;
-        for (size_t k = 1; k < need; k++) {
-            if ((p[i + k] & 0xC0) != 0x80) return false;
-        }
-        i += need;
-    }
-    return true;
+// ─── UTF-8 streaming helpers (audit 10.1) ────────────────────────────────────
+// Model tokens are arbitrary byte pieces: a codepoint can be split across tokens, and byte-
+// fallback tokens can emit stray bytes. The old logic buffered until the WHOLE buffer was valid,
+// so one invalid byte froze the callback until generation ended. These helpers instead:
+//   * emit the longest valid prefix immediately,
+//   * keep only a genuinely incomplete trailing sequence (<= 3 bytes) for the next token,
+//   * replace any invalid byte with U+FFFD instead of holding it back,
+//   * build Java strings from UTF-16 (NewString), never from NewStringUTF, which expects
+//     *Modified* UTF-8 and mishandles 4-byte sequences (emoji) / aborts under CheckJNI.
+#include "utf8_stream.h"
+
+// Convert one llama token to its byte piece, growing the buffer when 256 bytes is not enough.
+template <class VocabPtr>
+static std::string airi_piece(VocabPtr vocab, llama_token tok) {
+    char buf[256];
+    int n = llama_token_to_piece(vocab, tok, buf, (int)sizeof(buf), 0, true);
+    if (n >= 0) return std::string(buf, (size_t)n);
+    std::string big((size_t)(-n), '\0');
+    n = llama_token_to_piece(vocab, tok, &big[0], (int)big.size(), 0, true);
+    if (n < 0) return std::string();
+    big.resize((size_t)n);
+    return big;
 }
+
+// Build a Java string from standard (valid) UTF-8 via UTF-16.
+static jstring new_jstring_utf8(JNIEnv* env, const char* data, size_t len) {
+    std::u16string u16 = airi_utf8::to_utf16(data, len);
+    return env->NewString(reinterpret_cast<const jchar*>(u16.data()), (jsize)u16.size());
+}
+static jstring new_jstring_utf8(JNIEnv* env, const std::string& s) {
+    return new_jstring_utf8(env, s.data(), s.size());
+}
+static size_t utf8_take_valid_prefix(std::string& s) { return airi_utf8::take_valid_prefix(s); }
+static void utf8_sanitize_final(std::string& s) { airi_utf8::sanitize_final(s); }
 
 static void airi_batch_clear(llama_batch& b) {
     b.n_tokens = 0;
@@ -989,8 +1001,9 @@ static std::string airi_generate_next(
             break;
         }
 
-        char piece[256] = {};
-        int  n_piece = llama_token_to_piece(vocab, tok, piece, sizeof(piece), 0, true);
+        const std::string piece_s = airi_piece(vocab, tok);
+        const char* piece = piece_s.data();
+        int  n_piece = (int)piece_s.size();
         // Per-token debug trace — gated to AIRI_TOKEN tag, off by default in
         // release. Use `adb shell setprop log.tag.AIRI_TOKEN VERBOSE` to see it.
         LOGD("AIRI_TOKEN i=%d tok=%d bytes=%d", i, (int)tok, n_piece);
@@ -1006,10 +1019,11 @@ static std::string airi_generate_next(
 
             // Only flush a callback once we have a complete UTF-8 sequence —
             // otherwise NewStringUTF aborts the VM on partial Arabic / CJK.
-            if (callback && invoke && is_valid_utf8(utf8_pending)) {
-                jstring jChunk = env->NewStringUTF(utf8_pending.c_str());
+            const size_t ready = (callback && invoke) ? utf8_take_valid_prefix(utf8_pending) : 0;
+            if (ready > 0) {
+                jstring jChunk = new_jstring_utf8(env, utf8_pending.data(), ready);
                 env->CallObjectMethod(callback, invoke, jChunk);
-                env->DeleteLocalRef(jChunk);
+                if (jChunk) env->DeleteLocalRef(jChunk);
                 if (env->ExceptionCheck()) {
                     env->ExceptionDescribe();
                     env->ExceptionClear();
@@ -1020,7 +1034,7 @@ static std::string airi_generate_next(
                     PROOF("FIRST_TOKEN latency_ms=%ld n_past=%d", t_first_token_ms, g_n_past);
                     first = false;
                 }
-                utf8_pending.clear();
+                utf8_pending.erase(0, ready);
             }
             token_count++;
         }
@@ -1047,12 +1061,15 @@ static std::string airi_generate_next(
     }
 
     // Flush trailing valid UTF-8.
-    if (callback && invoke && !utf8_pending.empty() && is_valid_utf8(utf8_pending)) {
-        jstring jChunk = env->NewStringUTF(utf8_pending.c_str());
+    const size_t ready_end = (callback && invoke) ? utf8_take_valid_prefix(utf8_pending) : 0;
+    if (ready_end > 0) {
+        jstring jChunk = new_jstring_utf8(env, utf8_pending.data(), ready_end);
         env->CallObjectMethod(callback, invoke, jChunk);
-        env->DeleteLocalRef(jChunk);
+        if (jChunk) env->DeleteLocalRef(jChunk);
         if (env->ExceptionCheck()) env->ExceptionClear();
-    } else if (!utf8_pending.empty()) {
+        utf8_pending.erase(0, ready_end);
+    }
+    if (!utf8_pending.empty()) {
         LOGW("airi_generate_next: dropping %d trailing bytes (incomplete UTF-8)",
              (int)utf8_pending.size());
     }
@@ -1073,6 +1090,8 @@ static std::string airi_generate_next(
           n_ctx > 0 ? (int)((100L * g_n_past) / n_ctx) : 0);
 
     g_phase = "idle";
+    // Never hand a truncated / invalid sequence back to Java (cancel or max-token stop mid-codepoint).
+    utf8_sanitize_final(full_response);
     return full_response;
 }
 
@@ -1495,7 +1514,7 @@ Java_com_airi_assistant_ai_LlamaNative_generateResponse(
     airi_publish_kv_position();
         airi_append_text(env, prompt_str, /*last_token_logits=*/true);
         std::string out = airi_generate_next(env, /*max_new=*/256, nullptr, nullptr);
-        return env->NewStringUTF(out.c_str());
+        return new_jstring_utf8(env, out);
     } catch (const std::exception& e) {
         LOGE("generateResponse: native exception: %s", e.what());
         return env->NewStringUTF("");
@@ -2150,14 +2169,15 @@ Java_com_airi_assistant_ai_LlamaNative_generateNextTokensSpeculative(
     auto emit_token = [&](llama_token tok) -> bool {
         // Returns false if a stop token was hit (caller should break).
         if (airi_is_stop_token(vocab_main, tok)) { stop_now = true; return false; }
-        char piece[256] = {};
-        int n = llama_token_to_piece(vocab_main, tok, piece, sizeof(piece), 0, true);
+        const std::string piece_s = airi_piece(vocab_main, tok);
+        const int n = (int)piece_s.size();
         if (n > 0) {
-            utf8_pending.append(piece, n);
-            if (callback && invoke && is_valid_utf8(utf8_pending)) {
-                jstring jc = env->NewStringUTF(utf8_pending.c_str());
+            utf8_pending.append(piece_s);
+            const size_t ready = (callback && invoke) ? utf8_take_valid_prefix(utf8_pending) : 0;
+            if (ready > 0) {
+                jstring jc = new_jstring_utf8(env, utf8_pending.data(), ready);
                 env->CallObjectMethod(callback, invoke, jc);
-                env->DeleteLocalRef(jc);
+                if (jc) env->DeleteLocalRef(jc);
                 if (env->ExceptionCheck()) {
                     env->ExceptionClear();
                     stop_now = true;
@@ -2168,7 +2188,7 @@ Java_com_airi_assistant_ai_LlamaNative_generateNextTokensSpeculative(
                     g_t_first_token_ms.store(t_first_token_ms);
                     first = false;
                 }
-                utf8_pending.clear();
+                utf8_pending.erase(0, ready);
             }
         }
         produced++;
@@ -2331,12 +2351,15 @@ Java_com_airi_assistant_ai_LlamaNative_generateNextTokensSpeculative(
     }
 
     // Flush any trailing complete UTF-8.
-    if (callback && invoke && !utf8_pending.empty() && is_valid_utf8(utf8_pending)) {
-        jstring jc = env->NewStringUTF(utf8_pending.c_str());
+    const size_t spec_ready_end = (callback && invoke) ? utf8_take_valid_prefix(utf8_pending) : 0;
+    if (spec_ready_end > 0) {
+        jstring jc = new_jstring_utf8(env, utf8_pending.data(), spec_ready_end);
         env->CallObjectMethod(callback, invoke, jc);
-        env->DeleteLocalRef(jc);
+        if (jc) env->DeleteLocalRef(jc);
         if (env->ExceptionCheck()) env->ExceptionClear();
-    } else if (!utf8_pending.empty()) {
+        utf8_pending.erase(0, spec_ready_end);
+    }
+    if (!utf8_pending.empty()) {
         LOGW("spec_generate: dropping %d trailing bytes (incomplete UTF-8)",
              (int)utf8_pending.size());
     }

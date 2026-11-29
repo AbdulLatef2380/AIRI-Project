@@ -23,6 +23,12 @@ import com.airi.assistant.ui.theme.ThemeMode
 import com.airi.assistant.ui.theme.ThemePreferences
 import com.airi.assistant.ui.viewmodel.ChatViewModel
 import com.airi.assistant.profile.UserPreferenceProfileStore
+import com.airi.assistant.profile.UserPreferences
+import com.airi.assistant.domain.prompt.GenerationSettings
+import kotlinx.coroutines.delay
+
+private const val MAX_CUSTOM_INSTRUCTIONS = 2000
+private const val INSTRUCTIONS_DEBOUNCE_MS = 500L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -34,12 +40,24 @@ fun CustomizationSettingsScreen(
     val context            = LocalContext.current
     val themePrefs         = remember { ThemePreferences.get(context) }
     val themeMode          by themePrefs.themeMode.collectAsState()
-    val preferenceStore    = remember { UserPreferenceProfileStore(context.applicationContext) }
+    val preferenceStore    = remember { UserPreferenceProfileStore.get(context) }
     val preferenceProfile  by preferenceStore.profile.collectAsState()
 
     val systemPrompt       by viewModel.systemPrompt.collectAsState()
     val responseStyleState by viewModel.responseStyle.collectAsState()
-    var customInstructions by rememberSaveable { mutableStateOf(systemPrompt) }
+    var customInstructions by rememberSaveable { mutableStateOf(systemPrompt.take(MAX_CUSTOM_INSTRUCTIONS)) }
+    val persona by remember { com.airi.assistant.core.ServiceLocator.userProfileRepository.profile }.collectAsState()
+    var personaName by rememberSaveable { mutableStateOf(persona.airiPersonaName) }
+
+    // Audit 3.2: save after a pause instead of on every keystroke, and flush on leaving the screen.
+    val latestInstructions by rememberUpdatedState(customInstructions)
+    LaunchedEffect(customInstructions) {
+        delay(INSTRUCTIONS_DEBOUNCE_MS)
+        if (customInstructions != systemPrompt) viewModel.setSystemPrompt(customInstructions)
+    }
+    DisposableEffect(Unit) {
+        onDispose { viewModel.setSystemPrompt(latestInstructions) }
+    }
     var responseStyle      by rememberSaveable { mutableStateOf(responseStyleState) }
 
     val responseStyles = listOf(
@@ -124,10 +142,7 @@ fun CustomizationSettingsScreen(
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
                     value         = customInstructions,
-                    onValueChange = {
-                        customInstructions = it
-                        viewModel.setSystemPrompt(it)
-                    },
+                    onValueChange = { customInstructions = it.take(MAX_CUSTOM_INSTRUCTIONS) },
                     placeholder = {
                         Text(
                             stringResource(R.string.custom_instructions_placeholder),
@@ -145,11 +160,25 @@ fun CustomizationSettingsScreen(
                         unfocusedTextColor   = AiriTheme.onSurface
                     )
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        stringResource(R.string.applied_next_session),
+                        fontSize = 10.sp,
+                        color    = AiriTheme.onBackground.copy(alpha = 0.3f)
+                    )
+                    Text(
+                        stringResource(R.string.custom_instructions_counter, customInstructions.length, MAX_CUSTOM_INSTRUCTIONS),
+                        fontSize = 10.sp,
+                        color    = AiriTheme.onBackground.copy(alpha = 0.3f)
+                    )
+                }
                 Text(
-                    stringResource(R.string.applied_next_session),
+                    stringResource(R.string.custom_instructions_cloud_notice),
                     fontSize = 10.sp,
-                    color    = AiriTheme.onBackground.copy(alpha = 0.3f),
-                    modifier = Modifier.padding(top = 4.dp)
+                    color    = AiriTheme.onBackground.copy(alpha = 0.3f)
                 )
 
                 Spacer(Modifier.height(14.dp))
@@ -183,6 +212,83 @@ fun CustomizationSettingsScreen(
                             )
                         )
                     }
+                }
+            }
+
+            SettingsSurface {
+                SettingsCategoryHeader(
+                    icon  = Icons.Outlined.Person,
+                    title = stringResource(R.string.persona_section_title)
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = personaName,
+                    onValueChange = { value ->
+                        personaName = value.take(GenerationSettings.MAX_PERSONA_NAME_CHARS)
+                    },
+                    label = { Text(stringResource(R.string.persona_name_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = AiriTheme.onSurfaceVariant,
+                        unfocusedBorderColor = AiriTheme.onSurface.copy(alpha = 0.12f),
+                        focusedTextColor = AiriTheme.onSurface,
+                        unfocusedTextColor = AiriTheme.onSurface
+                    )
+                )
+                LaunchedEffect(personaName) {
+                    delay(INSTRUCTIONS_DEBOUNCE_MS)
+                    if (personaName != persona.airiPersonaName) viewModel.setPersonaName(personaName)
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    stringResource(R.string.persona_tone_label),
+                    fontSize = 13.sp,
+                    color    = AiriTheme.onBackground.copy(alpha = 0.7f)
+                )
+                Spacer(Modifier.height(6.dp))
+                val tones = listOf(
+                    UserPreferences.Tone.FORMAL   to stringResource(R.string.persona_tone_formal),
+                    UserPreferences.Tone.BALANCED to stringResource(R.string.persona_tone_balanced),
+                    UserPreferences.Tone.CASUAL   to stringResource(R.string.persona_tone_casual),
+                    UserPreferences.Tone.PLAYFUL  to stringResource(R.string.persona_tone_playful)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    tones.forEach { (tone, label) ->
+                        FilterChip(
+                            selected = persona.airiPersonaTone == tone,
+                            onClick  = { viewModel.setPersonaTone(tone) },
+                            label    = { Text(label, fontSize = 12.sp) },
+                            colors   = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = AiriTheme.onSurface.copy(alpha = 0.14f),
+                                selectedLabelColor     = AiriTheme.onSurface,
+                                containerColor         = AiriTheme.surfaceVariant,
+                                labelColor             = AiriTheme.onSurface.copy(alpha = 0.6f)
+                            )
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    stringResource(R.string.persona_creativity_label),
+                    fontSize = 13.sp,
+                    color    = AiriTheme.onBackground.copy(alpha = 0.7f)
+                )
+                var creativity by remember(persona.airiCreativityLevel) { mutableStateOf(persona.airiCreativityLevel) }
+                Slider(
+                    value = creativity,
+                    onValueChange = { creativity = it },
+                    onValueChangeFinished = {
+                        viewModel.setTemperature(
+                            GenerationSettings.MIN_TEMPERATURE +
+                                (GenerationSettings.MAX_TEMPERATURE - GenerationSettings.MIN_TEMPERATURE) * creativity
+                        )
+                    },
+                    valueRange = 0f..1f
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(stringResource(R.string.persona_creativity_precise), fontSize = 10.sp, color = AiriTheme.onBackground.copy(alpha = 0.4f))
+                    Text(stringResource(R.string.persona_creativity_creative), fontSize = 10.sp, color = AiriTheme.onBackground.copy(alpha = 0.4f))
                 }
             }
 

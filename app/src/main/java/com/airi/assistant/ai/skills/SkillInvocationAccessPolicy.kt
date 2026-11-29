@@ -14,7 +14,10 @@ object SkillInvocationAccessPolicy {
 
         data class Deny(
             val reason: DenyReason,
-            val userMessage: String
+            /** English text for logs and model-facing readiness markers. */
+            val userMessage: String,
+            /** Localized text for the user (audit 1.8); resolve at the UI boundary. */
+            val message: LocalizedText? = null,
         ) : Decision
     }
 
@@ -37,7 +40,8 @@ object SkillInvocationAccessPolicy {
         if (!skill.isEnabled) {
             return Decision.Deny(
                 reason = DenyReason.DISABLED,
-                userMessage = "Skill '${skill.name}' is disabled."
+                userMessage = "Skill '${skill.name}' is disabled.",
+                message = LocalizedText(com.airi.assistant.R.string.skill_denied_disabled, args = listOf(skill.name), fallback = "Skill '${skill.name}' is disabled.")
             )
         }
 
@@ -49,7 +53,8 @@ object SkillInvocationAccessPolicy {
             OfficialSkillLibrary.manifestFor(skill.skillId)?.takeIf { it.isOfficial }
                 ?: return Decision.Deny(
                     reason = DenyReason.INVALID_MANIFEST,
-                    userMessage = "Skill '${skill.name}' has no valid official manifest."
+                    userMessage = "Skill '${skill.name}' has no valid official manifest.",
+                message = LocalizedText(com.airi.assistant.R.string.skill_denied_manifest, args = listOf(skill.name), fallback = "Skill '${skill.name}' has no valid official manifest.")
                 )
         } else null
         val declaredPermissions = (skill.requiredPermissions + officialManifest?.permissions.orEmpty()).distinct()
@@ -57,7 +62,8 @@ object SkillInvocationAccessPolicy {
         if (missingPermissions.isNotEmpty()) {
             return Decision.Deny(
                 reason = DenyReason.MISSING_PERMISSION,
-                userMessage = "Skill '${skill.name}' needs permission before it can run."
+                userMessage = "Skill '${skill.name}' needs permission before it can run.",
+                message = LocalizedText(com.airi.assistant.R.string.skill_denied_permission, args = listOf(skill.name), fallback = "Skill '${skill.name}' needs permission before it can run.")
             )
         }
 
@@ -69,7 +75,8 @@ object SkillInvocationAccessPolicy {
         if (unavailableConnectors.isNotEmpty()) {
             return Decision.Deny(
                 reason = DenyReason.CONNECTOR_UNHEALTHY,
-                userMessage = "Skill '${skill.name}' needs a connected service before it can run."
+                userMessage = "Skill '${skill.name}' needs a connected service before it can run.",
+                message = LocalizedText(com.airi.assistant.R.string.skill_denied_connector, args = listOf(skill.name), fallback = "Skill '${skill.name}' needs a connected service before it can run.")
             )
         }
 
@@ -78,7 +85,8 @@ object SkillInvocationAccessPolicy {
         if ((needsMemoryRead || needsMemoryWrite) && context.memoryManager == null) {
             return Decision.Deny(
                 reason = DenyReason.MEMORY_UNAVAILABLE,
-                userMessage = "Skill '${skill.name}' needs memory access, but memory is unavailable."
+                userMessage = "Skill '${skill.name}' needs memory access, but memory is unavailable.",
+                message = LocalizedText(com.airi.assistant.R.string.skill_denied_memory, args = listOf(skill.name), fallback = "Skill '${skill.name}' needs memory access, but memory is unavailable.")
             )
         }
 
@@ -87,7 +95,8 @@ object SkillInvocationAccessPolicy {
         if (needsModel && context.modelBridge == null) {
             return Decision.Deny(
                 reason = DenyReason.MODEL_UNAVAILABLE,
-                userMessage = "Skill '${skill.name}' needs a model, but model access is unavailable."
+                userMessage = "Skill '${skill.name}' needs a model, but model access is unavailable.",
+                message = LocalizedText(com.airi.assistant.R.string.skill_denied_model, args = listOf(skill.name), fallback = "Skill '${skill.name}' needs a model, but model access is unavailable.")
             )
         }
 

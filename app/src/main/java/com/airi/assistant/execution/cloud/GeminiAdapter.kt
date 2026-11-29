@@ -114,11 +114,12 @@ class GeminiAdapter(
                 trace?.markProviderResponse(false, attachmentIds)
                 val errBody = conn.errorStream?.bufferedReader()?.readText() ?: "HTTP $httpCode"
                 ProviderFailureDiagnostics.record(httpCode, errBody)
-                val mapped  = CloudErrorMapper.map(httpCode, errBody)
+                val mapped  = CloudErrorMapper.map(httpCode, errBody, retryAfterHeader = conn.getHeaderField("Retry-After"))
                 Log.w(TAG, "CLOUD_HTTP_FAILURE provider=gemini code=$httpCode errorType=${mapped.type}")
                 return@withContext CloudProviderAdapter.AdapterResult.Failure(
                     error = mapped.message, errorType = mapped.type,
-                    retryable = mapped.retryable, httpCode = httpCode
+                    retryable = mapped.retryable, httpCode = httpCode,
+                    retryAfterMs = mapped.retryAfterMs
                 )
             }
 

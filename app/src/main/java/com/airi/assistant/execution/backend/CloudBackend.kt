@@ -19,8 +19,11 @@ import com.airi.assistant.execution.cloud.DefaultCloudHttpTransport
 import com.airi.assistant.execution.cloud.CloudContinuationPolicy
 import com.airi.assistant.execution.cloud.CloudErrorType
 import com.airi.assistant.execution.cloud.CloudProviderAdapter
+import com.airi.assistant.execution.cloud.ProviderCircuitBreaker
 import com.airi.assistant.execution.cloud.RetryPolicy
 import com.airi.assistant.execution.cloud.StructuredOutputJson
+import com.airi.assistant.execution.network.AndroidConnectivityGate
+import com.airi.assistant.execution.network.ConnectivityGate
 import com.airi.assistant.execution.network.NetworkGuard
 import com.airi.assistant.execution.prefs.ExecModePreferences
 import com.airi.assistant.telemetry.PrivacyTelemetryReporter
@@ -59,6 +62,8 @@ class CloudBackend(
     private val telemetry: PrivacyTelemetryReporter? = null,
     private val adapterProvider: CloudAdapterProvider = DefaultCloudAdapterProvider,
     private val transport: CloudHttpTransport = DefaultCloudHttpTransport,
+    private val circuitBreaker: ProviderCircuitBreaker = ProviderCircuitBreaker.shared,
+    private val connectivity: ConnectivityGate = AndroidConnectivityGate(context),
 ) : RuntimeBackend {
 
     override val id: String = "cloud"
@@ -106,7 +111,12 @@ class CloudBackend(
                     ?: CloudProvider.GEMINI)
                 FAILOVER_PRIORITY.forEach { if (it !in this) add(it) }
             }
-            return providers.any { adapterProvider.create(it, context, request = null, transport = transport).isAvailable }
+            // A provider whose circuit is open is not available: reporting it so lets the router
+            // fall back (to another cloud provider or the local model) without a doomed request.
+            return providers.any {
+                circuitBreaker.canAttempt(it) &&
+                    adapterProvider.create(it, context, request = null, transport = transport).isAvailable
+            }
         }
 
     override suspend fun generateStream(
@@ -157,8 +167,12 @@ class CloudBackend(
             }
         }
 
-        var lastError = "Unknown cloud error"
-        
+        var lastError = UNKNOWN_CLOUD_ERROR
+
+        // Audit 4.4: with no network, wait briefly for it to return instead of failing every provider
+        // in the chain (and tripping their circuits) for a problem that is the device's, not theirs.
+        if (!awaitNetworkOrReport(request, onError)) return
+
         val requestStart = System.currentTimeMillis()
         _requestCount.incrementAndGet(); _globalRequestCount.incrementAndGet()
 
@@ -190,11 +204,26 @@ class CloudBackend(
                 continue
             }
 
+            if (!circuitBreaker.tryAcquire(provider)) {
+                val waitSeconds = (circuitBreaker.remainingCooldownMs(provider) + 999L) / 1000L
+                val paused = "${provider.displayName} is temporarily paused after repeated failures" +
+                    if (waitSeconds > 0) " (retry in about ${waitSeconds}s)." else "."
+                RuntimeEventLog.post("CLOUD_BACKEND", EventSeverity.WARN,
+                    "CIRCUIT_OPEN provider=${provider.name.lowercase()} remainingS=$waitSeconds")
+                if (requestedProvider != null) {
+                    onError(paused)
+                    return
+                }
+                if (lastError == UNKNOWN_CLOUD_ERROR) lastError = paused
+                continue
+            }
+            // From here every exit must settle the breaker: success/failure below, or release().
             val resolvedModel = CloudAdapterFactory.resolveRequestedModel(provider, request)
                 ?: request.resolvedModelId.takeIf { it.isNotBlank() }
             if (provider == CloudProvider.OPENROUTER) {
                 val liveModels = com.airi.assistant.execution.cloud.OpenRouterModelRegistry.refresh()
                 if (resolvedModel != null && liveModels.isNotEmpty() && resolvedModel !in liveModels) {
+                    circuitBreaker.release(provider)
                     onError("Selected OpenRouter model is unavailable: $resolvedModel")
                     return
                 }
@@ -210,6 +239,7 @@ class CloudBackend(
             val adapter = adapterProvider.create(provider, context, targetRequest, transport)
             if (!adapter.isAvailable) {
                 Log.d(TAG, "Skipping ${provider.name} — no key configured")
+                circuitBreaker.release(provider)
                 continue
             }
 
@@ -224,7 +254,8 @@ class CloudBackend(
                 estimatedPromptTokens = request.estimatedPromptTokens,
                 configuredMaxAttempts = MAX_RETRIES,
             )
-            val result = RetryPolicy.withRetry(maxAttempts = requestMaxAttempts) { attempt ->
+            val result = try {
+            RetryPolicy.withRetry(maxAttempts = requestMaxAttempts) { attempt ->
                 if (cancelRequested.get() || request.cancellationToken.isCancelled()) {
                     return@withRetry CloudProviderAdapter.AdapterResult.Failure(
                         error = "Cancelled",
@@ -236,6 +267,13 @@ class CloudBackend(
                 if (attempt > 0) {
                     RuntimeEventLog.post("CLOUD_BACKEND", EventSeverity.WARN,
                         "Retry attempt $attempt/${requestMaxAttempts - 1} for ${provider.displayName}")
+                    if (!connectivity.awaitOnline(ConnectivityGate.DEFAULT_WAIT_MS)) {
+                        return@withRetry CloudProviderAdapter.AdapterResult.Failure(
+                            error = "No network connection",
+                            errorType = CloudErrorType.NETWORK_INTERRUPTION,
+                            retryable = false,
+                        )
+                    }
                 }
                 promptTok = 0
                 compTok = 0
@@ -266,6 +304,11 @@ class CloudBackend(
                     attemptResult
                 }
             }
+            } catch (e: Throwable) {
+                circuitBreaker.release(provider) // cancellation or crash: not the provider's verdict
+                throw e
+            }
+            recordCircuitOutcome(provider, result)
 
             if (cancelRequested.get() || request.cancellationToken.isCancelled() ||
                 (result is CloudProviderAdapter.AdapterResult.Failure &&
@@ -396,6 +439,42 @@ class CloudBackend(
         }
     }
 
+    /** Feeds one provider attempt's outcome into the circuit breaker. */
+    private fun recordCircuitOutcome(provider: CloudProvider, result: CloudProviderAdapter.AdapterResult) {
+        when (result) {
+            is CloudProviderAdapter.AdapterResult.Success -> circuitBreaker.recordSuccess(provider)
+            is CloudProviderAdapter.AdapterResult.Failure -> {
+                // Network-class errors while the device itself is offline say nothing about the provider.
+                val deviceOffline = ProviderCircuitBreaker.isNetworkClass(result.errorType) && !connectivity.isOnline()
+                if (deviceOffline || result.errorType == CloudErrorType.CANCELLED) {
+                    circuitBreaker.release(provider)
+                } else {
+                    circuitBreaker.recordFailure(provider, result.errorType, result.retryAfterMs)
+                }
+            }
+        }
+    }
+
+    /**
+     * Waits for the network when the device is offline. Returns false (after reporting a clear
+     * error) if it does not return in time or the request was cancelled meanwhile.
+     */
+    private suspend fun awaitNetworkOrReport(
+        request: ExecutionRequest,
+        onError: suspend (String) -> Unit,
+    ): Boolean {
+        if (connectivity.isOnline()) return true
+        RuntimeEventLog.post("CLOUD_BACKEND", EventSeverity.WARN, "Offline before dispatch — waiting for network")
+        val back = connectivity.awaitOnline(ConnectivityGate.DEFAULT_WAIT_MS)
+        request.cancellationToken.throwIfCancelled()
+        if (cancelRequested.get()) { onError("Cancelled"); return false }
+        if (!back) {
+            onError("No internet connection. The request was not sent; check your connection and try again.")
+            return false
+        }
+        return true
+    }
+
     /** Continue length-limited cloud responses internally instead of asking the user to tap Continue. */
     private suspend fun streamWithAutomaticContinuation(
         adapter: CloudProviderAdapter,
@@ -441,6 +520,9 @@ class CloudBackend(
                 ) && !request.requiresVision && request.imageParts.isEmpty() &&
                     request.inlineDataParts.isEmpty()
                 if (!canResume || hop >= CloudContinuationPolicy.MAX_HOPS - 1) return result
+                // The stream died mid-answer: do not resume into a dead network. Wait for it to return
+                // (bounded); if it does not, hand back the failure so the partial text is preserved.
+                if (!connectivity.awaitOnline(ConnectivityGate.DEFAULT_WAIT_MS)) return result
 
                 if (hop == 0) {
                     // The first hop is streamed live, so its partial text is already
@@ -713,6 +795,7 @@ class CloudBackend(
     companion object {
         private const val TAG         = "AIRI_CloudBackend"
         private const val MAX_RETRIES = 3
+        private const val UNKNOWN_CLOUD_ERROR = "Unknown cloud error"
         
         private val _globalRequestCount  = java.util.concurrent.atomic.AtomicInteger(0)
         private val _globalErrorCount    = java.util.concurrent.atomic.AtomicInteger(0)

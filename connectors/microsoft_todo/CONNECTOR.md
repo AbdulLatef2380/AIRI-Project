@@ -4,7 +4,7 @@ name: Microsoft To Do
 provider: Microsoft To Do
 category: Microsoft
 authentication: OAUTH2
-status: COMING_SOON
+status: PARTIAL
 author: AIRI
 website: https://to-do.live.com
 ---

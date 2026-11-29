@@ -1,5 +1,62 @@
 # AIRI — Changelog
 
+
+## P2 audit fixes (see P2_FIXES_REPORT_AR.md)
+- Firewall: non-consuming `allows()`, no reflection, idle bucket eviction; split READ_EMAIL / READ_DRIVE / INVOKE_SKILL permissions.
+- Startup: growth managers initialised off the main thread.
+- Build: `-PabiMode=emulator|device|all` for debug; explicit `LlamaNative` keep rule.
+- Accessibility: unified `SensitiveApps`, fewer event subscriptions, safer `typeText` (focused field, no password fields, no echo).
+- Fix: WebP/HEIC attachment detection; `NativeInferenceGuard` prevents native-crash loops on auto-load.
+
+## [Unreleased] - P1 audit batch 3 (4.4, 3.2/3.3 follow-up, shared HTTP)
+Nothing was compiled or run (no Gradle/Android SDK here). New unit tests were not executed. Run `./gradlew :app:testDebugUnitTest`.
+
+- 4.4 per-provider circuit breaker: new `execution/cloud/ProviderCircuitBreaker` (CLOSED/OPEN/HALF_OPEN, 3 transient failures open it for 30 s, doubling to 5 min on a failed probe; a 429 with `Retry-After` opens it immediately for that long; only transient provider errors count, auth/quota/invalid-request/cancel never do). `CloudBackend` skips an open provider in the failover chain, fails fast with a clear message for an explicitly chosen provider, and `isAvailable` reports false when every provider is paused so `RuntimeRouter` can fall back to the local model. Tests: `ProviderCircuitBreakerTest`.
+- 4.4 network wait: new `execution/network/ConnectivityGate` (+ `AndroidConnectivityGate` over the existing `ConnectivityMonitor`). `CloudBackend` waits up to 20 s for the network before dispatch, before each retry and before resuming a stream that died mid-answer; if it does not return it reports "No internet connection" instead of consuming retries. A network-class failure while the device is offline does not count against the provider.
+- 3.3 `UserPreferenceProfileStore` is now one process-wide instance (`UserPreferenceProfileStore.get(context)`). Before, the Customization screen and `PromptService` each held their own in-memory copy, so an edit was saved to disk but the prompt builder kept the value read at construction.
+- 3.2 `ChatViewModel.setSystemPrompt` now bounds the text to 2000 characters, so the chat dialog and Model Settings editors obey the same limit as the Customization screen (and skip no-op writes).
+- Shared OkHttp: CommunitySkillHub, MarketplaceRepository (both clients), StripeManager, TelegramService, SearchTool, PromptMediaGenerationProviders, CloudBrowserAgent and N8nIntegration derive from `SharedHttp`; their own timeouts, redirect policy and `PublicOnlyDns` are unchanged. Importer, custom-skill executor, cert pins, Vosk/media downloads and WebSockets stay separate on purpose.
+- Not done: 3.4 (LAN servers in release), Tink migration for `security-crypto`, Android App Links beyond what exists, splitting `ChatScreen`, mid-stream abort on network loss, wiring the breaker into the non-streaming `CloudBackend.generate`.
+
+## [Unreleased] - P1 audit batch 2 (remaining items)
+Nothing was compiled or run (no Gradle/Android SDK here). Brace balance, XML validity and the UI hardcoded-text lint were checked by script; new unit tests were not executed. Run `./gradlew :app:testDebugUnitTest :app:airiUiHardcodedTextLint`.
+
+- 1.7 / 1.8 verified already in place (typed `ModelCompletion`; `LocalizedText` for access-policy, verifier and importer messages, 4 locales). No change.
+- 2.2 / 2.3 verified already in place (Keystore recovery + Settings notice; central `OAuthPkcePolicy` gate). No change. Not done: move off `security-crypto` (Tink), Android App Links.
+- 3.1 persona UI: Settings > Customization now has name, tone (formal/balanced/casual/playful) and creativity, wired to `ChatViewModel.setPersonaName/setPersonaTone/setTemperature` (the generation path already read them).
+- 3.2 custom instructions: saved 500 ms after typing stops and when leaving the screen; 2000-character limit with counter; notice that cloud models receive the text; label corrected to "from your next message" (the prompt is read per turn). 4 locales.
+- 4.4 `Retry-After` is read from 429/5xx responses in the OpenAI, Gemini and Anthropic adapters (`Failure.retryAfterMs`) and used as a lower bound by `RetryPolicy`; a request to wait longer than 60 s is not waited out. Test: `RetryPolicyRetryAfterTest`. Not done: pause/resume on network loss, per-provider circuit breaker with automatic fallback.
+- 5.4 `ChatScreen`: agent-activity and execution-trace flows are held as `State` and read inside `derivedStateOf` / list items, so event bursts no longer recompose the whole screen; the screen collects only the current session instead of the full list; voice prefs use the lifecycle-aware collector.
+- 5.5 strong skipping is the default (Kotlin 2.2 Compose plugin), so item lambdas are memoized; added opt-in stability reports (`-PcomposeReports=true`, output `app/build/compose_reports`).
+- 5.6 stream follow: one collector per generation instead of an effect per token; `scrollToItem(0)` only when the list has drifted from the bottom.
+- Gemini Live: reconnect with `ReconnectBackoff` (5 attempts) after an established session drops; explicit `disconnect()` cancels it and clears the key.
+- Shared OkHttp: new `net/SharedHttp` (one pool + dispatcher); the 13 connector clients derive from it and keep their own timeouts and policies. Importer, custom-skill executor, cert pins, Vosk download and WebSockets stay separate on purpose.
+- 10.3 click approval is bound to the element: `NodeApprovalBinding` fingerprints (package, view id, text, description, class) when confirmation is requested; the approved retry must hit the same element within 120 s, otherwise approval is requested again. Test: `NodeApprovalBindingTest`.
+- Not done: 3.3 single settings store (temperature and style already unified in `UserPreferences`; max tokens and system prompt still in SharedPreferences), 3.4 local HTTP servers in release (Android's network security config cannot allow arbitrary LAN addresses; needs a user-pinned-certificate HTTPS design).
+
+## [Unreleased] - P1 audit batch (partial)
+Nothing was compiled or run (no Gradle/Android SDK here); only the Node tests for account deletion were executed (4 pass). Run `./gradlew :app:testDebugUnitTest` and `cd functions && npm test`.
+
+- 1.2-1.5 importer: GitHub only (github.com / raw.githubusercontent.com), branch pinned to a commit SHA via the GitHub API, permission allowlist (INTERNET, ACCESS_NETWORK_STATE), strict id `^[a-z][a-z0-9_]{2,63}$` with collision check against official skills/tools, stored id always prefixed `custom_`, explicit `type` field (api|webhook). New `SkillImportPolicy` + tests. Behaviour change: non-GitHub URLs are rejected; stored tool names become `custom_skill_custom_<id>`.
+- 1.6 `CustomSkillAiriSkillAdapter.score` Unicode-aware; new `ArabicTextNormalizer` + tests.
+- 4.3 / 2.5 `RemoteModelExecutor`: per-request connection tracking; bounded non-streaming response (4M chars).
+- 8.2 `Tool.requiresNetwork`; `ToolExecutor` checks connectivity only for tools that need it (LOCAL custom skills work offline).
+- 8.5 account deletion also deletes the Auth user and `users/{uid}/` Storage files; trigger has `retry: true`; failures leave the request pending and retry. New `functions/accountDeletion.js` + tests.
+- 8.7 vector search: candidates capped at 3000 (newest first), dot product from bytes (`VectorMath`), id lookup via map.
+- 8.9 `StreamCheckpointStore`: reply text checkpointed every 3 s, cleared on normal end; recovered as a partial assistant message after process death (no "interrupted" marker yet).
+- 2.1 pinning stays disabled (pins unverified); misleading comments fixed; security scanner reports "not enabled".
+- 10.3 / 10.4 `LabelMatcher` (exact > prefix > word > substring, ambiguity rejected) for click and app launch; manifest `<queries>` for launcher apps; `DeviceAppsConnector` uses `queryIntentActivities`.
+- 10.7 `OpenAIRealtimeProvider`: 20 s ping, stale-socket guard, exponential reconnect (`ReconnectBackoff`, 5 attempts).
+- 10.8 Microsoft/Dropbox token refresh serialized with a Mutex; Microsoft no longer revokes on `invalid_grant` if the refresh token was rotated meanwhile.
+- (Superseded by the batch 2 entry above.)
+
+
+## [Unreleased] - P5 (provider reviews and release gates)
+- Google wave 1: `GoogleScopeReleasePolicy` keeps Gmail and Drive metadata (restricted scopes) off in release ("pending Google review"); debug and all code stay. Other Google scopes are `UNVERIFIED` until `docs/p5/google-scope-classification.json` is filled from the Cloud Console.
+- Gates (Python, executed): `google_scope_release_gate.py`, `privacy_policy_gate.py`, `release_connector_config_gate.py`, `apk_secret_scan.py`; new manual workflow `p5_release_gate.yml`; secret scan added to `android_build.yml`.
+- Docs: `docs/p5/*` (decision, provider submission tracker, privacy scope matrix, Play Data Safety draft); `public/privacy.html` (placeholders must be filled before deploy).
+- Nothing compiled or run on a device; no provider submission was made. See `docs/p5/P5_STATUS.md`.
+
 ## [Unreleased] - Part 5 batch 8 (full request/answer in Room, merged run source, diagnostics gated)
 - Room run store schema 2 (additive migration): full request and answer, so runs rebuilt from Room are exact.
 - `AgentViewModel.traces` merges in-memory runs with Room-only runs, bounded by the retention level; delete/clear cover both.

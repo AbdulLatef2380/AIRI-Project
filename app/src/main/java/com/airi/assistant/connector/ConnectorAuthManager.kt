@@ -3,8 +3,6 @@ package com.airi.assistant.connector
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,16 +17,7 @@ class ConnectorAuthManager(context: Context) : ConnectorConnectionStateStore {
     )
 
     private val securePreferences: SharedPreferences? = runCatching {
-        val masterKey = MasterKey.Builder(context)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        EncryptedSharedPreferences.create(
-            context,
-            "connector_auth_vault",
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
+        com.airi.assistant.security.prefs.SecurePrefs.openMigrating(context, "connector_auth_vault").prefs
     }.onFailure {
         Log.e(tag, "Encrypted connector credential storage is unavailable", it)
     }.getOrNull()
@@ -64,6 +53,10 @@ class ConnectorAuthManager(context: Context) : ConnectorConnectionStateStore {
 
     fun getRefreshToken(connectorId: String): String? =
         securePreferences?.getString(key(connectorId, "refresh_token"), null)
+
+    /** Absolute expiry of the stored access token, or null when none/unknown. */
+    fun getTokenExpiryMs(connectorId: String): Long? =
+        securePreferences?.getLong(key(connectorId, "expires_at"), -1L)?.takeIf { it != -1L }
 
     fun getTokenScopes(connectorId: String): Set<String> =
         securePreferences?.getStringSet(key(connectorId, "scopes"), emptySet()).orEmpty()

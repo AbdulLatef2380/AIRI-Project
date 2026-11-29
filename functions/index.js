@@ -11,6 +11,9 @@ const { defineString } = require('firebase-functions/params');
 const { google } = require('googleapis');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, Timestamp, FieldValue } = require('firebase-admin/firestore');
+const { getAuth } = require('firebase-admin/auth');
+const { getStorage } = require('firebase-admin/storage');
+const { deleteAuthUser, deleteUserStorage } = require('./accountDeletion');
 const crypto = require('node:crypto');
 
 initializeApp();
@@ -178,7 +181,8 @@ exports.verifyPlayPurchaseClaim = onDocumentCreated(
 // Play purchase-token bindings are kept (fraud protection) but detached from the account.
 // The request document itself keeps only the uid, kind and verdict as a minimal deletion record.
 exports.processAccountDeletionRequest = onDocumentCreated(
-  'accountDeletionRequests/{requestId}',
+  // retry: a failed run is retried by the platform. Every step below is idempotent.
+  { document: 'accountDeletionRequests/{requestId}', retry: true },
   async (event) => {
     const snap = event.data;
     if (!snap) return;
@@ -202,11 +206,22 @@ exports.processAccountDeletionRequest = onDocumentCreated(
         await db.recursiveDelete(db.doc(`users/${uid}`));
         const tokens = await db.collection('playPurchaseTokens').where('uid', '==', uid).get();
         await Promise.all(tokens.docs.map((d) => d.ref.update({ uid: 'deleted-account' })));
+        let bucket = null;
+        try { bucket = getStorage().bucket(); } catch (_) { bucket = null; }
+        await deleteUserStorage(bucket, uid);
+        // Last: only after the data is gone, remove the sign-in identity itself.
+        await deleteAuthUser(getAuth(), uid);
       }
     } catch (err) {
       console.error('Deletion failed', { kind: req.kind, code: err && err.code });
-      return finish('failed', 'Deletion did not finish. Please try again.');
+      // Leave the request 'pending' with a note and let the platform retry (idempotent).
+      await snap.ref.update({ reason: 'Deletion in progress; it will be retried automatically.' }).catch(() => {});
+      throw err;
     }
     return finish('completed');
   }
 );
+
+// P3: generic OAuth Broker (exchange / refresh / revoke / ack). Serves nothing until
+// BROKER_ENABLED_PROVIDERS is set; see docs/P3_BROKER_STATUS.md.
+Object.assign(exports, require('./broker/callables'));

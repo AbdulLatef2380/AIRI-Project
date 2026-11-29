@@ -324,7 +324,7 @@ class LlamaManager(private val context: Context) {
      */
     fun applyRuntimeMode(mode: PerformanceMode) {
         if (!isLoaded) {
-            if (com.airi.assistant.BuildConfig.DEBUG) if (com.airi.assistant.BuildConfig.DEBUG) Log.d(TAG, "applyRuntimeMode skipped — model not loaded yet")
+            if (com.airi.assistant.BuildConfig.DEBUG) Log.d(TAG, "applyRuntimeMode skipped — model not loaded yet")
             return
         }
         scope.launch {
@@ -359,7 +359,7 @@ class LlamaManager(private val context: Context) {
         // a cancellation request unacknowledged.
         runCatching { LlamaNative.cancel() }
         runCatching { LlamaNative.nativeCancel() }
-        if (com.airi.assistant.BuildConfig.DEBUG) if (com.airi.assistant.BuildConfig.DEBUG) Log.d(TAG, "cancelStream requested")
+        if (com.airi.assistant.BuildConfig.DEBUG) Log.d(TAG, "cancelStream requested")
         Log.i("AIRI", "GEN_CANCEL_REQUESTED tid=${Thread.currentThread().id}")
     }
 
@@ -515,6 +515,8 @@ class LlamaManager(private val context: Context) {
             isLoaded = false
             loadedModelPath = null
             invalidateSession()
+            // Audit 4.5: a native crash during load leaves this marker for the next start.
+            NativeInferenceGuard.begin("load", modelFile.absolutePath)
             try {
                 LlamaNative.loadModelWithProgress(
                     modelFile.absolutePath,
@@ -632,6 +634,10 @@ class LlamaManager(private val context: Context) {
                 if (isCurrentLifecycle(generation)) {
                     withContext(Dispatchers.Main) { onReady(false) }
                 }
+            } finally {
+                // Reaching here means the process survived the native call (success or Java-level failure).
+                NativeInferenceGuard.end()
+                if (isLoaded) NativeInferenceGuard.recordSuccess(modelFile.absolutePath)
             }
         }
     }
@@ -970,7 +976,7 @@ class LlamaManager(private val context: Context) {
         }
 
         cancelRequested.set(false)
-        if (com.airi.assistant.BuildConfig.DEBUG) if (com.airi.assistant.BuildConfig.DEBUG) Log.d(TAG, "generateStream params: maxTokens=$maxTokens temp=$temperature " +
+        if (com.airi.assistant.BuildConfig.DEBUG) Log.d(TAG, "generateStream params: maxTokens=$maxTokens temp=$temperature " +
                 "first_token_budget=${timeoutMs}ms inactivity_budget=${INACTIVITY_TIMEOUT_MS}ms " +
                 "prompt_len=${prompt.length}")
 
@@ -1163,7 +1169,7 @@ class LlamaManager(private val context: Context) {
                         "kv=${runCatching { LlamaNative.getKvPosition() }.getOrDefault(-1)}/" +
                         "${runCatching { LlamaNative.getNCtx() }.getOrDefault(-1)}")
                 } else {
-                    if (com.airi.assistant.BuildConfig.DEBUG) if (com.airi.assistant.BuildConfig.DEBUG) Log.d("AIRI",
+                    if (com.airi.assistant.BuildConfig.DEBUG) Log.d("AIRI",
                         "PREFLIGHT_OK n_past=$nPastBefore n_ctx=$nCtxNow " +
                         "user_est=$estUserNew needed=$estNeeded free=$freeRoom")
                 }
@@ -1349,7 +1355,7 @@ class LlamaManager(private val context: Context) {
 
                     // Per-token trace — gated to AIRI_TOKEN tag and BuildConfig.DEBUG.
                     // adb shell setprop log.tag.AIRI_TOKEN VERBOSE
-                    if (com.airi.assistant.BuildConfig.DEBUG) if (com.airi.assistant.BuildConfig.DEBUG) Log.v("AIRI_TOKEN", "n=$nativeTokenCount bytes=${token.length}")
+                    if (com.airi.assistant.BuildConfig.DEBUG) Log.v("AIRI_TOKEN", "n=$nativeTokenCount bytes=${token.length}")
 
                     val isFirst = firstTokenLogged.compareAndSet(false, true)
                     if (isFirst) {
@@ -1415,12 +1421,17 @@ class LlamaManager(private val context: Context) {
                     }
                 }
 
-                if (useSpec) {
-                    LlamaNative.generateNextTokensSpeculative(
-                        maxTokens, specMgr.getDraftDraftN(), tokenCallback
-                    )
-                } else {
-                    LlamaNative.generateNextTokens(maxTokens, tokenCallback)
+                NativeInferenceGuard.begin("generate", loadedModelPath ?: "")
+                try {
+                    if (useSpec) {
+                        LlamaNative.generateNextTokensSpeculative(
+                            maxTokens, specMgr.getDraftDraftN(), tokenCallback
+                        )
+                    } else {
+                        LlamaNative.generateNextTokens(maxTokens, tokenCallback)
+                    }
+                } finally {
+                    NativeInferenceGuard.end()
                 }
 
                 // ── SPEC v3 — STRICT STATUS-DRIVEN STATE MACHINE ────────────

@@ -4,7 +4,7 @@ name: Asana
 provider: Asana
 category: Productivity
 authentication: OAUTH2
-status: COMING_SOON
+status: PARTIAL
 author: AIRI
 website: https://asana.com
 ---

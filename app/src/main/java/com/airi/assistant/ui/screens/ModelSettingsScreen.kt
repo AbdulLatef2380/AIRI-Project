@@ -1957,8 +1957,8 @@ fun AdvancedGenerationSettingsDialog(
                     title = stringResource(R.string.temperature),
                     valueLabel = "%.1f".format(temperature),
                     value = temperature,
-                    valueRange = 0.1f..2.0f,
-                    steps = 18,
+                    valueRange = 0.1f..1.0f,
+                    steps = 8,
                     onValueChange = { viewModel.setTemperature(it) }
                 )
 

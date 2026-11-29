@@ -4,7 +4,7 @@ name: Google Tasks
 provider: Google Tasks
 category: Google
 authentication: OAUTH2
-status: COMING_SOON
+status: PARTIAL
 author: AIRI
 website: https://tasks.google.com
 ---

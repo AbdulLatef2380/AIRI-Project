@@ -72,6 +72,8 @@ class AiriAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         ScreenContextHolder.serviceInstance = this
+        // Idempotent; guarantees the allowlist is enforced even if the service binds before the UI.
+        com.airi.assistant.accessibility.security.AppAllowlistStore.install(applicationContext)
 
         // Configure event types we care about.
         //
@@ -82,11 +84,11 @@ class AiriAccessibilityService : AccessibilityService() {
         serviceInfo = serviceInfo?.also { info ->
             info.eventTypes = (
                 AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
-                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or
-                AccessibilityEvent.TYPE_VIEW_FOCUSED or
-                AccessibilityEvent.TYPE_VIEW_CLICKED or
-                AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
             )
+            // Audit 10.5: VIEW_FOCUSED / VIEW_CLICKED / VIEW_TEXT_CHANGED were subscribed but
+            // ignored by the handler. Each extra type adds event volume and Play-policy surface
+            // for no benefit, so only window events are requested.
             info.feedbackType  = AccessibilityServiceInfo.FEEDBACK_GENERIC
             info.flags         = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
                                   AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
@@ -112,17 +114,6 @@ class AiriAccessibilityService : AccessibilityService() {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
                 updateScreenState(event)
-            }
-            AccessibilityEvent.TYPE_VIEW_FOCUSED -> {
-                // Only log when reads are policy-allowed for the focused package
-                // and the field is not a password/secure input.
-                val pkg = event.packageName?.toString().orEmpty()
-                if (!policy.readsAllowedFor(pkg)) return
-                if (event.source?.isPassword == true) return
-                val text = event.source?.text?.toString() ?: ""
-                if (text.isNotBlank()) {
-                    Log.v(TAG, "Focus: ${text.take(40)} in $pkg")
-                }
             }
             else -> Unit
         }
@@ -189,9 +180,6 @@ class AiriAccessibilityService : AccessibilityService() {
     private fun eventTypeName(type: Int): String = when (type) {
         AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED   -> "WINDOW_STATE"
         AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> "WINDOW_CONTENT"
-        AccessibilityEvent.TYPE_VIEW_FOCUSED            -> "VIEW_FOCUSED"
-        AccessibilityEvent.TYPE_VIEW_CLICKED            -> "VIEW_CLICKED"
-        AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED       -> "TEXT_CHANGED"
         else -> "EVENT_$type"
     }
 

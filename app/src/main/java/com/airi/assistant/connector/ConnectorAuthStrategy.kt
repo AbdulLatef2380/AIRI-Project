@@ -103,6 +103,9 @@ data class ConnectorAuthStrategy(
 
 /** Single resolver used by catalog, details screen, and connect actions. */
 object ConnectorAuthStrategies {
+    /** Providers that require a client secret and therefore the (P3) generic Broker. */
+    private val BROKER_RUNTIME_IDS: Set<String> = setOf("asana", "todoist", "figma")
+
     fun forMeta(meta: ConnectorMeta): ConnectorAuthStrategy {
         val definition = OfficialConnectorCatalog.get(meta.id)
         val auth = definition?.authenticationType ?: meta.authenticationType
@@ -127,6 +130,11 @@ object ConnectorAuthStrategies {
             runtimeId == "box" -> ConnectorAuthMode.OAUTH2_CONFIDENTIAL
             runtimeId == "zapier" -> ConnectorAuthMode.OAUTH2_CONFIDENTIAL
             runtimeId == "notion" || runtimeId == "notion_mcp" -> ConnectorAuthMode.MCP_CONFIGURATION
+            // P2 (item 20): no ordinary connector asks for a pasted credential. Providers with a
+            // public-client spec use PKCE; confidential-only providers use the Broker (strategy D).
+            // The legacy credential dialogs stay available to debug builds as developer tooling.
+            com.airi.assistant.connector.oauth.engine.PkceProviderSpecs.get(runtimeId) != null -> ConnectorAuthMode.OAUTH2_PKCE
+            runtimeId in BROKER_RUNTIME_IDS -> ConnectorAuthMode.OAUTH2_CONFIDENTIAL
             auth == ConnectorAuthenticationType.OAUTH2 -> ConnectorAuthMode.OAUTH2_PKCE
             auth == ConnectorAuthenticationType.OAUTH2_CONFIDENTIAL -> ConnectorAuthMode.OAUTH2_CONFIDENTIAL
             auth == ConnectorAuthenticationType.OAUTH2_AND_API -> ConnectorAuthMode.OAUTH2_PKCE

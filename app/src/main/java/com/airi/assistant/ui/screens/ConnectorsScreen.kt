@@ -120,6 +120,7 @@ fun ConnectorsScreen(
     onOpenDetails: (String) -> Unit = {}
 ) {
     val allItems     by viewModel.items.collectAsState()
+    com.airi.assistant.ui.components.OnResumeEffect { viewModel.onResume() }
     val selectedTab  by viewModel.selectedTab.collectAsState()
     val locale = LocalConfiguration.current.locales[0]
     var searchQuery by rememberSaveable { mutableStateOf("") }

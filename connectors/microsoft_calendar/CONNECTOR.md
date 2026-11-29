@@ -4,7 +4,7 @@ name: Outlook Calendar
 provider: Outlook Calendar
 category: Microsoft
 authentication: OAUTH2
-status: COMING_SOON
+status: PARTIAL
 author: AIRI
 website: https://outlook.live.com/calendar
 ---

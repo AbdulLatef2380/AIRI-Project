@@ -211,9 +211,8 @@ class EmbeddingService(context: Context) {
         data class Scored(val messageId: Long, val cosine: Float)
         val scored = ArrayList<Scored>(rows.size)
         for (row in rows) {
-            val v = bytesToFloatArray(row.vector, row.dim)
-            var dot = 0f
-            for (i in 0 until row.dim) dot += qVec[i] * v[i]
+            // Audit 8.7: dot product straight from the stored bytes, no FloatArray per row.
+            val dot = VectorMath.dotLittleEndian(qVec, row.vector, row.dim) ?: continue
             if (dot >= minSimilarity) scored.add(Scored(row.messageId, dot))
         }
         if (scored.isEmpty()) {
@@ -224,11 +223,13 @@ class EmbeddingService(context: Context) {
         // Load a wider pool (2×k) before salience re-ranking so temporal decay
         // can promote recent messages that narrowly missed the cosine cut.
         scored.sortByDescending { it.cosine }
+        val cosineById = HashMap<Long, Float>(scored.size)
+        for (item in scored) cosineById[item.messageId] = item.cosine
         val poolIds = scored.take((k * 2).coerceAtLeast(k)).map { it.messageId }
         val msgs    = dao.loadMessagesByIds(poolIds).associateBy { it.id }
         val rawPairs: List<Pair<ChatMessage, Float>> = poolIds.mapNotNull { id ->
             val msg    = msgs[id] ?: return@mapNotNull null
-            val cosine = scored.first { it.messageId == id }.cosine
+            val cosine = cosineById[id] ?: return@mapNotNull null
             Pair(msg, cosine)
         }
 

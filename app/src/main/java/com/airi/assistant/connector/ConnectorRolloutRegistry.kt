@@ -52,6 +52,7 @@ object ConnectorRolloutRegistry {
         "google_gmail", "google_calendar", "google_drive", "google_docs", "google_sheets", "google_contacts", "google_tasks",
         "microsoft_outlook", "microsoft_calendar", "microsoft_onedrive", "microsoft_teams", "microsoft_sharepoint", "microsoft_todo",
         "github", "telegram", "notion", "gitlab", "linear", "slack", "discord", "asana", "todoist", "figma", "dropbox",
+        "airtable", "zoom",
     )
 
     /** Non-catalog runtimes are evaluated independently from catalog readiness. */
@@ -97,7 +98,7 @@ object ConnectorRolloutRegistry {
             authMode = mode,
             requiredAdapter = if (id == "zapier") {
                 "ServerSideZapierOAuthBroker"
-            } else if (id in setOf("gitlab", "linear", "slack", "discord", "asana", "todoist", "figma")) {
+            } else if (id in setOf("gitlab", "linear", "slack", "discord", "asana", "todoist", "figma", "airtable", "zoom")) {
                 "ProviderTokenConnector"
             } else if (id == "dropbox") {
                 "DropboxConnector"
@@ -129,6 +130,28 @@ object ConnectorRolloutRegistry {
             officialDocsUrl = "https://developers.google.com/identity/sign-in/android/authorize-access",
         )
         else -> OfficialConnectorCatalog.get(id)?.let(::forDefinition)
+    }
+
+    /**
+     * UI gate: whether a user-started authorization for [id] can proceed.
+     * The shared Google identity card is always startable because it is routed
+     * to a concrete Google surface. Ids without a rollout entry (local/system
+     * runtimes) are not blocked here; [ConnectorAuthorizationManager.begin]
+     * still validates them.
+     */
+    fun isAuthorizationAvailable(id: String, debugBuild: Boolean = com.airi.assistant.BuildConfig.DEBUG): Boolean = when {
+        id == "google" -> true
+        // P5-27: restricted Google scopes (Gmail, Drive metadata) are "pending Google review" in release.
+        id in com.airi.assistant.integrations.google.GoogleDataScopes.surfaceIds ->
+            GoogleScopeReleasePolicy.surfaceEnabled(id, debugBuild) && (get(id)?.canStartAuthorization ?: true)
+        // Pasted-credential connectors are not offered to normal users (P0 item 6).
+        // ...unless the connector now has a public-client OAuth path that THIS build can complete.
+        !ManualCredentialEntryPolicy.userEntryAllowed(id, debugBuild) ->
+            (com.airi.assistant.connector.oauth.engine.PkceProviderSpecs.get(id)
+                ?.let { com.airi.assistant.connector.oauth.GenericPkceAuthorization.isConfiguredForBuild(it) } == true) ||
+                (com.airi.assistant.connector.oauth.broker.BrokerProviderSpecs.get(id)
+                    ?.let { com.airi.assistant.connector.oauth.broker.BrokerAuthorization.isConfiguredForBuild(it) } == true)
+        else -> get(id)?.canStartAuthorization ?: true
     }
 
     fun forBatch(batch: ConnectorRolloutBatch): List<ConnectorRolloutEntry> =

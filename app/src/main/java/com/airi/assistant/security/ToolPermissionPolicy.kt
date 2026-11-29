@@ -44,10 +44,13 @@ internal object ToolPermissionPolicy {
         "github_get_repos" to ScopedPermissionRegistry.AgentPermission.CALL_GITHUB_API,
         "github_get_file" to ScopedPermissionRegistry.AgentPermission.CALL_GITHUB_API,
         "telegram_send_message" to ScopedPermissionRegistry.AgentPermission.CALL_TELEGRAM_API,
-        "gmail_list_emails" to ScopedPermissionRegistry.AgentPermission.READ_FILES,
-        "drive_search_file" to ScopedPermissionRegistry.AgentPermission.READ_FILES,
+        "gmail_list_emails" to ScopedPermissionRegistry.AgentPermission.READ_EMAIL,
+        "drive_search_file" to ScopedPermissionRegistry.AgentPermission.READ_DRIVE,
         "calendar_next_events" to ScopedPermissionRegistry.AgentPermission.READ_CALENDAR
     )
+
+    /** Names of all statically mapped tools (for the coverage unit test). */
+    fun mappedToolNames(): Set<String> = permissions.keys
 
     fun permissionFor(toolName: String): ScopedPermissionRegistry.AgentPermission? {
         val normalized = toolName.trim().lowercase()
@@ -59,11 +62,8 @@ internal object ToolPermissionPolicy {
         // SkillToolBridge performs manifest and capability checks after this
         // common firewall gate. Without this mapping every registered skill is
         // rejected as an unknown tool before reaching its bridge.
-        if (normalized.startsWith("custom_skill_")) {
-            return ScopedPermissionRegistry.AgentPermission.MANAGE_SKILLS
-        }
-        if (normalized.startsWith("skill_")) {
-            return ScopedPermissionRegistry.AgentPermission.MANAGE_SKILLS
+        if (normalized.startsWith("custom_skill_") || normalized.startsWith("skill_")) {
+            return ScopedPermissionRegistry.AgentPermission.INVOKE_SKILL
         }
         return permissions[normalized]
     }

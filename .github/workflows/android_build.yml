@@ -271,6 +271,15 @@ jobs:
           exit 1
         fi
 
+    - name: P5 secret scan of release outputs
+      run: |
+        set -e
+        found=0
+        for f in app/build/outputs/apk/release/*.apk app/build/outputs/bundle/release/*.aab; do
+          [ -f "$f" ] && { python3 -I scripts/apk_secret_scan.py "$f"; found=1; }
+        done
+        [ "$found" = 1 ] || echo 'No release outputs to scan.'
+
     - name: Prepare Android release evidence
       if: always()
       run: |

@@ -82,6 +82,22 @@ object ServiceLocator {
 
     fun init(context: Context) {
         appContext = context.applicationContext
+        installOAuthPendingStatePersistence()
+    }
+
+    /**
+     * P1-9: pending OAuth state/PKCE verifiers survive process death. Called from
+     * both [init] and the [context] setter because AIRIApplication uses the setter.
+     * Idempotent; install() rehydrates only still-fresh entries.
+     */
+    private fun installOAuthPendingStatePersistence() {
+        runCatching {
+            com.airi.assistant.connector.oauth.OAuthStateRegistry.install(
+                com.airi.assistant.connector.oauth.SecureStorageOAuthPendingStateStore {
+                    runCatching { secureStorage }.getOrNull()
+                }
+            )
+        }
     }
 
     /** Android adapter for the platform-neutral custom-skill execution port. */
@@ -103,7 +119,10 @@ object ServiceLocator {
     var context: Context?
         get() = appContext
         set(value) {
-            if (value != null) appContext = value.applicationContext
+            if (value != null) {
+                appContext = value.applicationContext
+                installOAuthPendingStatePersistence()
+            }
         }
 
     private fun requireContext(): Context =
@@ -325,6 +344,7 @@ object ServiceLocator {
             registry = connectorRegistry,
             accessProfiles = connectorAccessProfileStore,
             operationLedger = connectorOperationLedger,
+            approvalGate = com.airi.assistant.connector.DurableConnectorApprovalGate(durableTaskManager),
         )
     }
 

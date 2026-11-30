@@ -2779,6 +2779,129 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun requiresLongTextCloudConsent(input: String): Boolean =
         requiresCloudAttachmentConsent() && LongTextAttachmentPolicy.shouldAutoConvert(input)
 
+    private suspend fun handleAgentLoopStep(
+        stepEvent: com.airi.assistant.agent.loop.AgentLoop.StepEvent,
+        generationId: Long,
+        sessionId: String,
+        userMessageId: Long,
+        activeProjectId: String,
+        toolOutputs: MutableList<AssistantToolOutput>,
+        fileCards: MutableList<AgentFileCard>,
+    ): String? {
+
+    when (stepEvent) {
+        is com.airi.assistant.agent.loop.AgentLoop.StepEvent.ToolExecuted -> {
+            Log.i("AIRI", "TOOL_EXEC step=${stepEvent.step} tool=${stepEvent.toolName}")
+            // P0-2: Handle ask_confirmation tool result.
+            // When the agent calls ask_confirmation, ToolDispatcher returns
+            // "CONFIRMATION_REQUIRED|action|details". Surface this as a real
+            // blocking dialog via the existing confirmation gate, then inject
+            // the user's decision back into the loop as the tool result.
+            val result = stepEvent.result
+            val overrideResult = if (result.startsWith("SKILL_PROPOSAL_REQUIRED|")) {
+                val proposalId = result.substringAfter('|').trim()
+                val proposalStore = com.airi.assistant.domain.customskill.SkillProposalStore(appContext)
+                val proposal = proposalStore.get(proposalId)
+                if (proposal == null) {
+                    "User could not review the skill proposal because it is no longer available. Do not save or activate it."
+                } else {
+                    val details = buildString {
+                        append("AIRI wants to save this skill in the Skills library.\n")
+                        append("Name: ${proposal.skill.name}\n")
+                        append("Purpose: ${proposal.skill.description}\n")
+                        append("Source: ${proposal.source.name}\n")
+                        proposal.sourceUrl?.let { append("Source URL: $it\n") }
+                        append("Endpoint: ${proposal.skill.config.endpoint}\n")
+                        append("Method: ${proposal.skill.config.method}\n")
+                        append("Permissions: ${proposal.manifest.permissions.ifEmpty { listOf("none declared") }.joinToString()}\n")
+                        proposal.warnings.take(5).takeIf { it.isNotEmpty() }?.let { append("Warnings: ${it.joinToString("; ")}\n") }
+                        proposal.risks.take(5).takeIf { it.isNotEmpty() }?.let { append("Risks: ${it.joinToString("; ")}") }
+                    }
+                    val approved = awaitAccessibilityConfirmation("Save skill: ${proposal.skill.name}", details)
+                    if (approved) {
+                        val persisted = proposalStore.accept(proposal.id) { approvedProposal ->
+                            SkillRegistry.shared(appContext).registerDynamicFromManifest(
+                                manifest = approvedProposal.manifest,
+                                endpoint = approvedProposal.skill.config.endpoint,
+                                method = approvedProposal.skill.config.method,
+                                bodyTemplate = approvedProposal.skill.config.bodyTemplate,
+                                headers = approvedProposal.skill.config.headers,
+                                type = approvedProposal.skill.type,
+                                createdAt = approvedProposal.skill.createdAt,
+                            )
+                        }
+                        if (persisted) "User approved and saved skill '${proposal.skill.name}'. It is now available to the next AgentLoop turns."
+                        else "User approved the skill, but persistence failed. Do not claim that it was saved."
+                    } else {
+                        proposalStore.reject(proposal.id)
+                        "User rejected skill '${proposal.skill.name}'. Do not save or activate it."
+                    }
+                }
+            } else if (result.startsWith("CONFIRMATION_REQUIRED|")) {
+                val parts   = result.split("|", limit = 3)
+                val action  = parts.getOrElse(1) { "Proceed?" }
+                val details = parts.getOrElse(2) { "" }
+                // awaitAccessibilityConfirmation suspends until user responds
+                // or 30 s timeout (auto-cancel). It updates _agentState so
+                // ChatScreen shows the blocking dialog.
+                val approved = awaitAccessibilityConfirmation(action, details)
+                // Return the decision as the effective tool result —
+                // AgentLoop will use this string in history instead of the marker.
+                if (approved) "User confirmed: proceed with $action"
+                else          "User denied: do not proceed with $action"
+            } else {
+                ToolErrorPresentationPolicy.resolve(stepEvent.toolName, result)?.let { presentation ->
+                    val localizedMessage = appContext.getString(
+                        presentation.messageResId,
+                        *presentation.formatArgs.toTypedArray(),
+                    )
+                    _lastExecutionError.value = ExecutionErrorProjection(
+                        executionId = "tool-${generationId}-${stepEvent.step}",
+                        message = localizedMessage,
+                        messageResId = presentation.messageResId,
+                        stage = ExecutionFailureStage.AGENT_LOOP,
+                        sessionId = sessionId,
+                        replyToMessageId = userMessageId,
+                    )
+                    Log.w(
+                        "AIRI_TOOL_UI",
+                        "tool=${stepEvent.toolName} code=${presentation.code} user_message=localized",
+                    )
+                }
+                null  // no override — AgentLoop uses original result
+            }
+            val outputForPresentation = overrideResult ?: result
+            toolOutputs += AssistantToolOutput(
+                id = "tool-$generationId-${stepEvent.step}-${stepEvent.toolName}",
+                toolName = stepEvent.toolName,
+                step = stepEvent.step,
+                // The chat surface must not silently discard tool output.
+                // Runtime/provider safety limits remain upstream; this layer
+                // preserves the complete result for the user's inspection.
+                text = outputForPresentation,
+                truncated = false,
+            )
+            // Item 7: a successful write_file becomes a Save / Share card.
+            AgentFileCards.fromToolResult(
+                toolName = stepEvent.toolName,
+                args = stepEvent.args,
+                result = result,
+                directory = File(appContext.filesDir, AgentFileWriter.DIRECTORY_NAME),
+            )?.let { card ->
+                val merged = AgentFileCards.merge(fileCards, card)
+                fileCards.clear()
+                fileCards.addAll(merged)
+            }
+            overrideResult
+        }
+        is com.airi.assistant.agent.loop.AgentLoop.StepEvent.FinalAnswer -> {
+            Log.i("AIRI", "AGENT_LOOP_FINAL steps=${stepEvent.steps}")
+            null
+        }
+    }
+
+    }
+
     private fun sendMessageInternal(
         input: String,
         allowLongTextConversion: Boolean,
@@ -3878,116 +4001,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     },
                     onStepComplete = { stepEvent ->
-                        when (stepEvent) {
-                            is com.airi.assistant.agent.loop.AgentLoop.StepEvent.ToolExecuted -> {
-                                Log.i("AIRI", "TOOL_EXEC step=${stepEvent.step} tool=${stepEvent.toolName}")
-                                // P0-2: Handle ask_confirmation tool result.
-                                // When the agent calls ask_confirmation, ToolDispatcher returns
-                                // "CONFIRMATION_REQUIRED|action|details". Surface this as a real
-                                // blocking dialog via the existing confirmation gate, then inject
-                                // the user's decision back into the loop as the tool result.
-                                val result = stepEvent.result
-                                val overrideResult = if (result.startsWith("SKILL_PROPOSAL_REQUIRED|")) {
-                                    val proposalId = result.substringAfter('|').trim()
-                                    val proposalStore = com.airi.assistant.domain.customskill.SkillProposalStore(appContext)
-                                    val proposal = proposalStore.get(proposalId)
-                                    if (proposal == null) {
-                                        "User could not review the skill proposal because it is no longer available. Do not save or activate it."
-                                    } else {
-                                        val details = buildString {
-                                            append("AIRI wants to save this skill in the Skills library.\n")
-                                            append("Name: ${proposal.skill.name}\n")
-                                            append("Purpose: ${proposal.skill.description}\n")
-                                            append("Source: ${proposal.source.name}\n")
-                                            proposal.sourceUrl?.let { append("Source URL: $it\n") }
-                                            append("Endpoint: ${proposal.skill.config.endpoint}\n")
-                                            append("Method: ${proposal.skill.config.method}\n")
-                                            append("Permissions: ${proposal.manifest.permissions.ifEmpty { listOf("none declared") }.joinToString()}\n")
-                                            proposal.warnings.take(5).takeIf { it.isNotEmpty() }?.let { append("Warnings: ${it.joinToString("; ")}\n") }
-                                            proposal.risks.take(5).takeIf { it.isNotEmpty() }?.let { append("Risks: ${it.joinToString("; ")}") }
-                                        }
-                                        val approved = awaitAccessibilityConfirmation("Save skill: ${proposal.skill.name}", details)
-                                        if (approved) {
-                                            val persisted = proposalStore.accept(proposal.id) { approvedProposal ->
-                                                SkillRegistry.shared(appContext).registerDynamicFromManifest(
-                                                    manifest = approvedProposal.manifest,
-                                                    endpoint = approvedProposal.skill.config.endpoint,
-                                                    method = approvedProposal.skill.config.method,
-                                                    bodyTemplate = approvedProposal.skill.config.bodyTemplate,
-                                                    headers = approvedProposal.skill.config.headers,
-                                                    type = approvedProposal.skill.type,
-                                                    createdAt = approvedProposal.skill.createdAt,
-                                                )
-                                            }
-                                            if (persisted) "User approved and saved skill '${proposal.skill.name}'. It is now available to the next AgentLoop turns."
-                                            else "User approved the skill, but persistence failed. Do not claim that it was saved."
-                                        } else {
-                                            proposalStore.reject(proposal.id)
-                                            "User rejected skill '${proposal.skill.name}'. Do not save or activate it."
-                                        }
-                                    }
-                                } else if (result.startsWith("CONFIRMATION_REQUIRED|")) {
-                                    val parts   = result.split("|", limit = 3)
-                                    val action  = parts.getOrElse(1) { "Proceed?" }
-                                    val details = parts.getOrElse(2) { "" }
-                                    // awaitAccessibilityConfirmation suspends until user responds
-                                    // or 30 s timeout (auto-cancel). It updates _agentState so
-                                    // ChatScreen shows the blocking dialog.
-                                    val approved = awaitAccessibilityConfirmation(action, details)
-                                    // Return the decision as the effective tool result —
-                                    // AgentLoop will use this string in history instead of the marker.
-                                    if (approved) "User confirmed: proceed with $action"
-                                    else          "User denied: do not proceed with $action"
-                                } else {
-                                    ToolErrorPresentationPolicy.resolve(stepEvent.toolName, result)?.let { presentation ->
-                                        val localizedMessage = appContext.getString(
-                                            presentation.messageResId,
-                                            *presentation.formatArgs.toTypedArray(),
-                                        )
-                                        _lastExecutionError.value = ExecutionErrorProjection(
-                                            executionId = "tool-${generationId}-${stepEvent.step}",
-                                            message = localizedMessage,
-                                            messageResId = presentation.messageResId,
-                                            stage = ExecutionFailureStage.AGENT_LOOP,
-                                            sessionId = sessionId,
-                                            replyToMessageId = userMessage.id,
-                                        )
-                                        Log.w(
-                                            "AIRI_TOOL_UI",
-                                            "tool=${stepEvent.toolName} code=${presentation.code} user_message=localized",
-                                        )
-                                    }
-                                    null  // no override — AgentLoop uses original result
-                                }
-                                val outputForPresentation = overrideResult ?: result
-                                toolOutputs += AssistantToolOutput(
-                                    id = "tool-$generationId-${stepEvent.step}-${stepEvent.toolName}",
-                                    toolName = stepEvent.toolName,
-                                    step = stepEvent.step,
-                                    // The chat surface must not silently discard tool output.
-                                    // Runtime/provider safety limits remain upstream; this layer
-                                    // preserves the complete result for the user's inspection.
-                                    text = outputForPresentation,
-                                    truncated = false,
-                                )
-                                // Item 7: a successful write_file becomes a Save / Share card.
-                                AgentFileCards.fromToolResult(
-                                    toolName = stepEvent.toolName,
-                                    args = stepEvent.args,
-                                    result = result,
-                                    directory = File(appContext.filesDir, AgentFileWriter.DIRECTORY_NAME),
-                                )?.let { card ->
-                                    val merged = AgentFileCards.merge(fileCards, card)
-                                    fileCards.clear()
-                                    fileCards.addAll(merged)
-                                }
-                                overrideResult
-                            }
-                            is com.airi.assistant.agent.loop.AgentLoop.StepEvent.FinalAnswer -> {
-                                Log.i("AIRI", "AGENT_LOOP_FINAL steps=${stepEvent.steps}")
-                                null
-                            }
-                        }
+                        handleAgentLoopStep(
+                            stepEvent = stepEvent,
+                            generationId = generationId,
+                            sessionId = sessionId,
+                            userMessageId = userMessage.id,
+                            activeProjectId = activeProjectId,
+                            toolOutputs = toolOutputs,
+                            fileCards = fileCards,
+                        )
                     },
                     executionContextFactory = com.airi.assistant.agent.loop.AgentLoopExecutionContextFactory { toolName ->
                         val parentTask = activeDurableTaskId?.let { taskId ->

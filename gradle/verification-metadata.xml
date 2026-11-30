@@ -6284,5 +6284,15 @@
             <sha256 value="1ab0b05ce964062487c96e30aee2b8024517a7afcea70a24977b1da5ec227aff" origin="Fetched from repo1.maven.org"/>
          </artifact>
       </component>
+      <component group="com.google.errorprone" name="error_prone_annotations" version="2.22.0">
+         <artifact name="error_prone_annotations-2.22.0.jar">
+            <sha256 value="82a027b86541f58d1f9ee020cdf6bebe82acc7a267d3c53a2ea5cd6335932bbd" origin="Fetched from repo1.maven.org"/>
+         </artifact>
+      </component>
+      <component group="com.google.crypto.tink" name="tink-android" version="1.15.0">
+         <artifact name="tink-android-1.15.0.jar">
+            <sha256 value="a8f5a3d1e6a97ef01431f56f7043cdef4b8818666255697fd746071f33f967c5" origin="Fetched from repo1.maven.org"/>
+         </artifact>
+      </component>
    </components>
 </verification-metadata>

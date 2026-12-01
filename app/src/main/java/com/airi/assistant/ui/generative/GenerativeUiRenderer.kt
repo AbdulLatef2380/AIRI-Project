@@ -525,10 +525,15 @@ private fun FormBlock(block: GenerativeUiBlock.Form, onAction: (GenerativeUiActi
                     )
                 }
                 FormFieldKind.TEXT, FormFieldKind.DATE -> {
-                    // Keep the label as a real text node as well as an input label.
-                    // This preserves discoverability in RTL accessibility trees and
-                    // when the field is still unfocused.
-                    Text(label, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
+                    // Keep the field name as an exact text node. The required marker
+                    // is a separate node so accessibility/test queries can discover the
+                    // localized label without having to know presentation punctuation.
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(field.label, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
+                        if (field.required) {
+                            Text("*", color = AiriTheme.error, fontSize = 12.sp)
+                        }
+                    }
                     OutlinedTextField(
                         value = values[field.id].orEmpty(),
                         onValueChange = update,

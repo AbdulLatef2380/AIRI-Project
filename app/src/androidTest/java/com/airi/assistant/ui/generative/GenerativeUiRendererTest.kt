@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -226,7 +227,7 @@ class GenerativeUiRendererTest {
         val compiled = requireNotNull(GenerativeUiCompiler.compile(source))
         val width = mutableStateOf(320.dp)
         composeRule.setContent {
-            AiriTheme { GenerativeUiRenderer(compiled = compiled, modifier = Modifier.width(width.value)) }
+            AiriTheme { GenerativeUiRenderer(compiled = compiled, modifier = Modifier.requiredWidth(width.value)) }
         }
         listOf(320 to "compact", 500 to "medium", 720 to "expanded").forEach { (widthPx, name) ->
             width.value = widthPx.dp

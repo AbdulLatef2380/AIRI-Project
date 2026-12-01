@@ -188,7 +188,7 @@ data class ChatMessage(
     val executionTraceSnapshot: List<ExecutionTraceEvent> = emptyList(),
     /** Activity snapshot paired with the trace snapshot; UI-only and not persisted. */
     val executionActivitySnapshot: List<ActivityEvent> = emptyList(),
-    
+
     // Previously the list used `msg.hashCode()` as the key. Two messages
     // with identical text+isUser produced an identical hashCode, which made
     // Compose throw `IllegalArgumentException: Key … was already used` and
@@ -500,7 +500,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     // ── Hybrid Execution layer ────────────────────────────────────────────────
     // ExecModePreferences is the source of truth for execution mode, privacy
     // level, and internet permission. All preference mutations go through it.
-    
+
     // via PreferenceCoordinator, eliminating split-brain when preferences change.
     private val execModePrefs  = com.airi.assistant.core.ServiceLocator.execModePrefs
     val tokenAccountant     = TokenAccountant(appContext)
@@ -548,10 +548,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         registry    = skillRegistry,
         context     = appContext,
         modelBridge = SkillModelBridge.create(hybridOrchestrator, appContext),
-        
+
         // execution has access to MemoryManager (MemoryManagerSkill) and the
         // modelBridge is enforced per-skill by SkillToolBridge.invoke() itself.
-        
+
         // ResearchAgentSkill can use Brave Search without a separate key lookup.
         skillCtx    = {
             com.airi.assistant.ai.skills.SkillContext(
@@ -1941,7 +1941,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             ServiceLocator.voiceTranscriptBus.collect { transcript ->
                 if (transcript.isNotBlank()) {
-                    
+
                     // If no model is installed, surface a download prompt once instead of
                     // silently dropping the transcript or crashing downstream.
                     if (!VoskModelManager.isReady(appContext)) {
@@ -1965,7 +1965,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    
+
     // can show a download prompt without depending on VoskModelManager directly.
     fun isVoiceModelReady(): Boolean = VoskModelManager.isReady(appContext)
 
@@ -3404,300 +3404,36 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 "you will call at each step, and what result you expect. Then execute the plan sequentially."
             } else baseSystemPrompt
 
-            // Merge live skill and connector schemas into the tool list so the LLM sees
-            // the same executable surfaces that ToolDispatcher can route.
-            // SkillToolBridge already handles these in ToolDispatcher — they just weren't
-            // being advertised to the LLM in the system prompt (the gap that caused
-            // skill_code_assistant, skill_research_agent, etc. to never be invoked).
-            // ResolvedIntent is the single request-scoped contract shared by
-            // classification, capability admission, and diagnostics. The
-            // detector remains a pure candidate producer; downstream code uses
-            // only the resolved projection.
-            val resolvedRuntimeIntent = com.airi.assistant.domain.intent.ResolvedIntent.from(
-                input = trimmedInput,
-                intent = chatIntent,
-                runtimeIntent = detectedCapabilityIntent,
-            )
-            val capabilityIntent = resolvedRuntimeIntent.toCapabilityIntent()
-            val capabilityFailures = mutableListOf<com.airi.assistant.agent.loop.tool.CapabilitySourceFailure>()
-            val skillSnapshot = skillRegistry.snapshotForExecution()
-            val liveSkillSchemas = runCatching { skillToolBridge.asToolSchemas(skillSnapshot) }.getOrElse { error ->
-                capabilityFailures += com.airi.assistant.agent.loop.tool.CapabilitySourceFailure(
-                    sourceId = "skills",
-                    stage = "schema_build",
-                    message = error.message ?: "Skill schema construction failed",
-                    causeType = error.javaClass.simpleName,
-                )
-                Log.e("AIRI", "SKILL_SCHEMA_BUILD_FAILED", error)
-                emptyList()
-            }
-            val connectorSchemaResult = runCatching {
-                val connectorSchemas = connectorToolBridge.asToolSchemas(includeUnavailable = true)
-                val executableConnectorNames = connectorToolBridge.asToolSchemas().map { it.name }.toSet()
-                val connectorStatusOverrides = connectorActionStatusOverrides(connectorSchemas)
-                com.airi.assistant.agent.loop.tool.RuntimeToolCatalog.assemble(
-                    builtins = com.airi.assistant.agent.loop.tool.BuiltinTools.ALL,
-                    skills = liveSkillSchemas,
-                    connectors = connectorSchemas.map {
-                        com.airi.assistant.agent.loop.tool.RuntimeToolContract.connector(
-                            schema = it,
-                            available = it.name in executableConnectorNames,
-                            capabilityId = connectorToolBridge.connectorIdForTool(it.name),
-                        )
-                    },
-                    intent = capabilityIntent,
-                    statusOverrides = agentLoopBuiltinStatusOverrides() + connectorStatusOverrides,
-                    requestText = trimmedInput,
-                )
-            }.onFailure { error ->
-                capabilityFailures += com.airi.assistant.agent.loop.tool.CapabilitySourceFailure(
-                    sourceId = "connectors",
-                    stage = "catalog_build",
-                    message = error.message ?: "Connector catalog construction failed",
-                    causeType = error.javaClass.simpleName,
-                )
-                Log.e("AIRI", "RUNTIME_TOOL_CATALOG_BUILD_FAILED", error)
-            }
-            val catalog = connectorSchemaResult.getOrElse {
-                com.airi.assistant.agent.loop.tool.RuntimeToolCatalog.assemble(
-                    builtins = com.airi.assistant.agent.loop.tool.BuiltinTools.ALL,
-                    skills = liveSkillSchemas,
-                    connectors = emptyList(),
-                    intent = capabilityIntent,
-                    statusOverrides = agentLoopBuiltinStatusOverrides(),
-                    requestText = trimmedInput,
-                )
-            }
-            val connectorSchemaCount = connectorSchemaResult.getOrNull()?.exposed?.size ?: 0
-            val skillsRequested = selectedSkillIds.isNotEmpty() ||
-                (capabilityIntent.connectorIds.contains("*") &&
-                    (trimmedInput.contains("skill", ignoreCase = true) || trimmedInput.contains("مهار")))
-            val admission = com.airi.assistant.agent.loop.tool.CapabilityAdmissionEvaluator.evaluate(
-                catalog = catalog,
-                intent = capabilityIntent,
-                failures = capabilityFailures,
-                skillsRequested = skillsRequested,
-            )
-            val failedAdmission = admission.result as? com.airi.assistant.agent.loop.tool.CapabilityAssemblyResult.Failed
-            // Inventory questions are answered from the runtime inventory (which reports
-            // failed/unconnected sources honestly); a failed connector must not block them.
-            val inventoryQuestion = com.airi.assistant.ai.CapabilityIntentDetector.isCapabilityDiscovery(trimmedInput)
-            if (failedAdmission != null && !inventoryQuestion) {
-                val failedSources = failedAdmission.failures.joinToString { it.sourceId }
-                val requestedTargets = capabilityIntent.connectorIds
-                    .filter { it != "*" }
-                    .joinToString()
-                    .ifBlank { "القدرة المطلوبة" }
-                Log.w("AIRI", "CAPABILITY_ADMISSION_FAILED sources=$failedSources decisions=${admission.decisions.count { it.requested }}")
-                abortBeforeModel(
-                    generationId = generationId,
-                    sessionId = sessionId,
-                    projectId = activeProjectId,
-                    text = "لم أرسل الطلب إلى النموذج لأن تجهيز $requestedTargets فشل ($failedSources). أعد المصادقة أو التهيئة ثم أعد المحاولة؛ راجع سجل runtime لمعرفة المرحلة الفاشلة.",
-                    reason = "capability_admission_failed",
-                )
-                return@launch
-            }
-            val allActiveTools = catalog.schemas
-            // Compute semantic intent once. Downstream permission, sandbox and context-budget
-            // filters remain safety gates, but they must not reclassify the request.
-            val requestPlan = requestPlanningService.plan(
-                text = trimmedInput,
-                providerId = requestedProviderIdAtDispatch,
-                availableTools = allActiveTools,
-                requestedSkillToolNames = allActiveTools
-                    .asSequence()
-                    .filter { tool ->
-                        selectedSkillIds.any { skillId ->
-                            tool.name == "skill_$skillId" || tool.name.startsWith("skill_${skillId}_")
-                        }
-                    }
-                    .map { it.name }
-                    .toSet(),
-            )
-            if (requestPlan.unfulfillable != null) {
-                val reason = requestPlan.unfulfillable.name.lowercase().replace('_', ' ')
-                val writeFileRequired = "write_file" in requestPlan.requiredTools
-                val message = if (writeFileRequired) {
-                    when (requestPlan.unfulfillable) {
-                        com.airi.assistant.agent.request.RequestPlan.Unfulfillable.MODEL_HAS_NO_TOOLS ->
-                            "لم أُنشئ الملف: النموذج الحالي لا يدعم استدعاء الأدوات المطلوبة. اختر نموذجًا يدعم الأدوات ثم أعد المحاولة؛ الكود في المحادثة ليس ملفًا محفوظًا."
-                        com.airi.assistant.agent.request.RequestPlan.Unfulfillable.REQUIRED_TOOL_MISSING ->
-                            "لم أُنشئ الملف: أداة write_file غير متاحة في جلسة التنفيذ الحالية. أعد المحاولة بعد تفعيل مسار إنشاء الملفات؛ الكود في المحادثة ليس ملفًا محفوظًا."
-                    }
-                } else {
-                    "لا أستطيع تنفيذ هذا الطلب بالأدوات المتاحة حالياً ($reason). اختر نموذجاً يدعم الأدوات أو فعّل القدرة المطلوبة ثم أعد المحاولة."
-                }
-                Log.w("AIRI", "REQUEST_PLAN_UNFULFILLABLE reason=$reason required=${requestPlan.requiredTools}")
-                abortBeforeModel(
-                    generationId = generationId,
-                    sessionId = sessionId,
-                    projectId = activeProjectId,
-                    text = message,
-                    reason = "plan_unfulfillable_$reason",
-                )
-                return@launch
-            }
-            val plannerTools = allActiveTools.filter { it.name in requestPlan.exposedTools }
-            // QueryType describes answer shape; CapabilityIntent describes live
-            // data dependencies. Only a capability-free simple/creative turn
-            // may use the no-tools fast path.
-            val candidateTools = if (requestPlan.toolChoice == com.airi.assistant.execution.ExecutionRequest.ToolChoice.NONE ||
-                requestPlan.kind == com.airi.assistant.agent.request.RequestPlan.Kind.ACTION ||
-                requestPlan.kind == com.airi.assistant.agent.request.RequestPlan.Kind.CODE_TASK) {
-                plannerTools
-            } else if (!capabilityIntent.requiresTools &&
-                (queryType == QueryType.SIMPLE || queryType == QueryType.CREATIVE)) {
-                // Report 1 / stage 10: plain questions on remote providers keep a few
-                // read-only lookup tools; everything else keeps the no-tool fast path.
-                com.airi.assistant.agent.loop.tool.QuestionToolExposurePolicy.select(
-                    kind = chatIntent.kind,
-                    queryType = queryType,
-                    providerId = requestedProviderIdAtDispatch,
-                    availableTools = allActiveTools,
-                    localAvailableTokens = llamaManager.contextBudget.availableForContent,
-                )
-            } else {
-                allActiveTools.let { availableTools ->
-                    // Report 1, item 4 (stage 23): an unclassified request with no capability and
-                    // no user-picked skill no longer carries every tool; null means "not narrowed".
-                    com.airi.assistant.agent.loop.tool.QuestionToolExposurePolicy.selectUnclassified(
-                        queryType = queryType,
-                        capabilityRequiresTools = capabilityIntent.requiresTools,
-                        userSelectedSkills = selectedSkillIds.isNotEmpty(),
-                        providerId = requestedProviderIdAtDispatch,
-                        availableTools = availableTools,
-                        localAvailableTokens = llamaManager.contextBudget.availableForContent,
-                    ) ?: plannerTools
-                }
-            }
-            val candidateToolsWithGenUi = if (
-                genUiRequested &&
-                com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportedProvider(requestedProviderIdAtDispatch)
-            ) {
-                (candidateTools + allActiveTools.filter { it.name == "render_ui" }).distinctBy { it.name }
-            } else candidateTools
-            val requiredToolsWithGenUi = requestPlan.requiredTools + if (
-                genUiRequested &&
-                com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportedProvider(requestedProviderIdAtDispatch)
-            ) setOf("render_ui") else emptySet()
-            val toolPromptBudget = com.airi.assistant.ai.prompt.budget.ContributorBudgetPolicy
-                .toolCharsCapFor(requestedProviderIdAtDispatch, llamaManager.contextBudget.availableForContent)
-            // Report ب-2: the same pipeline AgentLoop uses, so the two can no longer disagree.
-            val toolExposure = com.airi.assistant.agent.loop.tool.ToolExposurePipeline.resolve(
-                candidates = candidateToolsWithGenUi,
+            val capabilityPreparation = prepareAgentCapabilities(
+                trimmedInput = trimmedInput,
+                systemPrompt = systemPrompt,
                 queryType = queryType,
-                modelId = requestedModelIdAtDispatch,
-                providerId = requestedProviderIdAtDispatch,
-                codeTask = requestPlan.kind == com.airi.assistant.agent.request.RequestPlan.Kind.CODE_TASK,
-                promptBudgetChars = toolPromptBudget,
-                requiredToolNames = requiredToolsWithGenUi,
-            )
-            val requestPermissionProfile = toolExposure.profile
-            val permissionFilteredTools = toolExposure.permitted
-            val toolSelection = toolExposure.selection
-            val activeTools = toolSelection.tools
-            preTimeline.mark("tool_catalog")
-            val omittedRequiredTools = toolSelection.requiredButOmittedToolNames
-            if (omittedRequiredTools.isNotEmpty()) {
-                Log.w("AIRI", "CAPABILITY_CONTEXT_BUDGET_BLOCKED tools=${omittedRequiredTools.joinToString()}")
-                abortBeforeModel(
-                    generationId = generationId,
-                    sessionId = sessionId,
-                    projectId = activeProjectId,
-                    text = "لا أستطيع تنفيذ هذا الطلب بأمان لأن أدواته الأساسية (${omittedRequiredTools.joinToString(", ")}) لا تتسع في ميزانية السياق الحالية. اختصر الطلب أو أعد المحاولة بنموذج ذي سياق أكبر.",
-                    reason = "context_budget_blocked",
-                )
-                return@launch
-            }
-            val dispatcherAdmittedNames = activeTools.mapTo(mutableSetOf()) { it.name }
-            val runtimeInventory = com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.from(
-                catalog = catalog,
-                dispatcherAdmittedNames = dispatcherAdmittedNames,
-                contextOmittedNames = permissionFilteredTools.map { it.name }.toSet() - dispatcherAdmittedNames,
-                additionalEntries = connectorCapabilityInventoryEntries(
-                    input = trimmedInput,
-                    connectorIdsRequested = capabilityIntent.connectorIds,
-                    dispatcherAdmittedNames = dispatcherAdmittedNames,
-                ) + skillCapabilityInventoryEntries(
-                    catalogToolNames = catalog.exposed.mapTo(mutableSetOf()) { it.schema.name },
-                    dispatcherAdmittedNames = dispatcherAdmittedNames,
-                ) + sandboxCapabilityInventoryEntries(
-                    input = trimmedInput,
-                    dispatcherAdmittedNames = dispatcherAdmittedNames,
-                ),
-            )
-            val platformSnapshot = com.airi.assistant.agent.loop.tool.PlatformCapabilitySnapshot.from(
-                inventory = runtimeInventory,
-                activeModelId = requestedModelIdAtDispatch,
-                activeProviderId = requestedProviderIdAtDispatch,
-                contextBudget = llamaManager.contextBudget,
-                agentEntries = runCatching {
-                    com.airi.assistant.agent.subagent.SubAgentRegistry.capabilities().map { capability ->
-                        com.airi.assistant.agent.loop.tool.PlatformCapabilitySnapshot.Entry(
-                            id = capability.agentId,
-                            family = com.airi.assistant.agent.loop.tool.PlatformCapabilitySnapshot.Family.AGENT,
-                            status = "registered",
-                            registered = true,
-                            exposed = false,
-                            admitted = false,
-                            detail = capability.description,
-                        )
-                    }
-                }.getOrDefault(emptyList()),
-                memoryEntries = listOf(
-                    com.airi.assistant.agent.loop.tool.PlatformCapabilitySnapshot.Entry(
-                        id = "memory.semantic_retrieval",
-                        family = com.airi.assistant.agent.loop.tool.PlatformCapabilitySnapshot.Family.MEMORY,
-                        status = if (memoryManager.isSemanticMemoryReady()) "ready" else "not_ready",
-                        registered = true,
-                        exposed = true,
-                        admitted = true,
-                        detail = if (memoryManager.isSemanticMemoryReady()) "On-device semantic retrieval is available." else "Falls back to bounded recent-memory retrieval; no embedding model is loaded.",
-                    ),
-                ),
-            )
-            val platformSnapshotBlock = platformSnapshot.promptBlock()
-            val requiredToolBudgetNotice = omittedRequiredTools.takeIf { it.isNotEmpty() }?.let {
-                "\n\n[CAPABILITY_ADMISSION_FAILED]\nThe following tools are required by the user's request but could not fit in the context budget: ${it.joinToString(", ")}. Do not claim the capability is unavailable; explain that the request must be shortened or retried with a larger context."
-            }.orEmpty()
-            val admissionDecisionBlock = admission.decisions
-                .filter { it.requested }
-                .takeIf { it.isNotEmpty() }
-                ?.joinToString(
-                    prefix = "\n\n[REQUEST_CAPABILITY_DECISIONS]\n",
-                    separator = "\n",
-                ) { decision ->
-                    "${decision.capabilityId}: status=${decision.status.name.lowercase()}, registered=${decision.registered}, exposed=${decision.exposed}, executable=${decision.executable}, next_action=${decision.nextAction.name.lowercase()}" +
-                        (decision.reason?.let { "; reason=${it.take(180)}" } ?: "")
-                }
-                .orEmpty()
-            val degradedCapabilityNotice = (admission.result as? com.airi.assistant.agent.loop.tool.CapabilityAssemblyResult.Degraded)
-                ?.failedSources
-                ?.joinToString { "${it.sourceId}:${it.stage}" }
-                ?.takeIf { it.isNotBlank() }
-                ?.let { "\n\n[CAPABILITY_SOURCES_DEGRADED]\nSome non-required capability sources failed during assembly: $it. Do not claim those sources were executed or verified." }
-                .orEmpty()
-            val fullSystemPrompt = com.airi.assistant.ai.prompt.DynamicPromptEngine.appendPlatformCapabilitySnapshot(
-                systemPrompt + "\n\n" + runtimeInventory.promptBlock(trimmedInput) +
-                    admissionDecisionBlock + degradedCapabilityNotice + requiredToolBudgetNotice,
-                platformSnapshotBlock,
-            )
-            llamaManager.systemPromptTokenEstimate =
-                com.airi.assistant.ai.prompt.budget.PromptBudgetLedger.estimateTokens(fullSystemPrompt)
-            preTimeline.mark("capability_snapshot")
-            // Counted rows are disjoint: the base prompt already contains the RAG block and
-            // the summary (shown in brackets), and the tool block is sent separately by
-            // AgentLoop. full_system = base + inventory + decisions + snapshot.
-            val promptSizeReport = com.airi.assistant.ai.prompt.budget.PromptSizeReport()
-                .add("system_prompt", fullSystemPrompt)
-                .addIncluded("rag", ragContext)
-                .addIncluded("summary", summaryPlan.previousSummary)
-                .add("tool_block", toolSelection.promptBlock)
-                .addChars("history", history.sumOf { it.content.length })
-            Log.i("AIRI", "TOOL_LIST_SIZE builtins=${com.airi.assistant.agent.loop.tool.BuiltinTools.ALL.size} skills=${liveSkillSchemas.size} connectors=$connectorSchemaCount selected=${activeTools.size} queryType=${queryType.name} capabilities=${capabilityIntent.capabilities} candidates=${catalog.candidates.size} exposed=${catalog.exposed.size} filtered=${catalog.filtered.map { it.toolName + ":" + it.reason.name }}")
+                chatIntent = chatIntent,
+                detectedCapabilityIntent = detectedCapabilityIntent,
+                genUiRequested = genUiRequested,
+                selectedSkillIds = selectedSkillIds,
+                requestedProviderIdAtDispatch = requestedProviderIdAtDispatch,
+                requestedModelIdAtDispatch = requestedModelIdAtDispatch,
+                cloudProviderAtDispatch = cloudProviderAtDispatch,
+                activeProjectId = activeProjectId,
+                sessionId = sessionId,
+                ragContext = ragContext,
+                selectedKnowledge = selectedKnowledge,
+                ragPrivacyLevel = ragPrivacyLevel,
+                preTimeline = preTimeline,
+                history = history,
+                directives = directives,
+                summaryText = summaryPlan.previousSummary,
+                generationId = generationId,
+            ) ?: return@launch
+            val requestPlan = capabilityPreparation.requestPlan
+            val activeTools = capabilityPreparation.activeTools
+            val runtimeInventory = capabilityPreparation.runtimeInventory
+            val platformSnapshotBlock = capabilityPreparation.platformSnapshotBlock
+            val fullSystemPrompt = capabilityPreparation.fullSystemPrompt
+            val promptSizeReport = capabilityPreparation.promptSizeReport
 
-	            var tokenCount = 0
+            var tokenCount = 0
 	            var firstTokenReceived = false
 	            var firstVisibleTokenLatencyMs: Long? = null
 	            val toolOutputs = mutableListOf<AssistantToolOutput>()
@@ -4553,7 +4289,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 coverageThrough = summaryPlan.coverageThrough
                             )
                         }.getOrNull()
-                        
+
                         if (result != null && _currentSessionId.value == sessionId && summarySequence.get() == summaryToken) {
                             pendingSummaryToken = summaryToken
                             pendingSummarySessionId = sessionId
@@ -4656,6 +4392,343 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         executionContextFactory = executionContextFactory,
         runtimeCapabilities = runtimeCapabilities,
     )
+
+
+    private data class AgentCapabilityPreparation(
+        val requestPlan: com.airi.assistant.agent.request.RequestPlan,
+        val activeTools: List<com.airi.assistant.agent.loop.tool.ToolSchema>,
+        val runtimeInventory: com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory,
+        val platformSnapshotBlock: String,
+        val fullSystemPrompt: String,
+        val promptSizeReport: com.airi.assistant.ai.prompt.budget.PromptSizeReport,
+    )
+
+    /** Builds the request-scoped tool, capability, inventory, and prompt projection. */
+    private fun prepareAgentCapabilities(
+        trimmedInput: String,
+        systemPrompt: String,
+        queryType: QueryType,
+        chatIntent: com.airi.assistant.domain.intent.ChatIntent,
+        detectedCapabilityIntent: com.airi.assistant.ai.CapabilityIntentDetector.Intent,
+        genUiRequested: Boolean,
+        selectedSkillIds: Set<String>,
+        requestedProviderIdAtDispatch: String,
+        requestedModelIdAtDispatch: String,
+        cloudProviderAtDispatch: CloudProvider?,
+        activeProjectId: String,
+        sessionId: String,
+        ragContext: String,
+        selectedKnowledge: String?,
+        ragPrivacyLevel: Int,
+        preTimeline: com.airi.assistant.ai.prompt.budget.PreFirstTokenTimeline,
+        history: List<MemoryChatMessage>,
+        directives: InputDirectives,
+        summaryText: String,
+        generationId: Long,
+    ): AgentCapabilityPreparation? {
+                    // Merge live skill and connector schemas into the tool list so the LLM sees
+                    // the same executable surfaces that ToolDispatcher can route.
+                    // SkillToolBridge already handles these in ToolDispatcher — they just weren't
+                    // being advertised to the LLM in the system prompt (the gap that caused
+                    // skill_code_assistant, skill_research_agent, etc. to never be invoked).
+                    // ResolvedIntent is the single request-scoped contract shared by
+                    // classification, capability admission, and diagnostics. The
+                    // detector remains a pure candidate producer; downstream code uses
+                    // only the resolved projection.
+                    val resolvedRuntimeIntent = com.airi.assistant.domain.intent.ResolvedIntent.from(
+                        input = trimmedInput,
+                        intent = chatIntent,
+                        runtimeIntent = detectedCapabilityIntent,
+                    )
+                    val capabilityIntent = resolvedRuntimeIntent.toCapabilityIntent()
+                    val capabilityFailures = mutableListOf<com.airi.assistant.agent.loop.tool.CapabilitySourceFailure>()
+                    val skillSnapshot = skillRegistry.snapshotForExecution()
+                    val liveSkillSchemas = runCatching { skillToolBridge.asToolSchemas(skillSnapshot) }.getOrElse { error ->
+                        capabilityFailures += com.airi.assistant.agent.loop.tool.CapabilitySourceFailure(
+                            sourceId = "skills",
+                            stage = "schema_build",
+                            message = error.message ?: "Skill schema construction failed",
+                            causeType = error.javaClass.simpleName,
+                        )
+                        Log.e("AIRI", "SKILL_SCHEMA_BUILD_FAILED", error)
+                        emptyList()
+                    }
+                    val connectorSchemaResult = runCatching {
+                        val connectorSchemas = connectorToolBridge.asToolSchemas(includeUnavailable = true)
+                        val executableConnectorNames = connectorToolBridge.asToolSchemas().map { it.name }.toSet()
+                        val connectorStatusOverrides = connectorActionStatusOverrides(connectorSchemas)
+                        com.airi.assistant.agent.loop.tool.RuntimeToolCatalog.assemble(
+                            builtins = com.airi.assistant.agent.loop.tool.BuiltinTools.ALL,
+                            skills = liveSkillSchemas,
+                            connectors = connectorSchemas.map {
+                                com.airi.assistant.agent.loop.tool.RuntimeToolContract.connector(
+                                    schema = it,
+                                    available = it.name in executableConnectorNames,
+                                    capabilityId = connectorToolBridge.connectorIdForTool(it.name),
+                                )
+                            },
+                            intent = capabilityIntent,
+                            statusOverrides = agentLoopBuiltinStatusOverrides() + connectorStatusOverrides,
+                            requestText = trimmedInput,
+                        )
+                    }.onFailure { error ->
+                        capabilityFailures += com.airi.assistant.agent.loop.tool.CapabilitySourceFailure(
+                            sourceId = "connectors",
+                            stage = "catalog_build",
+                            message = error.message ?: "Connector catalog construction failed",
+                            causeType = error.javaClass.simpleName,
+                        )
+                        Log.e("AIRI", "RUNTIME_TOOL_CATALOG_BUILD_FAILED", error)
+                    }
+                    val catalog = connectorSchemaResult.getOrElse {
+                        com.airi.assistant.agent.loop.tool.RuntimeToolCatalog.assemble(
+                            builtins = com.airi.assistant.agent.loop.tool.BuiltinTools.ALL,
+                            skills = liveSkillSchemas,
+                            connectors = emptyList(),
+                            intent = capabilityIntent,
+                            statusOverrides = agentLoopBuiltinStatusOverrides(),
+                            requestText = trimmedInput,
+                        )
+                    }
+                    val connectorSchemaCount = connectorSchemaResult.getOrNull()?.exposed?.size ?: 0
+                    val skillsRequested = selectedSkillIds.isNotEmpty() ||
+                        (capabilityIntent.connectorIds.contains("*") &&
+                            (trimmedInput.contains("skill", ignoreCase = true) || trimmedInput.contains("مهار")))
+                    val admission = com.airi.assistant.agent.loop.tool.CapabilityAdmissionEvaluator.evaluate(
+                        catalog = catalog,
+                        intent = capabilityIntent,
+                        failures = capabilityFailures,
+                        skillsRequested = skillsRequested,
+                    )
+                    val failedAdmission = admission.result as? com.airi.assistant.agent.loop.tool.CapabilityAssemblyResult.Failed
+                    // Inventory questions are answered from the runtime inventory (which reports
+                    // failed/unconnected sources honestly); a failed connector must not block them.
+                    val inventoryQuestion = com.airi.assistant.ai.CapabilityIntentDetector.isCapabilityDiscovery(trimmedInput)
+                    if (failedAdmission != null && !inventoryQuestion) {
+                        val failedSources = failedAdmission.failures.joinToString { it.sourceId }
+                        val requestedTargets = capabilityIntent.connectorIds
+                            .filter { it != "*" }
+                            .joinToString()
+                            .ifBlank { "القدرة المطلوبة" }
+                        Log.w("AIRI", "CAPABILITY_ADMISSION_FAILED sources=$failedSources decisions=${admission.decisions.count { it.requested }}")
+                        abortBeforeModel(
+                            generationId = generationId,
+                            sessionId = sessionId,
+                            projectId = activeProjectId,
+                            text = "لم أرسل الطلب إلى النموذج لأن تجهيز $requestedTargets فشل ($failedSources). أعد المصادقة أو التهيئة ثم أعد المحاولة؛ راجع سجل runtime لمعرفة المرحلة الفاشلة.",
+                            reason = "capability_admission_failed",
+                        )
+                        return null
+                    }
+                    val allActiveTools = catalog.schemas
+                    // Compute semantic intent once. Downstream permission, sandbox and context-budget
+                    // filters remain safety gates, but they must not reclassify the request.
+                    val requestPlan = requestPlanningService.plan(
+                        text = trimmedInput,
+                        providerId = requestedProviderIdAtDispatch,
+                        availableTools = allActiveTools,
+                        requestedSkillToolNames = allActiveTools
+                            .asSequence()
+                            .filter { tool ->
+                                selectedSkillIds.any { skillId ->
+                                    tool.name == "skill_$skillId" || tool.name.startsWith("skill_${skillId}_")
+                                }
+                            }
+                            .map { it.name }
+                            .toSet(),
+                    )
+                    if (requestPlan.unfulfillable != null) {
+                        val reason = requestPlan.unfulfillable.name.lowercase().replace('_', ' ')
+                        val writeFileRequired = "write_file" in requestPlan.requiredTools
+                        val message = if (writeFileRequired) {
+                            when (requestPlan.unfulfillable) {
+                                com.airi.assistant.agent.request.RequestPlan.Unfulfillable.MODEL_HAS_NO_TOOLS ->
+                                    "لم أُنشئ الملف: النموذج الحالي لا يدعم استدعاء الأدوات المطلوبة. اختر نموذجًا يدعم الأدوات ثم أعد المحاولة؛ الكود في المحادثة ليس ملفًا محفوظًا."
+                                com.airi.assistant.agent.request.RequestPlan.Unfulfillable.REQUIRED_TOOL_MISSING ->
+                                    "لم أُنشئ الملف: أداة write_file غير متاحة في جلسة التنفيذ الحالية. أعد المحاولة بعد تفعيل مسار إنشاء الملفات؛ الكود في المحادثة ليس ملفًا محفوظًا."
+                            }
+                        } else {
+                            "لا أستطيع تنفيذ هذا الطلب بالأدوات المتاحة حالياً ($reason). اختر نموذجاً يدعم الأدوات أو فعّل القدرة المطلوبة ثم أعد المحاولة."
+                        }
+                        Log.w("AIRI", "REQUEST_PLAN_UNFULFILLABLE reason=$reason required=${requestPlan.requiredTools}")
+                        abortBeforeModel(
+                            generationId = generationId,
+                            sessionId = sessionId,
+                            projectId = activeProjectId,
+                            text = message,
+                            reason = "plan_unfulfillable_$reason",
+                        )
+                        return null
+                    }
+                    val plannerTools = allActiveTools.filter { it.name in requestPlan.exposedTools }
+                    // QueryType describes answer shape; CapabilityIntent describes live
+                    // data dependencies. Only a capability-free simple/creative turn
+                    // may use the no-tools fast path.
+                    val candidateTools = if (requestPlan.toolChoice == com.airi.assistant.execution.ExecutionRequest.ToolChoice.NONE ||
+                        requestPlan.kind == com.airi.assistant.agent.request.RequestPlan.Kind.ACTION ||
+                        requestPlan.kind == com.airi.assistant.agent.request.RequestPlan.Kind.CODE_TASK) {
+                        plannerTools
+                    } else if (!capabilityIntent.requiresTools &&
+                        (queryType == QueryType.SIMPLE || queryType == QueryType.CREATIVE)) {
+                        // Report 1 / stage 10: plain questions on remote providers keep a few
+                        // read-only lookup tools; everything else keeps the no-tool fast path.
+                        com.airi.assistant.agent.loop.tool.QuestionToolExposurePolicy.select(
+                            kind = chatIntent.kind,
+                            queryType = queryType,
+                            providerId = requestedProviderIdAtDispatch,
+                            availableTools = allActiveTools,
+                            localAvailableTokens = llamaManager.contextBudget.availableForContent,
+                        )
+                    } else {
+                        allActiveTools.let { availableTools ->
+                            // Report 1, item 4 (stage 23): an unclassified request with no capability and
+                            // no user-picked skill no longer carries every tool; null means "not narrowed".
+                            com.airi.assistant.agent.loop.tool.QuestionToolExposurePolicy.selectUnclassified(
+                                queryType = queryType,
+                                capabilityRequiresTools = capabilityIntent.requiresTools,
+                                userSelectedSkills = selectedSkillIds.isNotEmpty(),
+                                providerId = requestedProviderIdAtDispatch,
+                                availableTools = availableTools,
+                                localAvailableTokens = llamaManager.contextBudget.availableForContent,
+                            ) ?: plannerTools
+                        }
+                    }
+                    val candidateToolsWithGenUi = if (
+                        genUiRequested &&
+                        com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportedProvider(requestedProviderIdAtDispatch)
+                    ) {
+                        (candidateTools + allActiveTools.filter { it.name == "render_ui" }).distinctBy { it.name }
+                    } else candidateTools
+                    val requiredToolsWithGenUi = requestPlan.requiredTools + if (
+                        genUiRequested &&
+                        com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportedProvider(requestedProviderIdAtDispatch)
+                    ) setOf("render_ui") else emptySet()
+                    val toolPromptBudget = com.airi.assistant.ai.prompt.budget.ContributorBudgetPolicy
+                        .toolCharsCapFor(requestedProviderIdAtDispatch, llamaManager.contextBudget.availableForContent)
+                    // Report ب-2: the same pipeline AgentLoop uses, so the two can no longer disagree.
+                    val toolExposure = com.airi.assistant.agent.loop.tool.ToolExposurePipeline.resolve(
+                        candidates = candidateToolsWithGenUi,
+                        queryType = queryType,
+                        modelId = requestedModelIdAtDispatch,
+                        providerId = requestedProviderIdAtDispatch,
+                        codeTask = requestPlan.kind == com.airi.assistant.agent.request.RequestPlan.Kind.CODE_TASK,
+                        promptBudgetChars = toolPromptBudget,
+                        requiredToolNames = requiredToolsWithGenUi,
+                    )
+                    val requestPermissionProfile = toolExposure.profile
+                    val permissionFilteredTools = toolExposure.permitted
+                    val toolSelection = toolExposure.selection
+                    val activeTools = toolSelection.tools
+                    preTimeline.mark("tool_catalog")
+                    val omittedRequiredTools = toolSelection.requiredButOmittedToolNames
+                    if (omittedRequiredTools.isNotEmpty()) {
+                        Log.w("AIRI", "CAPABILITY_CONTEXT_BUDGET_BLOCKED tools=${omittedRequiredTools.joinToString()}")
+                        abortBeforeModel(
+                            generationId = generationId,
+                            sessionId = sessionId,
+                            projectId = activeProjectId,
+                            text = "لا أستطيع تنفيذ هذا الطلب بأمان لأن أدواته الأساسية (${omittedRequiredTools.joinToString(", ")}) لا تتسع في ميزانية السياق الحالية. اختصر الطلب أو أعد المحاولة بنموذج ذي سياق أكبر.",
+                            reason = "context_budget_blocked",
+                        )
+                        return null
+                    }
+                    val dispatcherAdmittedNames = activeTools.mapTo(mutableSetOf()) { it.name }
+                    val runtimeInventory = com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.from(
+                        catalog = catalog,
+                        dispatcherAdmittedNames = dispatcherAdmittedNames,
+                        contextOmittedNames = permissionFilteredTools.map { it.name }.toSet() - dispatcherAdmittedNames,
+                        additionalEntries = connectorCapabilityInventoryEntries(
+                            input = trimmedInput,
+                            connectorIdsRequested = capabilityIntent.connectorIds,
+                            dispatcherAdmittedNames = dispatcherAdmittedNames,
+                        ) + skillCapabilityInventoryEntries(
+                            catalogToolNames = catalog.exposed.mapTo(mutableSetOf()) { it.schema.name },
+                            dispatcherAdmittedNames = dispatcherAdmittedNames,
+                        ) + sandboxCapabilityInventoryEntries(
+                            input = trimmedInput,
+                            dispatcherAdmittedNames = dispatcherAdmittedNames,
+                        ),
+                    )
+                    val platformSnapshot = com.airi.assistant.agent.loop.tool.PlatformCapabilitySnapshot.from(
+                        inventory = runtimeInventory,
+                        activeModelId = requestedModelIdAtDispatch,
+                        activeProviderId = requestedProviderIdAtDispatch,
+                        contextBudget = llamaManager.contextBudget,
+                        agentEntries = runCatching {
+                            com.airi.assistant.agent.subagent.SubAgentRegistry.capabilities().map { capability ->
+                                com.airi.assistant.agent.loop.tool.PlatformCapabilitySnapshot.Entry(
+                                    id = capability.agentId,
+                                    family = com.airi.assistant.agent.loop.tool.PlatformCapabilitySnapshot.Family.AGENT,
+                                    status = "registered",
+                                    registered = true,
+                                    exposed = false,
+                                    admitted = false,
+                                    detail = capability.description,
+                                )
+                            }
+                        }.getOrDefault(emptyList()),
+                        memoryEntries = listOf(
+                            com.airi.assistant.agent.loop.tool.PlatformCapabilitySnapshot.Entry(
+                                id = "memory.semantic_retrieval",
+                                family = com.airi.assistant.agent.loop.tool.PlatformCapabilitySnapshot.Family.MEMORY,
+                                status = if (memoryManager.isSemanticMemoryReady()) "ready" else "not_ready",
+                                registered = true,
+                                exposed = true,
+                                admitted = true,
+                                detail = if (memoryManager.isSemanticMemoryReady()) "On-device semantic retrieval is available." else "Falls back to bounded recent-memory retrieval; no embedding model is loaded.",
+                            ),
+                        ),
+                    )
+                    val platformSnapshotBlock = platformSnapshot.promptBlock()
+                    val requiredToolBudgetNotice = omittedRequiredTools.takeIf { it.isNotEmpty() }?.let {
+                        "\n\n[CAPABILITY_ADMISSION_FAILED]\nThe following tools are required by the user's request but could not fit in the context budget: ${it.joinToString(", ")}. Do not claim the capability is unavailable; explain that the request must be shortened or retried with a larger context."
+                    }.orEmpty()
+                    val admissionDecisionBlock = admission.decisions
+                        .filter { it.requested }
+                        .takeIf { it.isNotEmpty() }
+                        ?.joinToString(
+                            prefix = "\n\n[REQUEST_CAPABILITY_DECISIONS]\n",
+                            separator = "\n",
+                        ) { decision ->
+                            "${decision.capabilityId}: status=${decision.status.name.lowercase()}, registered=${decision.registered}, exposed=${decision.exposed}, executable=${decision.executable}, next_action=${decision.nextAction.name.lowercase()}" +
+                                (decision.reason?.let { "; reason=${it.take(180)}" } ?: "")
+                        }
+                        .orEmpty()
+                    val degradedCapabilityNotice = (admission.result as? com.airi.assistant.agent.loop.tool.CapabilityAssemblyResult.Degraded)
+                        ?.failedSources
+                        ?.joinToString { "${it.sourceId}:${it.stage}" }
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { "\n\n[CAPABILITY_SOURCES_DEGRADED]\nSome non-required capability sources failed during assembly: $it. Do not claim those sources were executed or verified." }
+                        .orEmpty()
+                    val fullSystemPrompt = com.airi.assistant.ai.prompt.DynamicPromptEngine.appendPlatformCapabilitySnapshot(
+                        systemPrompt + "\n\n" + runtimeInventory.promptBlock(trimmedInput) +
+                            admissionDecisionBlock + degradedCapabilityNotice + requiredToolBudgetNotice,
+                        platformSnapshotBlock,
+                    )
+                    llamaManager.systemPromptTokenEstimate =
+                        com.airi.assistant.ai.prompt.budget.PromptBudgetLedger.estimateTokens(fullSystemPrompt)
+                    preTimeline.mark("capability_snapshot")
+                    // Counted rows are disjoint: the base prompt already contains the RAG block and
+                    // the summary (shown in brackets), and the tool block is sent separately by
+                    // AgentLoop. full_system = base + inventory + decisions + snapshot.
+                    val promptSizeReport = com.airi.assistant.ai.prompt.budget.PromptSizeReport()
+                        .add("system_prompt", fullSystemPrompt)
+                        .addIncluded("rag", ragContext)
+                        .addIncluded("summary", summaryText)
+                        .add("tool_block", toolSelection.promptBlock)
+                        .addChars("history", history.sumOf { it.content.length })
+                    Log.i("AIRI", "TOOL_LIST_SIZE builtins=${com.airi.assistant.agent.loop.tool.BuiltinTools.ALL.size} skills=${liveSkillSchemas.size} connectors=$connectorSchemaCount selected=${activeTools.size} queryType=${queryType.name} capabilities=${capabilityIntent.capabilities} candidates=${catalog.candidates.size} exposed=${catalog.exposed.size} filtered=${catalog.filtered.map { it.toolName + ":" + it.reason.name }}")
+
+
+        return AgentCapabilityPreparation(
+            requestPlan = requestPlan,
+            activeTools = activeTools,
+            runtimeInventory = runtimeInventory,
+            platformSnapshotBlock = platformSnapshotBlock,
+            fullSystemPrompt = fullSystemPrompt,
+            promptSizeReport = promptSizeReport,
+        )
+    }
 
     // ── Prompt building (delegates to PromptService) ──────────────────────────
 

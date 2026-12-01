@@ -4404,14 +4404,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     /** Builds the request-scoped tool, capability, inventory, and prompt projection. */
-    private fun prepareAgentCapabilities(
+    private suspend fun prepareAgentCapabilities(
         trimmedInput: String,
         systemPrompt: String,
         queryType: QueryType,
         chatIntent: com.airi.assistant.domain.intent.ChatIntent,
         detectedCapabilityIntent: com.airi.assistant.ai.CapabilityIntentDetector.Intent,
         genUiRequested: Boolean,
-        selectedSkillIds: Set<String>,
+        selectedSkillIds: List<String>,
         requestedProviderIdAtDispatch: String,
         requestedModelIdAtDispatch: String,
         cloudProviderAtDispatch: CloudProvider?,

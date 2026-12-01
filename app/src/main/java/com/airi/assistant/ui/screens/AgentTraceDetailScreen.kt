@@ -50,6 +50,10 @@ import com.airi.assistant.agent.loop.tool.AgentFileWriter
 import com.airi.assistant.ui.components.AgentFileCards as AgentFileCardsRow
 import com.airi.assistant.ui.trace.InlineExecutionTrace
 import com.airi.assistant.ui.trace.executionTraceAdmitted
+import com.airi.assistant.ui.trace.traceCardSurface
+import com.airi.assistant.ui.trace.traceFailureColor
+import com.airi.assistant.ui.trace.traceSuccessColor
+import com.airi.assistant.ui.trace.traceWarningColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -68,6 +72,13 @@ fun AgentTraceDetailScreen(
     }
 
     val t = trace ?: return  // trace was null-checked above; ?: return handles race
+    val failureColor = traceFailureColor()
+    val successColor = traceSuccessColor()
+    val warningColor = traceWarningColor()
+    val tokenTotals = remember(t.steps) { t.tokenTotals() }
+    val costTotals = remember(t.steps) { t.costTotals() }
+    val totalMs = remember(t.steps) { t.runDurationMs() }
+    val failedStep = remember(t.steps, t.success, t.inProgress) { if (!t.success && !t.inProgress) t.firstFailedStep() else null }
     val timeStr = remember(t.timestamp) { formatTraceDate(t.timestamp, withSeconds = true) }
     val context = LocalContext.current
     val copiedMessage = stringResource(R.string.agent_logs_copied)
@@ -80,19 +91,22 @@ fun AgentTraceDetailScreen(
     // is live they come from the bus; afterwards from the bus history or the per-message archive.
     val liveEvents by ExecutionStatusBus.trace.collectAsState()
     val activityEvents by AgentActivityBus.recentEvents.collectAsState()
-    val storedEvents by produceState(emptyList<ExecutionTraceEvent>(), t.executionId, t.messageId) {
+    val storedEvents by produceState<List<ExecutionTraceEvent>?>(null, t.executionId, t.messageId) {
         value = withContext(Dispatchers.IO) {
             ExecutionStatusBus.traceSnapshot(t.executionId).ifEmpty {
                 t.messageId?.let { id -> ExecutionTraceArchive.getAll(listOf(id))[id] }.orEmpty()
             }
         }
     }
-    val events = if (t.executionId.isNotBlank() && liveEvents.firstOrNull()?.executionId == t.executionId) liveEvents else storedEvents
+    val usingLive = t.executionId.isNotBlank() && liveEvents.firstOrNull()?.executionId == t.executionId
+    val events = if (usingLive) liveEvents else storedEvents.orEmpty()
+    // Until the stored events are read, do not flash the raw step list and then swap it for the timeline.
+    val eventsLoading = !usingLive && storedEvents == null && t.executionId.isNotBlank()
     val hasUnified = remember(t.executionId, events, activityEvents) {
         executionTraceAdmitted(t.executionId, events, activityEvents)
     }
     var rawToggle by remember(t.id) { mutableStateOf<Boolean?>(null) }
-    val showRawSteps = rawToggle ?: !hasUnified
+    val showRawSteps = rawToggle ?: (!hasUnified && !eventsLoading)
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -161,14 +175,14 @@ fun AgentTraceDetailScreen(
                         .fillMaxWidth()
                         .clip(AIRIShapes.md)
                         .background(
-                            if (t.success || t.inProgress) (if (t.inProgress) CosmicAccent else Color(0xFF00C853)).copy(alpha = 0.1f)
-                            else Color(0xFFFF5252).copy(alpha = 0.1f)
+                            if (t.success || t.inProgress) (if (t.inProgress) CosmicAccent else successColor).copy(alpha = 0.1f)
+                            else failureColor.copy(alpha = 0.1f)
                         )
                         .border(
                             1.dp,
                             if (t.inProgress) CosmicAccent.copy(alpha = 0.25f)
-                            else if (t.success) Color(0xFF00C853).copy(alpha = 0.25f)
-                            else Color(0xFFFF5252).copy(alpha = 0.25f),
+                            else if (t.success) successColor.copy(alpha = 0.25f)
+                            else failureColor.copy(alpha = 0.25f),
                             AIRIShapes.md
                         )
                         .padding(12.dp),
@@ -186,7 +200,7 @@ fun AgentTraceDetailScreen(
                             Icon(
                                 if (t.success) Icons.Outlined.CheckCircle else Icons.Outlined.Error,
                                 contentDescription = null,
-                                tint = AiriTheme.onSurfaceVariant,
+                                tint = if (t.success) successColor else failureColor,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -199,14 +213,25 @@ fun AgentTraceDetailScreen(
                                     else -> R.string.trace_execution_failed
                                 }
                             ),
-                            color = if (t.inProgress) CosmicAccent else if (t.success) Color(0xFF00C853) else Color(0xFFFF5252),
+                            color = if (t.inProgress) CosmicAccent else if (t.success) successColor else failureColor,
                             fontSize = 13.sp, fontWeight = FontWeight.SemiBold
                         )
                     }
                     Text(
-                        stringResource(R.string.trace_steps_ratio, t.successCount, t.stepCount),
+                        text = stringResource(R.string.trace_steps_ratio, t.successCount, t.stepCount) +
+                            if (totalMs > 0L) " · " + android.text.format.DateUtils.formatElapsedTime((totalMs / 1000L).coerceAtLeast(1L)) else "",
                         color = AiriTheme.onSurfaceVariant,
                         fontSize = 12.sp
+                    )
+                }
+            }
+            failedStep?.let { step ->
+                item {
+                    Text(
+                        text = stringResource(R.string.trace_failed_at, step.displayName),
+                        color = failureColor,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                     )
                 }
             }
@@ -236,22 +261,48 @@ fun AgentTraceDetailScreen(
                 item {
                     Text(
                         text = pluralStringResource(R.plurals.trace_truncated_note, t.droppedSteps, t.droppedSteps),
-                        color = Color(0xFFFFB300).copy(alpha = 0.9f),
+                        color = warningColor.copy(alpha = 0.9f),
                         fontSize = 12.sp
                     )
                 }
             }
             if (t.model?.isNotBlank() == true || t.provider?.isNotBlank() == true ||
-                t.estimatedOutputTokens != null || t.firstVisibleTokenLatencyMs != null
+                t.estimatedOutputTokens != null || t.firstVisibleTokenLatencyMs != null ||
+                tokenTotals != null || costTotals != null || t.source == AgentTrace.SOURCE_CHAT
             ) {
                 item {
                     TraceDetailCard {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (t.source == AgentTrace.SOURCE_CHAT && t.agentId.isNotBlank()) {
+                                TraceMetadataRow(
+                                    stringResource(R.string.trace_metadata_agent),
+                                    if (t.agentVersion.isBlank() || t.agentVersion == AgentTrace.DEFAULT_AGENT_VERSION) t.agentId
+                                    else "${t.agentId} · ${t.agentVersion}",
+                                )
+                            }
                             t.model?.takeIf { it.isNotBlank() }?.let {
                                 TraceMetadataRow(stringResource(R.string.trace_metadata_model), it)
                             }
                             t.provider?.takeIf { it.isNotBlank() }?.let {
                                 TraceMetadataRow(stringResource(R.string.trace_metadata_provider), it)
+                            }
+                            tokenTotals?.let {
+                                TraceMetadataRow(
+                                    stringResource(R.string.trace_metadata_tokens),
+                                    stringResource(R.string.trace_tokens_value, formatTokenCount(it.prompt), formatTokenCount(it.output)),
+                                )
+                            }
+                            costTotals?.let { cost ->
+                                val amountText = cost.amounts.entries.joinToString(" + ") { (currency, amount) -> "$currency $amount" }
+                                TraceMetadataRow(
+                                    stringResource(R.string.trace_metadata_cost),
+                                    when {
+                                        !cost.hasAmount -> stringResource(R.string.trace_cost_unavailable)
+                                        cost.partial -> stringResource(R.string.trace_cost_partial, amountText)
+                                        cost.estimated -> stringResource(R.string.trace_cost_estimated, amountText)
+                                        else -> amountText
+                                    },
+                                )
                             }
                             t.estimatedOutputTokens?.let {
                                 Text(
@@ -345,7 +396,7 @@ fun AgentTraceDetailScreen(
                     confirmDelete = false
                     viewModel.deleteTrace(t)
                     onBack()
-                }) { Text(stringResource(R.string.delete), color = Color(0xFFFF6B6B)) }
+                }) { Text(stringResource(R.string.delete), color = failureColor) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) }
@@ -356,7 +407,9 @@ fun AgentTraceDetailScreen(
 
 @Composable
 private fun AgentStepCard(index: Int, step: AgentStep, onClick: () -> Unit = {}) {
-    val successColor = if (step.success) Color(0xFF00C853) else Color(0xFFFF5252)
+    val failureColor = traceFailureColor()
+    val successColor = if (step.success) traceSuccessColor() else failureColor
+    val modelTurn = remember(step) { com.airi.assistant.ai.agent.trace.ModelTurnSteps.view(step) }
     val stepTime = remember(step.timestampMs) {
         step.timestampMs.takeIf { it > 0L }?.let {
             java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.getDefault()).format(java.util.Date(it))
@@ -367,8 +420,8 @@ private fun AgentStepCard(index: Int, step: AgentStep, onClick: () -> Unit = {})
         modifier = Modifier
             .fillMaxWidth()
             .clip(AIRIShapes.md)
-            .background(AiriTheme.outline)
-            .border(1.dp, successColor.copy(alpha = 0.2f), AIRIShapes.md)
+            .background(traceCardSurface())
+            .border(1.dp, successColor.copy(alpha = 0.25f), AIRIShapes.md)
             .clickable(onClick = onClick)
             .padding(14.dp)
     ) {
@@ -385,8 +438,16 @@ private fun AgentStepCard(index: Int, step: AgentStep, onClick: () -> Unit = {})
                 }
                 Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(step.displayName, color = AiriTheme.onBackground.copy(alpha = 0.9f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text(step.typeLabel, color = AiriTheme.outline, fontSize = 10.sp)
+                    Text(
+                        text = if (modelTurn != null) stringResource(R.string.trace_model_turn_summary, modelTurn.turn ?: (index + 1)) else step.displayName,
+                        color = AiriTheme.onBackground.copy(alpha = 0.9f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = if (modelTurn != null) {
+                            listOfNotNull(modelTurn.provider, modelTurn.model).joinToString(" · ").ifBlank { step.typeLabel }
+                        } else step.typeLabel,
+                        color = AiriTheme.outline, fontSize = 10.sp,
+                    )
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -402,7 +463,7 @@ private fun AgentStepCard(index: Int, step: AgentStep, onClick: () -> Unit = {})
                     Icon(
                         if (step.success) Icons.Outlined.CheckCircle else Icons.Outlined.Cancel,
                         contentDescription = null,
-                        tint = AiriTheme.onSurfaceVariant,
+                        tint = successColor,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -426,6 +487,19 @@ private fun AgentStepCard(index: Int, step: AgentStep, onClick: () -> Unit = {})
                         )
                     }
                 }
+            }
+
+            if (modelTurn != null && ((modelTurn.promptTokens ?: 0) > 0 || (modelTurn.outputTokens ?: 0) > 0)) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(
+                        R.string.trace_tokens_value,
+                        formatTokenCount(modelTurn.promptTokens ?: 0),
+                        formatTokenCount(modelTurn.outputTokens ?: 0),
+                    ),
+                    color = AiriTheme.onSurfaceVariant,
+                    fontSize = 10.sp,
+                )
             }
 
             // Input params
@@ -461,7 +535,7 @@ private fun AgentStepCard(index: Int, step: AgentStep, onClick: () -> Unit = {})
                         .clip(AIRIShapes.xs)
                         .background(
                             if (step.success) AiriTheme.onSurface.copy(alpha = 0.03f)
-                            else Color(0xFFFF5252).copy(alpha = 0.05f)
+                            else failureColor.copy(alpha = 0.05f)
                         )
                         .padding(8.dp)
                 ) {
@@ -469,7 +543,7 @@ private fun AgentStepCard(index: Int, step: AgentStep, onClick: () -> Unit = {})
                         Text(
                             text = stringResource(if (step.success) R.string.trace_output_badge else R.string.trace_error_badge),
                             color = if (step.success) CosmicAccent.copy(alpha = 0.5f)
-                                    else Color(0xFFFF5252).copy(alpha = 0.7f),
+                                    else failureColor.copy(alpha = 0.7f),
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -477,7 +551,7 @@ private fun AgentStepCard(index: Int, step: AgentStep, onClick: () -> Unit = {})
                         Text(
                             text = step.error ?: step.outputSummary,
                             color = if (step.success) AiriTheme.onSurface.copy(alpha = 0.7f)
-                                    else Color(0xFFFF5252).copy(alpha = 0.85f),
+                                    else failureColor.copy(alpha = 0.85f),
                             fontSize = 11.sp,
                             lineHeight = 16.sp
                         )
@@ -506,8 +580,8 @@ private fun TraceDetailCard(content: @Composable ColumnScope.() -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(AIRIShapes.md)
-            .background(AiriTheme.onSurface.copy(alpha = 0.05f))
-            .border(1.dp, AiriTheme.outline, AIRIShapes.md)
+            .background(traceCardSurface())
+            .border(1.dp, AiriTheme.outline.copy(alpha = 0.5f), AIRIShapes.md)
             .padding(14.dp)
     ) {
         Column(content = content)
@@ -519,14 +593,15 @@ private const val TRACE_SHARE_MAX_CHARS = 100_000
 
 @Composable
 private fun DroppedStepsMarker(dropped: Int) {
+    val warningColor = traceWarningColor()
     Text(
         text = pluralStringResource(R.plurals.trace_dropped_steps_marker, dropped, dropped),
-        color = Color(0xFFFFB300).copy(alpha = 0.9f),
+        color = warningColor.copy(alpha = 0.9f),
         fontSize = 12.sp,
         modifier = Modifier
             .fillMaxWidth()
             .clip(AIRIShapes.xs)
-            .background(Color(0xFFFFB300).copy(alpha = 0.08f))
+            .background(warningColor.copy(alpha = 0.08f))
             .padding(10.dp)
     )
 }
@@ -549,15 +624,7 @@ private fun StepFileCards(step: AgentStep) {
 private fun StepDetailDialog(step: AgentStep, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val copiedMessage = stringResource(R.string.agent_logs_copied)
-    val text = remember(step) {
-        buildString {
-            appendLine("${step.displayName} (${step.typeLabel})")
-            if (step.durationMs > 0L) appendLine("${step.durationMs} ms")
-            step.inputParams.forEach { (k, v) -> appendLine("$k: $v") }
-            val body = step.error ?: step.outputSummary
-            if (body.isNotBlank()) { appendLine(); append(body) }
-        }.trimEnd()
-    }
+    val text = remember(step) { step.toDetailText() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(step.displayName, fontSize = 16.sp) },

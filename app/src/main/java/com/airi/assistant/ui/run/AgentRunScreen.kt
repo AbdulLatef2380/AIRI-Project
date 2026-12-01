@@ -449,8 +449,8 @@ internal fun SectionCard(modifier: Modifier = Modifier, content: @Composable () 
         modifier = modifier
             .fillMaxWidth()
             .clip(AIRIShapes.md)
-            .background(AiriTheme.surface)
-            .border(1.dp, AiriTheme.outline, AIRIShapes.md)
+            .background(com.airi.assistant.ui.trace.traceCardSurface())
+            .border(1.dp, AiriTheme.outline.copy(alpha = 0.5f), AIRIShapes.md)
             .padding(12.dp),
     ) { content() }
 }
@@ -707,6 +707,9 @@ private fun ModelItemView(item: ModelRunItem) {
                     item.promptTokens?.let { stringResource(R.string.run_model_prompt_tokens, it) },
                     item.outputTokens?.let { stringResource(R.string.run_model_tokens, it) },
                     item.durationMs?.let { stringResource(R.string.run_model_duration, DateUtils.formatElapsedTime((it / 1000L).coerceAtLeast(0L))) },
+                    item.costAmount?.let { amount ->
+                        if (item.costEstimated) stringResource(R.string.trace_cost_estimated, amount) else amount
+                    },
                 ).joinToString(" · ")
                 if (meta.isNotEmpty()) Text(meta, color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
             }

@@ -3320,4 +3320,21 @@
     <string name="app_access_prompt_title">السماح لـ AIRI باستخدام %1$s؟</string>
     <string name="app_access_prompt_body">يريد AIRI قراءة شاشة %1$s والعمل داخله نيابةً عنك. يمكنك تغيير ذلك لاحقًا من الإعدادات ثم «التطبيقات التي يمكن لـ AIRI استخدامها». التطبيقات المحمية تبقى ممنوعة دائمًا.</string>
     <string name="exec_stop_generation_before_delete">أوقف الاستجابة النشطة قبل حذف هذه المحادثة.</string>
+
+    <string name="agent_trace_title_runtime_genui_action_accepted">قُبل إجراء من الواجهة التفاعلية</string>
+    <string name="agent_trace_title_runtime_genui_action_rejected">رُفض إجراء من الواجهة التفاعلية</string>
+    <string name="generative_ui_image_load">تحميل الصورة من %1$s</string>
+    <string name="generative_ui_image_privacy_notice">تحميل صورة خارجية يكشف عنوان IP الخاص بك للموقع.</string>
+    <string name="generative_ui_image_unavailable">لا يمكن عرض هذه الصورة لأن عنوانها غير مسموح.</string>
+    <string name="generative_ui_invalid_date">أدخل تاريخًا صحيحًا بصيغة YYYY-MM-DD.</string>
+    <string name="run_tokens_total">%1$s رمز</string>
+    <string name="trace_failed_at">فشل عند %1$s</string>
+    <string name="trace_metadata_agent">الوكيل</string>
+    <string name="trace_metadata_tokens">الرموز</string>
+    <string name="trace_tokens_value">%1$s دخل · %2$s خرج</string>
+    <string name="trace_model_turn_summary">استدعاء النموذج %1$d</string>
+    <string name="trace_metadata_cost">التكلفة</string>
+    <string name="trace_cost_estimated">≈ %1$s</string>
+    <string name="trace_cost_partial">%1$s (جزئية)</string>
+    <string name="trace_cost_unavailable">غير متاحة</string>
 </resources>

@@ -3062,4 +3062,21 @@
     <string name="app_access_prompt_title">¿Permitir que AIRI use %1$s?</string>
     <string name="app_access_prompt_body">AIRI quiere leer la pantalla de %1$s y operarla por ti. Puedes cambiarlo más tarde en Ajustes → Apps que AIRI puede usar. Las apps protegidas siempre quedan excluidas.</string>
     <string name="exec_stop_generation_before_delete">Detén la respuesta activa antes de eliminar esta conversación.</string>
+
+    <string name="generative_ui_image_load">Cargar imagen de %1$s</string>
+    <string name="generative_ui_image_privacy_notice">Cargar una imagen remota muestra tu dirección IP al sitio web.</string>
+    <string name="generative_ui_image_unavailable">No se puede mostrar esta imagen porque su dirección no está permitida.</string>
+    <string name="generative_ui_invalid_date">Introduce una fecha real con el formato AAAA-MM-DD.</string>
+    <string name="agent_trace_title_runtime_genui_action_accepted">Acción de interfaz interactiva aceptada</string>
+    <string name="agent_trace_title_runtime_genui_action_rejected">Acción de interfaz interactiva rechazada</string>
+    <string name="run_tokens_total">%1$s tokens</string>
+    <string name="trace_failed_at">Falló en %1$s</string>
+    <string name="trace_metadata_agent">Agente</string>
+    <string name="trace_metadata_tokens">Tokens</string>
+    <string name="trace_tokens_value">%1$s entrada · %2$s salida</string>
+    <string name="trace_model_turn_summary">Llamada al modelo %1$d</string>
+    <string name="trace_metadata_cost">Coste</string>
+    <string name="trace_cost_estimated">≈ %1$s</string>
+    <string name="trace_cost_partial">%1$s (parcial)</string>
+    <string name="trace_cost_unavailable">No disponible</string>
 </resources>

@@ -29,6 +29,7 @@ object GenerativeUiRepairPolicy {
         GenerativeUiRejectReason.DUPLICATE_ID,
         GenerativeUiRejectReason.LIMIT_EXCEEDED,
         GenerativeUiRejectReason.INVALID_SCHEMA,
+        GenerativeUiRejectReason.SENSITIVE_INPUT,
     )
 
     /**
@@ -59,13 +60,14 @@ object GenerativeUiRepairPolicy {
             GenerativeUiRejectReason.BAD_JSON -> "the block was not valid JSON; use double-quoted keys and strings and no trailing commas"
             GenerativeUiRejectReason.BAD_VERSION -> "`version` must be the number 1"
             GenerativeUiRejectReason.UNKNOWN_KEY -> "an object contained a key that is not part of the contract; remove it"
-            GenerativeUiRejectReason.UNKNOWN_BLOCK -> "a block `type` is not supported; use only stat, bar_chart, diagram, route, table, checklist, form or actions"
+            GenerativeUiRejectReason.UNKNOWN_BLOCK -> "a block `type` is not supported; use only stat, bar_chart, line_chart, pie_chart, diagram, route, table, checklist, form, actions, cards, tabs, timeline, rating or image"
             GenerativeUiRejectReason.BAD_ID -> "an id must match [A-Za-z0-9_-]+ and be at most ${l.MAX_ID_CHARS} characters"
             GenerativeUiRejectReason.DUPLICATE_ID -> "every id in the document must be unique, including nested ids and a form's actionId"
             GenerativeUiRejectReason.LIMIT_EXCEEDED -> "a size limit was exceeded; stay within ${l.MAX_BLOCKS} blocks, ${l.MAX_ITEMS} list entries, " +
                 "tables of ${l.MIN_TABLE_COLUMNS}-${l.MAX_TABLE_COLUMNS} columns and up to ${l.MAX_TABLE_ROWS} rows, " +
                 "${l.MIN_ROUTE_STOPS}-${l.MAX_ROUTE_STOPS} route stops, ${l.MIN_FORM_FIELDS}-${l.MAX_FORM_FIELDS} form fields"
             GenerativeUiRejectReason.INVALID_SCHEMA -> "a field had the wrong type, was missing, or a table row did not match its headers"
+            GenerativeUiRejectReason.SENSITIVE_INPUT -> "a form field asked for a password, PIN, card number or access token; remove that field, AIRI never collects credentials through a form"
             GenerativeUiRejectReason.NO_FENCE,
             GenerativeUiRejectReason.OVERSIZE -> "the block was not usable"
         }

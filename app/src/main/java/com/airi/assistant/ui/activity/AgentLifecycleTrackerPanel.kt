@@ -1,9 +1,16 @@
 package com.airi.assistant.ui.activity
 
+import com.airi.assistant.ui.theme.AIRIShapes
 import com.airi.assistant.ui.theme.AiriTheme
+import com.airi.assistant.ui.trace.isGenerativeUiTag
+import com.airi.assistant.ui.trace.traceCardSurface
+import com.airi.assistant.ui.trace.traceFailureColor
+import com.airi.assistant.ui.trace.traceRunningColor
+import com.airi.assistant.ui.trace.traceSuccessColor
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Description
@@ -93,13 +101,20 @@ fun AgentLifecycleTrackerPanel(
     }
 
     if (projection.events.isEmpty() && !isWorking) return
+    // Same surface and corner family as the Generative UI card, with a quiet status outline:
+    // failures and live work are visible at a glance, finished runs stay borderless.
+    val failureColor = traceFailureColor()
+    val runningColor = traceRunningColor()
+    val outlineColor = when {
+        latestStatus == TaskStatus.FAILED -> failureColor.copy(alpha = 0.38f)
+        isWorking && !isTerminal && !isWaiting -> runningColor.copy(alpha = 0.28f)
+        else -> null
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(
-                AiriTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f),
-                RoundedCornerShape(12.dp),
-            )
+            .background(traceCardSurface().copy(alpha = 0.55f), AIRIShapes.md)
+            .then(if (outlineColor != null) Modifier.border(1.dp, outlineColor, AIRIShapes.md) else Modifier)
             .semantics {
                 contentDescription = panelDescription
             },
@@ -120,7 +135,7 @@ fun AgentLifecycleTrackerPanel(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("agent-trace-list")
-                        .heightIn(max = 238.dp),
+                        .heightIn(max = 320.dp),
                     verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
                     traceNodeItems(
@@ -147,7 +162,7 @@ fun AgentLifecycleTrackerPanel(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("agent-trace-list")
-                        .heightIn(max = 238.dp),
+                        .heightIn(max = 320.dp),
                     verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
                     projection.groups.forEach { group ->
@@ -191,7 +206,7 @@ fun AgentLifecycleTrackerPanel(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("agent-trace-list")
-                        .heightIn(max = 238.dp),
+                        .heightIn(max = 320.dp),
                     verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
                     projection.taskTree.forEach { node ->
@@ -463,8 +478,10 @@ private fun ActivityEventRow(
     val canExpand = !event.detailLog.isNullOrBlank() || event.inputParams.isNotEmpty() ||
         event.outputSummary != null || event.provenance != null || event.durationMs != null || event.errorCode != null
     val accessibleStatus = statusLabel(event.status)
-    val technicalEvent = event.category == UnifiedTraceCategory.TOOL ||
-        event.category == UnifiedTraceCategory.CONNECTOR
+    val generativeUi = isGenerativeUiTag(event.machineTag)
+    // Generative UI rows already carry a human title; the technical-name layout is for raw tools.
+    val technicalEvent = !generativeUi && (event.category == UnifiedTraceCategory.TOOL ||
+        event.category == UnifiedTraceCategory.CONNECTOR)
     val humanTitle = stringResource(
         if (event.category == UnifiedTraceCategory.CONNECTOR) {
             R.string.agent_trace_event_connection_action
@@ -510,7 +527,7 @@ private fun ActivityEventRow(
                 .padding(start = (48 + depth * 18).dp, end = 6.dp, top = 3.dp, bottom = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ActivityCategoryIcon(event.category, Modifier.size(15.dp))
+            ActivityCategoryIcon(event.category, Modifier.size(15.dp), generativeUi = generativeUi)
             Spacer(Modifier.width(7.dp))
             if (technicalEvent) {
                 Column(
@@ -658,8 +675,8 @@ private fun formatTraceDuration(durationMs: Long): String = when {
 }
 
 @Composable
-private fun ActivityCategoryIcon(category: UnifiedTraceCategory, modifier: Modifier) {
-    val icon = when (category) {
+private fun ActivityCategoryIcon(category: UnifiedTraceCategory, modifier: Modifier, generativeUi: Boolean = false) {
+    val icon = if (generativeUi) Icons.Outlined.AutoAwesome else when (category) {
         UnifiedTraceCategory.MODEL -> Icons.Outlined.Memory
         UnifiedTraceCategory.FILE -> Icons.Outlined.Description
         UnifiedTraceCategory.COMMAND -> Icons.Outlined.Terminal
@@ -670,7 +687,12 @@ private fun ActivityCategoryIcon(category: UnifiedTraceCategory, modifier: Modif
         UnifiedTraceCategory.PLAN, UnifiedTraceCategory.TASK -> Icons.Outlined.Folder
         UnifiedTraceCategory.SYSTEM -> Icons.Outlined.TaskAlt
     }
-    Icon(icon, contentDescription = null, tint = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f), modifier = modifier)
+    Icon(
+        icon,
+        contentDescription = null,
+        tint = if (generativeUi) AiriTheme.colorScheme.primary.copy(alpha = 0.85f) else AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f),
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -679,7 +701,7 @@ private fun StatusIcon(status: TaskStatus) {
         TaskStatus.PENDING -> Icon(Icons.Outlined.RadioButtonUnchecked, stringResource(R.string.agent_lifecycle_status_pending), tint = AiriTheme.colorScheme.outline.copy(alpha = 0.55f), modifier = Modifier.size(14.dp))
         TaskStatus.WAITING -> Icon(Icons.Outlined.RadioButtonUnchecked, stringResource(R.string.agent_lifecycle_status_waiting), tint = AiriTheme.colorScheme.primary.copy(alpha = 0.7f), modifier = Modifier.size(14.dp))
         TaskStatus.RUNNING -> CircularProgressIndicator(Modifier.size(14.dp), color = AiriTheme.colorScheme.primary, strokeWidth = 2.dp)
-        TaskStatus.COMPLETED -> Icon(Icons.Outlined.Check, stringResource(R.string.agent_lifecycle_status_completed), tint = AiriTheme.colorScheme.tertiary.copy(alpha = 0.78f), modifier = Modifier.size(14.dp))
+        TaskStatus.COMPLETED -> Icon(Icons.Outlined.Check, stringResource(R.string.agent_lifecycle_status_completed), tint = traceSuccessColor().copy(alpha = 0.85f), modifier = Modifier.size(14.dp))
         TaskStatus.FAILED -> Icon(Icons.Outlined.ErrorOutline, stringResource(R.string.agent_lifecycle_status_failed), tint = AiriTheme.colorScheme.error, modifier = Modifier.size(15.dp))
         TaskStatus.CANCELLED -> Icon(Icons.Outlined.ErrorOutline, stringResource(R.string.agent_lifecycle_status_cancelled), tint = AiriTheme.colorScheme.outline, modifier = Modifier.size(14.dp))
     }

@@ -3385,4 +3385,21 @@
     <string name="app_access_status_blocked">Blocked</string>
     <string name="app_access_prompt_title">Let AIRI use %1$s?</string>
     <string name="app_access_prompt_body">AIRI wants to read the screen of %1$s and operate it for you. You can change this later in Settings → Apps AIRI can use. Protected apps always stay off-limits.</string>
+
+    <string name="agent_trace_title_runtime_genui_action_accepted">Interactive UI action accepted</string>
+    <string name="agent_trace_title_runtime_genui_action_rejected">Interactive UI action rejected</string>
+    <string name="generative_ui_image_load">Load image from %1$s</string>
+    <string name="generative_ui_image_privacy_notice">Loading a remote image shows the website your IP address.</string>
+    <string name="generative_ui_image_unavailable">This image cannot be shown because its address is not allowed.</string>
+    <string name="generative_ui_invalid_date">Enter a real date as YYYY-MM-DD.</string>
+    <string name="run_tokens_total">%1$s tokens</string>
+    <string name="trace_failed_at">Failed at %1$s</string>
+    <string name="trace_metadata_agent">Agent</string>
+    <string name="trace_metadata_tokens">Tokens</string>
+    <string name="trace_tokens_value">%1$s in · %2$s out</string>
+    <string name="trace_model_turn_summary">Model call %1$d</string>
+    <string name="trace_metadata_cost">Cost</string>
+    <string name="trace_cost_estimated">≈ %1$s</string>
+    <string name="trace_cost_partial">%1$s (partial)</string>
+    <string name="trace_cost_unavailable">Not available</string>
 </resources>

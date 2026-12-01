@@ -3045,4 +3045,21 @@
     <string name="app_access_prompt_title">允许 AIRI 使用 %1$s？</string>
     <string name="app_access_prompt_body">AIRI 想读取 %1$s 的屏幕并代你操作。你可以稍后在“设置 → AIRI 可使用的应用”中更改。受保护的应用始终禁止使用。</string>
     <string name="exec_stop_generation_before_delete">删除此对话前，请先停止正在进行的响应。</string>
+
+    <string name="generative_ui_image_load">从 %1$s 加载图片</string>
+    <string name="generative_ui_image_privacy_notice">加载远程图片会向该网站透露你的 IP 地址。</string>
+    <string name="generative_ui_image_unavailable">由于地址不被允许，无法显示此图片。</string>
+    <string name="generative_ui_invalid_date">请输入有效日期，格式为 YYYY-MM-DD。</string>
+    <string name="agent_trace_title_runtime_genui_action_accepted">交互式界面操作已接受</string>
+    <string name="agent_trace_title_runtime_genui_action_rejected">交互式界面操作被拒绝</string>
+    <string name="run_tokens_total">%1$s 个令牌</string>
+    <string name="trace_failed_at">失败于 %1$s</string>
+    <string name="trace_metadata_agent">代理</string>
+    <string name="trace_metadata_tokens">令牌</string>
+    <string name="trace_tokens_value">输入 %1$s · 输出 %2$s</string>
+    <string name="trace_model_turn_summary">模型调用 %1$d</string>
+    <string name="trace_metadata_cost">费用</string>
+    <string name="trace_cost_estimated">≈ %1$s</string>
+    <string name="trace_cost_partial">%1$s（部分）</string>
+    <string name="trace_cost_unavailable">不可用</string>
 </resources>

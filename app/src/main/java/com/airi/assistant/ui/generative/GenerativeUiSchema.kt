@@ -154,19 +154,33 @@ data class GenerativeUiAction(
     val sourceKind: GenerativeUiActionSourceKind = GenerativeUiActionSourceKind.ASSISTANT_MESSAGE,
     val schemaVersion: Int = 1,
 ) {
+    /**
+     * The exact text staged in the composer. Blank values are omitted (an untouched
+     * optional field is not an answer), control and bidi-override characters are
+     * removed, and `]` is neutralised so a value can never close the marker early.
+     * The preview dialog, the staged text and the pending-action gate all read this
+     * one property, so what the user reviews is byte-for-byte what is sent.
+     */
     val prompt: String
         get() = buildString {
             append("[AIRI_UI_ACTION:")
             append(id)
             append("]")
             fields.toSortedMap().forEach { (key, value) ->
+                val cleaned = GenerativeUiTextSanitizer.clean(value)
+                    .replace(lineBreaks, " ")
+                    .replace("]", "}")
+                    .trim()
+                if (cleaned.isEmpty()) return@forEach
                 append(" ")
                 append(key)
                 append("=")
-                append(value.replace(Regex("[\\r\\n]+"), " ").replace("]", "}").take(MAX_ACTION_VALUE_CHARS))
+                append(GenerativeUiTextSanitizer.takeSafely(cleaned, MAX_ACTION_VALUE_CHARS))
             }
         }
 }
+
+private val lineBreaks = Regex("[\\r\\n]+")
 
 data class CompiledGenerativeUi(val document: GenerativeUiDocument, val surroundingText: String)
 
@@ -182,6 +196,9 @@ enum class GenerativeUiRejectReason {
     DUPLICATE_ID,
     LIMIT_EXCEEDED,
     INVALID_SCHEMA,
+
+    /** A form asked for a credential or another secret (password, PIN, card number, token...). */
+    SENSITIVE_INPUT,
 }
 
 sealed interface GenerativeUiCompileResult {
@@ -210,9 +227,21 @@ object GenerativeUiLimits {
     const val MAX_ID_CHARS = 48
     const val MIN_RATING_MAXIMUM = 2
     const val MAX_RATING_MAXIMUM = 10
+
+    /** A slider bound beyond this is a data error, not a range a person can drag across. */
+    const val MAX_SLIDER_MAGNITUDE = 1_000_000_000.0
+
+    /** Tab panels are reading space; every other free-text field stays at [MAX_TEXT]. */
+    const val MAX_BODY_TEXT = 800
+    const val MAX_IMAGE_URL_CHARS = 2048
 }
 
-/** Defense-in-depth policy before a model-provided URL reaches the image loader. */
+/**
+ * Defense-in-depth policy before a model-provided URL may be *shown* as an image
+ * source. It is the static half of the protection: the runtime half (DNS
+ * resolution and redirects, which a string check can never see) lives in
+ * [GenerativeUiImageNetworkPolicy] and is enforced by the image loader itself.
+ */
 internal object GenerativeUiImageSourcePolicy {
     private val blockedHostNames = setOf(
         "localhost",
@@ -220,29 +249,108 @@ internal object GenerativeUiImageSourcePolicy {
         "metadata",
         "metadata.google.internal",
     )
+    private val blockedSuffixes = listOf(
+        ".local", ".localhost", ".internal", ".lan", ".home", ".corp", ".intranet", ".home.arpa",
+    )
+    private val dottedQuad = Regex("\\d{1,3}(?:\\.\\d{1,3}){3}")
+    private val numericLabel = Regex("(?:0x[0-9a-f]+|\\d+)")
 
     fun isAllowed(uri: java.net.URI): Boolean {
-        if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrBlank() || uri.rawUserInfo != null) return false
-        val host = uri.host!!.trimEnd('.').lowercase()
-        if (host in blockedHostNames || host.endsWith(".local") || host.endsWith(".localhost") || host.endsWith(".internal")) return false
-        return !isPrivateIpLiteral(host)
+        if (!uri.scheme.equals("https", ignoreCase = true) || uri.rawUserInfo != null) return false
+        // Only the default TLS port: an image CDN never needs :8443, an internal admin panel often does.
+        if (uri.port != -1 && uri.port != 443) return false
+        if (uri.toString().length > GenerativeUiLimits.MAX_IMAGE_URL_CHARS) return false
+        val rawHost = uri.host?.trimEnd('.')?.lowercase()
+        if (rawHost.isNullOrEmpty()) return false
+        if (rawHost in blockedHostNames || blockedSuffixes.any { rawHost.endsWith(it) }) return false
+        if (rawHost.startsWith("[")) return !isBlockedIpv6Literal(rawHost)
+        // A single label ("intranet") can only be resolved inside a private network.
+        if (!rawHost.contains('.')) return false
+        if (dottedQuad.matches(rawHost)) return !isBlockedIpv4Literal(rawHost)
+        // `2130706433`, `0x7f.1` and friends are spellings of an IP address, never of a public host name.
+        if (numericLabel.matches(rawHost.substringAfterLast('.'))) return false
+        return true
     }
 
-    private fun isPrivateIpLiteral(host: String): Boolean {
-        val ipv4 = host.split('.')
-        if (ipv4.size == 4 && ipv4.all { it.toIntOrNull()?.let { value -> value in 0..255 } == true }) {
-            val a = ipv4[0].toInt()
-            val b = ipv4[1].toInt()
-            return a == 0 || a == 10 || a == 127 || (a == 169 && b == 254) ||
-                (a == 172 && b in 16..31) || (a == 192 && b == 168)
+    /** Host shown to the person before they decide to load a remote image, or null for an unusable URL. */
+    fun displayHost(source: String): String? {
+        val uri = runCatching { java.net.URI(source) }.getOrNull() ?: return null
+        if (!isAllowed(uri)) return null
+        return uri.host?.trimEnd('.')?.lowercase()
+    }
+
+    private fun isBlockedIpv4Literal(host: String): Boolean {
+        val parts = host.split('.').map { it.toInt() }
+        if (parts.any { it !in 0..255 }) return true
+        return GenerativeUiImageNetworkPolicy.isBlockedAddress(ByteArray(4) { parts[it].toByte() })
+    }
+
+    private fun isBlockedIpv6Literal(bracketed: String): Boolean {
+        val literal = bracketed.removePrefix("[").removeSuffix("]")
+        // Only hexadecimal groups, colons and an optional embedded IPv4 tail reach the parser,
+        // so InetAddress never performs a DNS lookup for this value.
+        if (literal.isEmpty() || !literal.all { it in "0123456789abcdef:." }) return true
+        return try {
+            GenerativeUiImageNetworkPolicy.isBlockedAddress(java.net.InetAddress.getByName(literal).address)
+        } catch (error: Exception) {
+            true
         }
-        if (host.contains(':')) {
-            val normalized = host.removePrefix("[").removeSuffix("]").lowercase()
-            return normalized == "::" || normalized == "::1" || normalized.startsWith("fc") ||
-                normalized.startsWith("fd") || normalized.startsWith("fe8") || normalized.startsWith("fe9") ||
-                normalized.startsWith("fea") || normalized.startsWith("feb")
+    }
+}
+
+/**
+ * Address-level rules shared by the static URL policy and by the image loader's
+ * DNS hook. Pure over raw address bytes so it can be tested without a network.
+ */
+internal object GenerativeUiImageNetworkPolicy {
+    /** True for any address that is not a public unicast address. */
+    fun isBlockedAddress(address: ByteArray): Boolean = when (address.size) {
+        4 -> isBlockedIpv4(address)
+        16 -> isBlockedIpv6(address)
+        else -> true
+    }
+
+    private fun isBlockedIpv4(b: ByteArray): Boolean {
+        val a = b[0].toInt() and 0xFF
+        val c = b[1].toInt() and 0xFF
+        val d = b[2].toInt() and 0xFF
+        return a == 0 || a == 10 || a == 127 ||
+            (a == 100 && c in 64..127) || // carrier-grade NAT
+            (a == 169 && c == 254) || // link local, cloud metadata
+            (a == 172 && c in 16..31) ||
+            (a == 192 && c == 0 && d == 0) ||
+            (a == 192 && c == 0 && d == 2) ||
+            (a == 192 && c == 168) ||
+            (a == 198 && c in 18..19) ||
+            (a == 198 && c == 51 && d == 100) ||
+            (a == 203 && c == 0 && d == 113) ||
+            a >= 224 // multicast, reserved, broadcast
+    }
+
+    private fun isBlockedIpv6(b: ByteArray): Boolean {
+        fun at(index: Int) = b[index].toInt() and 0xFF
+        val leadingZeros = (0 until 10).all { at(it) == 0 }
+        // ::, ::1, IPv4-mapped (::ffff:a.b.c.d) and the deprecated IPv4-compatible form.
+        if (leadingZeros && at(10) == 0 && at(11) == 0) {
+            val tailZero = (12 until 16).all { at(it) == 0 }
+            val loopback = (12 until 15).all { at(it) == 0 } && at(15) == 1
+            if (tailZero || loopback) return true
+            return isBlockedIpv4(b.copyOfRange(12, 16))
         }
-        return false
+        if (leadingZeros && at(10) == 0xFF && at(11) == 0xFF) return isBlockedIpv4(b.copyOfRange(12, 16))
+        // NAT64 (64:ff9b::/96) carries an IPv4 address in its tail.
+        if (at(0) == 0x00 && at(1) == 0x64 && at(2) == 0xFF && at(3) == 0x9B && (4 until 12).all { at(it) == 0 }) {
+            return isBlockedIpv4(b.copyOfRange(12, 16))
+        }
+        // 6to4 (2002::/16) embeds the IPv4 address in bytes 2..5.
+        if (at(0) == 0x20 && at(1) == 0x02) return isBlockedIpv4(b.copyOfRange(2, 6))
+        return (at(0) and 0xFE) == 0xFC || // unique local fc00::/7
+            (at(0) == 0xFE && (at(1) and 0xC0) == 0x80) || // link local fe80::/10
+            (at(0) == 0xFE && (at(1) and 0xC0) == 0xC0) || // deprecated site local fec0::/10
+            at(0) == 0xFF || // multicast
+            (at(0) == 0x20 && at(1) == 0x01 && at(2) == 0x00 && at(3) == 0x00) || // Teredo
+            (at(0) == 0x20 && at(1) == 0x01 && at(2) == 0x0D && at(3) == 0xB8) || // documentation
+            (at(0) == 0x01 && at(1) == 0x00 && (2 until 8).all { at(it) == 0 }) // discard-only
     }
 }
 
@@ -272,7 +380,7 @@ object GenerativeUiCompiler {
     private const val MAX_JSON_DEPTH = 12
     private const val CACHE_ENTRIES = 4
     private const val FENCE_OPEN = "```airi-ui"
-    private val fenced = Regex("```airi-ui\\s*([\\s\\S]*?)```", RegexOption.IGNORE_CASE)
+    private const val FENCE_CLOSE = "```"
     private val idPattern = Regex("[A-Za-z0-9_-]+")
     private val noFence = GenerativeUiCompileResult.Rejected(GenerativeUiRejectReason.NO_FENCE)
 
@@ -307,18 +415,85 @@ object GenerativeUiCompiler {
      */
     fun withoutGenerativeUi(text: String): String {
         if (!text.contains(FENCE_OPEN, ignoreCase = true)) return text
-        val closedRemoved = fenced.replace(text, " ")
-        val open = closedRemoved.indexOf(FENCE_OPEN, ignoreCase = true)
-        return if (open >= 0) closedRemoved.substring(0, open) else closedRemoved
+        val out = StringBuilder(text.length)
+        var cursor = 0
+        while (true) {
+            val fence = locateFence(text, cursor)
+            if (fence == null) {
+                out.append(text, cursor, text.length)
+                break
+            }
+            out.append(text, cursor, fence.start)
+            // An unclosed trailing fence (a stream still in progress) is dropped entirely.
+            if (!fence.closed) break
+            out.append(' ')
+            cursor = fence.end
+        }
+        return out.toString()
+    }
+
+    /** Whether the model has opened an airi-ui fence that has not been closed yet (a stream in progress). */
+    fun hasOpenFence(text: String): Boolean {
+        var cursor = 0
+        while (true) {
+            val fence = locateFence(text, cursor) ?: return false
+            if (!fence.closed) return true
+            cursor = fence.end
+        }
+    }
+
+    /**
+     * True when [actionId] belongs to an option of an `actions` block marked
+     * `local`. The caller must still match the message identity; this only answers
+     * what the assistant message itself declared.
+     */
+    fun isLocalAction(sourceText: String, actionId: String): Boolean {
+        val document = compile(sourceText)?.document ?: return false
+        return document.blocks.any { block ->
+            block is GenerativeUiBlock.Actions && block.options.any { it.id == actionId && it.local }
+        }
     }
 
     internal fun clearCacheForTesting() {
         synchronized(cache) { cache.clear() }
     }
 
+    /** Position of one fenced block. `closeStart` is -1 while the fence is still open. */
+    private class Fence(val start: Int, val payloadStart: Int, val closeStart: Int) {
+        val closed: Boolean get() = closeStart >= 0
+        val end: Int get() = closeStart + FENCE_CLOSE.length
+    }
+
+    /**
+     * Index of the next genuine `airi-ui` opener at or after [from], or -1. Linear
+     * time. (A regular expression with a lazy group behind `\s*` backtracks
+     * quadratically on an unclosed fence followed by a long run of blanks, which is
+     * exactly what a looping model produces; 40k blank lines cost over two seconds on
+     * the main thread, per call, per streamed token.)
+     */
+    private fun findFenceOpen(text: String, from: Int): Int {
+        var index = text.indexOf(FENCE_OPEN, from, ignoreCase = true)
+        while (index >= 0) {
+            val after = index + FENCE_OPEN.length
+            // The language tag must end there: "```airi-ui-notes" is some other fence.
+            if (after >= text.length || text[after].isWhitespace() || text[after] == '{') return index
+            index = text.indexOf(FENCE_OPEN, after, ignoreCase = true)
+        }
+        return -1
+    }
+
+    private fun locateFence(text: String, from: Int = 0): Fence? {
+        val start = findFenceOpen(text, from)
+        if (start < 0) return null
+        var payloadStart = start + FENCE_OPEN.length
+        while (payloadStart < text.length && text[payloadStart].isWhitespace()) payloadStart++
+        return Fence(start, payloadStart, text.indexOf(FENCE_CLOSE, payloadStart))
+    }
+
     private fun compileUncached(text: String): GenerativeUiCompileResult {
-        val match = fenced.find(text) ?: return GenerativeUiCompileResult.Rejected(GenerativeUiRejectReason.UNCLOSED_FENCE)
-        val raw = match.groupValues.getOrNull(1)?.trim().orEmpty()
+        val fence = locateFence(text) ?: return noFence
+        if (!fence.closed) return GenerativeUiCompileResult.Rejected(GenerativeUiRejectReason.UNCLOSED_FENCE)
+        val raw = text.substring(fence.payloadStart, fence.closeStart).trim()
         if (raw.length > MAX_JSON_CHARS) return GenerativeUiCompileResult.Rejected(GenerativeUiRejectReason.OVERSIZE)
         if (raw.isBlank()) return GenerativeUiCompileResult.Rejected(GenerativeUiRejectReason.BAD_JSON)
         val document = try {
@@ -328,7 +503,9 @@ object GenerativeUiCompiler {
         } catch (error: Exception) {
             return GenerativeUiCompileResult.Rejected(reasonFor(error))
         }
-        val surrounding = text.removeRange(match.range).trim()
+        // The contract allows one block. Any further fence is dropped from the visible text
+        // so a raw JSON payload is never shown next to the rendered surface.
+        val surrounding = withoutGenerativeUi(text.removeRange(fence.start, fence.end)).trim()
         return GenerativeUiCompileResult.Accepted(CompiledGenerativeUi(document, surrounding))
     }
 
@@ -341,9 +518,20 @@ object GenerativeUiCompiler {
                 is GenerativeUiBlock.Form -> if (block.actionId == requested.id) {
                     val allowed = block.fields.map { it.id }.toSet()
                     if (requested.fields.keys.any { it !in allowed }) return null
-                    if (block.fields.any { it.required && requested.fields[it.id].orEmpty().isBlank() }) return null
-                    if (requested.fields.values.any { it.length > MAX_ACTION_FIELD_CHARS }) return null
-                    return requested.copy(id = block.actionId, fields = requested.fields)
+                    // Callback data is untrusted: every value is re-validated against the field the
+                    // assistant message declared (a select value must be one of its options, a slider
+                    // value inside its range, a date a real calendar day) and cleaned of hidden characters.
+                    val verified = LinkedHashMap<String, String>()
+                    for (field in block.fields) {
+                        val value = GenerativeUiTextSanitizer.clean(requested.fields[field.id].orEmpty()).trim()
+                        if (value.isEmpty()) {
+                            if (field.required) return null
+                            continue
+                        }
+                        if (value.length > MAX_ACTION_FIELD_CHARS || !isValidFieldValue(field, value)) return null
+                        verified[field.id] = value
+                    }
+                    return requested.copy(id = block.actionId, fields = verified)
                 }
                 is GenerativeUiBlock.Actions -> block.options.firstOrNull { it.id == requested.id }?.let { option ->
                     return requested.copy(id = option.id, fields = mapOf("prompt" to option.prompt))
@@ -361,6 +549,25 @@ object GenerativeUiCompiler {
             }
         }
         return null
+    }
+
+    private fun isValidFieldValue(field: FormField, value: String): Boolean {
+        return when (field.kind) {
+            FormFieldKind.TEXT -> true
+            FormFieldKind.SELECT -> value in field.options
+            FormFieldKind.DATE -> GenerativeUiDateInput.isValidIsoDate(value)
+            FormFieldKind.SLIDER -> {
+                val low = field.min
+                val high = field.max
+                val number = value.toFloatOrNull()
+                if (low == null || high == null || number == null || !number.isFinite()) {
+                    false
+                } else {
+                    val tolerance = (high - low) * 1e-4f
+                    number >= low - tolerance && number <= high + tolerance
+                }
+            }
+        }
     }
 
     private fun parse(root: JSONObject): GenerativeUiDocument {
@@ -393,7 +600,8 @@ object GenerativeUiCompiler {
                     // Explicitly repeating the form id is still a collision: the
                     // compiler must distinguish an authored action from the
                     // implicit compatibility default before rebuilding actions.
-                    if ((rawBlock as JSONObject).has("actionId")) claim(block.actionId)
+                    // An explicit JSON null means "not supplied", exactly like omitting the key.
+                    if (rawBlock.has("actionId") && !rawBlock.isNull("actionId")) claim(block.actionId)
                 }
                 is GenerativeUiBlock.Actions -> block.options.forEach { claim(it.id) }
                 is GenerativeUiBlock.Route -> block.stops.forEach { claim(it.id) }
@@ -448,14 +656,17 @@ object GenerativeUiCompiler {
                 val labels = json.optJSONArray("labels").boundedStrings()
                 val values = json.optJSONArray("values").boundedNumbers()
                 ensure(labels.size == values.size) { "chart labels/values mismatch" }
+                // A negative share has no meaning and used to push the slices past 360 degrees.
+                ensure(values.all { it >= 0f }) { "pie values must not be negative" }
+                ensure(values.sumOf { it.toDouble() } > 0.0) { "pie needs a positive total" }
                 GenerativeUiBlock.PieChart(id, title, labels, values)
             }
             "image" -> {
                 requireOnlyKeys(json, setOf("type", "id", "title", "alt", "source"))
-                val source = requiredText(json, "source")
+                val source = requiredUrl(json, "source")
                 val uri = runCatching { java.net.URI(source) }.getOrNull()
                 ensure(uri != null && GenerativeUiImageSourcePolicy.isAllowed(uri)) {
-                    "image source must be an HTTPS URL for a non-local, non-private host without user information"
+                    "image source must be an HTTPS URL for a public host on the default port, without user information"
                 }
                 GenerativeUiBlock.Image(id, title, requiredText(json, "alt"), source)
             }
@@ -480,7 +691,7 @@ object GenerativeUiCompiler {
                     for (i in 0 until itemsJson.length()) {
                         val item = objectAt(itemsJson, i)
                         requireOnlyKeys(item, setOf("id", "label", "body"))
-                        add(TabItem(requiredId(item, "id"), requiredText(item, "label"), requiredText(item, "body")))
+                        add(TabItem(requiredId(item, "id"), requiredText(item, "label"), requiredText(item, "body", GenerativeUiLimits.MAX_BODY_TEXT)))
                     }
                 }
                 GenerativeUiBlock.Tabs(id, title, items)
@@ -535,18 +746,34 @@ object GenerativeUiCompiler {
                     for (i in 0 until fieldsJson.length()) {
                         val field = objectAt(fieldsJson, i)
                         requireOnlyKeys(field, setOf("id", "label", "placeholder", "required", "kind", "options", "min", "max", "step"))
-                        val kind = when (optionalText(field, "kind")?.lowercase()) {
+                        val rawKind = optionalText(field, "kind")?.lowercase()
+                        val kind = when (rawKind) {
                             "select" -> FormFieldKind.SELECT
                             "slider" -> FormFieldKind.SLIDER
                             "date" -> FormFieldKind.DATE
                             else -> FormFieldKind.TEXT
                         }
+                        val fieldId = requiredId(field, "id")
+                        val label = requiredText(field, "label")
+                        val placeholder = optionalText(field, "placeholder")
+                        // An unknown kind such as "password" would otherwise fall back to a plain visible text box.
+                        ensure(
+                            !GenerativeUiSensitiveInputPolicy.isSensitive(fieldId, label, placeholder, rawKind),
+                            GenerativeUiRejectReason.SENSITIVE_INPUT,
+                        ) { "form must not ask for credentials or secrets" }
                         val options = field.optJSONArray("options").boundedStringsOrEmpty()
                         ensure(kind != FormFieldKind.SELECT || options.isNotEmpty()) { "select needs options" }
-                        val min = strictOptionalDouble(field, "min")?.toFloat()
-                        val max = strictOptionalDouble(field, "max")?.toFloat()
-                        ensure(kind != FormFieldKind.SLIDER || (min != null && max != null && max > min)) { "slider needs a valid range" }
-                        add(FormField(requiredId(field, "id"), requiredText(field, "label"), optionalText(field, "placeholder"), optionalBoolean(field, "required") ?: false, kind, options, min, max, strictOptionalDouble(field, "step")?.toFloat()))
+                        val min = sliderBound(field, "min")
+                        val max = sliderBound(field, "max")
+                        val step = strictOptionalDouble(field, "step")?.toFloat()
+                        ensure(step == null || (step.isFinite() && step > 0f)) { "step must be positive" }
+                        if (kind == FormFieldKind.SLIDER) {
+                            if (min == null || max == null || max <= min) {
+                                reject(GenerativeUiRejectReason.INVALID_SCHEMA, "slider needs a valid range")
+                            }
+                            ensure(step == null || step <= max - min) { "step is larger than the slider range" }
+                        }
+                        add(FormField(fieldId, label, placeholder, optionalBoolean(field, "required") ?: false, kind, options, min, max, step))
                     }
                 }
                 GenerativeUiBlock.Form(id, title, fields, optionalText(json, "submitLabel") ?: "Submit", safeId(optionalText(json, "actionId") ?: id))
@@ -584,6 +811,11 @@ object GenerativeUiCompiler {
                         val longitude = strictOptionalDouble(stop, "longitude")
                         ensure(latitude == null || latitude in -90.0..90.0, GenerativeUiRejectReason.LIMIT_EXCEEDED) { "latitude out of range" }
                         ensure(longitude == null || longitude in -180.0..180.0, GenerativeUiRejectReason.LIMIT_EXCEEDED) { "longitude out of range" }
+                        // The renderer only shows coordinates as a pair; half a coordinate is a model error.
+                        ensure(
+                            (latitude == null) == (longitude == null),
+                            GenerativeUiRejectReason.INVALID_SCHEMA,
+                        ) { "latitude and longitude must be supplied together" }
                         add(RouteStop(
                             id = requiredId(stop, "id"),
                             label = requiredText(stop, "label"),
@@ -635,8 +867,9 @@ object GenerativeUiCompiler {
             }
             "rating" -> {
                 requireOnlyKeys(json, setOf("type", "id", "title", "label", "maximum", "initialValue", "actionId"))
-                val maximum = json.optInt("maximum", 5)
-                val initialValue = json.optInt("initialValue", 0)
+                // optInt would silently coerce "5", 4.9 or true; the contract asks for integers.
+                val maximum = strictOptionalInt(json, "maximum") ?: 5
+                val initialValue = strictOptionalInt(json, "initialValue") ?: 0
                 ensure(maximum in GenerativeUiLimits.MIN_RATING_MAXIMUM..GenerativeUiLimits.MAX_RATING_MAXIMUM, GenerativeUiRejectReason.LIMIT_EXCEEDED) { "invalid rating maximum" }
                 ensure(initialValue in 0..maximum, GenerativeUiRejectReason.INVALID_SCHEMA) { "invalid rating initial value" }
                 GenerativeUiBlock.Rating(id, title, requiredText(json, "label"), maximum, initialValue, optionalText(json, "actionId")?.let(::safeId))
@@ -648,9 +881,19 @@ object GenerativeUiCompiler {
     private fun objectAt(array: JSONArray, index: Int): JSONObject =
         array.optJSONObject(index) ?: reject(GenerativeUiRejectReason.INVALID_SCHEMA, "array item must be an object")
 
-    private fun requiredText(json: JSONObject, key: String): String {
+    private fun requiredText(json: JSONObject, key: String, max: Int = GenerativeUiLimits.MAX_TEXT): String {
         ensure(json.has(key) && json.get(key) is String) { "$key must be text" }
-        return safeText(json.getString(key)) ?: reject(GenerativeUiRejectReason.INVALID_SCHEMA, "missing $key")
+        return safeText(json.getString(key), max) ?: reject(GenerativeUiRejectReason.INVALID_SCHEMA, "missing $key")
+    }
+
+    /** A URL is never truncated: a shortened URL is a different URL. Too long means rejected. */
+    private fun requiredUrl(json: JSONObject, key: String): String {
+        ensure(json.has(key) && json.get(key) is String) { "$key must be text" }
+        val cleaned = GenerativeUiTextSanitizer.clean(json.getString(key)).trim()
+        ensure(cleaned.isNotEmpty()) { "missing $key" }
+        ensure(cleaned.length <= GenerativeUiLimits.MAX_IMAGE_URL_CHARS, GenerativeUiRejectReason.LIMIT_EXCEEDED) { "$key is too long" }
+        ensure(cleaned.none { it.isWhitespace() }) { "$key must not contain whitespace" }
+        return cleaned
     }
     private fun requiredId(json: JSONObject, key: String): String = safeId(requiredText(json, key))
     private fun optionalText(json: JSONObject, key: String): String? {
@@ -663,8 +906,11 @@ object GenerativeUiCompiler {
         ensure(json.get(key) is Boolean) { "$key must be boolean" }
         return json.getBoolean(key)
     }
-    private fun safeText(value: String?): String? =
-        value?.trim()?.takeIf { it.isNotEmpty() }?.take(GenerativeUiLimits.MAX_TEXT)
+    /** Cleans hidden/bidi-override characters, trims and shortens (with an ellipsis) without splitting an emoji. */
+    private fun safeText(value: String?, max: Int = GenerativeUiLimits.MAX_TEXT): String? =
+        value?.let { GenerativeUiTextSanitizer.clean(it).trim() }
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { GenerativeUiTextSanitizer.truncate(it, max) }
     private fun safeId(value: String): String {
         val normalized = value.trim()
         return normalized.takeIf {
@@ -691,6 +937,21 @@ object GenerativeUiCompiler {
         val value = json.get(key)
         ensure(value is Number) { "$key must be numeric" }
         return (value as Number).toDouble().also { ensure(it.isFinite()) { "$key must be finite" } }
+    }
+
+    private fun strictOptionalInt(json: JSONObject, key: String): Int? {
+        if (!json.has(key) || json.isNull(key)) return null
+        val value = json.get(key)
+        ensure(value is Number) { "$key must be a number" }
+        val number = (value as Number).toDouble()
+        ensure(number.isFinite() && number == Math.floor(number) && Math.abs(number) <= Int.MAX_VALUE.toDouble()) { "$key must be an integer" }
+        return number.toInt()
+    }
+
+    private fun sliderBound(json: JSONObject, key: String): Float? {
+        val value = strictOptionalDouble(json, key) ?: return null
+        ensure(Math.abs(value) <= GenerativeUiLimits.MAX_SLIDER_MAGNITUDE, GenerativeUiRejectReason.LIMIT_EXCEEDED) { "$key is out of range" }
+        return value.toFloat()
     }
 
     private fun reasonFor(error: Throwable): GenerativeUiRejectReason = when (error) {

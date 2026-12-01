@@ -37,11 +37,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.airi.assistant.R
 import com.airi.assistant.ui.theme.AiriTheme
+import com.airi.assistant.ui.theme.AIRIShapes
 import com.airi.assistant.ui.theme.CosmicAccent
+import com.airi.assistant.ui.trace.traceCardSurface
+import com.airi.assistant.ui.trace.traceFailureColor
+import com.airi.assistant.ui.trace.traceSuccessColor
 import kotlinx.coroutines.delay
-
-private val CardOk = Color(0xFF2E9E6B)
-private val CardErr = Color(0xFFFF5252)
 
 /**
  * Part 5 §1: the run card shown under an assistant message in the chat. It replaces the old
@@ -50,11 +51,13 @@ private val CardErr = Color(0xFFFF5252)
  */
 @Composable
 fun RunCard(model: RunCardModel, onOpen: () -> Unit, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = AIRIShapes.md
+    val okColor = traceSuccessColor()
+    val errColor = traceFailureColor()
     val statusColor = when (model.status) {
         RunCardStatus.RUNNING -> CosmicAccent
-        RunCardStatus.COMPLETED -> CardOk
-        RunCardStatus.FAILED -> CardErr
+        RunCardStatus.COMPLETED -> okColor
+        RunCardStatus.FAILED -> errColor
     }
     val statusText = stringResource(
         when (model.status) {
@@ -85,7 +88,7 @@ fun RunCard(model: RunCardModel, onOpen: () -> Unit, modifier: Modifier = Modifi
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(CosmicAccent.copy(alpha = 0.07f))
+            .background(traceCardSurface())
             .border(0.5.dp, statusColor.copy(alpha = 0.4f), shape)
             .clickable(onClick = onOpen)
             .semantics(mergeDescendants = true) { contentDescription = description }

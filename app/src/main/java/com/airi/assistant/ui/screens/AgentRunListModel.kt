@@ -1,8 +1,13 @@
 package com.airi.assistant.ui.screens
 
+import com.airi.assistant.ai.agent.trace.AgentStep
 import com.airi.assistant.ai.agent.trace.AgentStepType
+import com.airi.assistant.ai.agent.trace.ModelTurnSteps
 import com.airi.assistant.ai.agent.trace.AgentTrace
+import com.airi.assistant.ai.agent.trace.CostState
+import java.math.BigDecimal
 import java.util.Calendar
+import java.util.Locale
 import java.util.TimeZone
 
 /**
@@ -69,7 +74,99 @@ internal fun AgentTrace.matchesQuery(query: String): Boolean {
     return originalInput.contains(needle, ignoreCase = true) ||
         finalResult.contains(needle, ignoreCase = true) ||
         model.orEmpty().contains(needle, ignoreCase = true) ||
-        provider.orEmpty().contains(needle, ignoreCase = true)
+        provider.orEmpty().contains(needle, ignoreCase = true) ||
+        resolvedModel.orEmpty().contains(needle, ignoreCase = true) ||
+        resolvedProvider.orEmpty().contains(needle, ignoreCase = true) ||
+        agentId.contains(needle, ignoreCase = true) ||
+        steps.any { it.type != AgentStepType.MODEL_TURN && it.name.contains(needle, ignoreCase = true) }
+}
+
+/** Number of runs the given filter would show; drives the counts on the filter chips. */
+internal fun List<AgentTrace>.countFor(filter: RunFilter): Int = count { it.matchesFilter(filter) }
+
+/** Provider-reported or estimated token totals across a run's model turns. */
+internal data class TokenTotals(val prompt: Int, val output: Int) {
+    val total: Int get() = prompt + output
+}
+
+/** Sums the model turns; null when the run has no turn or no turn carries a token count. */
+internal fun AgentTrace.tokenTotals(): TokenTotals? {
+    var prompt = 0
+    var output = 0
+    var seen = false
+    steps.forEach { step ->
+        val turn = ModelTurnSteps.view(step) ?: return@forEach
+        val p = turn.promptTokens ?: 0
+        val o = turn.outputTokens ?: 0
+        if (p > 0 || o > 0) seen = true
+        prompt += p.coerceAtLeast(0)
+        output += o.coerceAtLeast(0)
+    }
+    return if (seen) TokenTotals(prompt, output) else null
+}
+
+/** Compact token count for small surfaces: 950, 1.2k, 48k, 1.5M. */
+internal fun formatTokenCount(count: Int): String {
+    val n = count.coerceAtLeast(0)
+    return when {
+        n < 1_000 -> n.toString()
+        n < 100_000 -> compactNumber(n / 1_000.0, "k")
+        n < 1_000_000 -> "${n / 1_000}k"
+        else -> compactNumber(n / 1_000_000.0, "M")
+    }
+}
+
+private fun compactNumber(value: Double, unit: String): String {
+    val text = String.format(Locale.US, "%.1f", value)
+    return (if (text.endsWith(".0")) text.dropLast(2) else text) + unit
+}
+
+/**
+ * Money spent by a run, per currency. [estimated] is true when any amount comes from a rate-card
+ * estimate rather than a provider bill; [unavailableTurns] counts model calls whose price could not
+ * be determined, so the total is then only a lower bound and the UI must say so.
+ */
+internal data class CostTotals(
+    val amounts: Map<String, String>,
+    val estimated: Boolean,
+    val unavailableTurns: Int,
+) {
+    val hasAmount: Boolean get() = amounts.isNotEmpty()
+    val partial: Boolean get() = unavailableTurns > 0
+}
+
+/** Sums the stored per-call costs; null when the run recorded no model call at all. */
+internal fun AgentTrace.costTotals(): CostTotals? {
+    val sums = linkedMapOf<String, BigDecimal>()
+    var estimated = false
+    var unavailable = 0
+    var turns = 0
+    steps.forEach { step ->
+        val turn = ModelTurnSteps.view(step) ?: return@forEach
+        turns++
+        val cost = turn.cost
+        val amount = cost?.amount?.toBigDecimalOrNull()
+        val currency = cost?.currency
+        if (cost == null || cost.state == CostState.UNAVAILABLE || amount == null || currency.isNullOrBlank()) {
+            unavailable++
+            return@forEach
+        }
+        if (cost.state == CostState.ESTIMATED) estimated = true
+        sums[currency] = (sums[currency] ?: BigDecimal.ZERO).add(amount)
+    }
+    if (turns == 0) return null
+    return CostTotals(
+        amounts = sums.mapValues { it.value.stripTrailingZeros().toPlainString() },
+        estimated = estimated,
+        unavailableTurns = unavailable,
+    )
+}
+
+/** First real (non model-turn) step that failed, in recorded order; null when none did. */
+internal fun AgentTrace.firstFailedStep(): AgentStep? = steps.firstOrNull {
+    it.type != AgentStepType.MODEL_TURN &&
+        (it.error != null || !it.success ||
+            it.traceStatus == com.airi.assistant.core.ExecutionTraceStatus.FAILED)
 }
 
 internal fun AgentTrace.matchesFilter(filter: RunFilter): Boolean = when (filter) {

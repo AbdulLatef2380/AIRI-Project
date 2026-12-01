@@ -33,6 +33,10 @@ import com.airi.assistant.ai.agent.trace.AgentTrace
 import com.airi.assistant.ui.theme.CosmicAccent
 import com.airi.assistant.ui.theme.AiriTheme
 import com.airi.assistant.ui.viewmodel.AgentViewModel
+import com.airi.assistant.ui.trace.traceCardSurface
+import com.airi.assistant.ui.trace.traceFailureColor
+import com.airi.assistant.ui.trace.traceSuccessColor
+import com.airi.assistant.ui.trace.traceWarningColor
 import android.text.format.DateUtils
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -47,6 +51,7 @@ fun AgentLogsScreen(
     onTraceSelected: () -> Unit
 ) {
     val traces by viewModel.traces.collectAsState()
+    val failureColor = traceFailureColor()
     var query by rememberSaveable { mutableStateOf("") }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
@@ -82,7 +87,7 @@ fun AgentLogsScreen(
                             Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.agent_logs_search_cd), tint = AiriTheme.onSurfaceVariant)
                         }
                         TextButton(onClick = { confirmClear = true }) {
-                            Text(stringResource(R.string.clear), color = Color(0xFFFF6B6B).copy(alpha = 0.8f), fontSize = 12.sp)
+                            Text(stringResource(R.string.clear), color = failureColor.copy(alpha = 0.9f), fontSize = 12.sp)
                         }
                     }
                 }
@@ -101,7 +106,8 @@ fun AgentLogsScreen(
             )
         }
         if (traces.isNotEmpty()) {
-            RunFilterChips(selected = filter, onSelect = { filter = it })
+            RunSummaryStrip(traces)
+            RunFilterChips(traces = traces, selected = filter, onSelect = { filter = it })
         }
         if (isEmpty) {
             Box(
@@ -121,12 +127,14 @@ fun AgentLogsScreen(
                         stringResource(if (traces.isEmpty()) R.string.agent_logs_no_traces else R.string.agent_logs_no_matches),
                         color = AiriTheme.onSurfaceVariant, fontSize = 16.sp, fontWeight = FontWeight.Medium
                     )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        if (traces.isEmpty()) stringResource(R.string.agent_logs_empty_hint) else "",
-                        color = AiriTheme.outline,
-                        fontSize = 13.sp
-                    )
+                    if (traces.isEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            stringResource(R.string.agent_logs_empty_hint),
+                            color = AiriTheme.outline,
+                            fontSize = 13.sp
+                        )
+                    }
                 }
             }
         } else {
@@ -167,7 +175,7 @@ fun AgentLogsScreen(
                     query = ""
                     searchOpen = false
                     viewModel.clearLogs()
-                }) { Text(stringResource(R.string.clear), color = Color(0xFFFF6B6B)) }
+                }) { Text(stringResource(R.string.clear), color = failureColor) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.cancel)) }
@@ -184,7 +192,7 @@ fun AgentLogsScreen(
                 TextButton(onClick = {
                     pendingDelete = null
                     viewModel.deleteTrace(target)
-                }) { Text(stringResource(R.string.delete), color = Color(0xFFFF6B6B)) }
+                }) { Text(stringResource(R.string.delete), color = failureColor) }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDelete = null }) { Text(stringResource(R.string.cancel)) }
@@ -194,7 +202,42 @@ fun AgentLogsScreen(
 }
 
 @Composable
-private fun RunFilterChips(selected: RunFilter, onSelect: (RunFilter) -> Unit) {
+private fun RunSummaryStrip(traces: List<AgentTrace>) {
+    val counts = remember(traces) {
+        val statuses = traces.map { it.runStatus() }
+        Triple(
+            statuses.count { it == RunStatus.COMPLETED },
+            statuses.count { it == RunStatus.FAILED },
+            statuses.count { it == RunStatus.RUNNING },
+        )
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SummaryTile(counts.first, stringResource(R.string.run_status_completed), traceSuccessColor(), Modifier.weight(1f))
+        SummaryTile(counts.second, stringResource(R.string.run_status_failed), traceFailureColor(), Modifier.weight(1f))
+        SummaryTile(counts.third, stringResource(R.string.run_status_running), CosmicAccent, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun SummaryTile(count: Int, label: String, color: Color, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .clip(AIRIShapes.md)
+            .background(traceCardSurface())
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .semantics(mergeDescendants = true) { contentDescription = "$label: $count" },
+    ) {
+        Text("$count", color = if (count > 0) color else AiriTheme.outline, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = AiriTheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun RunFilterChips(traces: List<AgentTrace>, selected: RunFilter, onSelect: (RunFilter) -> Unit) {
+    val counts = remember(traces) { RunFilter.values().associateWith { traces.countFor(it) } }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -207,15 +250,17 @@ private fun RunFilterChips(selected: RunFilter, onSelect: (RunFilter) -> Unit) {
                 selected = option == selected,
                 onClick = { onSelect(option) },
                 label = {
+                    val name = stringResource(
+                        when (option) {
+                            RunFilter.ALL -> R.string.run_filter_all
+                            RunFilter.RUNNING -> R.string.run_filter_running
+                            RunFilter.FAILED -> R.string.run_filter_failed
+                            RunFilter.HAS_FILES -> R.string.run_filter_files
+                        }
+                    )
+                    val count = counts[option] ?: 0
                     Text(
-                        stringResource(
-                            when (option) {
-                                RunFilter.ALL -> R.string.run_filter_all
-                                RunFilter.RUNNING -> R.string.run_filter_running
-                                RunFilter.FAILED -> R.string.run_filter_failed
-                                RunFilter.HAS_FILES -> R.string.run_filter_files
-                            }
-                        ),
+                        text = if (count > 0) "$name · $count" else name,
                         fontSize = 12.sp,
                     )
                 },
@@ -237,7 +282,7 @@ private fun RunDayHeader(group: RunDayGroup) {
         }
     }
     Text(
-        text = label,
+        text = "$label · ${group.runs.size}",
         color = AiriTheme.onSurfaceVariant,
         fontSize = 12.sp,
         fontWeight = FontWeight.SemiBold,
@@ -245,7 +290,7 @@ private fun RunDayHeader(group: RunDayGroup) {
             .fillMaxWidth()
             .background(AiriTheme.background.copy(alpha = 0.9f))
             .padding(vertical = 6.dp)
-            .semantics { contentDescription = label },
+            .semantics { contentDescription = "$label, ${group.runs.size}" },
     )
 }
 
@@ -256,6 +301,7 @@ private fun RunDayHeader(group: RunDayGroup) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SwipeableRunCard(trace: AgentTrace, onClick: () -> Unit, onDelete: () -> Unit) {
+    val failureColor = traceFailureColor()
     val state = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
             if (value != SwipeToDismissBoxValue.Settled) onDelete()
@@ -269,7 +315,7 @@ private fun SwipeableRunCard(trace: AgentTrace, onClick: () -> Unit, onDelete: (
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(AIRIShapes.md)
-                    .background(Color(0xFFFF5252).copy(alpha = 0.18f))
+                    .background(failureColor.copy(alpha = 0.18f))
                     .padding(horizontal = 20.dp),
                 contentAlignment = if (state.dismissDirection == SwipeToDismissBoxValue.StartToEnd)
                     Alignment.CenterStart else Alignment.CenterEnd,
@@ -277,7 +323,7 @@ private fun SwipeableRunCard(trace: AgentTrace, onClick: () -> Unit, onDelete: (
                 Icon(
                     Icons.Outlined.DeleteOutline,
                     contentDescription = stringResource(R.string.agent_logs_delete_cd),
-                    tint = Color(0xFFFF5252),
+                    tint = failureColor,
                 )
             }
         },
@@ -288,10 +334,12 @@ private fun SwipeableRunCard(trace: AgentTrace, onClick: () -> Unit, onDelete: (
 
 @Composable
 private fun StatusBadge(status: RunStatus) {
+    val failureColor = traceFailureColor()
+    val successColor = traceSuccessColor()
     val (label, color) = when (status) {
         RunStatus.RUNNING -> stringResource(R.string.run_status_running) to CosmicAccent
-        RunStatus.COMPLETED -> stringResource(R.string.run_status_completed) to Color(0xFF2E9E6B)
-        RunStatus.FAILED -> stringResource(R.string.run_status_failed) to Color(0xFFFF5252)
+        RunStatus.COMPLETED -> stringResource(R.string.run_status_completed) to successColor
+        RunStatus.FAILED -> stringResource(R.string.run_status_failed) to failureColor
     }
     Text(
         text = label,
@@ -311,11 +359,15 @@ private fun RunCard(
     onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val failureColor = traceFailureColor()
+    val warningColor = traceWarningColor()
     val timeStr = remember(trace.timestamp) { formatTraceDate(trace.timestamp) }
     val status = remember(trace) { trace.runStatus() }
     val counters = remember(trace.steps) { trace.runCounters() }
     val preview = remember(trace.finalResult) { trace.resultPreview() }
     val durationMs = remember(trace.steps) { trace.runDurationMs() }
+    val tokens = remember(trace.steps) { trace.tokenTotals() }
+    val failedStep = remember(trace.steps, status) { if (status == RunStatus.FAILED) trace.firstFailedStep() else null }
     val modelLine = listOfNotNull(
         (trace.resolvedModel ?: trace.model)?.takeIf { it.isNotBlank() },
         (trace.resolvedProvider ?: trace.provider)?.takeIf { it.isNotBlank() },
@@ -325,12 +377,12 @@ private fun RunCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(AIRIShapes.md)
-            .background(AiriTheme.surface)
+            .background(traceCardSurface())
             .border(
                 1.dp,
                 when (status) {
                     RunStatus.RUNNING -> CosmicAccent.copy(alpha = 0.35f)
-                    RunStatus.FAILED -> Color(0xFFFF5252).copy(alpha = 0.25f)
+                    RunStatus.FAILED -> failureColor.copy(alpha = 0.25f)
                     RunStatus.COMPLETED -> AiriTheme.outline
                 },
                 AIRIShapes.md
@@ -344,7 +396,7 @@ private fun RunCard(
                     .size(36.dp)
                     .clip(CircleShape)
                     .background(
-                        if (status == RunStatus.FAILED) Color(0xFFFF5252).copy(alpha = 0.15f)
+                        if (status == RunStatus.FAILED) failureColor.copy(alpha = 0.15f)
                         else CosmicAccent.copy(alpha = 0.15f)
                     ),
                 contentAlignment = Alignment.Center
@@ -405,6 +457,18 @@ private fun RunCard(
                         if (counters.tools > 0) CounterText(pluralStringResource(R.plurals.run_counter_tools, counters.tools, counters.tools))
                     }
                 }
+                tokens?.let {
+                    CounterText(stringResource(R.string.run_tokens_total, formatTokenCount(it.total)))
+                }
+                failedStep?.let {
+                    Text(
+                        text = stringResource(R.string.trace_failed_at, it.displayName),
+                        color = failureColor.copy(alpha = 0.9f),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 if (preview.isNotEmpty()) {
                     Text(
                         text = preview,
@@ -419,14 +483,14 @@ private fun RunCard(
                         if (trace.truncated) {
                             Text(
                                 text = stringResource(R.string.agent_logs_hidden_steps, trace.droppedSteps),
-                                color = Color(0xFFFFB300).copy(alpha = 0.85f),
+                                color = warningColor.copy(alpha = 0.85f),
                                 fontSize = 11.sp
                             )
                         }
                         if (trace.hasErrors) {
                             Text(
                                 text = stringResource(R.string.agent_logs_has_errors),
-                                color = Color(0xFFFF5252).copy(alpha = 0.8f),
+                                color = failureColor.copy(alpha = 0.8f),
                                 fontSize = 11.sp
                             )
                         }

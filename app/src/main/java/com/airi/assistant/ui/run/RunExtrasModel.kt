@@ -49,6 +49,10 @@ sealed interface ModelRunItem {
         val outputTokens: Int?,
         val durationMs: Long?,
         override val timestampMs: Long = 0L,
+        /** Priced cost of this call, e.g. "USD 0.0012"; null when the price is unknown (never shown as zero). */
+        val costAmount: String? = null,
+        /** True when [costAmount] is a rate-card estimate rather than a provider bill. */
+        val costEstimated: Boolean = false,
     ) : ModelRunItem
 }
 
@@ -94,6 +98,9 @@ private fun perTurnItems(
             outputTokens = view.outputTokens?.takeIf { it > 0 },
             durationMs = view.durationMs,
             timestampMs = step.timestampMs,
+            costAmount = view.cost?.takeIf { it.amount != null && !it.currency.isNullOrBlank() }
+                ?.let { "${it.currency} ${it.amount}" },
+            costEstimated = view.cost?.state == com.airi.assistant.ai.agent.trace.CostState.ESTIMATED,
         )
     }
     return items

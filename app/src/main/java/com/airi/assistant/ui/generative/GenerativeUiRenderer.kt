@@ -1,6 +1,12 @@
 package com.airi.assistant.ui.generative
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
@@ -292,35 +298,69 @@ private fun LineChartBlock(block: GenerativeUiBlock.LineChart, stateKey: String,
 
 @Composable
 private fun PieChartBlock(block: GenerativeUiBlock.PieChart) {
-    val total = block.values.sum().coerceAtLeast(0.01f)
-    val primaryColor = AiriTheme.primary
+    val slices = remember(block.values) { GenerativeUiPieMath.slices(block.values) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         block.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
         Canvas(Modifier.fillMaxWidth().height(150.dp).semantics {
-            contentDescription = block.labels.mapIndexed { index, label -> "$label ${formatNumber(block.values[index])}" }.joinToString()
+            contentDescription = block.labels.mapIndexed { index, label ->
+                "$label ${formatNumber(block.values[index])} (${GenerativeUiNumberFormat.percent(slices.getOrNull(index)?.fraction ?: 0f)})"
+            }.joinToString()
         }) {
-            var start = -90f
-            block.values.forEachIndexed { index, value ->
-                val sweep = value.coerceAtLeast(0f) / total * 360f
-                drawArc(primaryColor.copy(alpha = 0.35f + (index % 5) * 0.12f), start, sweep, true)
-                start += sweep
+            // A square viewport keeps the pie circular; the whole canvas width made it an ellipse.
+            val diameter = minOf(size.width, size.height)
+            val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
+            slices.forEach { slice ->
+                if (slice.sweep > 0f) {
+                    drawArc(
+                        color = Color(GenerativeUiPalette.argb(slice.index)),
+                        startAngle = slice.startAngle,
+                        sweepAngle = slice.sweep,
+                        useCenter = true,
+                        topLeft = topLeft,
+                        size = Size(diameter, diameter),
+                    )
+                }
             }
         }
-        block.labels.forEachIndexed { index, label -> Text("$label: ${formatNumber(block.values[index])}", color = AiriTheme.onSurfaceVariant, fontSize = 11.sp) }
+        block.labels.forEachIndexed { index, label ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(10.dp).background(Color(GenerativeUiPalette.argb(index)), CircleShape))
+                Text(
+                    "$label: ${formatNumber(block.values[index])} (${GenerativeUiNumberFormat.percent(slices.getOrNull(index)?.fraction ?: 0f)})",
+                    color = AiriTheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                )
+            }
+        }
     }
 }
 
 @Composable
 private fun ImageBlock(block: GenerativeUiBlock.Image) {
+    val context = LocalContext.current
+    // A remote image tells its host the reader's IP address and when the message was read,
+    // so nothing is fetched until the person agrees, and only from a host shown to them.
+    val host = remember(block.source) { GenerativeUiImageSourcePolicy.displayHost(block.source) }
+    var approved by rememberSaveable(block.source) { mutableStateOf(false) }
     Card(colors = CardDefaults.cardColors(containerColor = AiriTheme.surface.copy(alpha = 0.72f)), shape = AIRIShapes.md) {
-        Column(Modifier.fillMaxWidth().padding(10.dp)) {
+        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             block.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
-            AsyncImage(
-                model = block.source,
-                contentDescription = block.alt,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().height(180.dp),
-            )
+            if (host != null && approved) {
+                AsyncImage(
+                    model = block.source,
+                    imageLoader = GenerativeUiImageLoader.get(context),
+                    contentDescription = block.alt,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().height(180.dp),
+                )
+            } else if (host != null) {
+                OutlinedButton(onClick = { approved = true }, modifier = Modifier.fillMaxWidth(), shape = AIRIShapes.md) {
+                    Text(stringResource(R.string.generative_ui_image_load, host))
+                }
+                Text(stringResource(R.string.generative_ui_image_privacy_notice), color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+            } else {
+                Text(stringResource(R.string.generative_ui_image_unavailable), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
+            }
             Text(block.alt, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
         }
     }
@@ -443,6 +483,10 @@ private fun FormBlock(block: GenerativeUiBlock.Form, onAction: (GenerativeUiActi
     var submitted by rememberSaveable(stateKey) { mutableStateOf(stateStore.state(stateKey).submitted) }
     var expandedSelect by rememberSaveable(stateKey) { mutableStateOf<String?>(null) }
     val missingRequired = block.fields.any { it.required && values[it.id].orEmpty().isBlank() }
+    // The compiler re-validates dates when the action is rebuilt, so an impossible day is caught here, where it can be fixed.
+    val invalidDate = block.fields.any {
+        it.kind == FormFieldKind.DATE && values[it.id].orEmpty().isNotBlank() && !GenerativeUiDateInput.isValidIsoDate(values[it.id].orEmpty().trim())
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         block.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
         block.fields.forEach { field ->
@@ -461,11 +505,16 @@ private fun FormBlock(block: GenerativeUiBlock.Form, onAction: (GenerativeUiActi
                     }
                 }
                 FormFieldKind.SLIDER -> {
-                    val min = field.min ?: 0f
-                    val max = field.max ?: 100f
-                    val current = values[field.id]?.toFloatOrNull()?.coerceIn(min, max) ?: min
+                    // Tick marks only when few and exact: a 0..1,000,000 slider used to ask Material for a million ticks.
+                    val spec = remember(field.min, field.max, field.step) { SliderSpec.of(field.min, field.max, field.step) }
+                    val current = spec.snap(values[field.id]?.toFloatOrNull()?.takeIf { it.isFinite() } ?: spec.min)
                     Text("$label: ${formatNumber(current)}", color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
-                    Slider(value = current, onValueChange = { update(it.toString()) }, valueRange = min..max, steps = ((max - min) / (field.step ?: 1f)).toInt().coerceAtLeast(0))
+                    Slider(
+                        value = current,
+                        onValueChange = { update(GenerativeUiNumberFormat.plain(spec.snap(it))) },
+                        valueRange = spec.min..spec.max,
+                        steps = spec.tickSteps,
+                    )
                 }
                 FormFieldKind.TEXT, FormFieldKind.DATE -> OutlinedTextField(
                     value = values[field.id].orEmpty(),
@@ -473,18 +522,20 @@ private fun FormBlock(block: GenerativeUiBlock.Form, onAction: (GenerativeUiActi
                     label = { Text(label) },
                     placeholder = field.placeholder?.let { value -> { Text(value) } } ?: if (field.kind == FormFieldKind.DATE) ({ Text(stringResource(R.string.generative_ui_date_placeholder)) }) else null,
                     singleLine = true,
-                    isError = submitted && field.required && values[field.id].orEmpty().isBlank(),
+                    isError = (submitted && field.required && values[field.id].orEmpty().isBlank()) ||
+                        (field.kind == FormFieldKind.DATE && values[field.id].orEmpty().isNotBlank() &&
+                            !GenerativeUiDateInput.isValidIsoDate(values[field.id].orEmpty().trim())),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
         AnimatedVisibility(
-            visible = submitted && missingRequired,
+            visible = submitted && (missingRequired || invalidDate),
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically(),
         ) {
             Text(
-                stringResource(R.string.generative_ui_required_fields),
+                stringResource(if (missingRequired) R.string.generative_ui_required_fields else R.string.generative_ui_invalid_date),
                 color = AiriTheme.error,
                 fontSize = 12.sp,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -494,7 +545,7 @@ private fun FormBlock(block: GenerativeUiBlock.Form, onAction: (GenerativeUiActi
         Button(
             enabled = phase == null,
             onClick = {
-                if (missingRequired) {
+                if (missingRequired || invalidDate) {
                     submitted = true
                     stateStore.update(stateKey) { it.copy(submitted = true) }
                 } else {
@@ -699,4 +750,4 @@ private fun RatingBlock(
     }
 }
 
-private fun formatNumber(value: Float): String = if (value % 1f == 0f) value.toInt().toString() else "%.2f".format(value)
+private fun formatNumber(value: Float): String = GenerativeUiNumberFormat.display(value)

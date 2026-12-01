@@ -81,7 +81,17 @@ class ConnectorAuthorizationManager(
     }
 
     /** Starts the provider-appropriate flow for a catalog or runtime id. */
-    suspend fun begin(id: String): StartResult = enforcePkce(beginProviderFlow(id))
+    suspend fun begin(id: String): StartResult {
+        // Keep the invariant at the public manager boundary as well as in the provider
+        // dispatcher. This prevents a future begin-path from exposing a pasted credential flow.
+        if (ManualCredentialEntryPolicy.blocksCredentialSubmission(com.airi.assistant.BuildConfig.DEBUG, id)) {
+            return StartResult.Failed(
+                "integration_unavailable",
+                "This connector is not available right now."
+            )
+        }
+        return enforcePkce(beginProviderFlow(id))
+    }
 
     /**
      * Audit 2.3: one central gate instead of trusting each adapter. Any browser flow whose URL is

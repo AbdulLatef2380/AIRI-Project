@@ -28,7 +28,9 @@ object ConfirmationTermMatcher {
         // Arabic: imperative + noun/masdar forms
         addAll(listOf(
             "ارسل", "ارسال", "احذف", "حذف", "انشر", "نشر", "ادفع", "دفع", "اشتر", "شراء", "اشتري",
-            "حول", "تحويل", "امسح", "مسح", "اكد", "تاكيد", "اشترك", "اشتراك", "ازل", "ازاله", "ازالة",
+            // "حول" is also the ordinary Arabic UI label meaning "About". Keep the
+            // unambiguous transfer noun instead of treating that harmless label as an action.
+            "تحويل", "امسح", "مسح", "اكد", "تاكيد", "اشترك", "اشتراك", "ازل", "ازاله", "ازالة",
             "تثبيت", "اتمام", "ادفعي", "اطلب", "ارفع", "رفع", "شارك", "مشاركه", "مشاركة", "قدم", "تقديم",
             "ابلاغ", "بلغ", "ارسله", "حذفه", "تسديد", "سدد",
         ))

@@ -16,7 +16,11 @@ import java.util.Locale
 internal fun formatTraceDate(timestampMs: Long, withSeconds: Boolean = false): String {
     val locale = Locale.getDefault()
     val skeleton = if (withSeconds) "MMMdHHmmss" else "MMMdHHmm"
-    val pattern = DateFormat.getBestDateTimePattern(locale, skeleton)
+    // DateFormat is an Android framework API. The JVM test runner does not provide its
+    // implementation, so retain the Android locale-aware pattern when available and use a
+    // deterministic Java fallback for host-side tests and tooling.
+    val pattern = runCatching { DateFormat.getBestDateTimePattern(locale, skeleton) }
+        .getOrElse { if (withSeconds) "MMM d, HH:mm:ss" else "MMM d, HH:mm" }
     return SimpleDateFormat(pattern, locale).format(Date(timestampMs))
 }
 

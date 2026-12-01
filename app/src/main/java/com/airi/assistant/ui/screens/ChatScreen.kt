@@ -2792,6 +2792,7 @@ fun UserBubble(
         if (!isLongMessage || isExpanded) displayText
         else LongTextAttachmentPolicy.collapsedPreview(displayText)
     }
+    val imageAttachments = attachments.filter { it.isVisualImage }
     val bubbleGesture = if (isSelectingText) {
         Modifier
     } else {
@@ -2810,6 +2811,26 @@ fun UserBubble(
                 if (isExpanded) R.string.show_less else R.string.show_more
             )
             val fileAttachments = attachments.filterNot { it.isVisualImage }
+            if (imageAttachments.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp),
+                    horizontalArrangement = ChatPresentationPolicy.userBubbleArrangement(),
+                ) {
+                    LazyRow(
+                        modifier = Modifier.widthIn(max = bubbleMaxWidth),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(imageAttachments, key = { it.uid }) { attachment ->
+                            ChatImageAttachmentPreview(
+                                attachment = attachment,
+                                onPreview = { previewAttachment = attachment },
+                            )
+                        }
+                    }
+                }
+            }
             if (fileAttachments.isNotEmpty()) {
                 Row(
                     modifier = Modifier
@@ -2857,17 +2878,18 @@ fun UserBubble(
                             modifier    = Modifier.padding(vertical = 4.dp)
                         )
                     }
-                    if (imageUri != null) {
+                    if (imageUri != null && imageAttachments.isEmpty()) {
                         AsyncImage(
                             model = ImageRequest.Builder(LocalContext.current).data(imageUri).crossfade(true).build(),
                             contentDescription = null,
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp)
+                            modifier = Modifier
+                                .size(width = 224.dp, height = 176.dp)
                                 .clip(AIRIShapes.md).background(Color.Black.copy(alpha = 0.25f)),
-                            contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                         )
                         if (displayText.isNotBlank()) Spacer(Modifier.height(8.dp))
                     }
-                    if (displayText.isNotBlank() || imageUri == null) {
+                    if (displayText.isNotBlank()) {
                         CompositionLocalProvider(LocalLayoutDirection provides chatTextDirection(displayText)) {
                             if (isSelectingText) {
                                 SelectionContainer {
@@ -3742,6 +3764,43 @@ private fun AiriThinkingDots() {
 }
 
 @Composable
+private fun ChatImageAttachmentPreview(
+    attachment: ChatAttachment,
+    onPreview: () -> Unit,
+) {
+    val context = LocalContext.current
+    val model: Any? = attachment.uri ?: attachment.bitmap
+    Surface(
+        modifier = Modifier
+            .size(176.dp)
+            .clip(AIRIShapes.md)
+            .clickable(onClick = onPreview),
+        shape = AIRIShapes.md,
+        color = AiriTheme.surfaceVariant,
+        border = BorderStroke(1.dp, AiriTheme.outline.copy(alpha = 0.65f)),
+        tonalElevation = 1.dp,
+    ) {
+        if (model != null) {
+            AsyncImage(
+                model = ImageRequest.Builder(context).data(model).crossfade(true).build(),
+                contentDescription = stringResource(R.string.attachment_type_image),
+                modifier = Modifier.fillMaxSize(),
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+            )
+        } else {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.Outlined.BrokenImage,
+                    contentDescription = stringResource(R.string.attachment_type_image),
+                    tint = AiriTheme.onSurfaceVariant,
+                    modifier = Modifier.size(32.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun AttachmentChip(
     attachment: com.airi.assistant.domain.ChatAttachment,
     isRemovalEnabled: Boolean = true,
@@ -3752,8 +3811,8 @@ private fun AttachmentChip(
     // reserved for actions and must not make every file look like a primary CTA.
     val context = LocalContext.current
     val isImageAttachment = attachment.contentType == AttachmentPolicy.ContentType.IMAGE
-    val chipWidth = if (isImageAttachment) 132.dp else 112.dp
-    val chipHeight = if (isImageAttachment) 112.dp else 96.dp
+    val chipWidth = if (isImageAttachment) 92.dp else 108.dp
+    val chipHeight = if (isImageAttachment) 92.dp else 84.dp
     val typeLabel = when (attachment.contentType) {
         AttachmentPolicy.ContentType.IMAGE -> stringResource(R.string.attachment_type_image)
         AttachmentPolicy.ContentType.VIDEO -> stringResource(R.string.attachment_type_video)
@@ -3804,8 +3863,8 @@ private fun AttachmentChip(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (isImageAttachment) 82.dp else 68.dp)
-                .padding(horizontal = 6.dp, vertical = 6.dp)
+                .height(if (isImageAttachment) 80.dp else 56.dp)
+                .padding(horizontal = if (isImageAttachment) 3.dp else 6.dp, vertical = 3.dp)
                 .clip(AIRIShapes.sm)
                 .background(AiriTheme.surface.copy(alpha = 0.72f)),
             contentAlignment = Alignment.Center
@@ -3823,9 +3882,7 @@ private fun AttachmentChip(
                     model = ImageRequest.Builder(context).data(thumbModel).crossfade(true).build(),
                     contentDescription = typeLabel,
                     modifier = Modifier.matchParentSize(),
-                    // Show the complete image; cropping was the main reason the
-                    // previous card looked like a broken/partial attachment.
-                    contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
                 )
             } else {
                 Icon(fallback, contentDescription = typeLabel, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(30.dp))

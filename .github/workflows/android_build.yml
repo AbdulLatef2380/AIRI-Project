@@ -207,7 +207,7 @@ jobs:
         target: default
         arch: x86_64
         disable-animations: true
-        emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 2048
+        emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -wipe-data -memory 4096 -cores 4
         script: |
           bash .github/scripts/set-emulator-locale.sh "$EXPECTED_LOCALE"
           bash .github/scripts/run-instrumentation.sh
@@ -310,6 +310,7 @@ jobs:
           "$APKSIGNER" verify --verbose ci-artifacts/debug.apk || true
         else
           cp ci-artifacts/SHA256SUMS ci-artifacts/UNSIGNED_SHA256SUMS
+        fi
 
     - name: Publish signed GitHub Release
       if: always() && github.ref == 'refs/heads/main' && env.RELEASE_SIGNING_READY == 'true' && hashFiles('ci-artifacts/release.apk') != ''

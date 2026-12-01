@@ -11,7 +11,7 @@ import com.airi.assistant.security.PermissionGovernanceLayer
 import com.airi.assistant.vault.SecretVault
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Approval is never inferred from a tool call; only a trusted approval UI can authorize it. */
 internal object SkillInvocationApprovalPolicy {
@@ -326,9 +326,15 @@ class SkillToolBridge(
         }
 
         return try {
-            val verifiedResult = SkillResultVerifier.verify(
-                skill,
-                withTimeout(executionTimeoutMs) { skill.execute(params) }
+            val verifiedResult = withTimeoutOrNull(executionTimeoutMs) {
+                SkillResultVerifier.verify(skill, skill.execute(params))
+            } ?: return SkillResult(
+                success = false,
+                data = "",
+                error = "Skill '${skill.name}' timed out after ${executionTimeoutMs / 1000}s. Try a simpler request.",
+                skillName = skill.skillId,
+                executionMs = System.currentTimeMillis() - invokeStart,
+                metadata = mapOf("failure_type" to "timeout"),
             )
             val result = if (!skill.isOfficial) {
                 verifiedResult.copy(

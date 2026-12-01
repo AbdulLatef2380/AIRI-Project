@@ -89,7 +89,15 @@ object PlayIntegrityVerifier {
     suspend fun requestToken(context: Context, nonce: String = generateNonce()): String? =
         runCatching {
             val manager = IntegrityManagerFactory.create(context.applicationContext)
-            val request = IntegrityTokenRequest.builder().setNonce(nonce).build()
+            val projectNumber = com.airi.assistant.BuildConfig.PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER
+            if (projectNumber.isBlank()) {
+                rateLimitedWarn("CONFIG", "INTEGRITY_UNAVAILABLE reason=cloud_project_number_not_configured")
+                return@runCatching null
+            }
+            val request = IntegrityTokenRequest.builder()
+                .setCloudProjectNumber(projectNumber.toLong())
+                .setNonce(nonce)
+                .build()
             manager.requestIntegrityToken(request).await().token()
         }.onFailure { e ->
             rateLimitedWarn("TOKEN", "INTEGRITY_TOKEN_REQUEST_FAILED: ${e.message?.take(80)}")

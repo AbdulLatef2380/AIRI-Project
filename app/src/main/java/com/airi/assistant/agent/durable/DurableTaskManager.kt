@@ -16,6 +16,11 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.google.gson.Gson
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -68,6 +73,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     private val taskJsonCodec = DurableTaskJsonCodec(gson)
     private val taskStore = DurableTaskRoomStore(AiriDatabase.getDatabase(context), taskJsonCodec)
     private val externalOperationWorkScheduler = ExternalOperationWorkScheduler(context)
+    private val startupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     // ── In-memory cache (source of truth for UI) ──────────────────────────────
 
@@ -83,39 +89,45 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     private val _tasks = MutableStateFlow<List<DurableTask>>(emptyList())
     private var externalPollerChangeListener: AutoCloseable? = null
     private var persistenceBlockedReason: String? = null
+    @Volatile private var initializationComplete = false
     val tasks: StateFlow<List<DurableTask>> = _tasks.asStateFlow()
     /** False only when durable storage failed verification; chat can still run without a task owner. */
     val persistenceAvailable: Boolean
-        @Synchronized get() = persistenceBlockedReason == null
+        @Synchronized get() = initializationComplete && persistenceBlockedReason == null
 
     init {
-        loadFromDisk()
         createNotificationChannel()
         externalPollerChangeListener = ExternalOperationPollerRegistry.addChangeListener {
+            if (!initializationComplete) return@addChangeListener
             runCatching { reconcileExternalOperationWork() }
                 .onFailure { error -> Log.e(TAG, "External operation work reconciliation failed", error) }
         }
-        runCatching {
-            drainTaskOutbox()
-            reconcileAfterProcessRestart() to reconcileExternalOperationWork()
+        startupScope.launch {
+            loadFromDisk()
+            if (!initializationComplete) return@launch
+            runCatching {
+                drainTaskOutbox()
+                reconcileAfterProcessRestart() to reconcileExternalOperationWork()
+            }
+                .onSuccess { (recovery, external) ->
+                    Log.i(
+                        TAG,
+                        "Startup recovery paused=${recovery.pausedInterruptedTaskIds.size} " +
+                            "queued=${recovery.scheduledQueuedTaskIds.size}/${recovery.eligibleQueuedTaskIds.size} " +
+                            "external_waits=${recovery.waitingExternalTaskIds.size} " +
+                            "external_polls=${external.scheduled} missing_adapter=${external.missingAdapter} " +
+                            "reconciliation=${external.needsReconciliation} enqueue_failures=${external.scheduleFailures}"
+                    )
+                }
+                .onFailure { error ->
+                    Log.e(TAG, "Startup task recovery failed; no interrupted task was replayed", error)
+                }
+            }
         }
-            .onSuccess { (recovery, external) ->
-                Log.i(
-                    TAG,
-                    "Startup recovery paused=${recovery.pausedInterruptedTaskIds.size} " +
-                        "queued=${recovery.scheduledQueuedTaskIds.size}/${recovery.eligibleQueuedTaskIds.size} " +
-                        "external_waits=${recovery.waitingExternalTaskIds.size} " +
-                        "external_polls=${external.scheduled} missing_adapter=${external.missingAdapter} " +
-                        "reconciliation=${external.needsReconciliation} enqueue_failures=${external.scheduleFailures}"
-                )
-            }
-            .onFailure { error ->
-                Log.e(TAG, "Startup task recovery failed; no interrupted task was replayed", error)
-            }
-    }
 
     @Synchronized
     override fun close() {
+        startupScope.coroutineContext.cancel()
         externalPollerChangeListener?.close()
         externalPollerChangeListener = null
         activeExecutionLeases.keys.toList().forEach { taskId ->
@@ -163,7 +175,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
             "Task ${task.id} already exists; enqueue cannot overwrite or revive it"
         }
         val queued = task.copy(updatedAtMs = System.currentTimeMillis())
-        putTask(queued, scheduleOutbox = true)
+        if (!putTask(queued, scheduleOutbox = true)) return ""
         drainTaskOutbox()
         Log.i(TAG, "AIRI DURABLE_TASK_ENQUEUED id=${task.id} title='${task.title}'")
         return task.id
@@ -176,7 +188,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     override fun registerInProcess(task: DurableTask): String {
         if (taskCache.containsKey(task.id)) return task.id
         val now = System.currentTimeMillis()
-        putTask(
+        if (!putTask(
             task.copy(updatedAtMs = now).appendTimeline(
                 TaskTimelineEvent(
                     type = TaskTimelineEventType.TASK_REGISTERED,
@@ -184,7 +196,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
                     recordedAtMs = now
                 )
             )
-        )
+        )) return ""
         Log.i(TAG, "AIRI DURABLE_TASK_REGISTERED_IN_PROCESS id=${task.id}")
         return task.id
     }
@@ -369,7 +381,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
         command = command,
         tasks = taskCache.toMap(),
         createNewMission = { task ->
-            runCatching { enqueue(task) }.isSuccess
+            runCatching { enqueue(task).isNotBlank() }.getOrDefault(false)
         },
         resumeExistingTask = { taskId, expectedStateVersion, userInstruction ->
             if (resumeTask(
@@ -1299,9 +1311,14 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     }
 
     @Synchronized
-    private fun putTask(task: DurableTask, scheduleOutbox: Boolean = false) {
+    private fun putTask(task: DurableTask, scheduleOutbox: Boolean = false): Boolean {
+        if (!initializationComplete) {
+            Log.w(TAG, "Durable task persistence is still initializing; mutation skipped id=${task.id}")
+            return false
+        }
         persistenceBlockedReason?.let { reason ->
-            throw IllegalStateException("Durable task persistence is blocked: $reason")
+            Log.w(TAG, "Durable task persistence unavailable; mutation skipped reason=$reason id=${task.id}")
+            return false
         }
         val previous = taskCache[task.id]
         val versioned = task.copy(
@@ -1316,15 +1333,20 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
             "Durable task ownership invariant rejected for task=${task.id}"
         }
         // Room commit precedes cache publication; a failed commit leaves the cache unchanged.
-        taskStore.persist(
-            task = normalized,
-            scheduleOutbox = scheduleOutbox,
-            expectedStateVersion = previous?.stateVersion,
-        )
+        runCatching {
+            taskStore.persist(
+                task = normalized,
+                scheduleOutbox = scheduleOutbox,
+                expectedStateVersion = previous?.stateVersion,
+            )
+        }.onFailure { error ->
+            Log.e(TAG, "Durable task mutation rejected id=${task.id}; cache unchanged", error)
+        }.getOrElse { return false }
         taskCache[normalized.id] = normalized
         if (normalized.status != DurableTaskStatus.RUNNING) releaseExecutionLease(normalized.id)
         recordExecutionSignals(previous, normalized)
         emitUpdate()
+        return true
     }
 
     private fun recordExecutionSignals(previous: DurableTask?, current: DurableTask) {
@@ -1405,10 +1427,11 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     // Room persistence and conservative legacy import
     // ─────────────────────────────────────────────────────────────────────────
 
+    @Synchronized
     private fun loadFromDisk() {
         val source = java.io.File(context.filesDir, "durable_tasks.json")
-        try {
-            val result = taskStore.importLegacyJsonAndLoad(source)
+
+        fun applyLoaded(result: DurableTaskRoomLoadResult) {
             val list = result.tasks
             val normalizedTasks = list.map(MissionKernel::normalize)
             normalizedTasks.forEach { task ->
@@ -1424,7 +1447,17 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
                 "Loaded ${taskCache.size} tasks from Room; imported=${result.importedNow} " +
                     "source_retained=${result.sourceJsonRetained} source_sha256=${result.sourceSha256.take(12)}"
             )
-        } catch (error: Exception) {
+        }
+
+        val firstAttempt = runCatching {
+            taskStore.importLegacyJsonAndLoad(source).also(::applyLoaded)
+        }
+        firstAttempt.onSuccess {
+            initializationComplete = true
+            return
+        }
+        val error = firstAttempt.exceptionOrNull() ?: return
+        run {
             // An unreadable source can be quarantined without data loss. Keep
             // Room failures fail-closed because they require a separate repair.
             val legacyStore = DurableTaskFileStore(source, taskJsonCodec)
@@ -1435,12 +1468,22 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
                 null
             }
             if (quarantined != null) {
-                persistenceBlockedReason = "legacy-source-quarantined-restart-required"
+                // Retry immediately against the now-clean active path. Requiring
+                // a process restart here created a permanent lock after a
+                // recoverable legacy import failure.
+                val recovered = runCatching {
+                    taskStore.importLegacyJsonAndLoad(source).also(::applyLoaded)
+                }
+                recovered.onSuccess {
+                    initializationComplete = true
+                    Log.w(TAG, "Task source quarantined and Room reopened in this session; retained_copy=${quarantined.name}")
+                    return
+                }
+                persistenceBlockedReason = "legacy-source-quarantine-recovery-failed"
                 Log.e(
                     TAG,
-                    "Task source quarantined after import failure; retained_copy=${quarantined.name} " +
-                        "(${error.javaClass.simpleName})",
-                    error
+                    "Task source quarantined but clean Room recovery failed; retained_copy=${quarantined.name}",
+                    recovered.exceptionOrNull()
                 )
             } else {
                 persistenceBlockedReason = "legacy-import-or-room-verification-failed"
@@ -1452,6 +1495,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
                 )
             }
         }
+        initializationComplete = true
     }
 
     /** Dispatch committed enqueue intents idempotently; WorkManager stays outside the DB transaction. */

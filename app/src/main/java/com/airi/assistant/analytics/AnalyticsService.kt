@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Bundle
 import com.airi.assistant.domain.logging.LoggingService
 import com.airi.assistant.telemetry.TelemetryConsentStore
+import com.google.firebase.analytics.FirebaseAnalytics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -36,16 +37,13 @@ object AnalyticsService {
     private const val TAG = "Analytics"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    @Volatile private var firebaseAnalytics: Any? = null
+    @Volatile private var firebaseAnalytics: FirebaseAnalytics? = null
     @Volatile private var consentStore: TelemetryConsentStore? = null
 
     fun init(context: Context, consent: TelemetryConsentStore) {
         consentStore = consent
         runCatching {
-            val cls = Class.forName("com.google.firebase.analytics.FirebaseAnalytics")
-            firebaseAnalytics = cls
-                .getMethod("getInstance", Context::class.java)
-                .invoke(null, context.applicationContext)
+            firebaseAnalytics = FirebaseAnalytics.getInstance(context.applicationContext)
             LoggingService.info(TAG, "Firebase Analytics linked")
             setCollectionEnabled(consent.current.analyticsEnabled)
         }
@@ -55,9 +53,7 @@ object AnalyticsService {
     fun setCollectionEnabled(enabled: Boolean) {
         val analytics = firebaseAnalytics ?: return
         runCatching {
-            analytics.javaClass
-                .getMethod("setAnalyticsCollectionEnabled", Boolean::class.javaPrimitiveType)
-                .invoke(analytics, enabled)
+            analytics.setAnalyticsCollectionEnabled(enabled)
             LoggingService.info(TAG, "Firebase Analytics collection enabled=$enabled")
         }.onFailure { error ->
             LoggingService.warn(TAG, "Firebase Analytics collection update failed type=${error.javaClass.simpleName}")
@@ -184,9 +180,7 @@ object AnalyticsService {
                         bundle.putString(safeKey, safeValue)
                     }
                 }
-                analytics.javaClass
-                    .getMethod("logEvent", String::class.java, Bundle::class.java)
-                    .invoke(analytics, event.take(40), bundle)
+                analytics.logEvent(event.take(40), bundle)
             }
         }
     }

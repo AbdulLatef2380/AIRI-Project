@@ -78,6 +78,18 @@ android {
             "GOOGLE_ANDROID_OAUTH_CERT_SHA1S",
             "\"${googleAndroidOAuthSha1s.joinToString(",")}\"",
         )
+        // Never derive or guess this value. An empty value keeps the feature
+        // explicitly unavailable until Play Console supplies the real number.
+        val playIntegrityCloudProjectNumber =
+            (project.findProperty("playIntegrityCloudProjectNumber") as? String).orEmpty()
+                .ifBlank { System.getenv("PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER").orEmpty() }
+                .takeIf { it.matches(Regex("[0-9]+")) }
+                .orEmpty()
+        buildConfigField(
+            "String",
+            "PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER",
+            "\"${playIntegrityCloudProjectNumber}\"",
+        )
         // CI supplies a monotonic run number for distributable artifacts;
         // local builds remain reproducible when the variable is absent.
         versionCode = System.getenv("AIRI_VERSION_CODE")

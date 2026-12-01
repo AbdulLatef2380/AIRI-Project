@@ -319,9 +319,11 @@ static int airi_cap_threads(int requested) {
 // logging remains in the normal PROOF path immediately before native work.
 static const char*       g_phase       = "idle";
 static volatile sig_atomic_t g_signal_seen = 0;
+static struct sigaction g_previous_signal_actions[NSIG]{};
+static volatile sig_atomic_t g_previous_signal_valid[NSIG]{};
 
 // ─── signal handler ──────────────────────────────────────────────────────────
-static void airi_signal_handler(int sig) {
+static void airi_signal_handler(int sig, siginfo_t* info, void* ucontext) {
     // Only async-signal-safe operations are allowed here. Android's tombstone
     // and the process-level crash reporter remain the source of full details.
     if (g_signal_seen == 0) {
@@ -329,6 +331,21 @@ static void airi_signal_handler(int sig) {
         static const char marker[] = "AIRI_NATIVE_FATAL_SIGNAL\n";
         (void)write(STDERR_FILENO, marker, sizeof(marker) - 1);
     }
+    // Preserve crash reporters installed before AIRI (and cooperate with them
+    // when AIRI is installed after them). Only invoke a real custom handler;
+    // SIG_DFL/SIG_IGN must not be called as function pointers.
+    if (sig > 0 && sig < NSIG && g_previous_signal_valid[sig]) {
+        const struct sigaction previous = g_previous_signal_actions[sig];
+        if ((previous.sa_flags & SA_SIGINFO) != 0) {
+            if (previous.sa_sigaction != nullptr) {
+                previous.sa_sigaction(sig, info, ucontext);
+            }
+        } else if (previous.sa_handler != SIG_DFL && previous.sa_handler != SIG_IGN &&
+                   previous.sa_handler != nullptr) {
+            previous.sa_handler(sig);
+        }
+    }
+
     struct sigaction default_action{};
     default_action.sa_handler = SIG_DFL;
     sigemptyset(&default_action.sa_mask);
@@ -338,14 +355,17 @@ static void airi_signal_handler(int sig) {
 
 static void install_signal_handlers() {
     struct sigaction sa{};
-    sa.sa_handler = airi_signal_handler;
+    sa.sa_sigaction = airi_signal_handler;
     sigemptyset(&sa.sa_mask);
-    sa.sa_flags = 0;
-    sigaction(SIGSEGV, &sa, nullptr);
-    sigaction(SIGABRT, &sa, nullptr);
-    sigaction(SIGBUS,  &sa, nullptr);
-    sigaction(SIGILL,  &sa, nullptr);
-    sigaction(SIGFPE,  &sa, nullptr);
+    sa.sa_flags = SA_SIGINFO;
+    const int signals[] = {SIGSEGV, SIGABRT, SIGBUS, SIGILL, SIGFPE};
+    for (const int sig : signals) {
+        struct sigaction previous{};
+        if (sigaction(sig, &sa, &previous) == 0 && sig > 0 && sig < NSIG) {
+            g_previous_signal_actions[sig] = previous;
+            g_previous_signal_valid[sig] = 1;
+        }
+    }
 }
 
 // ─── helpers ─────────────────────────────────────────────────────────────────

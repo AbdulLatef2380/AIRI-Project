@@ -10,9 +10,6 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import com.airi.assistant.memory.AiriDatabase
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
 
@@ -339,23 +336,9 @@ class DurableTaskRoomStore(
 ) {
     private val dao get() = database.durableTaskDao()
 
-    /**
-     * Audit 5.9: these entry points are intentionally synchronous (the durable task manager's
-     * @Synchronized aggregate depends on it) but must never block the main thread. Off-main
-     * callers run directly on their own thread (no runBlocking + dispatcher hop); a main-thread
-     * caller (e.g. the manager's init at startup) still works via a dispatcher hop but is logged
-     * loudly; StrictMode in debug flags it too. It deliberately does not throw: failing here
-     * would block durable persistence.
-     */
-    private inline fun <T> ioBlocking(name: String, crossinline block: () -> T): T {
-        val onMain = android.os.Looper.getMainLooper()?.thread === Thread.currentThread()
-        if (!onMain) return block()
-        android.util.Log.e("DurableTaskRoomStore", "$name called on the main thread; hopping to IO (ANR risk)")
-        return runBlocking { withContext(Dispatchers.IO) { block() } }
-    }
-
+    /** Must be called from a background dispatcher; no hidden runBlocking hop is allowed. */
     fun importLegacyJsonAndLoad(sourceFile: File): DurableTaskRoomLoadResult =
-        ioBlocking("importLegacyJsonAndLoad") { importLegacyJsonAndLoadIo(sourceFile) }
+        importLegacyJsonAndLoadIo(sourceFile)
 
     private fun importLegacyJsonAndLoadIo(sourceFile: File): DurableTaskRoomLoadResult {
         val existingMarker = dao.importRecord(LEGACY_IMPORT_ID)
@@ -440,8 +423,7 @@ class DurableTaskRoomStore(
         task: DurableTask,
         scheduleOutbox: Boolean = false,
         expectedStateVersion: Long? = null,
-    ) = ioBlocking("persist") {
-        run {
+    ) {
             val normalized = MissionKernel.normalize(task)
             require(MissionKernel.validate(normalized) is MissionOwnershipValidation.Valid) {
                 "Invalid durable task ownership"
@@ -482,17 +464,16 @@ class DurableTaskRoomStore(
                     beforeOutboxCommit?.invoke()
                 }
             }
-        }
     }
 
     fun pendingOutbox(): List<DurableTaskOutboxEntity> =
-        ioBlocking("pendingOutbox") { dao.pendingOutbox() }
+        dao.pendingOutbox()
 
     fun markOutboxDispatched(eventId: String, nowMs: Long = System.currentTimeMillis()): Boolean =
-        ioBlocking("markOutboxDispatched") { dao.markOutboxDispatched(eventId, nowMs) == 1 }
+        dao.markOutboxDispatched(eventId, nowMs) == 1
 
     fun recordOutboxAttempt(eventId: String, nowMs: Long = System.currentTimeMillis()) =
-        ioBlocking("recordOutboxAttempt") { dao.recordOutboxAttempt(eventId, nowMs) }
+        dao.recordOutboxAttempt(eventId, nowMs)
 
     private fun validateAndNormalize(tasks: List<DurableTask>): List<DurableTask> {
         val seen = HashSet<String>(tasks.size)

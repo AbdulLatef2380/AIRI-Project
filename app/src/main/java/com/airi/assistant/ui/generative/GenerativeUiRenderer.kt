@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -133,14 +134,19 @@ fun GenerativeUiRenderer(
                 accessibleResponseLabel,
                 breakpoint,
             )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = layoutDescription },
+            ) {
             Column(
                 modifier = Modifier
                     .widthIn(max = 840.dp)
                     .padding(12.dp)
-                    .verticalScroll(rememberScrollState())
-                    .semantics { contentDescription = layoutDescription },
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+            key(actionVersion) {
             document.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
             document.description?.let { Text(it, color = AiriTheme.onSurfaceVariant, fontSize = 13.sp) }
             document.blocks.forEach { block ->
@@ -161,6 +167,8 @@ fun GenerativeUiRenderer(
                     is GenerativeUiBlock.Checklist -> ChecklistBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id), effectiveStateStore)
                     is GenerativeUiBlock.Rating -> RatingBlock(block, requestAction, sourceExecutionId, sourceMessageId, sourceTaskId, sourceRunId, document.version, GenerativeUiStateStore.key(sourceMessageId, block.id), effectiveStateStore)
                 }
+            }
+            }
             }
         }
     }
@@ -516,17 +524,23 @@ private fun FormBlock(block: GenerativeUiBlock.Form, onAction: (GenerativeUiActi
                         steps = spec.tickSteps,
                     )
                 }
-                FormFieldKind.TEXT, FormFieldKind.DATE -> OutlinedTextField(
-                    value = values[field.id].orEmpty(),
-                    onValueChange = update,
-                    label = { Text(label) },
-                    placeholder = field.placeholder?.let { value -> { Text(value) } } ?: if (field.kind == FormFieldKind.DATE) ({ Text(stringResource(R.string.generative_ui_date_placeholder)) }) else null,
-                    singleLine = true,
-                    isError = (submitted && field.required && values[field.id].orEmpty().isBlank()) ||
-                        (field.kind == FormFieldKind.DATE && values[field.id].orEmpty().isNotBlank() &&
-                            !GenerativeUiDateInput.isValidIsoDate(values[field.id].orEmpty().trim())),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                FormFieldKind.TEXT, FormFieldKind.DATE -> {
+                    // Keep the label as a real text node as well as an input label.
+                    // This preserves discoverability in RTL accessibility trees and
+                    // when the field is still unfocused.
+                    Text(label, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
+                    OutlinedTextField(
+                        value = values[field.id].orEmpty(),
+                        onValueChange = update,
+                        label = null,
+                        placeholder = field.placeholder?.let { value -> { Text(value) } } ?: if (field.kind == FormFieldKind.DATE) ({ Text(stringResource(R.string.generative_ui_date_placeholder)) }) else null,
+                        singleLine = true,
+                        isError = (submitted && field.required && values[field.id].orEmpty().isBlank()) ||
+                            (field.kind == FormFieldKind.DATE && values[field.id].orEmpty().isNotBlank() &&
+                                !GenerativeUiDateInput.isValidIsoDate(values[field.id].orEmpty().trim())),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
         AnimatedVisibility(

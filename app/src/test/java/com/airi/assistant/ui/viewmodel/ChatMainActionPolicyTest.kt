@@ -45,6 +45,22 @@ class ChatMainActionPolicyTest {
     }
 
     @Test
+    fun attachmentOnlyComposerCanSendWithoutText() {
+        assertEquals(
+            ChatMainAction.SEND,
+            ChatMainActionPolicy.resolve(
+                showSend = true,
+                isGenerating = false,
+                isDispatchingAttachment = false,
+                isLongTextConversionInFlight = false,
+                canSend = true,
+                inferenceReady = true,
+                modelLoading = false,
+            )
+        )
+    }
+
+    @Test
     fun voiceIsAvailableOnlyWhenNoSendContentAndInferenceIsReady() {
         assertEquals(
             ChatMainAction.VOICE,

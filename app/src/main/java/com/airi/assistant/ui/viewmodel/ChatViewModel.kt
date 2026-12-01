@@ -3953,53 +3953,42 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             try {
-                val loopResult = agentLoop.run(
-                    input        = trimmedInput,
+                val loopResult = runChatAgentLoop(
+                    input = trimmedInput,
                     systemPrompt = fullSystemPrompt,
-                    tools        = activeTools,
-                    queryType    = requestPlan.queryType,
-                    modelId      = requestedModelIdAtDispatch,
-                    providerId   = requestedProviderIdAtDispatch,
-                    sessionId    = com.airi.assistant.execution.ChatExecutionIdentityContract
-                        .normalizeSessionId(sessionId),
-                    priorConversation = PriorConversationProjection.project(
-                        history.map { PriorConversationProjection.RawTurn(it.role, it.content, it.attachmentJson) }
-                    ),
-                    visionParts  = visionParts,
+                    tools = activeTools,
+                    queryType = requestPlan.queryType,
+                    modelId = requestedModelIdAtDispatch,
+                    providerId = requestedProviderIdAtDispatch,
+                    sessionId = sessionId,
+                    activeProjectId = activeProjectId,
+                    history = history,
+                    visionParts = visionParts,
                     attachmentParts = attachmentParts,
                     attachmentTrace = attachmentTrace,
                     platformCapabilitySnapshot = platformSnapshotBlock,
                     requestedExecutionId = traceExecutionId,
-                    messageId      = userMessage.id.toString(),
-                    planMode       = _isPlanModeActive.value,
+                    messageId = userMessage.id.toString(),
+                    planMode = _isPlanModeActive.value,
                     requireToolOnFirstStep = requestPlan.kind == com.airi.assistant.agent.request.RequestPlan.Kind.CODE_TASK,
                     requiredToolNames = requestPlan.requiredTools,
                     requestPlan = requestPlan,
-                    onToken      = token@{ tok ->
-                        if (!isCurrentGeneration(generationId) || _isCancelled.get()) return@token
-                        val visibleToken = reasoningParser.consume(tok)
-                        if (visibleToken.isBlank()) return@token
-                        tokenCount += visibleToken.length / 4 + 1
-                        if (!firstTokenReceived) {
-                            firstTokenReceived = true
-                            _generationPhase.value = GenerationPhase.GENERATE
-                            generationStartMs = System.currentTimeMillis()
-                            val ftMs = System.currentTimeMillis() - requestStart
-                            firstVisibleTokenLatencyMs = ftMs
-                            _debugState.update { it.copy(lastFirstTokenMs = ftMs) }
-                            Log.i("AIRI_SPEED", "LOOP first_token=${ftMs}ms")
-                            // Report 1, item 24: the pre-first-token breakdown.
-                            Log.i("AIRI_PREFILL", "stages=${preTimeline.toLogLine()} sizes=${promptSizeReport.toLogLine()}")
-                        }
-                        streamAccumulator.append(visibleToken)
-                        streamCheckpoint.maybeSave(generationId, sessionId, activeProjectId, android.os.SystemClock.elapsedRealtime()) {
-                            streamAccumulator.toString()
-                        }
-                        publishStreamingThrottled {
-                            isCurrentGeneration(generationId) && !_isCancelled.get() &&
-                                SessionGenerationPolicy.mayPublishToVisibleSession(sessionId, _currentSessionId.value)
-                        }
+                    generationId = generationId,
+                    requestStart = requestStart,
+                    preTimeline = preTimeline,
+                    promptSizeReport = promptSizeReport,
+                    reasoningParser = reasoningParser,
+                    streamAccumulator = streamAccumulator,
+                    streamCheckpoint = streamCheckpoint,
+                    isFirstToken = { !firstTokenReceived },
+                    onFirstToken = {
+                        firstTokenReceived = true
+                        _generationPhase.value = GenerationPhase.GENERATE
+                        generationStartMs = System.currentTimeMillis()
+                        firstVisibleTokenLatencyMs = System.currentTimeMillis() - requestStart
+                        _debugState.update { it.copy(lastFirstTokenMs = firstVisibleTokenLatencyMs ?: 0L) }
                     },
+                    onTokenCount = { chars -> tokenCount += chars / 4 + 1 },
                     onStepComplete = { stepEvent ->
                         handleAgentLoopStep(
                             stepEvent = stepEvent,
@@ -4582,6 +4571,91 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         startOwnedGeneration(generationId, generationJob)
         return true
     }
+
+    /**
+     * Runs one agent turn outside the send coroutine's state machine. Keeping the
+     * streaming and tool callbacks here preserves the existing execution identity
+     * while preventing ChatViewModel.sendMessageInternal$generationJob from
+     * exceeding the JVM method-size limit.
+     */
+    private suspend fun runChatAgentLoop(
+        input: String,
+        systemPrompt: String,
+        tools: List<com.airi.assistant.agent.loop.tool.ToolSchema>,
+        queryType: QueryType,
+        modelId: String,
+        providerId: String,
+        sessionId: String,
+        activeProjectId: String,
+        history: List<MemoryChatMessage>,
+        visionParts: List<com.airi.assistant.execution.ExecutionRequest.ImagePart>,
+        attachmentParts: List<com.airi.assistant.execution.ExecutionRequest.InlineDataPart>,
+        attachmentTrace: com.airi.assistant.execution.AttachmentDeliveryTrace?,
+        platformCapabilitySnapshot: String,
+        requestedExecutionId: String,
+        messageId: String,
+        planMode: Boolean,
+        requireToolOnFirstStep: Boolean,
+        requiredToolNames: Set<String>,
+        requestPlan: com.airi.assistant.agent.request.RequestPlan,
+        generationId: Long,
+        requestStart: Long,
+        preTimeline: com.airi.assistant.ai.prompt.budget.PreFirstTokenTimeline,
+        promptSizeReport: com.airi.assistant.ai.prompt.budget.PromptSizeReport,
+        reasoningParser: ReasoningStreamParser,
+        streamAccumulator: StringBuilder,
+        streamCheckpoint: StreamCheckpointStore,
+        isFirstToken: () -> Boolean,
+        onFirstToken: () -> Unit,
+        onTokenCount: (Int) -> Unit,
+        onStepComplete: suspend (com.airi.assistant.agent.loop.AgentLoop.StepEvent) -> String?,
+        executionContextFactory: com.airi.assistant.agent.loop.AgentLoopExecutionContextFactory,
+        runtimeCapabilities: List<com.airi.assistant.core.CapabilitySnapshotEntry>,
+    ): com.airi.assistant.agent.loop.AgentLoop.LoopResult = agentLoop.run(
+        input = input,
+        systemPrompt = systemPrompt,
+        tools = tools,
+        queryType = queryType,
+        modelId = modelId,
+        providerId = providerId,
+        sessionId = com.airi.assistant.execution.ChatExecutionIdentityContract.normalizeSessionId(sessionId),
+        priorConversation = PriorConversationProjection.project(
+            history.map { PriorConversationProjection.RawTurn(it.role, it.content, it.attachmentJson) }
+        ),
+        visionParts = visionParts,
+        attachmentParts = attachmentParts,
+        attachmentTrace = attachmentTrace,
+        platformCapabilitySnapshot = platformCapabilitySnapshot,
+        requestedExecutionId = requestedExecutionId,
+        messageId = messageId,
+        planMode = planMode,
+        requireToolOnFirstStep = requireToolOnFirstStep,
+        requiredToolNames = requiredToolNames,
+        requestPlan = requestPlan,
+        onToken = token@{ token ->
+            if (!isCurrentGeneration(generationId) || _isCancelled.get()) return@token
+            val visibleToken = reasoningParser.consume(token)
+            if (visibleToken.isBlank()) return@token
+            onTokenCount(visibleToken.length)
+            if (isFirstToken()) {
+                onFirstToken()
+                val latencyMs = System.currentTimeMillis() - requestStart
+                Log.i("AIRI_SPEED", "LOOP first_token=${latencyMs}ms")
+                Log.i("AIRI_PREFILL", "stages=${preTimeline.toLogLine()} sizes=${promptSizeReport.toLogLine()}")
+            }
+            streamAccumulator.append(visibleToken)
+            streamCheckpoint.maybeSave(generationId, sessionId, activeProjectId, android.os.SystemClock.elapsedRealtime()) {
+                streamAccumulator.toString()
+            }
+            publishStreamingThrottled {
+                isCurrentGeneration(generationId) && !_isCancelled.get() &&
+                    SessionGenerationPolicy.mayPublishToVisibleSession(sessionId, _currentSessionId.value)
+            }
+        },
+        onStepComplete = onStepComplete,
+        executionContextFactory = executionContextFactory,
+        runtimeCapabilities = runtimeCapabilities,
+    )
 
     // ── Prompt building (delegates to PromptService) ──────────────────────────
 

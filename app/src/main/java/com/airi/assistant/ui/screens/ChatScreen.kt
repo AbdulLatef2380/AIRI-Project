@@ -11,6 +11,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Size as AndroidSize
 import android.media.projection.MediaProjectionManager
@@ -4195,6 +4196,7 @@ fun AiriChatInputBar(
     // The composer remains available at the bottom; tapping it again requests
     // focus and the platform keyboard brings the input state back naturally.
     val finishAcceptedSend: () -> Unit = {
+        Log.i("AIRI_SEND_TRACE", "send_callback accepted t=${SystemClock.elapsedRealtime()}")
         text = ""
         activeAttachmentMode = ""
         onDraftTextChanged("")
@@ -4913,10 +4915,12 @@ fun AiriChatInputBar(
                                     when (mainAction) {
                                         ChatMainAction.CANCEL -> onCancel()
                                         ChatMainAction.SEND -> {
+                                            Log.i("AIRI_SEND_TRACE", "send_click t=${SystemClock.elapsedRealtime()}")
                                             // Hide the IME before dispatching the
                                             // request so chat gets the full viewport.
                                             focusManager.clearFocus(force = true)
                                             keyboardController?.hide()
+                                            Log.i("AIRI_SEND_TRACE", "ime_hide_requested t=${SystemClock.elapsedRealtime()}")
                                             onSend(text, finishAcceptedSend)
                                         }
                                         ChatMainAction.VOICE -> onVoiceChatClick()

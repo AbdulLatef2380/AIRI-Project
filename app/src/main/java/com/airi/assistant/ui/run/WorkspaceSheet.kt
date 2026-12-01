@@ -150,8 +150,8 @@ private fun FileList(model: WorkspaceSheetModel, onOpen: (String) -> Unit) {
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
             val (label, color) = when {
-                file.failed -> R.string.run_workspace_failed to ErrColor
-                file.written -> R.string.run_workspace_written to OkColor
+                file.failed -> R.string.run_workspace_failed to errColor()
+                file.written -> R.string.run_workspace_written to okColor()
                 else -> R.string.run_workspace_read to AiriTheme.onSurfaceVariant
             }
             Text(stringResource(label), color = color, fontSize = 11.sp)
@@ -168,7 +168,7 @@ private fun TerminalList(model: WorkspaceSheetModel) {
                 Text("$ ${entry.command}", color = AiriTheme.onBackground, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                 Text(
                     entry.output.ifBlank { stringResource(R.string.run_workspace_no_output) },
-                    color = if (entry.failed) ErrColor else AiriTheme.onSurfaceVariant,
+                    color = if (entry.failed) errColor() else AiriTheme.onSurfaceVariant,
                     fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 12, overflow = TextOverflow.Ellipsis,
                 )
                 entry.durationMs?.let {

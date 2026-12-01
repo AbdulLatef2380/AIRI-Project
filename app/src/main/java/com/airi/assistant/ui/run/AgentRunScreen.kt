@@ -100,12 +100,20 @@ import com.airi.assistant.ui.screens.toClipboardText
 import com.airi.assistant.ui.theme.AIRIShapes
 import com.airi.assistant.ui.theme.AiriTheme
 import com.airi.assistant.ui.theme.CosmicAccent
+import com.airi.assistant.ui.trace.traceFailureColor
+import com.airi.assistant.ui.trace.traceSuccessColor
+import com.airi.assistant.ui.trace.traceWarningColor
 import com.airi.assistant.ui.util.MarkdownText
 import kotlinx.coroutines.delay
 
-internal val OkColor = Color(0xFF2E9E6B)
-internal val ErrColor = Color(0xFFFF5252)
-internal val WarnColor = Color(0xFFE59E0B)
+@Composable
+internal fun okColor(): Color = traceSuccessColor()
+
+@Composable
+internal fun errColor(): Color = traceFailureColor()
+
+@Composable
+internal fun warnColor(): Color = traceWarningColor()
 private const val SHARE_MAX_CHARS = 60_000
 
 /**
@@ -293,7 +301,7 @@ private fun RunContent(
             text = { Text(stringResource(R.string.agent_logs_delete_message)) },
             confirmButton = {
                 TextButton(onClick = { confirmDelete = false; onDelete(trace) }) {
-                    Text(stringResource(R.string.delete), color = ErrColor)
+                    Text(stringResource(R.string.delete), color = errColor())
                 }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } },
@@ -343,11 +351,11 @@ private fun RunHeader(
     )
     // Part 5 §5: each state has its own look; a cancelled run is neutral, not an error.
     val statusColor = when {
-        waitingApproval -> WarnColor
+        waitingApproval -> warnColor()
         trace.inProgress -> CosmicAccent
-        trace.success -> OkColor
+        trace.success -> okColor()
         cancelled -> AiriTheme.onSurfaceVariant
-        else -> ErrColor
+        else -> errColor()
     }
     val statusIcon: ImageVector? = when {
         waitingApproval -> Icons.Outlined.PauseCircle
@@ -404,7 +412,7 @@ private fun RunHeader(
         actions = {
             if (onStop != null) {
                 IconButton(onClick = onStop) {
-                    Icon(Icons.Outlined.StopCircle, contentDescription = stringResource(R.string.run_stop_cd), tint = ErrColor)
+                    Icon(Icons.Outlined.StopCircle, contentDescription = stringResource(R.string.run_stop_cd), tint = errColor())
                 }
             }
             if (onOpenWorkspace != null) {
@@ -435,7 +443,7 @@ private fun RunHeader(
                         menu = false; onOpenDiagnostics()
                     })
                 }
-                DropdownMenuItem(text = { Text(stringResource(R.string.run_menu_delete), color = ErrColor) }, onClick = {
+                DropdownMenuItem(text = { Text(stringResource(R.string.run_menu_delete), color = errColor()) }, onClick = {
                     menu = false; onDelete()
                 })
             }
@@ -458,7 +466,7 @@ internal fun SectionCard(modifier: Modifier = Modifier, content: @Composable () 
 /** Part 5 §5: what a paused or stopped run means, and the one thing to do about it. */
 @Composable
 private fun StatusBanner(waiting: Boolean, canRerun: Boolean, onRerun: () -> Unit) {
-    val color = if (waiting) WarnColor else AiriTheme.onSurfaceVariant
+    val color = if (waiting) warnColor() else AiriTheme.onSurfaceVariant
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(if (waiting) Icons.Outlined.PauseCircle else Icons.Outlined.Block, contentDescription = null, tint = color)
@@ -494,8 +502,8 @@ private fun PlanStrip(plan: PlanProgress) {
             if (expanded) plan.items.forEach { item ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     when (item.state) {
-                        PlanState.DONE -> Icon(Icons.Outlined.CheckCircle, null, tint = OkColor, modifier = Modifier.size(16.dp))
-                        PlanState.FAILED -> Icon(Icons.Outlined.Error, null, tint = ErrColor, modifier = Modifier.size(16.dp))
+                        PlanState.DONE -> Icon(Icons.Outlined.CheckCircle, null, tint = okColor(), modifier = Modifier.size(16.dp))
+                        PlanState.FAILED -> Icon(Icons.Outlined.Error, null, tint = errColor(), modifier = Modifier.size(16.dp))
                         PlanState.RUNNING -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = CosmicAccent)
                         PlanState.NOT_STARTED -> Icon(Icons.Outlined.Circle, null, tint = AiriTheme.outline, modifier = Modifier.size(16.dp))
                     }
@@ -523,7 +531,7 @@ private fun StepRowView(row: StepRow, trace: AgentTrace, actions: RunScreenActio
         row.category == "SEARCH" && row.subject != null -> stringResource(R.string.run_title_search, row.subject)
         else -> row.name.replace('_', ' ').replaceFirstChar(Char::titlecase)
     }
-    val tint = if (row.status == StepStatus.FAILED) ErrColor else AiriTheme.onSurfaceVariant
+    val tint = if (row.status == StepStatus.FAILED) errColor() else AiriTheme.onSurfaceVariant
     SectionCard(modifier = Modifier.padding(start = if (row.depth > 0) 20.dp else 0.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
@@ -546,8 +554,8 @@ private fun StepRowView(row: StepRow, trace: AgentTrace, actions: RunScreenActio
                 }
                 when (row.status) {
                     StepStatus.RUNNING -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = CosmicAccent)
-                    StepStatus.DONE -> Icon(Icons.Outlined.CheckCircle, null, tint = OkColor, modifier = Modifier.size(16.dp))
-                    StepStatus.FAILED -> Icon(Icons.Outlined.Error, null, tint = ErrColor, modifier = Modifier.size(16.dp))
+                    StepStatus.DONE -> Icon(Icons.Outlined.CheckCircle, null, tint = okColor(), modifier = Modifier.size(16.dp))
+                    StepStatus.FAILED -> Icon(Icons.Outlined.Error, null, tint = errColor(), modifier = Modifier.size(16.dp))
                 }
             }
             if (expanded) {
@@ -560,7 +568,7 @@ private fun StepRowView(row: StepRow, trace: AgentTrace, actions: RunScreenActio
                 if (row.status == StepStatus.FAILED) {
                     Text(
                         row.errorMessage ?: stringResource(R.string.run_error_default),
-                        color = ErrColor, fontSize = 12.sp, maxLines = 8, overflow = TextOverflow.Ellipsis,
+                        color = errColor(), fontSize = 12.sp, maxLines = 8, overflow = TextOverflow.Ellipsis,
                     )
                     val action = suggestedActionFor(row)
                     if (action != SuggestedAction.NONE) {
@@ -769,7 +777,7 @@ internal fun ApprovalCardView(model: ApprovalCardModel, onChoice: (ApprovalChoic
                 Text(model.description, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 8, overflow = TextOverflow.Ellipsis)
             }
             if (model.destructive) {
-                Text(stringResource(R.string.run_approval_irreversible), color = ErrColor, fontSize = 11.sp)
+                Text(stringResource(R.string.run_approval_irreversible), color = errColor(), fontSize = 11.sp)
             }
             model.choices.forEach { choice ->
                 val label = stringResource(
@@ -783,7 +791,7 @@ internal fun ApprovalCardView(model: ApprovalCardModel, onChoice: (ApprovalChoic
                     Button(onClick = { onChoice(choice) }, modifier = Modifier.fillMaxWidth()) { Text(label, fontSize = 13.sp) }
                 } else {
                     OutlinedButton(onClick = { onChoice(choice) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(label, fontSize = 13.sp, color = if (choice == ApprovalChoice.DENY) ErrColor else Color.Unspecified)
+                        Text(label, fontSize = 13.sp, color = if (choice == ApprovalChoice.DENY) errColor() else Color.Unspecified)
                     }
                 }
             }

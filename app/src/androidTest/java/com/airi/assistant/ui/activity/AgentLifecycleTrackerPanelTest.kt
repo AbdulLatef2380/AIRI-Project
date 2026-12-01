@@ -88,7 +88,7 @@ class AgentLifecycleTrackerPanelTest {
         assertTrue(composeRule.onAllNodesWithContentDescription(groupDescription(R.string.agent_trace_group_tasks, 1)).fetchSemanticsNodes().isEmpty())
         composeRule.onNodeWithTag("agent-trace-summary").performClick()
         composeRule.onNodeWithText("Read the inbox").assertIsDisplayed()
-        composeRule.onNodeWithText("Tool action").assertIsDisplayed()
+        composeRule.onNodeWithText(localized(R.string.agent_trace_event_tool_action)).assertIsDisplayed()
         composeRule.onNodeWithText("gmail_read", substring = true).assertIsDisplayed()
     }
 
@@ -118,12 +118,19 @@ class AgentLifecycleTrackerPanelTest {
 
         composeRule.onNodeWithTag("agent-trace-summary").performClick()
         composeRule.onNodeWithContentDescription(groupDescription(R.string.agent_trace_group_tools, 1)).performClick()
-        composeRule.onNodeWithText("Tool action").assertIsDisplayed()
-        composeRule.onNodeWithText("Technical name").assertIsDisplayed()
+        composeRule.onNodeWithText(localized(R.string.agent_trace_event_tool_action)).assertIsDisplayed()
+        composeRule.onNodeWithText(localized(R.string.agent_trace_event_technical_name)).assertIsDisplayed()
         composeRule.onNodeWithText("skill_github_repository_read", substring = false).assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Tool action. skill_github_repository_read. Failed. Show event details")
+        composeRule.onNodeWithContentDescription(
+            listOf(
+                localized(R.string.agent_trace_event_tool_action),
+                "skill_github_repository_read",
+                localized(R.string.agent_lifecycle_status_failed),
+                localized(R.string.agent_trace_expand_event),
+            ).joinToString(". "),
+        )
             .performClick()
-        composeRule.onNodeWithText("Details").assertIsDisplayed()
+        composeRule.onNodeWithText(localized(R.string.agent_trace_event_details)).assertIsDisplayed()
         composeRule.onNodeWithText("Repository access was denied").assertIsDisplayed()
     }
 

@@ -4,6 +4,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: airi-fast-pr-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -21,6 +25,25 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.x'
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          java-version: '17'
+          distribution: temurin
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+      - name: Setup Android SDK platform tools
+        uses: actions/setup-android@v3
+        with:
+          packages: "platform-tools"
+          accept-android-sdk-licenses: true
+      - name: Ensure fast Android build toolchain
+        run: |
+          sdkmanager --install \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;25.2.9519653" \
+            "cmake;3.22.1"
       - name: Validate risk-linked test matrix
         run: python3 scripts/phase7_test_matrix.py --output phase7-test-matrix-report.json
       - name: Connector catalog / rollout / docs drift (P4 #26)
@@ -52,6 +75,14 @@ jobs:
           python3 scripts/airi_firestore_rules_test.py --json fast-pr-firestore-rules.json
           python3 tools/verify_core_changes.py
           git diff --check
+      - name: Compile debug Android and run fast verification
+        run: |
+          ./gradlew --no-daemon --max-workers=2 \
+            '-Dorg.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=768m -XX:+UseSerialGC' \
+            :app:assembleDebug \
+            :app:testDebugUnitTest \
+            :app:lintDebug \
+            --stacktrace
       - name: Emit explicit coverage state
         run: python3 scripts/phase7_coverage_observability.py --output phase7-coverage-report.json
       - name: Upload Fast PR evidence

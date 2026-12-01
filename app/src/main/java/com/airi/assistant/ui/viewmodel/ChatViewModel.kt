@@ -6250,11 +6250,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (!file.isFile || file.length() > 20L * 1024L * 1024L) return null
         val bytes = readFileBounded(file, 20L * 1024L * 1024L) ?: return null
         val mimeType = attachment.normalizedMimeType.substringBefore(';').trim().lowercase()
-        // Native binary transport is currently implemented for PDF only. Require
-        // both the declared MIME and a PDF signature before constructing payload.
-        if (mimeType != "application/pdf") return null
-        val headerLength = minOf(bytes.size, 1_024)
-        if (headerLength < 5 || !String(bytes, 0, headerLength, Charsets.ISO_8859_1).contains("%PDF-")) return null
+        // This part is only reached after provider/model capability admission.
+        // Keep byte sniffing strict for formats with a reliable signature, while
+        // allowing the documented OpenAI/Gemini MIME families to be transported.
+        val allowed = mimeType == "application/pdf" ||
+            mimeType.startsWith("text/") ||
+            mimeType in setOf(
+                "application/json", "application/xml", "application/pdf", "application/rtf",
+                "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "application/vnd.oasis.opendocument.text", "application/vnd.ms-excel",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "application/vnd.ms-powerpoint", "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                "video/mp4", "video/mpeg", "video/mov", "video/avi", "video/x-flv", "video/mpg", "video/webm", "video/wmv", "video/3gpp",
+            )
+        if (!allowed) return null
+        if (mimeType == "application/pdf") {
+            val headerLength = minOf(bytes.size, 1_024)
+            if (headerLength < 5 || !String(bytes, 0, headerLength, Charsets.ISO_8859_1).contains("%PDF-")) return null
+        }
         return ExecutionRequest.InlineDataPart(
             mimeType = mimeType,
             base64Data = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP),

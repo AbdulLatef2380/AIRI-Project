@@ -21,6 +21,7 @@ import com.airi.assistant.voice.VoskModelManager
 import com.airi.assistant.voice.VoicePreferencesStore
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -789,10 +790,12 @@ fun ChatScreen(
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri?.let { stageUriAttachment(it, ChatAttachment.Kind.FILE, "file") }
     }
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+    // Photo Picker grants access only to selected media and falls back to
+    // ACTION_OPEN_DOCUMENT on devices where the picker is unavailable.
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         uri?.let { stageUriAttachment(it, ChatAttachment.Kind.IMAGE, "image") }
     }
-    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         uri?.let { stageUriAttachment(it, ChatAttachment.Kind.VIDEO, "video") }
     }
     val textPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -835,7 +838,7 @@ fun ChatScreen(
     val plusPickerRequest by viewModel.pendingPlusPickerRequest.collectAsStateWithLifecycle()
     LaunchedEffect(plusPickerRequest) {
         when (plusPickerRequest) {
-            ChatViewModel.PlusPickerRequest.IMAGE     -> { imagePicker.launch("image/*");          viewModel.consumePlusPickerRequest() }
+            ChatViewModel.PlusPickerRequest.IMAGE     -> { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)); viewModel.consumePlusPickerRequest() }
             ChatViewModel.PlusPickerRequest.CAMERA    -> {
                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
                     cameraLauncher.launch(null)
@@ -1080,8 +1083,8 @@ fun ChatScreen(
                     // Edit first: the full request goes into the composer instead of being sent.
                     onSmartReplyEdit    = { reply -> viewModel.clearSmartReplies(); viewModel.prefillInput(reply) },
                     onSmartReplyDismiss = viewModel::clearSmartReplies,
-                    onPickImage   = { imagePicker.launch("image/*") },
-                    onPickVideo   = { videoPicker.launch("video/*") },
+                    onPickImage   = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    onPickVideo   = { videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
                     onPickText    = { textPicker.launch(arrayOf("text/*", "application/json", "application/xml")) },
                     onPickFile    = { filePicker.launch(arrayOf("*/*")) },
                     onPickRecentFile = {

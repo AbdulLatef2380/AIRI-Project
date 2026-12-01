@@ -97,6 +97,7 @@ class ModelCapabilityEngineTest {
 
         assertTrue(ModelCapabilityEngine.hasNativeAttachmentTransport(openAi, AttachmentRequirement.IMAGE, "image/png"))
         assertTrue(ModelCapabilityEngine.hasNativeAttachmentTransport(openAi, AttachmentRequirement.PDF, "application/pdf"))
+        assertTrue(ModelCapabilityEngine.hasNativeAttachmentTransport(openAi, AttachmentRequirement.DOCUMENT, "text/plain"))
         assertFalse(ModelCapabilityEngine.hasNativeAttachmentTransport(openAi, AttachmentRequirement.IMAGE, "image/heic"))
         assertEquals(CapabilityStatus.UNKNOWN, unknownOpenAi.status(Capability.IMAGE_UNDERSTANDING))
         assertEquals(CompatibilityDecision.BLOCK, ModelCapabilityEngine.check(
@@ -106,7 +107,7 @@ class ModelCapabilityEngineTest {
         assertEquals(CapabilityStatus.UNKNOWN, kimi.status(Capability.IMAGE_UNDERSTANDING))
     }
 
-    @Test fun geminiAdvertisesOnlyImplementedPdfAndImageRoutesButNotVideoOrGenericDocuments() {
+    @Test fun geminiAdvertisesOnlyImplementedPdfImageAndSupportedVideoRoutes() {
         val local = ModelCapabilityEngine.fromLocal(local("llama-3.1-8b"), textCaps, mmprojLoaded = false)
         val cloud = ModelCapabilityEngine.fromCloud(CloudProvider.GEMINI, "gemini-2.5-flash")
         listOf(local).forEach { descriptor ->
@@ -117,7 +118,9 @@ class ModelCapabilityEngineTest {
         }
         assertEquals(CapabilityStatus.UNSUPPORTED, cloud.status(Capability.DOCUMENT_INPUT))
         assertEquals(CapabilityStatus.SUPPORTED_WITH_LIMITS, cloud.status(Capability.PDF_INPUT))
-        assertEquals(CapabilityStatus.UNSUPPORTED, cloud.status(Capability.VIDEO_UNDERSTANDING))
+        assertEquals(CapabilityStatus.SUPPORTED_WITH_LIMITS, cloud.status(Capability.VIDEO_UNDERSTANDING))
+        assertTrue(ModelCapabilityEngine.hasNativeAttachmentTransport(cloud, AttachmentRequirement.VIDEO, "video/mp4"))
+        assertFalse(ModelCapabilityEngine.hasNativeAttachmentTransport(cloud, AttachmentRequirement.VIDEO, "application/octet-stream"))
     }
 
     @Test fun capabilityIsNotFeasibility() {
@@ -177,7 +180,7 @@ class ModelCapabilityEngineTest {
 
     @Test fun openAiAndAnthropicAdvertiseOnlyImplementedNativeDocumentRoutes() {
         val openAi = ModelCapabilityEngine.fromCloud(CloudProvider.OPENAI, "gpt-4.1")
-        assertEquals(CapabilityStatus.UNSUPPORTED, openAi.status(Capability.DOCUMENT_INPUT))
+        assertEquals(CapabilityStatus.SUPPORTED_WITH_LIMITS, openAi.status(Capability.DOCUMENT_INPUT))
         assertEquals(CapabilityStatus.SUPPORTED_WITH_LIMITS, openAi.status(Capability.PDF_INPUT))
         assertEquals(CapabilityStatus.UNSUPPORTED, openAi.status(Capability.VIDEO_UNDERSTANDING))
         assertEquals(

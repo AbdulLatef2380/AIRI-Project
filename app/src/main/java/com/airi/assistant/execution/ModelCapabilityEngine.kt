@@ -269,6 +269,15 @@ object ModelCapabilityEngine {
     private const val DEFAULT_NATIVE_CLOUD_FILE_LIMIT = 20L * 1024L * 1024L
 
     private val nativeImageMimeTypes = setOf("image/jpeg", "image/png", "image/gif", "image/webp")
+    private val openAiFileMimeTypes = setOf(
+        "application/pdf", "text/plain", "text/markdown", "application/json", "text/html",
+        "text/xml", "application/xml", "application/rtf", "text/rtf",
+        "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.oasis.opendocument.text", "text/csv", "text/tsv",
+        "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.ms-powerpoint", "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    )
+    private val geminiVideoMimeTypes = setOf("video/mp4", "video/mpeg", "video/mov", "video/avi", "video/x-flv", "video/mpg", "video/webm", "video/wmv", "video/3gpp")
     private val profileLock = Any()
 
     private val builtinProfiles = listOf(
@@ -638,42 +647,63 @@ object ModelCapabilityEngine {
         id: String,
         provider: String,
         ids: Set<String>,
-    ): ModelCapabilityProfile = ModelCapabilityProfile(
+    ): ModelCapabilityProfile {
+        val supportsOpenAiDocuments = provider == "openai"
+        val supportsGeminiVideo = provider == "gemini"
+        val nativeRequirements = buildSet {
+            add(AttachmentRequirement.IMAGE)
+            add(AttachmentRequirement.PDF)
+            if (supportsOpenAiDocuments) add(AttachmentRequirement.DOCUMENT)
+            if (supportsGeminiVideo) add(AttachmentRequirement.VIDEO)
+        }
+        val supportedMimes = buildSet {
+            addAll(nativeImageMimeTypes)
+            add("application/pdf")
+            if (supportsOpenAiDocuments) addAll(openAiFileMimeTypes)
+            if (supportsGeminiVideo) addAll(geminiVideoMimeTypes)
+        }
+        val declared = buildMap {
+            put(Capability.IMAGE_INPUT, CapabilityStatus.SUPPORTED)
+            put(Capability.IMAGE_UNDERSTANDING, CapabilityStatus.SUPPORTED)
+            put(Capability.VISION, CapabilityStatus.SUPPORTED)
+            put(Capability.PDF_INPUT, CapabilityStatus.SUPPORTED_WITH_LIMITS)
+            put(Capability.DOCUMENT_INPUT, if (supportsOpenAiDocuments) CapabilityStatus.SUPPORTED_WITH_LIMITS else CapabilityStatus.UNSUPPORTED)
+            put(Capability.VIDEO_INPUT, if (supportsGeminiVideo) CapabilityStatus.SUPPORTED_WITH_LIMITS else CapabilityStatus.UNSUPPORTED)
+            put(Capability.VIDEO_UNDERSTANDING, if (supportsGeminiVideo) CapabilityStatus.SUPPORTED_WITH_LIMITS else CapabilityStatus.UNSUPPORTED)
+            put(Capability.AUDIO_INPUT, CapabilityStatus.UNSUPPORTED)
+            put(Capability.AUDIO_UNDERSTANDING, CapabilityStatus.UNSUPPORTED)
+            put(Capability.AUDIO_GENERATION, CapabilityStatus.UNSUPPORTED)
+            put(Capability.MUSIC_GENERATION, CapabilityStatus.UNSUPPORTED)
+            put(Capability.VIDEO_GENERATION, CapabilityStatus.UNSUPPORTED)
+            put(Capability.DOCUMENT_GENERATION, CapabilityStatus.UNSUPPORTED)
+            put(Capability.FILE_GENERATION, CapabilityStatus.UNSUPPORTED)
+            put(Capability.IMAGE_GENERATION, CapabilityStatus.UNSUPPORTED)
+            put(Capability.OCR, CapabilityStatus.UNSUPPORTED)
+            put(Capability.TOOL_CALLING, CapabilityStatus.SUPPORTED)
+            put(Capability.FUNCTION_CALLING, CapabilityStatus.SUPPORTED)
+            put(Capability.STRUCTURED_OUTPUT, CapabilityStatus.UNKNOWN)
+            put(Capability.JSON_OUTPUT, CapabilityStatus.UNKNOWN)
+        }
+        return ModelCapabilityProfile(
         profileId = id,
         providerId = provider,
         modelIds = ids,
-        declared = mapOf(
-            Capability.IMAGE_INPUT to CapabilityStatus.SUPPORTED,
-            Capability.IMAGE_UNDERSTANDING to CapabilityStatus.SUPPORTED,
-            Capability.VISION to CapabilityStatus.SUPPORTED,
-            Capability.PDF_INPUT to CapabilityStatus.SUPPORTED_WITH_LIMITS,
-            Capability.AUDIO_INPUT to CapabilityStatus.UNSUPPORTED,
-            Capability.AUDIO_UNDERSTANDING to CapabilityStatus.UNSUPPORTED,
-            Capability.AUDIO_GENERATION to CapabilityStatus.UNSUPPORTED,
-            Capability.MUSIC_GENERATION to CapabilityStatus.UNSUPPORTED,
-            Capability.VIDEO_INPUT to CapabilityStatus.UNSUPPORTED,
-            Capability.VIDEO_UNDERSTANDING to CapabilityStatus.UNSUPPORTED,
-            Capability.VIDEO_GENERATION to CapabilityStatus.UNSUPPORTED,
-            Capability.DOCUMENT_INPUT to CapabilityStatus.UNSUPPORTED,
-            Capability.DOCUMENT_GENERATION to CapabilityStatus.UNSUPPORTED,
-            Capability.FILE_GENERATION to CapabilityStatus.UNSUPPORTED,
-            Capability.IMAGE_GENERATION to CapabilityStatus.UNSUPPORTED,
-            Capability.OCR to CapabilityStatus.UNSUPPORTED,
-            Capability.TOOL_CALLING to CapabilityStatus.SUPPORTED,
-            Capability.FUNCTION_CALLING to CapabilityStatus.SUPPORTED,
-            Capability.STRUCTURED_OUTPUT to CapabilityStatus.UNKNOWN,
-            Capability.JSON_OUTPUT to CapabilityStatus.UNKNOWN,
-        ),
+        declared = declared,
         limits = CapabilityLimit(
             maxImages = 4,
             maxFileSizeBytes = DEFAULT_NATIVE_CLOUD_FILE_LIMIT,
-            supportedMimeTypes = nativeImageMimeTypes + "application/pdf",
+            supportedMimeTypes = supportedMimes,
         ),
-        nativeAttachmentRequirements = setOf(AttachmentRequirement.IMAGE, AttachmentRequirement.PDF),
+        nativeAttachmentRequirements = nativeRequirements,
         confidence = CapabilityConfidence.DECLARED,
         source = CapabilityProfileSource.BUILTIN,
-        explanation = "Reviewed provider/model profile with native image/PDF transport support.",
-    )
+        explanation = when {
+            supportsOpenAiDocuments -> "Reviewed OpenAI Responses transport for images, PDFs, and supported document files."
+            supportsGeminiVideo -> "Reviewed Gemini inline media transport for images, PDFs, and supported video MIME types."
+            else -> "Reviewed provider transport for native images and PDF documents."
+        },
+        )
+    }
 
     private fun GenerationRequirement.toCapability(): Capability = when (this) {
         GenerationRequirement.IMAGE -> Capability.IMAGE_GENERATION

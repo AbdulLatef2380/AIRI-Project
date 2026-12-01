@@ -2789,7 +2789,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         fileCards: MutableList<AgentFileCard>,
     ): String? {
 
-    when (stepEvent) {
+    return when (stepEvent) {
         is com.airi.assistant.agent.loop.AgentLoop.StepEvent.ToolExecuted -> {
             Log.i("AIRI", "TOOL_EXEC step=${stepEvent.step} tool=${stepEvent.toolName}")
             // P0-2: Handle ask_confirmation tool result.

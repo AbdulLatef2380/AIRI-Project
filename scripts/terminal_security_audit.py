@@ -4,11 +4,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sandbox = (ROOT / "app/src/main/java/com/airi/assistant/agent/sandbox/SandboxExecutor.kt").read_text()
+terminator = (ROOT / "app/src/main/java/com/airi/assistant/agent/sandbox/ProcessTreeTerminator.kt").read_text()
 runtime = (ROOT / "app/src/main/java/com/airi/assistant/terminal/TerminalRuntime.kt").read_text()
 governance = (ROOT / "app/src/main/java/com/airi/assistant/security/PermissionGovernanceLayer.kt").read_text()
 dispatch = (ROOT / "app/src/main/java/com/airi/assistant/agent/loop/tool/ToolDispatcher.kt").read_text()
 checks = {
-    "terminal dispatch calls governed runtime": 'terminalExecutionGateway' in dispatch and 'executeForAgent(command, agentId)' in dispatch,
+    # The dispatcher passes a typed TerminalExecutionRequest to the gateway;
+    # the old string-shaped executeForAgent(command, agentId) API no longer exists.
+    "terminal dispatch calls governed runtime": 'ServiceLocator.terminalExecutionGateway' in dispatch and 'executeForAgent(' in dispatch,
     "terminal runtime invokes governance": 'executionGateway.execute' in runtime and 'governance' in runtime,
     "argv execution avoids shell -c": 'ProcessBuilder(argv)' in sandbox and 'ProcessBuilder("/system/bin/sh"' not in sandbox,
     "binary allowlist exists": 'BINARY_ALLOWLIST' in sandbox,
@@ -17,7 +20,8 @@ checks = {
     "absolute/path scope restrictions exist": 'validateArguments' in sandbox and 'safePath' in sandbox and 'Absolute paths are outside the workspace' in sandbox,
     "environment is scrubbed": 'env.clear()' in sandbox and 'CALLER_ENV_ALLOWLIST' in sandbox,
     "output is bounded": 'OUTPUT_LIMIT_BYTES' in sandbox and 'output truncated' in sandbox,
-    "process is forcibly cleaned up": 'proc.destroyForcibly()' in sandbox,
+    # Cleanup is centralized so descendants are terminated before the root.
+    "process is forcibly cleaned up": 'ProcessTreeTerminator.terminate(proc)' in sandbox and 'destroyForcibly' in terminator,
     "encoded dangerous payloads are expanded": 'decodeAndExpand' in governance and 'dangerousPatterns' in governance,
     "rate limiting is enforced": 'checkRateLimit' in governance,
 }

@@ -50,7 +50,15 @@ check("single-pass success completes status", "ExecutionStatusBus.onGraphComplet
 check("single-pass failure completes status", "ExecutionStatusBus.onGraphCompleted(false, executionId)" in text["loop"])
 check("unsupported attachment has translated message", "attachment_unsupported_content" in text["strings"] and "UNSUPPORTED_CONTENT" in text["chat"])
 check("attachment is cleared only after acceptance", "viewModel.clearCurrentComposerDraft()" in text["chat"] and "onRejected = { failure" in text["chat"])
-check("agent loop still receives full tools for non-simple turns", "allActiveTools" in text["vm"] and "else {\n                allActiveTools" in text["vm"])
+check(
+    "agent loop still receives full tools for non-simple turns",
+    "allActiveTools" in text["vm"]
+    and re.search(
+        r"val\s+candidateTools\s*=\s*if\s*\(.*?else\s*\{.*?allActiveTools",
+        text["vm"],
+        re.DOTALL,
+    ) is not None,
+)
 check("execution request has native inline attachment contract", "inlineDataParts" in text["execution_request"])
 check("Gemini serializes native inline data", "inline_data" in text["gemini"] and "req.inlineDataParts" in text["gemini"])
 check("binary attachments require multimodal routing", "attachmentParts.isNotEmpty()" in text["loop"] and "requiresVision" in text["loop"])

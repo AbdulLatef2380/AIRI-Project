@@ -75,7 +75,9 @@ check("single runtime tool catalog is assembled at the chat boundary", [
     ("catalog assembly", "RuntimeToolCatalog.assemble" in chat),
     ("available and unavailable connector schemas", "includeUnavailable = true" in chat),
     ("catalog schemas become active tools", "val allActiveTools = catalog.schemas" in chat),
-    ("active tools passed to agent loop", "tools        = activeTools" in chat),
+    # Kotlin alignment is not part of the contract; require the binding while
+    # allowing either compact or vertically aligned named arguments.
+    ("active tools passed to agent loop", re.search(r"\btools\s*=\s*activeTools\b", chat) is not None),
 ])
 check("agent loop preserves tool calling for both execution backends", [
     ("effective tools passed to LLM", "tools = effectiveTools" in loop),

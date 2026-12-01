@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.airi.assistant.agent.subagent.SubAgentContext
@@ -1448,6 +1449,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
     private val cancellationRequested = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** Prevents two asynchronous dispatches from both passing the preflight gate. */
+    private val sendDispatchInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
     private val generationSequence = java.util.concurrent.atomic.AtomicLong(0L)
     private val _generationNotice = MutableSharedFlow<Int>(extraBufferCapacity = 4)
     val generationNotice: SharedFlow<Int> = _generationNotice.asSharedFlow()
@@ -2560,10 +2563,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         return InputDirectives(remaining, skillIds.distinct(), knowledgeId)
     }
 
-    fun sendMessage(input: String, cloudAttachmentConsent: Boolean = false): Boolean =
-        conversationExecutionCoordinator.dispatch(
-            ConversationExecutionCoordinator.Command(input, cloudAttachmentConsent)
-        )
+    /**
+     * Dispatches without running classification, quota checks, connector discovery, or other
+     * preflight work on the Compose/Main callback. The Boolean means accepted for dispatch;
+     * user-visible rejection is still projected by sendMessageInternal on the ViewModel state.
+     */
+    fun sendMessage(input: String, cloudAttachmentConsent: Boolean = false): Boolean {
+        val dispatchAt = SystemClock.elapsedRealtime()
+        if (!sendDispatchInFlight.compareAndSet(false, true)) {
+            Log.w("AIRI_SEND_TRACE", "send_rejected_in_flight t=$dispatchAt")
+            return false
+        }
+        Log.i("AIRI_SEND_TRACE", "send_click_dispatched t=$dispatchAt")
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                conversationExecutionCoordinator.dispatch(
+                    ConversationExecutionCoordinator.Command(input, cloudAttachmentConsent)
+                )
+            } finally {
+                sendDispatchInFlight.set(false)
+            }
+        }
+        return true
+    }
 
     /**
      * Stages a reviewed AIRI UI action in the composer. This deliberately does

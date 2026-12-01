@@ -404,6 +404,21 @@ jobs:
       with:
         packages: "platform-tools"
         accept-android-sdk-licenses: true
+    - name: Free runner disk before matrix SDK installation
+      run: |
+        set -euo pipefail
+        SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
+        echo "Disk usage before cleanup"
+        df -h "${SDK_ROOT}" / || true
+        # Hosted images contain several preinstalled SDK generations. Each
+        # matrix job needs only the versions installed below and one emulator
+        # image, so remove stale SDK payloads before downloading them. Keep
+        # platform-tools because adb is used by the emulator action.
+        sudo rm -rf "${SDK_ROOT}/system-images" "${SDK_ROOT}/emulator"
+        sudo rm -rf "${SDK_ROOT}/ndk" "${SDK_ROOT}/cmake"
+        sudo rm -rf "${SDK_ROOT}/platforms" "${SDK_ROOT}/build-tools"
+        echo "Disk usage after cleanup"
+        df -h "${SDK_ROOT}" / || true
     - name: Install matrix Android platform and native toolchain
       run: |
         sdkmanager --install "platforms;android-${{ matrix.api-level }}"

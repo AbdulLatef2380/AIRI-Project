@@ -94,10 +94,24 @@ fun ContentAwareMessageRenderer(
                 )
             }
             if (split.tail.isNotEmpty()) {
-                BidiAwareMarkdownRenderer(
+                // Keep the growing tail on the normal unit-planner path. An open
+                // code fence must expose the same copy contract as a completed
+                // card, while retaining complete=false in its target.
+                ContentAwareMessageRenderer(
                     text = split.tail,
                     modifier = Modifier.fillMaxWidth(),
-                    isStreaming = true,
+                    isStreaming = false,
+                    messageId = messageId,
+                    onContentAction = onContentAction,
+                    onCopyResult = onCopyResult,
+                    onGenerativeUiAction = onGenerativeUiAction,
+                    onLocalGenerativeUiAction = onLocalGenerativeUiAction,
+                    generativeUiExecutionId = generativeUiExecutionId,
+                    generativeUiTaskId = generativeUiTaskId,
+                    generativeUiRunId = generativeUiRunId,
+                    generativeUiStateStore = generativeUiStateStore,
+                    generativeUiEnabled = generativeUiEnabled,
+                    suppressInteractiveUi = suppressInteractiveUi,
                 )
             }
         }

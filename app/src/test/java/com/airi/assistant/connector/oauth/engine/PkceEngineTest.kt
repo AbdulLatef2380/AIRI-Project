@@ -46,14 +46,13 @@ class PkceEngineTest {
 
     @Test fun redirect_follows_each_providers_documented_rule() {
         val host = "airi-app.web.app"
-        val r = OAuthRedirectResolver
-        assertEquals(r.Resolution.Uri("airi://oauth/callback"), r.resolve(PkceProviderSpecs.slack, "", false))
-        assertEquals(r.Resolution.AppLinkHostRequired, r.resolve(PkceProviderSpecs.linear, "", true))
-        assertEquals(r.Resolution.Uri("https://$host/oauth/callback"), r.resolve(PkceProviderSpecs.linear, host, false))
-        assertEquals(r.Resolution.AppLinkHostRequired, r.resolve(PkceProviderSpecs.airtable, "", true))
+        assertEquals(OAuthRedirectResolver.Resolution.Uri("airi://oauth/callback"), OAuthRedirectResolver.resolve(PkceProviderSpecs.slack, "", false))
+        assertEquals(OAuthRedirectResolver.Resolution.AppLinkHostRequired, OAuthRedirectResolver.resolve(PkceProviderSpecs.linear, "", true))
+        assertEquals(OAuthRedirectResolver.Resolution.Uri("https://$host/oauth/callback"), OAuthRedirectResolver.resolve(PkceProviderSpecs.linear, host, false))
+        assertEquals(OAuthRedirectResolver.Resolution.AppLinkHostRequired, OAuthRedirectResolver.resolve(PkceProviderSpecs.airtable, "", true))
         // unverified providers: debug may fall back to the custom scheme, release may not
-        assertEquals(r.Resolution.AppLinkHostRequired, r.resolve(PkceProviderSpecs.zoom, "", false))
-        assertEquals(r.Resolution.Uri("airi://oauth/callback"), r.resolve(PkceProviderSpecs.zoom, "", true))
+        assertEquals(OAuthRedirectResolver.Resolution.AppLinkHostRequired, OAuthRedirectResolver.resolve(PkceProviderSpecs.zoom, "", false))
+        assertEquals(OAuthRedirectResolver.Resolution.Uri("airi://oauth/callback"), OAuthRedirectResolver.resolve(PkceProviderSpecs.zoom, "", true))
     }
 
     @Test fun redirect_host_must_be_a_plain_hostname() {

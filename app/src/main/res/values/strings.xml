@@ -991,6 +991,18 @@
     <!-- Generic actions / shared -->
     <string name="done">Done</string>
     <string name="close">Close</string>
+    <string name="airi_camera_title">AIRI Camera</string>
+    <string name="airi_camera_close">Close camera</string>
+    <string name="airi_camera_flash_on">Turn flash off</string>
+    <string name="airi_camera_flash_off">Turn flash on</string>
+    <string name="airi_camera_switch">Switch camera</string>
+    <string name="airi_camera_capture">Take photo</string>
+    <string name="airi_camera_permission_required">Camera permission is required</string>
+    <string name="airi_camera_unavailable">No camera is available</string>
+    <string name="airi_camera_open_failed">Unable to open camera</string>
+    <string name="airi_camera_capture_failed">Unable to capture photo</string>
+    <string name="airi_camera_preview_failed">Camera preview failed</string>
+    <string name="airi_camera_error">Camera error</string>
     <string name="refresh">Refresh</string>
     <string name="run">Run</string>
     <string name="remove">Remove</string>

@@ -982,6 +982,18 @@
     <!-- Generic actions / shared -->
     <string name="done">تم</string>
     <string name="close">إغلاق</string>
+    <string name="airi_camera_title">كاميرا AIRI</string>
+    <string name="airi_camera_close">إغلاق الكاميرا</string>
+    <string name="airi_camera_flash_on">إيقاف الفلاش</string>
+    <string name="airi_camera_flash_off">تشغيل الفلاش</string>
+    <string name="airi_camera_switch">تبديل الكاميرا</string>
+    <string name="airi_camera_capture">التقاط صورة</string>
+    <string name="airi_camera_permission_required">يلزم السماح باستخدام الكاميرا</string>
+    <string name="airi_camera_unavailable">لا توجد كاميرا متاحة</string>
+    <string name="airi_camera_open_failed">تعذر فتح الكاميرا</string>
+    <string name="airi_camera_capture_failed">تعذر التقاط الصورة</string>
+    <string name="airi_camera_preview_failed">تعذرت معاينة الكاميرا</string>
+    <string name="airi_camera_error">حدث خطأ في الكاميرا</string>
     <string name="refresh">تحديث</string>
     <string name="run">تشغيل</string>
     <string name="remove">إزالة</string>

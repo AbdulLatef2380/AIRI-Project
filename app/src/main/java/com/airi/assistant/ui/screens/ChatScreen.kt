@@ -801,18 +801,28 @@ fun ChatScreen(
     val textPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri?.let { stageUriAttachment(it, ChatAttachment.Kind.FILE, "text.txt") }
     }
-    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
-        if (bitmap != null) {
-            addAttachment(com.airi.assistant.domain.ChatAttachment(
-                kind = com.airi.assistant.domain.ChatAttachment.Kind.CAMERA, bitmap = bitmap,
-                displayName = "camera_${System.currentTimeMillis()}.jpg", mimeType = "image/jpeg"
-            ))
-            scope.launch { snackbarHost.showSnackbar(context.getString(R.string.photo_captured)) }
-        }
-    }
+    var showAiriCamera by rememberSaveable { mutableStateOf(false) }
     val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) cameraLauncher.launch(null)
+        if (granted) showAiriCamera = true
         else scope.launch { snackbarHost.showSnackbar(context.getString(R.string.camera_permission_denied)) }
+    }
+
+    if (showAiriCamera) {
+        AiriCameraCaptureDialog(
+            onDismiss = { showAiriCamera = false },
+            onCaptured = { bitmap ->
+                addAttachment(
+                    ChatAttachment(
+                        kind = ChatAttachment.Kind.CAMERA,
+                        bitmap = bitmap,
+                        displayName = "camera_${System.currentTimeMillis()}.jpg",
+                        mimeType = "image/jpeg",
+                    )
+                )
+                showAiriCamera = false
+                scope.launch { snackbarHost.showSnackbar(context.getString(R.string.photo_captured)) }
+            },
+        )
     }
 
     // Converted long prompts arrive from the ViewModel as a URI and must be
@@ -841,7 +851,7 @@ fun ChatScreen(
             ChatViewModel.PlusPickerRequest.IMAGE     -> { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)); viewModel.consumePlusPickerRequest() }
             ChatViewModel.PlusPickerRequest.CAMERA    -> {
                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                    cameraLauncher.launch(null)
+                    showAiriCamera = true
                 } else {
                     cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                 }
@@ -1105,7 +1115,7 @@ fun ChatScreen(
                     onTakePhoto   = {
                         when {
                             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED ->
-                                cameraLauncher.launch(null)
+                                showAiriCamera = true
                             else -> cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                         }
                     },
@@ -5099,11 +5109,6 @@ fun AiriChatInputBar(
                         .padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    AttachCard(
-                        icon = Icons.Outlined.Description,
-                        label = stringResource(R.string.attach_text),
-                        modifier = Modifier.weight(1f)
-                    ) { showAttachPopup = false; prepareRawAttachmentSelection(); onPickText() }
                     AttachCard(
                         icon = Icons.Outlined.AttachFile,
                         label = stringResource(R.string.attach_files),

@@ -3062,4 +3062,5 @@
     <string name="trace_cost_estimated">≈ %1$s</string>
     <string name="trace_cost_partial">%1$s（部分）</string>
     <string name="trace_cost_unavailable">不可用</string>
+    <string name="err_message_dispatch_failed">无法安全启动消息。聊天数据已保留，请重试。</string>
 </resources>

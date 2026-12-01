@@ -1566,6 +1566,7 @@
     <!-- Model Settings strings -->
 
     <!-- ChatViewModel error messages -->
+    <string name="err_message_dispatch_failed">The message could not be started safely. Your chat data was kept; please retry.</string>
 
     <!-- Secret Manager additional -->
     <!-- Referral screen -->

@@ -2580,6 +2580,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 conversationExecutionCoordinator.dispatch(
                     ConversationExecutionCoordinator.Command(input, cloudAttachmentConsent)
                 )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                // Dispatch may perform the first durable-task mutation before
+                // the generation job exists. Keep that boundary crash-safe so
+                // persistence failures become a recoverable chat error rather
+                // than an uncaught exception on the ViewModel scope.
+                Log.e("AIRI_SEND", "Message dispatch failed before generation", failure)
+                _messages.update {
+                    it + ChatMessage(
+                        text = appContext.getString(R.string.err_message_dispatch_failed),
+                        isUser = false,
+                    )
+                }
+                _generationNotice.tryEmit(R.string.err_message_dispatch_failed)
             } finally {
                 sendDispatchInFlight.set(false)
             }
@@ -3180,6 +3195,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         !task.providerPauseProviderId.equals(requestedProviderIdAtDispatch, ignoreCase = true) ||
                         !task.providerPauseModelId.equals(requestedModelIdAtDispatch, ignoreCase = true))
             }
+            val durableManager = ServiceLocator.durableTaskManager
+            val durablePersistenceAvailable = durableManager.persistenceAvailable
             val chatTaskId = resumableProviderTask?.id ?: java.util.UUID.randomUUID().toString()
             val chatRunId = java.util.UUID.randomUUID().toString()
             val userMessage = memoryManager.recordChatMessage(
@@ -3188,43 +3205,53 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 content = trimmedInput,
                 attachmentJson = attachmentJson,
                 projectId = activeProjectId,
-                taskId = chatTaskId,
-                taskRunId = chatRunId,
+                taskId = chatTaskId.takeIf { durablePersistenceAvailable },
+                taskRunId = chatRunId.takeIf { durablePersistenceAvailable },
             )
             // Every accepted chat generation owns one durable task. Tool-specific
             // runtimes may create child tasks, but the chat task remains the
             // stable identity used by Continue/New Mission and recovery UI.
             val chatStepId = "agent-loop"
-            if (resumableProviderTask != null) {
-                check(ServiceLocator.durableTaskManager.resumeTask(
-                    taskId = resumableProviderTask.id,
-                    expectedStateVersion = resumableProviderTask.stateVersion,
-                    userInstruction = "Resume after changing provider or model configuration",
-                    providerId = requestedProviderIdAtDispatch.ifBlank { "local" },
-                    modelId = requestedModelIdAtDispatch,
-                    providerConfigurationChanged = providerPausePrefs.getBoolean("configuration_changed_since_pause", false),
-                    runId = chatRunId,
-                )) { "Provider-paused chat task could not resume" }
-                providerPausePrefs.edit().remove("configuration_changed_since_pause").apply()
+            val durableTaskStarted = if (!durablePersistenceAvailable) {
+                Log.w("AIRI_DURABLE_CHAT", "Durable persistence unavailable; continuing chat without task owner")
+                false
             } else {
-                val chatTask = DurableTask(
-                    id = chatTaskId,
-                    missionId = chatTaskId,
-                    sourceMessageId = userMessage.id,
-                    projectId = activeProjectId.takeIf { it.isNotBlank() },
-                    ownerId = "anonymous",
-                    title = trimmedInput.replace(Regex("\\s+"), " ").take(120),
-                    description = "Chat execution for message ${userMessage.id}",
-                    agentId = "agent-loop",
-                    input = trimmedInput,
-                    showNotification = false,
-                    plan = listOf(TaskPlanStep(id = chatStepId, title = "AgentLoop execution")),
-                )
-                check(chatTaskCommands.startNewMission(chatTask, chatRunId, chatStepId)) {
-                    "Chat durable task could not start its run"
-                }
+                runCatching {
+                    if (resumableProviderTask != null) {
+                        check(durableManager.resumeTask(
+                            taskId = resumableProviderTask.id,
+                            expectedStateVersion = resumableProviderTask.stateVersion,
+                            userInstruction = "Resume after changing provider or model configuration",
+                            providerId = requestedProviderIdAtDispatch.ifBlank { "local" },
+                            modelId = requestedModelIdAtDispatch,
+                            providerConfigurationChanged = providerPausePrefs.getBoolean("configuration_changed_since_pause", false),
+                            runId = chatRunId,
+                        )) { "Provider-paused chat task could not resume" }
+                        providerPausePrefs.edit().remove("configuration_changed_since_pause").apply()
+                    } else {
+                        val chatTask = DurableTask(
+                            id = chatTaskId,
+                            missionId = chatTaskId,
+                            sourceMessageId = userMessage.id,
+                            projectId = activeProjectId.takeIf { it.isNotBlank() },
+                            ownerId = "anonymous",
+                            title = trimmedInput.replace(Regex("\\s+"), " ").take(120),
+                            description = "Chat execution for message ${userMessage.id}",
+                            agentId = "agent-loop",
+                            input = trimmedInput,
+                            showNotification = false,
+                            plan = listOf(TaskPlanStep(id = chatStepId, title = "AgentLoop execution")),
+                        )
+                        check(chatTaskCommands.startNewMission(chatTask, chatRunId, chatStepId)) {
+                            "Chat durable task could not start its run"
+                        }
+                    }
+                    true
+                }.onFailure { error ->
+                    Log.e("AIRI_DURABLE_CHAT", "Could not start durable chat task; continuing without it", error)
+                }.getOrDefault(false)
             }
-            activeDurableTaskId = chatTaskId
+            activeDurableTaskId = chatTaskId.takeIf { durableTaskStarted }
             // Re-check after every accepted user turn: the first turn may be
             // only a greeting, so title generation can legitimately happen on
             // the second or third turn.

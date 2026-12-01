@@ -3079,4 +3079,5 @@
     <string name="trace_cost_estimated">≈ %1$s</string>
     <string name="trace_cost_partial">%1$s (parcial)</string>
     <string name="trace_cost_unavailable">No disponible</string>
+    <string name="err_message_dispatch_failed">No se pudo iniciar el mensaje de forma segura. Tus datos se conservaron; inténtalo de nuevo.</string>
 </resources>

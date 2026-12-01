@@ -84,6 +84,9 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     private var externalPollerChangeListener: AutoCloseable? = null
     private var persistenceBlockedReason: String? = null
     val tasks: StateFlow<List<DurableTask>> = _tasks.asStateFlow()
+    /** False only when durable storage failed verification; chat can still run without a task owner. */
+    val persistenceAvailable: Boolean
+        @Synchronized get() = persistenceBlockedReason == null
 
     init {
         loadFromDisk()
@@ -1403,8 +1406,8 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     // ─────────────────────────────────────────────────────────────────────────
 
     private fun loadFromDisk() {
+        val source = java.io.File(context.filesDir, "durable_tasks.json")
         try {
-            val source = java.io.File(context.filesDir, "durable_tasks.json")
             val result = taskStore.importLegacyJsonAndLoad(source)
             val list = result.tasks
             val normalizedTasks = list.map(MissionKernel::normalize)
@@ -1415,19 +1418,39 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
             }
             normalizedTasks.forEach { taskCache[it.id] = it }
             emitUpdate()
+            persistenceBlockedReason = null
             Log.i(
                 TAG,
                 "Loaded ${taskCache.size} tasks from Room; imported=${result.importedNow} " +
                     "source_retained=${result.sourceJsonRetained} source_sha256=${result.sourceSha256.take(12)}"
             )
         } catch (error: Exception) {
-            persistenceBlockedReason = "legacy-import-or-room-verification-failed"
-            Log.e(
-                TAG,
-                "Task import/Room verification failed; JSON is preserved and mutations are blocked " +
-                    "(${error.javaClass.simpleName})",
-                error
-            )
+            // An unreadable source can be quarantined without data loss. Keep
+            // Room failures fail-closed because they require a separate repair.
+            val legacyStore = DurableTaskFileStore(source, taskJsonCodec)
+            val sourceRead = runCatching { legacyStore.read() }.getOrNull()
+            val quarantined = if (sourceRead is DurableTaskFileReadResult.Invalid) {
+                legacyStore.quarantineInvalidDocument()
+            } else {
+                null
+            }
+            if (quarantined != null) {
+                persistenceBlockedReason = "legacy-source-quarantined-restart-required"
+                Log.e(
+                    TAG,
+                    "Task source quarantined after import failure; retained_copy=${quarantined.name} " +
+                        "(${error.javaClass.simpleName})",
+                    error
+                )
+            } else {
+                persistenceBlockedReason = "legacy-import-or-room-verification-failed"
+                Log.e(
+                    TAG,
+                    "Task import/Room verification failed; mutations remain blocked until recovery " +
+                        "(${error.javaClass.simpleName})",
+                    error
+                )
+            }
         }
     }
 

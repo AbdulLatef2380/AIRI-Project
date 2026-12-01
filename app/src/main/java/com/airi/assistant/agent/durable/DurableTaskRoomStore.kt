@@ -686,8 +686,9 @@ class DurableTaskRoomStore(
 
     private fun schemaVersion(json: String): Int = try {
         val root = com.google.gson.JsonParser.parseString(json)
-        if (root.isJsonArray) 0 else root.asJsonObject.get("schemaVersion")?.asInt
-            ?: throw IllegalArgumentException("Task document has no schemaVersion")
+        if (root.isJsonArray) DurableTaskJsonCodec.LEGACY_ENVELOPE_SCHEMA_VERSION
+        else root.asJsonObject.get("schemaVersion")?.asInt
+            ?: DurableTaskJsonCodec.LEGACY_ENVELOPE_SCHEMA_VERSION
     } catch (error: Exception) {
         throw IllegalArgumentException("Cannot determine legacy task schema", error)
     }

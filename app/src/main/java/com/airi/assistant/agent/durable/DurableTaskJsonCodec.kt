@@ -23,13 +23,15 @@ class DurableTaskJsonCodec(private val gson: Gson = Gson()) {
         val tasks = when {
             root.isJsonArray -> gson.fromJson<List<DurableTask>>(root, TASK_LIST_TYPE).orEmpty()
             root.isJsonObject -> {
-                val versionElement = root.asJsonObject.get("schemaVersion")
-                    ?: throw IllegalArgumentException("Task document has no schemaVersion")
-                val version = versionElement.asInt
-                require(version in 1..CURRENT_SCHEMA_VERSION) {
+                val document = root.asJsonObject
+                // The first envelope writer shipped without a schemaVersion. Treat
+                // that shape as schema 0 so it can be normalized and rewritten by
+                // the current writer instead of permanently blocking persistence.
+                val version = document.get("schemaVersion")?.asInt ?: LEGACY_ENVELOPE_SCHEMA_VERSION
+                require(version in LEGACY_ENVELOPE_SCHEMA_VERSION..CURRENT_SCHEMA_VERSION) {
                     "Unsupported task document schemaVersion=$version"
                 }
-                val tasksElement = root.asJsonObject.get("tasks")
+                val tasksElement = document.get("tasks")
                     ?: throw IllegalArgumentException("Task document has no tasks collection")
                 require(tasksElement.isJsonArray) { "Task document tasks must be an array" }
                 gson.fromJson<List<DurableTask>>(tasksElement, TASK_LIST_TYPE).orEmpty()
@@ -40,6 +42,7 @@ class DurableTaskJsonCodec(private val gson: Gson = Gson()) {
     }
 
     companion object {
+        const val LEGACY_ENVELOPE_SCHEMA_VERSION = 0
         const val CURRENT_SCHEMA_VERSION = 1
         private val TASK_LIST_TYPE: Type = object : TypeToken<List<DurableTask>>() {}.type
     }

@@ -41,6 +41,39 @@ class DurableTaskFileStore(
         writeBlockReason = reason.ifBlank { "unsafe-document" }
     }
 
+    /**
+     * Moves an unreadable source out of the active path without deleting it.
+     * The timestamped quarantine file is intentionally retained for diagnostics;
+     * the active store becomes writable only after the caller has decided that
+     * starting from an empty document is safe.
+     */
+    @Synchronized
+    fun quarantineInvalidDocument(nowMs: Long = System.currentTimeMillis()): File? {
+        if (!file.isFile) return null
+        val parent = file.absoluteFile.parentFile ?: return null
+        val quarantined = File(parent, "${file.name}.corrupt-$nowMs")
+        return try {
+            Files.move(
+                file.toPath(),
+                quarantined.toPath(),
+                StandardCopyOption.ATOMIC_MOVE
+            )
+            writeBlockReason = null
+            quarantined
+        } catch (_: Exception) {
+            // A copy fallback still preserves the original if the filesystem
+            // cannot perform an atomic rename across its storage boundary.
+            try {
+                file.copyTo(quarantined, overwrite = false)
+                file.delete().takeIf { it }
+                writeBlockReason = null
+                quarantined
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
     @Synchronized
     @Throws(IOException::class)
     fun write(tasks: List<DurableTask>) {

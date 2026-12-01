@@ -61,6 +61,18 @@ class DurableTaskJsonCodecTest {
     }
 
     @Test
+    fun readsLegacyEnvelopeWithoutSchemaVersionAndAllowsDeterministicRewrite() {
+        val legacyTask = fixture()
+        val legacyEnvelope = JsonParser.parseString(gson.toJson(mapOf("tasks" to listOf(legacyTask))))
+
+        val decoded = codec.decode(legacyEnvelope.toString())
+
+        assertEquals(listOf(legacyTask), decoded)
+        val rewritten = JsonParser.parseString(codec.encode(decoded)).asJsonObject
+        assertEquals(DurableTaskJsonCodec.CURRENT_SCHEMA_VERSION, rewritten.get("schemaVersion").asInt)
+    }
+
+    @Test
     fun rejectsUnknownFutureSchemaAndMalformedEnvelopes() {
         assertThrows(IllegalArgumentException::class.java) {
             codec.decode("""{"schemaVersion":999,"tasks":[]}""")

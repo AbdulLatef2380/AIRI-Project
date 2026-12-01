@@ -65,6 +65,21 @@ class DurableTaskFileStoreTest {
     }
 
     @Test
+    fun invalidDocumentCanBeQuarantinedWithoutDeletingRecoveryCopy() {
+        val corruptContents = "{not-valid-json"
+        file.writeText(corruptContents)
+        assertTrue(store.read() is DurableTaskFileReadResult.Invalid)
+
+        val quarantined = store.quarantineInvalidDocument(nowMs = 1234L)
+
+        assertEquals(File(directory, "${file.name}.corrupt-1234"), quarantined)
+        assertFalse(file.exists())
+        assertEquals(corruptContents, quarantined?.readText())
+        store.write(emptyList())
+        assertTrue(file.exists())
+    }
+
+    @Test
     fun legacyArrayCanBeReadAndExplicitlyMigratedToVersionedEnvelope() {
         val gson = Gson()
         val legacy = JsonParser.parseString(gson.toJson(listOf(task()))).asJsonArray

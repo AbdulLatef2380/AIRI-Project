@@ -10,7 +10,7 @@
 
 **M2 — توحيد Android والخادم:** أضيف مخزن Firestore لبيانات الاتصال المؤسسية، وجلسات تفويض ذرية أحادية الاستخدام، وعمليات compare-and-set وسجل أحداث آمن، مع منع وصول العميل إلى المجموعات الجديدة وسياسة TTL للجلسات. كما يمنع Android عرض أداة تنفيذية عند ثبوت نقص نطاقها. لم يوصل ConnectionManager إلى callable إنتاجي؛ لا يتوفر حاليًا مصدر موثوق لإثبات عضوية المستخدم في المشروع. استخدام `projectId` المرسل من العميل وحده غير آمن ولا يُعد إثباتًا.
 
-**M3 — adapters متخصصة لـGoogle/Microsoft وGitHub:** غير منفذ.
+**M3 — adapters متخصصة لـGoogle/Microsoft وGitHub:** أضيفت طبقة سياسات OAuth متخصصة حتمية في `functions/broker/specialized-adapters.js`، تشمل authorization/state/PKCE/token/refresh وتصنيف الأخطاء، مع اختبارات مزود-specific حتمية. لم تُربط بالتفعيل الإنتاجي بعد؛ تظل الموصلات محجوبة إلى أن يكتمل اختبار الاعتماد والجهاز ودورة health/revoke الحية.
 
 **M4 — Vault اختياري:** مؤجل؛ لا يوجد Vault حقيقي أو استخدام محدد مثبت. وضع `SERVER_VAULT` مرفوض عمدًا إلى أن يوجد تنفيذ فعلي.
 
@@ -22,7 +22,7 @@
 
 ## الاختبارات والقيود
 
-نجحت اختبارات `npm test` داخل `functions`: **73 اختبارًا، 0 فشل**. نجحت بوابة الأدلة `node scripts/provider_evidence_gate.js --json` مع **9 محجوبة و0 مفعّلة**، ونجحت اختبارات البوابة المنفصلة **5/5**. ملفات JSON الخاصة بالmanifest وفهارس Firestore و`functions/package.json` صالحة، وكذلك فحص `git diff --check`.
+نجحت اختبارات `npm test` داخل `functions`: **84 اختبارًا، 0 فشل**، بما فيها اختبارات adapters Google/Microsoft/GitHub. نجحت بوابة الأدلة `node scripts/provider_evidence_gate.js --json` مع **9 محجوبة و0 مفعّلة**، ونجحت اختبارات البوابة المنفصلة ضمن المجموعة. ملفات JSON الخاصة بالmanifest وفهارس Firestore و`functions/package.json` صالحة، وكذلك فحص `git diff --check`.
 
 تعذر تشغيل اختبار Android/Gradle لعدم وجود Android SDK في بيئة التنفيذ (`SDK location not found`). هذا ليس فشل compilation، ولا يدل على نجاح اختبار Android. لا تتوفر أيضًا بيانات اعتماد Box، أو جهاز فعلي، أو Firebase موصول لاختبار العضوية أو النشر. لذا لم يُجر اختبار حي للمزود أو نشر، ولم تُفعّل أي موصلات.
 

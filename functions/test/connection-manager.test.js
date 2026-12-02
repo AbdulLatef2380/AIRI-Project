@@ -1,0 +1,179 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { ProviderAdapterRegistry } = require('../broker/registry');
+const {
+  ConnectionManager,
+  ConnectionManagerError,
+  InMemoryConnectionRepository,
+  hashConnectionKey,
+} = require('../broker/connection-manager');
+
+function providerSpec(overrides = {}) {
+  return {
+    providerId: 'example',
+    adapterVersion: 2,
+    providerName: 'Example Provider',
+    authMode: 'CONFIDENTIAL_BROKER',
+    authorizationEndpoint: 'https://example.test/oauth/authorize',
+    tokenEndpoint: 'https://example.test/oauth/token',
+    clientAuthentication: { kind: 'BODY' },
+    pkce: 'UNVERIFIED',
+    redirectPolicy: { kind: 'HTTPS_APP_LINK', exact: true, hosts: ['airi.example.test'] },
+    authorizationParameters: {},
+    scopeCatalog: [
+      { id: 'items:read', permission: 'READ', description: 'Read items', implies: [] },
+      { id: 'items:write', permission: 'WRITE', description: 'Write items', implies: [] },
+    ],
+    tokenPolicy: {
+      accessToken: 'PROVIDER_DEFINED', refresh: 'PROVIDER_DEFINED', rotatesRefreshToken: true,
+      refreshReuseWindowSeconds: 0, preserveRefreshTokenWhenOmitted: true, refreshFailureRequiresReauth: true,
+    },
+    health: {
+      kind: 'AUTHENTICATED_PROBE', endpoint: 'https://api.example.test/v1/me', method: 'GET',
+      requiredScopes: ['items:read'], timeoutMs: 10000, successStatuses: [200],
+      revokedStatuses: [401], insufficientScopeStatuses: [403],
+    },
+    revoke: { supported: true, accepts: 'EITHER', cascadesTokenFamily: 'UNKNOWN', localClearAlways: true },
+    errorMapVersion: 1,
+    officialDocs: ['https://docs.example.test/oauth'],
+    evidenceStatus: 'DEVICE_VERIFIED',
+    enabledInRelease: true,
+    ...overrides,
+  };
+}
+
+function setup(options = {}) {
+  const registry = new ProviderAdapterRegistry([providerSpec()]);
+  let now = 1000;
+  const manager = new ConnectionManager({
+    registry,
+    now: () => now,
+    idGenerator: (() => { let i = 0; return () => `session-${++i}`; })(),
+    authorize: (key, caller) => Boolean(caller && caller.airiUserId === key.airiUserId && (!caller.projectIds || caller.projectIds.includes(key.projectId))),
+    healthChecker: async () => ({ status: 'HEALTHY', ttlMs: 1000, safeCode: 'probe_ok' }),
+    ...options,
+  });
+  return { manager, advance: (ms) => { now += ms; } };
+}
+
+const keyA = { airiUserId: 'user-a', projectId: 'project-a', providerId: 'example', connectionId: 'conn-a' };
+const callerA = { airiUserId: 'user-a', projectIds: ['project-a'] };
+
+async function authorizeConnection(manager, key = keyA, caller = callerA, scopes = ['items:read']) {
+  const session = await manager.beginAuthorization({ key, requestedScopes: scopes, mode: 'SERVER_VAULT', caller });
+  return manager.completeAuthorization({ key, sessionId: session.sessionId, grantedScopes: scopes, caller });
+}
+
+test('authorization creates metadata-only CONNECTED_UNVERIFIED record', async () => {
+  const { manager } = setup();
+  const snapshot = await authorizeConnection(manager);
+  assert.equal(snapshot.state, 'CONNECTED_UNVERIFIED');
+  assert.equal(snapshot.tokenStorageMode, 'SERVER_VAULT');
+  assert.equal(snapshot.health.status, 'UNKNOWN');
+  assert.equal('accessToken' in snapshot, false);
+  assert.equal(snapshot.adapterVersion, 2);
+});
+
+test('cross-user and cross-project access is rejected even with connection id', async () => {
+  const { manager } = setup();
+  await authorizeConnection(manager);
+  await assert.rejects(
+    manager.get({ key: keyA, caller: { airiUserId: 'user-b', projectIds: ['project-a'] } }),
+    (error) => error instanceof ConnectionManagerError && error.code === 'connection_forbidden',
+  );
+  await assert.rejects(
+    manager.get({ key: keyA, caller: { airiUserId: 'user-a', projectIds: ['project-b'] } }),
+    (error) => error.code === 'connection_forbidden',
+  );
+});
+
+test('health is required before an access handle can be issued', async () => {
+  const { manager } = setup();
+  await authorizeConnection(manager);
+  await assert.rejects(
+    manager.requireHealthy({ key: keyA, action: { requiredScopes: ['items:read'] }, caller: callerA }),
+    (error) => error.code === 'connection_not_healthy',
+  );
+  const health = await manager.healthCheck({ key: keyA, force: true, caller: callerA });
+  assert.equal(health.state, 'HEALTHY');
+  const handle = await manager.requireHealthy({ key: keyA, action: { requiredScopes: ['items:read'] }, caller: callerA });
+  assert.equal(handle.type, 'AIRI_ACCESS_HANDLE');
+  assert.equal(handle.keyHash, hashConnectionKey(keyA));
+  assert.equal('accessToken' in handle, false);
+});
+
+test('Registry scope validation prevents write through read-only grant', async () => {
+  const { manager } = setup();
+  await authorizeConnection(manager);
+  await manager.healthCheck({ key: keyA, force: true, caller: callerA });
+  await assert.rejects(
+    manager.requireHealthy({ key: keyA, action: { requiredScopes: ['items:write'] }, caller: callerA }),
+    (error) => error.code === 'scope_insufficient' && error.details.missing.includes('items:write'),
+  );
+});
+
+test('health probe with insufficient scope degrades without reauthorizing valid metadata', async () => {
+  const { manager } = setup({ healthChecker: async () => ({ status: 'DEGRADED', insufficientScope: true, safeCode: 'scope_insufficient' }) });
+  await authorizeConnection(manager);
+  const health = await manager.healthCheck({ key: keyA, force: true, caller: callerA });
+  assert.equal(health.state, 'DEGRADED');
+  const snapshot = await manager.get({ key: keyA, caller: callerA });
+  assert.deepEqual(snapshot.grantedScopes, ['items:read']);
+});
+
+test('expired authorization session cannot complete and does not create a connection', async () => {
+  const { manager, advance } = setup();
+  const session = await manager.beginAuthorization({ key: keyA, requestedScopes: ['items:read'], mode: 'DEVICE_HPKE', caller: callerA });
+  advance(10 * 60 * 1000 + 1);
+  await assert.rejects(
+    manager.completeAuthorization({ key: keyA, sessionId: session.sessionId, grantedScopes: ['items:read'], caller: callerA }),
+    (error) => error.code === 'authorization_session_invalid',
+  );
+  const snapshot = await manager.get({ key: keyA, caller: callerA });
+  assert.equal(snapshot.state, 'REAUTH_REQUIRED');
+});
+
+test('refresh failure requiring reauth transitions to REAUTH_REQUIRED', async () => {
+  const { manager } = setup({ refreshHandler: async () => ({ ok: false, code: 'invalid_grant', reauthRequired: true }) });
+  await authorizeConnection(manager);
+  const result = await manager.refreshIfNeeded({ key: keyA, force: true, caller: callerA });
+  assert.equal(result.state, 'REAUTH_REQUIRED');
+});
+
+test('revoke performs local cleanup even when provider revoke fails', async () => {
+  const { manager } = setup({ revokeHandler: async () => ({ ok: false, code: 'timeout' }) });
+  await authorizeConnection(manager);
+  const result = await manager.revoke({ key: keyA, caller: callerA });
+  assert.equal(result.state, 'DISCONNECTED');
+  assert.equal(result.providerRevoked, false);
+  const snapshot = await manager.get({ key: keyA, caller: callerA });
+  assert.equal(snapshot.state, 'DISCONNECTED');
+  assert.deepEqual(snapshot.grantedScopes, []);
+});
+
+test('disconnect is idempotent after local cleanup', async () => {
+  const { manager } = setup();
+  await authorizeConnection(manager);
+  const first = await manager.disconnect({ key: keyA, caller: callerA });
+  const second = await manager.disconnect({ key: keyA, caller: callerA });
+  assert.equal(first.state, 'DISCONNECTED');
+  assert.equal(second.alreadyDisconnected, true);
+});
+
+test('repository can be replaced without changing manager lifecycle behavior', async () => {
+  const repository = new InMemoryConnectionRepository();
+  const { manager } = setup({ repository });
+  await authorizeConnection(manager);
+  assert.ok(await repository.get(hashConnectionKey(keyA)));
+});
+
+test('disabled providers cannot start authorization', async () => {
+  const registry = new ProviderAdapterRegistry([providerSpec({ evidenceStatus: 'DOCS_VERIFIED', enabledInRelease: false })]);
+  const manager = new ConnectionManager({ registry });
+  await assert.rejects(
+    manager.beginAuthorization({ key: keyA, requestedScopes: ['items:read'], mode: 'DEVICE_HPKE', caller: callerA }),
+    (error) => error.code === 'provider_not_enabled',
+  );
+});

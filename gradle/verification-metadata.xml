@@ -5598,6 +5598,7 @@
       </component>
       <component group="org.jetbrains.kotlin.multiplatform" name="org.jetbrains.kotlin.multiplatform.gradle.plugin" version="2.2.21">
          <artifact name="org.jetbrains.kotlin.multiplatform.gradle.plugin-2.2.21.pom">
+            <sha256 value="991a7faf9c641c570bc272d2a68c3b491a88b9e0b7fed21c749a50bfb40a12ac" origin="Fetched from repo1.maven.org"/>
             <sha256 value="c06115e772752a83a6a9e893c06d4b1791a0a104b379173c1aaee8cbfa86a24b" origin="Fetched from plugins.gradle.org"/>
          </artifact>
       </component>

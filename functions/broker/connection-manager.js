@@ -77,6 +77,7 @@ class ConnectionManager {
     healthChecker = null,
     refreshHandler = null,
     revokeHandler = null,
+    vault = null,
   } = {}) {
     if (!registry || typeof registry.get !== 'function' || typeof registry.validateScopeRequest !== 'function') {
       throw new TypeError('ConnectionManager requires a ProviderAdapterRegistry');
@@ -100,6 +101,7 @@ class ConnectionManager {
     this.healthChecker = healthChecker;
     this.refreshHandler = refreshHandler;
     this.revokeHandler = revokeHandler;
+    this.vault = vault;
   }
 
   _key(key) {
@@ -148,8 +150,12 @@ class ConnectionManager {
     if (!STORAGE_MODES.includes(mode)) throw new ConnectionManagerError('invalid_storage_mode', `Unknown storage mode: ${mode}`);
     const scopeValidation = this.registry.validateScopeRequest(ref.value.providerId, requestedScopes);
     if (!scopeValidation.ok) throw new ConnectionManagerError('invalid_scope_request', 'Requested scopes are not allowed', scopeValidation);
-    if (mode !== 'DEVICE_HPKE') {
-      throw new ConnectionManagerError('storage_mode_unavailable', 'Only DEVICE_HPKE is implemented; server-side vault storage is not available');
+    if (mode === 'SERVER_VAULT' && (!this.vault || typeof this.vault.put !== 'function' ||
+        typeof this.vault.get !== 'function' || typeof this.vault.clear !== 'function')) {
+      throw new ConnectionManagerError('storage_mode_unavailable', 'Server-side vault is not configured');
+    }
+    if (mode !== 'DEVICE_HPKE' && mode !== 'SERVER_VAULT') {
+      throw new ConnectionManagerError('invalid_storage_mode', `Unknown storage mode: ${mode}`);
     }
 
     const existing = await this._record(ref);
@@ -188,6 +194,10 @@ class ConnectionManager {
     const ref = this._key(key);
     this._assertAccess(ref.value, caller);
     const provider = this._provider(ref.value);
+    if (!callback || typeof callback !== 'object') callback = {};
+    if (callback.credential !== undefined && (typeof callback.credential !== 'string' || callback.credential.length === 0 || callback.credential.length > 65536)) {
+      throw new ConnectionManagerError('invalid_credential', 'Credential is invalid');
+    }
     const consumed = await this.repository.consumeAuthorizationSession({
       sessionId, keyHash: ref.hash, providerId: provider.providerId, nowMs: this.now(),
     });
@@ -212,6 +222,18 @@ class ConnectionManager {
       throw new ConnectionManagerError('scope_insufficient', 'Provider did not grant the requested scopes', coverage);
     }
     const before = clone(record);
+    if (record.tokenStorageMode === 'SERVER_VAULT') {
+      if (typeof callback.credential !== 'string') {
+        throw new ConnectionManagerError('credential_required', 'A credential is required for server vault storage');
+      }
+      try {
+        await this.vault.put(ref.value, callback.credential);
+      } catch (_) {
+        this._transition(record, 'ERROR');
+        await this._persist(before, record, 'AUTHORIZATION_VAULT_FAILED', 'vault_write_failed');
+        throw new ConnectionManagerError('vault_write_failed', 'Credential could not be stored securely');
+      }
+    }
     record.grantedScopes = scopes;
     record.providerSubject = isNonEmptyString(callback.providerSubject) ? callback.providerSubject : undefined;
     record.providerTenant = isNonEmptyString(callback.providerTenant) ? callback.providerTenant : undefined;

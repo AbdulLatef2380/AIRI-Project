@@ -16,11 +16,6 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.google.gson.Gson
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -73,8 +68,6 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     private val taskJsonCodec = DurableTaskJsonCodec(gson)
     private val taskStore = DurableTaskRoomStore(AiriDatabase.getDatabase(context), taskJsonCodec)
     private val externalOperationWorkScheduler = ExternalOperationWorkScheduler(context)
-    private val startupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     // ── In-memory cache (source of truth for UI) ──────────────────────────────
 
     private val taskCache = ConcurrentHashMap<String, DurableTask>()
@@ -102,9 +95,13 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
             runCatching { reconcileExternalOperationWork() }
                 .onFailure { error -> Log.e(TAG, "External operation work reconciliation failed", error) }
         }
-        startupScope.launch {
-            loadFromDisk()
-            if (!initializationComplete) return@launch
+        // A manager must not expose a partially restored cache. Reads immediately
+        // following construction are used by foreground execution and approval
+        // recovery, so loading and startup reconciliation form one synchronous
+        // readiness barrier. This is deliberately not a delay: it completes only
+        // after Room state is loaded and recovery's durable transitions are done.
+        loadFromDisk()
+        if (initializationComplete) {
             runCatching {
                 drainTaskOutbox()
                 reconcileAfterProcessRestart() to reconcileExternalOperationWork()
@@ -122,12 +119,11 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
                 .onFailure { error ->
                     Log.e(TAG, "Startup task recovery failed; no interrupted task was replayed", error)
                 }
-            }
         }
+    }
 
     @Synchronized
     override fun close() {
-        startupScope.coroutineContext.cancel()
         externalPollerChangeListener?.close()
         externalPollerChangeListener = null
         activeExecutionLeases.keys.toList().forEach { taskId ->

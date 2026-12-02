@@ -64,4 +64,15 @@ class ProviderAdapterContractTest {
     fun no_contract_can_be_mistaken_for_a_live_adapter() {
         assertTrue(RemainingProviderAdapterContracts.all.all { !it.isExecutable && it.readOnlyFirst })
     }
+
+    @Test
+    fun android_projection_is_versioned_and_evidence_gated() {
+        RemainingProviderAdapterContracts.all.forEach { contract ->
+            assertEquals(1, contract.contractVersion)
+            assertEquals(1, contract.errorMapVersion)
+            assertEquals("UNVERIFIED", contract.evidenceStatus)
+            assertFalse(contract.enabledInRelease)
+            assertFalse(contract.isExecutable)
+        }
+    }
 }

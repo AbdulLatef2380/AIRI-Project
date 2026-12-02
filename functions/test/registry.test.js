@@ -10,12 +10,14 @@ const {
 
 function spec(overrides = {}) {
   return {
+    contractVersion: 1,
     providerId: 'example',
     adapterVersion: 1,
     providerName: 'Example Provider',
     authMode: 'CONFIDENTIAL_BROKER',
     authorizationEndpoint: 'https://example.test/oauth/authorize',
     tokenEndpoint: 'https://example.test/oauth/token',
+    refreshEndpoint: 'https://example.test/oauth/token',
     clientAuthentication: { kind: 'BODY' },
     pkce: 'UNVERIFIED',
     redirectPolicy: { kind: 'HTTPS_APP_LINK', exact: true, hosts: ['airi.example.test'] },
@@ -42,6 +44,7 @@ function spec(overrides = {}) {
       revokedStatuses: [401],
       insufficientScopeStatuses: [403],
     },
+    revocationEndpoint: 'https://example.test/oauth/revoke',
     revoke: {
       supported: true,
       accepts: 'EITHER',
@@ -63,6 +66,20 @@ test('valid spec registers and is immutable to callers', () => {
   assert.equal(registry.get('example').providerName, 'Example Provider');
   assert.throws(() => { registry.get('example').providerName = 'mutated'; }, TypeError);
   assert.equal(registry.get('example').providerName, 'Example Provider');
+});
+
+test('contract version and transport endpoints are mandatory', () => {
+  const missingVersion = validateSpec(spec({ contractVersion: 99 }));
+  assert.ok(missingVersion.some((error) => error.path === 'contractVersion'));
+  const insecure = validateSpec(spec({ health: { ...spec().health, endpoint: 'http://api.example.test/health' } }));
+  assert.ok(insecure.some((error) => error.path === 'health.endpoint' && error.code === 'invalid_url'));
+  const noRefresh = validateSpec(spec({ refreshEndpoint: undefined }));
+  assert.ok(noRefresh.some((error) => error.path === 'refreshEndpoint' && error.code === 'required'));
+});
+
+test('supported revoke cannot omit its endpoint', () => {
+  const errors = validateSpec(spec({ revocationEndpoint: undefined }));
+  assert.ok(errors.some((error) => error.path === 'revocationEndpoint' && error.code === 'required'));
 });
 
 test('duplicate provider ids are rejected', () => {

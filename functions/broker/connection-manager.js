@@ -288,7 +288,14 @@ class ConnectionManager {
     if (!force && record.health.expiresAtMs && record.health.expiresAtMs > this.now()) return freezeDeep({ ...record.health, cached: true });
     if (!this.healthChecker) throw new ConnectionManagerError('health_checker_not_configured', 'A provider health checker is required');
 
-    const result = await this.healthChecker({ provider, record: safeSnapshot(record) });
+    let result;
+    try {
+      result = await this.healthChecker({ provider, record: safeSnapshot(record) });
+    } catch (_) {
+      // Provider/network details never cross the lifecycle boundary. A failed
+      // probe is a typed state, not an exception containing raw provider text.
+      result = { status: 'FAILED', safeCode: 'provider_unavailable' };
+    }
     const healthStatus = HEALTH_STATUSES.includes(result && result.status) ? result.status : 'FAILED';
     record.health = {
       status: healthStatus,

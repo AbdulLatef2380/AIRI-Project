@@ -47,6 +47,7 @@ const HTTP_METHODS = Object.freeze(['GET', 'POST']);
 const REDIRECT_KINDS = Object.freeze(['CUSTOM_SCHEME', 'HTTPS_APP_LINK', 'LOOPBACK', 'PROVIDER_CALLBACK']);
 const STORAGE_MODES = Object.freeze(['DEVICE_HPKE', 'SERVER_VAULT']);
 const REVOKE_ACCEPTS = Object.freeze(['ACCESS_TOKEN', 'REFRESH_TOKEN', 'EITHER', 'NONE', 'UNKNOWN']);
+const CONTRACT_VERSION = 1;
 
 const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -54,6 +55,15 @@ const isNonEmptyString = (value) => typeof value === 'string' && value.trim().le
 const isNonNegativeInteger = (value) => Number.isInteger(value) && value >= 0;
 const isPositiveInteger = (value) => Number.isInteger(value) && value > 0;
 const isArrayOfStrings = (value) => Array.isArray(value) && value.every(isNonEmptyString);
+const isHttpsUrl = (value) => {
+  if (!isNonEmptyString(value)) return false;
+  try { return new URL(value).protocol === 'https:'; } catch (_) { return false; }
+};
+
+function validateEndpoint(path, value, errors, evidenceStatus) {
+  if (typeof value === 'string' && value.startsWith('legacy-unverified:') && evidenceStatus === 'UNVERIFIED') return;
+  if (!isHttpsUrl(value)) errors.push(issue(path, 'invalid_url', `${path} must be an HTTPS URL`));
+}
 
 function issue(path, code, message) {
   return { path, code, message };
@@ -112,6 +122,8 @@ function validateSpec(input) {
     errors.push(issue('providerId', 'invalid_value', 'providerId must match [a-z][a-z0-9_.-]{1,63}'));
   }
   if (!isPositiveInteger(input.adapterVersion)) errors.push(issue('adapterVersion', 'invalid_value', 'adapterVersion must be a positive integer'));
+  if (input.contractVersion !== CONTRACT_VERSION) errors.push(issue('contractVersion', 'unsupported', `contractVersion must be ${CONTRACT_VERSION}`));
+  if (!isPositiveInteger(input.errorMapVersion)) errors.push(issue('errorMapVersion', 'invalid_value', 'errorMapVersion must be a positive integer'));
   if (!isNonEmptyString(input.providerName)) errors.push(issue('providerName', 'required', 'providerName is required'));
   if (!AUTH_MODES.includes(input.authMode)) errors.push(issue('authMode', 'invalid_value', `authMode must be one of ${AUTH_MODES.join(', ')}`));
   if (!CLIENT_AUTH_KINDS.includes(input.clientAuthentication && input.clientAuthentication.kind)) {
@@ -140,6 +152,18 @@ function validateSpec(input) {
   }
   if (input.pkce === 'REQUIRED_S256' && input.redirectPolicy && input.redirectPolicy.kind === 'PROVIDER_CALLBACK') {
     errors.push(issue('redirectPolicy', 'invalid_combination', 'provider callback policy cannot require client PKCE without an explicit client flow'));
+  }
+  for (const [path, value] of [
+    ['authorizationEndpoint', input.authorizationEndpoint],
+    ['tokenEndpoint', input.tokenEndpoint],
+    ['refreshEndpoint', input.refreshEndpoint],
+    ['revocationEndpoint', input.revocationEndpoint],
+    ['health.endpoint', input.health && input.health.endpoint],
+  ]) {
+    if (value !== undefined && value !== null) validateEndpoint(path, value, errors, input.evidenceStatus);
+  }
+  if (oauthMode && !isNonEmptyString(input.refreshEndpoint)) {
+    errors.push(issue('refreshEndpoint', 'required', 'OAuth adapter must explicitly declare refreshEndpoint'));
   }
 
   if (!isObject(input.tokenPolicy)) {
@@ -175,6 +199,7 @@ function validateSpec(input) {
     if (typeof input.revoke.cascadesTokenFamily !== 'boolean' && input.revoke.cascadesTokenFamily !== 'UNKNOWN') errors.push(issue('revoke.cascadesTokenFamily', 'invalid_value', 'cascadesTokenFamily must be boolean or UNKNOWN'));
     if (typeof input.revoke.localClearAlways !== 'boolean') errors.push(issue('revoke.localClearAlways', 'invalid_type', 'revoke.localClearAlways must be boolean'));
     if (!input.revoke.supported && input.revoke.accepts !== 'NONE') errors.push(issue('revoke.accepts', 'invalid_combination', 'unsupported revoke must use accepts=NONE'));
+    if (input.revoke.supported && !isNonEmptyString(input.revocationEndpoint)) errors.push(issue('revocationEndpoint', 'required', 'supported revoke requires revocationEndpoint'));
   }
 
   validateScopeCatalog(input.scopeCatalog, errors);
@@ -321,6 +346,7 @@ function fromLegacyProviderSpec(providerId, legacy) {
   const authMode = legacy.pkce ? 'DIRECT_PKCE' : 'CONFIDENTIAL_BROKER';
   const scope = 'provider:default';
   return {
+    contractVersion: CONTRACT_VERSION,
     providerId,
     adapterVersion: 1,
     providerName: providerId,
@@ -343,7 +369,7 @@ function fromLegacyProviderSpec(providerId, legacy) {
       refreshFailureRequiresReauth: true,
     },
     health: {
-      kind: 'AUTHENTICATED_PROBE', endpoint: 'provider-defined', method: 'GET', requiredScopes: [scope],
+      kind: 'AUTHENTICATED_PROBE', endpoint: `legacy-unverified:${providerId}`, method: 'GET', requiredScopes: [scope],
       timeoutMs: 10000, successStatuses: [200], revokedStatuses: [401], insufficientScopeStatuses: [403],
     },
     revoke: {
@@ -362,6 +388,7 @@ function fromLegacyProviderSpec(providerId, legacy) {
 }
 
 module.exports = {
+  CONTRACT_VERSION,
   AUTH_MODES,
   CLIENT_AUTH_KINDS,
   PKCE_POLICIES,

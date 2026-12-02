@@ -12,12 +12,14 @@ const {
 
 function providerSpec(overrides = {}) {
   return {
+    contractVersion: 1,
     providerId: 'example',
     adapterVersion: 2,
     providerName: 'Example Provider',
     authMode: 'CONFIDENTIAL_BROKER',
     authorizationEndpoint: 'https://example.test/oauth/authorize',
     tokenEndpoint: 'https://example.test/oauth/token',
+    refreshEndpoint: 'https://example.test/oauth/token',
     clientAuthentication: { kind: 'BODY' },
     pkce: 'UNVERIFIED',
     redirectPolicy: { kind: 'HTTPS_APP_LINK', exact: true, hosts: ['airi.example.test'] },
@@ -35,6 +37,7 @@ function providerSpec(overrides = {}) {
       requiredScopes: ['items:read'], timeoutMs: 10000, successStatuses: [200],
       revokedStatuses: [401], insufficientScopeStatuses: [403],
     },
+    revocationEndpoint: 'https://example.test/oauth/revoke',
     revoke: { supported: true, accepts: 'EITHER', cascadesTokenFamily: 'UNKNOWN', localClearAlways: true },
     errorMapVersion: 1,
     officialDocs: ['https://docs.example.test/oauth'],
@@ -112,6 +115,17 @@ test('Registry scope validation prevents write through read-only grant', async (
     manager.requireHealthy({ key: keyA, action: { requiredScopes: ['items:write'] }, caller: callerA }),
     (error) => error.code === 'scope_insufficient' && error.details.missing.includes('items:write'),
   );
+});
+
+test('provider health outage becomes a safe typed failure without leaking provider text', async () => {
+  const { manager } = setup({ healthChecker: async () => { throw new Error('SECRET provider body https://private.example/token'); } });
+  await authorizeConnection(manager);
+  const health = await manager.healthCheck({ key: keyA, force: true, caller: callerA });
+  assert.equal(health.state, 'ERROR');
+  assert.equal(health.status, 'FAILED');
+  assert.equal(health.safeCode, 'provider_unavailable');
+  assert.equal(JSON.stringify(health).includes('SECRET'), false);
+  assert.equal(JSON.stringify(health).includes('private.example'), false);
 });
 
 test('health probe with insufficient scope degrades without reauthorizing valid metadata', async () => {

@@ -1,6 +1,10 @@
 package com.airi.assistant.connector
 
-/** Declarative contract for a provider adapter that is not live yet. */
+/**
+ * Compatibility projection of the canonical Functions provider contract.
+ * Android does not enable a provider from this projection and never stores
+ * token material here; the server registry remains authoritative.
+ */
 data class ProviderAdapterContract(
     val catalogId: String,
     val provider: String,
@@ -10,7 +14,17 @@ data class ProviderAdapterContract(
     val adapterId: String,
     val officialDocsUrl: String,
     val readOnlyFirst: Boolean = true,
+    val contractVersion: Int = 1,
+    val adapterVersion: Int = 1,
+    val refreshEndpoint: String? = null,
+    val revocationEndpoint: String? = null,
+    val clientAuthentication: String = "PROVIDER_SPECIFIC",
+    val pkcePolicy: String = "UNVERIFIED",
+    val evidenceStatus: String = "UNVERIFIED",
+    val enabledInRelease: Boolean = false,
+    val errorMapVersion: Int = 1,
 ) {
+    /** A projection cannot prove server/device evidence or provider health. */
     val isExecutable: Boolean = false
 }
 

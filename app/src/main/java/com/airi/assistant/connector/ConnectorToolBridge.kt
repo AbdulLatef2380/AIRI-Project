@@ -133,7 +133,15 @@ class ConnectorToolBridge(
                 .filter { it.id.isNotBlank() }
                 .filter { action ->
                     if (!onlyExecutable) true
-                    else connector.stateForAction(action).let { it.connected && it.healthy }
+                    else connector.stateForAction(action).let { state ->
+                        state.connected && state.healthy &&
+                            // Match invocation enforcement: unknown scope coverage is compatible,
+                            // but a reported missing scope makes the action non-executable.
+                            ConnectorScopeCoverage.evaluate(
+                                required = action.requiredOAuthScopes,
+                                granted = state.takeIf { it.connected }?.grantedScopes,
+                            ) !is ConnectorScopeCoverage.Missing
+                    }
                 }
                 .filter { action -> !onlyGranted ||
                     ConnectorAccessPolicy.evaluate(

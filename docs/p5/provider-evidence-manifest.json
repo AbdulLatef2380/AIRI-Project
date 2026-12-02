@@ -1,0 +1,717 @@
+{
+  "manifestKind": "airi-legacy-provider-evidence",
+  "schemaVersion": 1,
+  "policy": {
+    "sourceOfTruth": "functions/broker/providers.js",
+    "activationRequires": [
+      "source docsChecked=true",
+      "verified official publisher HTTPS documentation",
+      "verified declared scope, health, revoke, and error contracts citing that documentation",
+      "existing provider-specific lifecycle test references",
+      "existing credentialed real-device evidence artifact",
+      "evidenceStatus DEVICE_VERIFIED or ENABLED and enabledInRelease=true"
+    ],
+    "baseline": "All current legacy providers remain BLOCKED and disabled; Box has official documentation review only (DOCS_VERIFIED), while other providers remain UNVERIFIED. This manifest is not live/device proof."
+  },
+  "providers": {
+    "asana": {
+      "providerId": "asana",
+      "evidenceStatus": "UNVERIFIED",
+      "releaseStatus": "BLOCKED",
+      "enabledInRelease": false,
+      "blockedReasons": [
+        "docsChecked is false; official provider documentation has not been verified",
+        "no real provider credentials are available for credentialed testing",
+        "no real-device lifecycle proof is available"
+      ],
+      "sourceSnapshot": {
+        "tokenUrl": "https://app.asana.com/-/oauth_token",
+        "revokeUrl": "https://app.asana.com/-/oauth_revoke",
+        "clientAuth": "body",
+        "requestFormat": "form",
+        "pkce": true,
+        "rotatesRefreshToken": false,
+        "refreshGraceSeconds": 0,
+        "docsChecked": false,
+        "evidenceStatus": "UNVERIFIED",
+        "releaseStatus": "BLOCKED",
+        "enabledInRelease": false
+      },
+      "officialDocs": {
+        "status": "UNVERIFIED",
+        "verificationSource": null,
+        "officialHttpsUrls": [],
+        "checkedAt": null,
+        "note": "No official provider documentation or endpoint was opened/verified for this entry."
+      },
+      "contracts": {
+        "scope": {
+          "status": "MISSING",
+          "scopes": [],
+          "officialDocsRefs": []
+        },
+        "health": {
+          "status": "MISSING",
+          "endpoint": null,
+          "method": null,
+          "successStatuses": [],
+          "failureStatuses": [],
+          "officialDocsRefs": []
+        },
+        "revoke": {
+          "status": "MISSING",
+          "supported": null,
+          "endpoint": null,
+          "behavior": null,
+          "officialDocsRefs": []
+        },
+        "errors": {
+          "status": "MISSING",
+          "mappings": [],
+          "officialDocsRefs": []
+        }
+      },
+      "lifecycleTests": {
+        "status": "SHARED_CONTRACT_ONLY",
+        "providerSpecific": false,
+        "references": [],
+        "note": "Existing shared lifecycle tests are not provider-specific evidence and do not prove live provider behavior."
+      },
+      "deviceVerification": {
+        "status": "MISSING",
+        "credentialed": false,
+        "evidenceRef": null
+      },
+      "credentials": {
+        "providerCredentialsAvailable": false,
+        "realDeviceAvailable": false
+      }
+    },
+    "box": {
+      "providerId": "box",
+      "evidenceStatus": "DOCS_VERIFIED",
+      "releaseStatus": "BLOCKED",
+      "enabledInRelease": false,
+      "blockedReasons": [
+        "provider-specific lifecycle, refresh lost-response, and error-mapping tests are not verified",
+        "provider credentials are unavailable for a credentialed Box test",
+        "no real-device lifecycle or Node-to-Android HPKE interop evidence is available"
+      ],
+      "sourceSnapshot": {
+        "authorizeUrl": "https://account.box.com/api/oauth2/authorize",
+        "tokenUrl": "https://api.box.com/oauth2/token",
+        "refreshUrl": "https://api.box.com/oauth2/token",
+        "revokeUrl": "https://api.box.com/oauth2/revoke",
+        "healthUrl": "https://api.box.com/2.0/users/me",
+        "clientAuth": "body",
+        "requestFormat": "form",
+        "pkce": false,
+        "rotatesRefreshToken": true,
+        "refreshGraceSeconds": 0,
+        "accessTokenLifetimeSeconds": 3600,
+        "refreshTokenLifetimeSeconds": 5184000,
+        "refreshTokenSingleUse": true,
+        "revokeAccepts": "ACCESS_TOKEN",
+        "officialDocs": [
+          "https://developer.box.com/guides/authentication/oauth2",
+          "https://developer.box.com/reference/get-authorize",
+          "https://developer.box.com/reference/post-oauth2-token",
+          "https://developer.box.com/reference/post-oauth2-token--refresh",
+          "https://developer.box.com/reference/post-oauth2-revoke",
+          "https://developer.box.com/guides/authentication/tokens/refresh/",
+          "https://developer.box.com/guides/api-calls/permissions-and-errors/expiration",
+          "https://developer.box.com/guides/api-calls/permissions-and-errors/scopes",
+          "https://developer.box.com/reference/get-users-me"
+        ],
+        "docsChecked": true,
+        "evidenceStatus": "DOCS_VERIFIED",
+        "releaseStatus": "BLOCKED",
+        "enabledInRelease": false
+      },
+      "officialDocs": {
+        "status": "VERIFIED",
+        "verificationSource": "OFFICIAL_PROVIDER_PUBLISHER",
+        "officialHttpsUrls": [
+          "https://developer.box.com/guides/authentication/oauth2",
+          "https://developer.box.com/reference/get-authorize",
+          "https://developer.box.com/reference/post-oauth2-token",
+          "https://developer.box.com/reference/post-oauth2-token--refresh",
+          "https://developer.box.com/reference/post-oauth2-revoke",
+          "https://developer.box.com/guides/authentication/tokens/refresh/",
+          "https://developer.box.com/guides/api-calls/permissions-and-errors/expiration",
+          "https://developer.box.com/guides/api-calls/permissions-and-errors/scopes",
+          "https://developer.box.com/reference/get-users-me"
+        ],
+        "checkedAt": "2026-12-02",
+        "note": "Official Box authorization, token exchange, refresh, revoke, scope, expiration, and current-user pages were opened and recorded in docs/verification/BOX_OAUTH_DOCS_EVIDENCE_2026-12-02_AR.md. Documentation review is not live provider or device proof."
+      },
+      "contracts": {
+        "scope": {
+          "status": "VERIFIED",
+          "scopes": [
+            "root_readonly",
+            "root_readwrite"
+          ],
+          "officialDocsRefs": [
+            "https://developer.box.com/guides/api-calls/permissions-and-errors/scopes"
+          ],
+          "note": "Read-only and read-write root scopes are distinct; this does not declare a runtime scope validator implemented."
+        },
+        "health": {
+          "status": "UNVERIFIED",
+          "endpoint": "https://api.box.com/2.0/users/me",
+          "method": "GET",
+          "successStatuses": [],
+          "failureStatuses": [],
+          "officialDocsRefs": [
+            "https://developer.box.com/reference/get-users-me"
+          ],
+          "note": "The current-user endpoint is documented, but minimum scope and lifecycle outcome mapping have not been live-tested."
+        },
+        "revoke": {
+          "status": "VERIFIED",
+          "supported": true,
+          "endpoint": "https://api.box.com/oauth2/revoke",
+          "behavior": "The official reference describes revoking an access token; refresh-family revocation is not asserted.",
+          "officialDocsRefs": [
+            "https://developer.box.com/reference/post-oauth2-revoke"
+          ]
+        },
+        "errors": {
+          "status": "UNVERIFIED",
+          "mappings": [],
+          "officialDocsRefs": [],
+          "note": "Provider-specific error mappings and retry behavior remain unverified."
+        }
+      },
+      "lifecycleTests": {
+        "status": "SHARED_CONTRACT_ONLY",
+        "providerSpecific": false,
+        "references": [],
+        "note": "Shared broker tests are not provider-specific evidence and do not prove live Box behavior."
+      },
+      "deviceVerification": {
+        "status": "MISSING",
+        "credentialed": false,
+        "evidenceRef": null
+      },
+      "credentials": {
+        "providerCredentialsAvailable": false,
+        "realDeviceAvailable": false
+      }
+    },
+    "canva": {
+      "providerId": "canva",
+      "evidenceStatus": "UNVERIFIED",
+      "releaseStatus": "BLOCKED",
+      "enabledInRelease": false,
+      "blockedReasons": [
+        "docsChecked is false; official provider documentation has not been verified",
+        "no real provider credentials are available for credentialed testing",
+        "no real-device lifecycle proof is available"
+      ],
+      "sourceSnapshot": {
+        "tokenUrl": "https://api.canva.com/rest/v1/oauth/token",
+        "revokeUrl": "https://api.canva.com/rest/v1/oauth/revoke",
+        "clientAuth": "basic",
+        "requestFormat": "form",
+        "pkce": true,
+        "rotatesRefreshToken": true,
+        "refreshGraceSeconds": 0,
+        "docsChecked": false,
+        "evidenceStatus": "UNVERIFIED",
+        "releaseStatus": "BLOCKED",
+        "enabledInRelease": false
+      },
+      "officialDocs": {
+        "status": "UNVERIFIED",
+        "verificationSource": null,
+        "officialHttpsUrls": [],
+        "checkedAt": null,
+        "note": "No official provider documentation or endpoint was opened/verified for this entry."
+      },
+      "contracts": {
+        "scope": {
+          "status": "MISSING",
+          "scopes": [],
+          "officialDocsRefs": []
+        },
+        "health": {
+          "status": "MISSING",
+          "endpoint": null,
+          "method": null,
+          "successStatuses": [],
+          "failureStatuses": [],
+          "officialDocsRefs": []
+        },
+        "revoke": {
+          "status": "MISSING",
+          "supported": null,
+          "endpoint": null,
+          "behavior": null,
+          "officialDocsRefs": []
+        },
+        "errors": {
+          "status": "MISSING",
+          "mappings": [],
+          "officialDocsRefs": []
+        }
+      },
+      "lifecycleTests": {
+        "status": "SHARED_CONTRACT_ONLY",
+        "providerSpecific": false,
+        "references": [],
+        "note": "Existing shared lifecycle tests are not provider-specific evidence and do not prove live provider behavior."
+      },
+      "deviceVerification": {
+        "status": "MISSING",
+        "credentialed": false,
+        "evidenceRef": null
+      },
+      "credentials": {
+        "providerCredentialsAvailable": false,
+        "realDeviceAvailable": false
+      }
+    },
+    "clickup": {
+      "providerId": "clickup",
+      "evidenceStatus": "UNVERIFIED",
+      "releaseStatus": "BLOCKED",
+      "enabledInRelease": false,
+      "blockedReasons": [
+        "docsChecked is false; official provider documentation has not been verified",
+        "no real provider credentials are available for credentialed testing",
+        "no real-device lifecycle proof is available"
+      ],
+      "sourceSnapshot": {
+        "tokenUrl": "https://api.clickup.com/api/v2/oauth/token",
+        "revokeUrl": null,
+        "clientAuth": "body",
+        "requestFormat": "json",
+        "pkce": false,
+        "rotatesRefreshToken": false,
+        "refreshGraceSeconds": 0,
+        "noRefresh": true,
+        "docsChecked": false,
+        "evidenceStatus": "UNVERIFIED",
+        "releaseStatus": "BLOCKED",
+        "enabledInRelease": false
+      },
+      "officialDocs": {
+        "status": "UNVERIFIED",
+        "verificationSource": null,
+        "officialHttpsUrls": [],
+        "checkedAt": null,
+        "note": "No official provider documentation or endpoint was opened/verified for this entry."
+      },
+      "contracts": {
+        "scope": {
+          "status": "MISSING",
+          "scopes": [],
+          "officialDocsRefs": []
+        },
+        "health": {
+          "status": "MISSING",
+          "endpoint": null,
+          "method": null,
+          "successStatuses": [],
+          "failureStatuses": [],
+          "officialDocsRefs": []
+        },
+        "revoke": {
+          "status": "MISSING",
+          "supported": null,
+          "endpoint": null,
+          "behavior": null,
+          "officialDocsRefs": []
+        },
+        "errors": {
+          "status": "MISSING",
+          "mappings": [],
+          "officialDocsRefs": []
+        }
+      },
+      "lifecycleTests": {
+        "status": "SHARED_CONTRACT_ONLY",
+        "providerSpecific": false,
+        "references": [],
+        "note": "Existing shared lifecycle tests are not provider-specific evidence and do not prove live provider behavior."
+      },
+      "deviceVerification": {
+        "status": "MISSING",
+        "credentialed": false,
+        "evidenceRef": null
+      },
+      "credentials": {
+        "providerCredentialsAvailable": false,
+        "realDeviceAvailable": false
+      }
+    },
+    "figma": {
+      "providerId": "figma",
+      "evidenceStatus": "UNVERIFIED",
+      "releaseStatus": "BLOCKED",
+      "enabledInRelease": false,
+      "blockedReasons": [
+        "docsChecked is false; official provider documentation has not been verified",
+        "no real provider credentials are available for credentialed testing",
+        "no real-device lifecycle proof is available"
+      ],
+      "sourceSnapshot": {
+        "tokenUrl": "https://api.figma.com/v1/oauth/token",
+        "refreshUrl": "https://api.figma.com/v1/oauth/refresh",
+        "revokeUrl": null,
+        "clientAuth": "basic",
+        "requestFormat": "form",
+        "pkce": true,
+        "rotatesRefreshToken": false,
+        "refreshGraceSeconds": 0,
+        "docsChecked": false,
+        "evidenceStatus": "UNVERIFIED",
+        "releaseStatus": "BLOCKED",
+        "enabledInRelease": false
+      },
+      "officialDocs": {
+        "status": "UNVERIFIED",
+        "verificationSource": null,
+        "officialHttpsUrls": [],
+        "checkedAt": null,
+        "note": "No official provider documentation or endpoint was opened/verified for this entry."
+      },
+      "contracts": {
+        "scope": {
+          "status": "MISSING",
+          "scopes": [],
+          "officialDocsRefs": []
+        },
+        "health": {
+          "status": "MISSING",
+          "endpoint": null,
+          "method": null,
+          "successStatuses": [],
+          "failureStatuses": [],
+          "officialDocsRefs": []
+        },
+        "revoke": {
+          "status": "MISSING",
+          "supported": null,
+          "endpoint": null,
+          "behavior": null,
+          "officialDocsRefs": []
+        },
+        "errors": {
+          "status": "MISSING",
+          "mappings": [],
+          "officialDocsRefs": []
+        }
+      },
+      "lifecycleTests": {
+        "status": "SHARED_CONTRACT_ONLY",
+        "providerSpecific": false,
+        "references": [],
+        "note": "Existing shared lifecycle tests are not provider-specific evidence and do not prove live provider behavior."
+      },
+      "deviceVerification": {
+        "status": "MISSING",
+        "credentialed": false,
+        "evidenceRef": null
+      },
+      "credentials": {
+        "providerCredentialsAvailable": false,
+        "realDeviceAvailable": false
+      }
+    },
+    "jira": {
+      "providerId": "jira",
+      "evidenceStatus": "UNVERIFIED",
+      "releaseStatus": "BLOCKED",
+      "enabledInRelease": false,
+      "blockedReasons": [
+        "docsChecked is false; official provider documentation has not been verified",
+        "no real provider credentials are available for credentialed testing",
+        "no real-device lifecycle proof is available"
+      ],
+      "sourceSnapshot": {
+        "tokenUrl": "https://auth.atlassian.com/oauth/token",
+        "revokeUrl": null,
+        "clientAuth": "body",
+        "requestFormat": "json",
+        "pkce": false,
+        "rotatesRefreshToken": true,
+        "refreshGraceSeconds": 600,
+        "docsChecked": false,
+        "evidenceStatus": "UNVERIFIED",
+        "releaseStatus": "BLOCKED",
+        "enabledInRelease": false
+      },
+      "officialDocs": {
+        "status": "UNVERIFIED",
+        "verificationSource": null,
+        "officialHttpsUrls": [],
+        "checkedAt": null,
+        "note": "No official provider documentation or endpoint was opened/verified for this entry."
+      },
+      "contracts": {
+        "scope": {
+          "status": "MISSING",
+          "scopes": [],
+          "officialDocsRefs": []
+        },
+        "health": {
+          "status": "MISSING",
+          "endpoint": null,
+          "method": null,
+          "successStatuses": [],
+          "failureStatuses": [],
+          "officialDocsRefs": []
+        },
+        "revoke": {
+          "status": "MISSING",
+          "supported": null,
+          "endpoint": null,
+          "behavior": null,
+          "officialDocsRefs": []
+        },
+        "errors": {
+          "status": "MISSING",
+          "mappings": [],
+          "officialDocsRefs": []
+        }
+      },
+      "lifecycleTests": {
+        "status": "SHARED_CONTRACT_ONLY",
+        "providerSpecific": false,
+        "references": [],
+        "note": "Existing shared lifecycle tests are not provider-specific evidence and do not prove live provider behavior."
+      },
+      "deviceVerification": {
+        "status": "MISSING",
+        "credentialed": false,
+        "evidenceRef": null
+      },
+      "credentials": {
+        "providerCredentialsAvailable": false,
+        "realDeviceAvailable": false
+      }
+    },
+    "monday": {
+      "providerId": "monday",
+      "evidenceStatus": "UNVERIFIED",
+      "releaseStatus": "BLOCKED",
+      "enabledInRelease": false,
+      "blockedReasons": [
+        "docsChecked is false; official provider documentation has not been verified",
+        "no real provider credentials are available for credentialed testing",
+        "no real-device lifecycle proof is available"
+      ],
+      "sourceSnapshot": {
+        "tokenUrl": "https://auth.monday.com/oauth2/token",
+        "revokeUrl": null,
+        "clientAuth": "body",
+        "requestFormat": "json",
+        "pkce": true,
+        "rotatesRefreshToken": true,
+        "refreshGraceSeconds": 0,
+        "docsChecked": false,
+        "evidenceStatus": "UNVERIFIED",
+        "releaseStatus": "BLOCKED",
+        "enabledInRelease": false
+      },
+      "officialDocs": {
+        "status": "UNVERIFIED",
+        "verificationSource": null,
+        "officialHttpsUrls": [],
+        "checkedAt": null,
+        "note": "No official provider documentation or endpoint was opened/verified for this entry."
+      },
+      "contracts": {
+        "scope": {
+          "status": "MISSING",
+          "scopes": [],
+          "officialDocsRefs": []
+        },
+        "health": {
+          "status": "MISSING",
+          "endpoint": null,
+          "method": null,
+          "successStatuses": [],
+          "failureStatuses": [],
+          "officialDocsRefs": []
+        },
+        "revoke": {
+          "status": "MISSING",
+          "supported": null,
+          "endpoint": null,
+          "behavior": null,
+          "officialDocsRefs": []
+        },
+        "errors": {
+          "status": "MISSING",
+          "mappings": [],
+          "officialDocsRefs": []
+        }
+      },
+      "lifecycleTests": {
+        "status": "SHARED_CONTRACT_ONLY",
+        "providerSpecific": false,
+        "references": [],
+        "note": "Existing shared lifecycle tests are not provider-specific evidence and do not prove live provider behavior."
+      },
+      "deviceVerification": {
+        "status": "MISSING",
+        "credentialed": false,
+        "evidenceRef": null
+      },
+      "credentials": {
+        "providerCredentialsAvailable": false,
+        "realDeviceAvailable": false
+      }
+    },
+    "todoist": {
+      "providerId": "todoist",
+      "evidenceStatus": "UNVERIFIED",
+      "releaseStatus": "BLOCKED",
+      "enabledInRelease": false,
+      "blockedReasons": [
+        "docsChecked is false; official provider documentation has not been verified",
+        "no real provider credentials are available for credentialed testing",
+        "no real-device lifecycle proof is available"
+      ],
+      "sourceSnapshot": {
+        "tokenUrl": "https://todoist.com/oauth/access_token",
+        "revokeUrl": null,
+        "clientAuth": "body",
+        "requestFormat": "form",
+        "pkce": false,
+        "rotatesRefreshToken": true,
+        "refreshGraceSeconds": 60,
+        "docsChecked": false,
+        "evidenceStatus": "UNVERIFIED",
+        "releaseStatus": "BLOCKED",
+        "enabledInRelease": false
+      },
+      "officialDocs": {
+        "status": "UNVERIFIED",
+        "verificationSource": null,
+        "officialHttpsUrls": [],
+        "checkedAt": null,
+        "note": "No official provider documentation or endpoint was opened/verified for this entry."
+      },
+      "contracts": {
+        "scope": {
+          "status": "MISSING",
+          "scopes": [],
+          "officialDocsRefs": []
+        },
+        "health": {
+          "status": "MISSING",
+          "endpoint": null,
+          "method": null,
+          "successStatuses": [],
+          "failureStatuses": [],
+          "officialDocsRefs": []
+        },
+        "revoke": {
+          "status": "MISSING",
+          "supported": null,
+          "endpoint": null,
+          "behavior": null,
+          "officialDocsRefs": []
+        },
+        "errors": {
+          "status": "MISSING",
+          "mappings": [],
+          "officialDocsRefs": []
+        }
+      },
+      "lifecycleTests": {
+        "status": "SHARED_CONTRACT_ONLY",
+        "providerSpecific": false,
+        "references": [],
+        "note": "Existing shared lifecycle tests are not provider-specific evidence and do not prove live provider behavior."
+      },
+      "deviceVerification": {
+        "status": "MISSING",
+        "credentialed": false,
+        "evidenceRef": null
+      },
+      "credentials": {
+        "providerCredentialsAvailable": false,
+        "realDeviceAvailable": false
+      }
+    },
+    "trello": {
+      "providerId": "trello",
+      "evidenceStatus": "UNVERIFIED",
+      "releaseStatus": "BLOCKED",
+      "enabledInRelease": false,
+      "blockedReasons": [
+        "docsChecked is false; official provider documentation has not been verified",
+        "no real provider credentials are available for credentialed testing",
+        "no real-device lifecycle proof is available"
+      ],
+      "sourceSnapshot": {
+        "tokenUrl": null,
+        "revokeUrl": null,
+        "clientAuth": "body",
+        "requestFormat": "form",
+        "pkce": true,
+        "rotatesRefreshToken": true,
+        "refreshGraceSeconds": 0,
+        "docsChecked": false,
+        "evidenceStatus": "UNVERIFIED",
+        "releaseStatus": "BLOCKED",
+        "enabledInRelease": false
+      },
+      "officialDocs": {
+        "status": "UNVERIFIED",
+        "verificationSource": null,
+        "officialHttpsUrls": [],
+        "checkedAt": null,
+        "note": "No official provider documentation or endpoint was opened/verified for this entry."
+      },
+      "contracts": {
+        "scope": {
+          "status": "MISSING",
+          "scopes": [],
+          "officialDocsRefs": []
+        },
+        "health": {
+          "status": "MISSING",
+          "endpoint": null,
+          "method": null,
+          "successStatuses": [],
+          "failureStatuses": [],
+          "officialDocsRefs": []
+        },
+        "revoke": {
+          "status": "MISSING",
+          "supported": null,
+          "endpoint": null,
+          "behavior": null,
+          "officialDocsRefs": []
+        },
+        "errors": {
+          "status": "MISSING",
+          "mappings": [],
+          "officialDocsRefs": []
+        }
+      },
+      "lifecycleTests": {
+        "status": "SHARED_CONTRACT_ONLY",
+        "providerSpecific": false,
+        "references": [],
+        "note": "Existing shared lifecycle tests are not provider-specific evidence and do not prove live provider behavior."
+      },
+      "deviceVerification": {
+        "status": "MISSING",
+        "credentialed": false,
+        "evidenceRef": null
+      },
+      "credentials": {
+        "providerCredentialsAvailable": false,
+        "realDeviceAvailable": false
+      }
+    }
+  }
+}

@@ -57,6 +57,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
+      - name: Provider evidence gate (fail closed on drift or attempted enablement)
+        run: node scripts/provider_evidence_gate.js
       - name: Broker unit tests (P3)
         run: cd functions && npm test
       - name: Test runtime evidence classifier

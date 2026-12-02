@@ -26,6 +26,63 @@ class ConnectorToolBridgeTest {
     }
 
     @Test
+    fun executable_projection_requires_reported_scope_coverage_but_allows_unknown_scopes() {
+        val completeRegistry = ConnectorRegistry().apply {
+            register(ScopedConnector(grantedScopes = setOf("repo:read"), requiredScopes = setOf("repo:read")))
+        }
+        val completeProfiles = InMemoryConnectorAccessProfileStore().apply {
+            set("scope_test", ConnectorAccessProfile.READ_ONLY)
+        }
+        assertTrue(bridge(completeRegistry, completeProfiles).asToolSchemas().any {
+            it.name == "connector_scope_test_read"
+        })
+
+        val missingRegistry = ConnectorRegistry().apply {
+            register(ScopedConnector(grantedScopes = setOf("repo:write"), requiredScopes = setOf("repo:read")))
+        }
+        val missingProfiles = InMemoryConnectorAccessProfileStore().apply {
+            set("scope_test", ConnectorAccessProfile.READ_ONLY)
+        }
+        assertFalse(bridge(missingRegistry, missingProfiles).asToolSchemas().any {
+            it.name == "connector_scope_test_read"
+        })
+
+        // An adapter that cannot report scopes remains compatible: only explicit Missing blocks.
+        val unknownRegistry = ConnectorRegistry().apply {
+            register(ScopedConnector(grantedScopes = null, requiredScopes = setOf("repo:read")))
+        }
+        val unknownProfiles = InMemoryConnectorAccessProfileStore().apply {
+            set("scope_test", ConnectorAccessProfile.READ_ONLY)
+        }
+        assertTrue(bridge(unknownRegistry, unknownProfiles).asToolSchemas().any {
+            it.name == "connector_scope_test_read"
+        })
+    }
+
+    @Test
+    fun inventory_lists_missing_scope_action_but_invocation_remains_fail_closed() = runBlocking {
+        val connector = ScopedConnector(
+            grantedScopes = setOf("repo:write"),
+            requiredScopes = setOf("repo:read"),
+        )
+        val registry = ConnectorRegistry().apply { register(connector) }
+        val profiles = InMemoryConnectorAccessProfileStore().apply {
+            set("scope_test", ConnectorAccessProfile.READ_ONLY)
+        }
+        val bridge = bridge(registry, profiles)
+        val toolName = "connector_scope_test_read"
+
+        assertTrue(bridge.asToolSchemas(includeUnavailable = true).any { it.name == toolName })
+        assertEquals(
+            ConnectorAuthorizationState.AuthorizationStatus.SCOPE_REQUIRED,
+            bridge.authorizationForTool(toolName)?.status,
+        )
+        val failure = bridge.invoke(toolName, emptyMap()) as ConnectorOutput.Failure
+        assertEquals("authorization_required", failure.code)
+        assertEquals(0, connector.executeCalls)
+    }
+
+    @Test
     fun invoke_uses_runtime_manager_and_returns_connector_output() = runBlocking {
         val registry = ConnectorRegistry()
         val connector = TestConnector("github", connected = true, healthy = true)
@@ -227,6 +284,37 @@ class ConnectorToolBridgeTest {
 
     private fun bridge(registry: ConnectorRegistry, profiles: ConnectorAccessProfileStore) =
         ConnectorToolBridge(registry, ConnectorRuntimeManager(registry, profiles), profiles)
+
+    private class ScopedConnector(
+        grantedScopes: Set<String>?,
+        requiredScopes: Set<String>,
+    ) : Connector {
+        override val id = "scope_test"
+        override val name = id
+        override val description = "scope test"
+        override val type = ConnectorType.APP
+        private val stateFlow = MutableStateFlow(
+            ConnectorState(connected = true, healthy = true, grantedScopes = grantedScopes)
+        )
+        var executeCalls = 0
+        override fun meta() = ConnectorMeta(id, name, description, type)
+        override fun state() = stateFlow
+        override suspend fun connect() = stateFlow.value
+        override suspend fun disconnect() { stateFlow.value = ConnectorState(connected = false, healthy = false) }
+        override fun agentActions() = listOf(
+            ConnectorAgentAction(
+                id = "read",
+                description = "Read scoped data",
+                providerGrants = requiredScopes.map {
+                    ConnectorProviderGrant(ConnectorProviderGrantKind.OAUTH_SCOPE, it)
+                },
+            )
+        )
+        override suspend fun execute(input: ConnectorInput): ConnectorOutput {
+            executeCalls++
+            return ConnectorOutput.Success("done")
+        }
+    }
 
     private class TestConnector(
         override val id: String,

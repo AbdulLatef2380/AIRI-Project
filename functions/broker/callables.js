@@ -19,14 +19,19 @@ const { getFirestore } = require('firebase-admin/firestore');
 const { PROVIDERS } = require('./providers');
 const { createBroker } = require('./core');
 const { createStore, firestoreKv } = require('./store');
+const { blockedRequestedProviders, parseRequestedProviderIds, selectEnabledProviders } = require('./release-policy');
 
-const ID = /^[a-z][a-z0-9_]{1,24}$/;
-const ENABLED = (process.env.BROKER_ENABLED_PROVIDERS || '')
-  .split(',').map((s) => s.trim()).filter((s) => ID.test(s) && Object.hasOwn(PROVIDERS, s));
+const REQUESTED = parseRequestedProviderIds(process.env.BROKER_ENABLED_PROVIDERS || '');
+const ENABLED = selectEnabledProviders(PROVIDERS, REQUESTED);
+const BLOCKED_REQUESTED = blockedRequestedProviders(PROVIDERS, REQUESTED);
 const envName = (id, suffix) => `BROKER_${id.toUpperCase()}_${suffix}`;
 const SECRETS = Object.fromEntries(ENABLED.map((id) => [id, defineSecret(envName(id, 'CLIENT_SECRET'))]));
 const HOST = (process.env.BROKER_APP_LINK_HOST || '').trim().toLowerCase();
 const HOST_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+
+if (BLOCKED_REQUESTED.length) {
+  logger.error('broker_provider_release_blocked', { providers: BLOCKED_REQUESTED });
+}
 
 let instance = null;
 function broker() {

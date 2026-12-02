@@ -54,7 +54,7 @@ function setup(options = {}) {
     registry,
     now: () => now,
     idGenerator: (() => { let i = 0; return () => `session-${++i}`; })(),
-    authorize: (key, caller) => Boolean(caller && caller.airiUserId === key.airiUserId && (!caller.projectIds || caller.projectIds.includes(key.projectId))),
+    authorize: (key, caller) => Boolean(caller && caller.airiUserId === key.airiUserId && Array.isArray(caller.projectIds) && caller.projectIds.includes(key.projectId)),
     healthChecker: async () => ({ status: 'HEALTHY', ttlMs: 1000, safeCode: 'probe_ok' }),
     ...options,
   });
@@ -65,7 +65,7 @@ const keyA = { airiUserId: 'user-a', projectId: 'project-a', providerId: 'exampl
 const callerA = { airiUserId: 'user-a', projectIds: ['project-a'] };
 
 async function authorizeConnection(manager, key = keyA, caller = callerA, scopes = ['items:read']) {
-  const session = await manager.beginAuthorization({ key, requestedScopes: scopes, mode: 'SERVER_VAULT', caller });
+  const session = await manager.beginAuthorization({ key, requestedScopes: scopes, mode: 'DEVICE_HPKE', caller });
   return manager.completeAuthorization({ key, sessionId: session.sessionId, grantedScopes: scopes, caller });
 }
 
@@ -73,7 +73,7 @@ test('authorization creates metadata-only CONNECTED_UNVERIFIED record', async ()
   const { manager } = setup();
   const snapshot = await authorizeConnection(manager);
   assert.equal(snapshot.state, 'CONNECTED_UNVERIFIED');
-  assert.equal(snapshot.tokenStorageMode, 'SERVER_VAULT');
+  assert.equal(snapshot.tokenStorageMode, 'DEVICE_HPKE');
   assert.equal(snapshot.health.status, 'UNKNOWN');
   assert.equal('accessToken' in snapshot, false);
   assert.equal(snapshot.adapterVersion, 2);
@@ -167,6 +167,18 @@ test('revoke performs local cleanup even when provider revoke fails', async () =
   assert.deepEqual(snapshot.grantedScopes, []);
 });
 
+test('revoke performs local cleanup even when provider revoke throws raw provider details', async () => {
+  const { manager } = setup({ revokeHandler: async () => { throw new Error('private token endpoint response'); } });
+  await authorizeConnection(manager);
+  const result = await manager.revoke({ key: keyA, caller: callerA });
+  assert.equal(result.state, 'DISCONNECTED');
+  assert.equal(result.providerRevoked, false);
+  assert.equal(JSON.stringify(result).includes('private token'), false);
+  const snapshot = await manager.get({ key: keyA, caller: callerA });
+  assert.equal(snapshot.state, 'DISCONNECTED');
+  assert.deepEqual(snapshot.grantedScopes, []);
+});
+
 test('disconnect is idempotent after local cleanup', async () => {
   const { manager } = setup();
   await authorizeConnection(manager);
@@ -185,9 +197,57 @@ test('repository can be replaced without changing manager lifecycle behavior', a
 
 test('disabled providers cannot start authorization', async () => {
   const registry = new ProviderAdapterRegistry([providerSpec({ evidenceStatus: 'DOCS_VERIFIED', enabledInRelease: false })]);
-  const manager = new ConnectionManager({ registry });
+  const manager = new ConnectionManager({ registry, authorize: (key, caller) => caller && caller.airiUserId === key.airiUserId && caller.projectIds?.includes(key.projectId) });
   await assert.rejects(
     manager.beginAuthorization({ key: keyA, requestedScopes: ['items:read'], mode: 'DEVICE_HPKE', caller: callerA }),
     (error) => error.code === 'provider_not_enabled',
   );
+});
+
+test('project-aware authorizer is mandatory and missing project membership denies access', async () => {
+  const registry = new ProviderAdapterRegistry([providerSpec()]);
+  assert.throws(() => new ConnectionManager({ registry }), /trusted project-membership authorizer/);
+  const { manager } = setup();
+  await authorizeConnection(manager);
+  await assert.rejects(
+    manager.get({ key: keyA, caller: { airiUserId: 'user-a' } }),
+    (error) => error.code === 'connection_forbidden',
+  );
+});
+
+test('SERVER_VAULT is rejected until an actual vault implementation exists', async () => {
+  const { manager } = setup();
+  await assert.rejects(
+    manager.beginAuthorization({ key: keyA, requestedScopes: ['items:read'], mode: 'SERVER_VAULT', caller: callerA }),
+    (error) => error.code === 'storage_mode_unavailable',
+  );
+});
+
+test('disabled provider still permits local disconnect but never calls remote revoke', async () => {
+  const repository = new InMemoryConnectionRepository();
+  const enabled = setup({ repository });
+  await authorizeConnection(enabled.manager);
+  let revokeCalls = 0;
+  const registry = new ProviderAdapterRegistry([providerSpec({ evidenceStatus: 'DOCS_VERIFIED', enabledInRelease: false })]);
+  const disabled = new ConnectionManager({
+    registry, repository,
+    authorize: (key, caller) => caller && caller.airiUserId === key.airiUserId && caller.projectIds?.includes(key.projectId),
+    revokeHandler: async () => { revokeCalls += 1; return { ok: true }; },
+  });
+  const result = await disabled.revoke({ key: keyA, caller: callerA });
+  assert.equal(result.state, 'DISCONNECTED');
+  assert.equal(result.providerRevoked, false);
+  assert.equal(revokeCalls, 0);
+});
+
+test('deployed production construction fails closed without a durable repository', () => {
+  const registry = new ProviderAdapterRegistry([providerSpec()]);
+  const previous = process.env.K_SERVICE;
+  process.env.K_SERVICE = 'test-cloud-function';
+  try {
+    assert.throws(() => new ConnectionManager({ registry }), /requires a durable repository in production/);
+  } finally {
+    if (previous === undefined) delete process.env.K_SERVICE;
+    else process.env.K_SERVICE = previous;
+  }
 });

@@ -7,8 +7,9 @@ import com.airi.assistant.connector.oauth.engine.RedirectRequirement
  * secret). Everything provider-shaped is data. Endpoints on the SERVER side live in
  * functions/broker/providers.js; this client side only needs the authorize page and policy flags.
  *
- * Authorize URLs/scopes below come from the developer's knowledge of each provider's docs and
- * are NOT verified against a live page in this slice: compare before enabling a provider.
+ * Box's authorize URL and read scope were checked against official Box pages on 2026-12-02.
+ * Asana and Todoist remain unverified in this pass. Documentation review is not live credential
+ * or device verification; no provider may be enabled on this metadata alone.
  */
 data class BrokerProviderSpec(
     val connectorId: String,

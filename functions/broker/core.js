@@ -12,6 +12,7 @@ const crypto = require('node:crypto');
 const hpke = require('./hpke');
 const { sealInfo } = require('./canonical');
 const { RESULT_FIELDS } = require('./providers');
+const { isProviderReleaseEnabled } = require('./release-policy');
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const CONNECTION_ID = /^[A-Za-z0-9_.-]{1,64}$/;
@@ -54,7 +55,7 @@ function createBroker({
   function resolveProvider(id) {
     if (typeof id !== 'string' || !enabled.has(id) || !Object.hasOwn(providers, id)) return null;
     const spec = providers[id];
-    return spec.tokenUrl ? { id, ...spec } : null;
+    return spec.tokenUrl && isProviderReleaseEnabled(spec) ? { id, ...spec } : null;
   }
 
   function validateDevice(req) {

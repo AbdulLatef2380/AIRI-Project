@@ -1,31 +1,16 @@
 'use strict';
 
-/**
- * Metadata-only connection lifecycle manager.
- *
- * This module deliberately does not perform provider HTTP, read secrets, or store token
- * material. Provider operations are injected as handlers so the existing Generic OAuth
- * Broker can remain unchanged while lifecycle and tenant isolation are introduced.
- */
+/** Metadata-only lifecycle orchestration. Provider calls and secret handling are injected. */
 
 const crypto = require('node:crypto');
 const { STORAGE_MODES } = require('./registry');
+const { InMemoryConnectionRepository } = require('./connection-store');
 
 const CONNECTION_STATES = Object.freeze([
-  'DISCONNECTED',
-  'AUTHORIZING',
-  'CONNECTED_UNVERIFIED',
-  'HEALTHY',
-  'DEGRADED',
-  'EXPIRED',
-  'REAUTH_REQUIRED',
-  'REVOKED',
-  'ERROR',
-  'DISCONNECTING',
+  'DISCONNECTED', 'AUTHORIZING', 'CONNECTED_UNVERIFIED', 'HEALTHY', 'DEGRADED',
+  'EXPIRED', 'REAUTH_REQUIRED', 'REVOKED', 'ERROR', 'DISCONNECTING',
 ]);
-
 const HEALTH_STATUSES = Object.freeze(['UNKNOWN', 'HEALTHY', 'DEGRADED', 'FAILED']);
-
 const TRANSITIONS = Object.freeze({
   DISCONNECTED: ['AUTHORIZING'],
   AUTHORIZING: ['CONNECTED_UNVERIFIED', 'REAUTH_REQUIRED', 'ERROR', 'DISCONNECTING'],
@@ -48,105 +33,64 @@ class ConnectionManagerError extends Error {
   }
 }
 
-function isNonEmptyString(value) {
-  return typeof value === 'string' && value.trim().length > 0;
-}
-
-function clone(value) {
-  return JSON.parse(JSON.stringify(value));
-}
-
+const isNonEmptyString = (value) => typeof value === 'string' && value.trim().length > 0;
+const clone = (value) => JSON.parse(JSON.stringify(value));
 function freezeDeep(value) {
   if (value === null || typeof value !== 'object') return value;
   for (const child of Object.values(value)) freezeDeep(child);
   return Object.freeze(value);
 }
-
+function safeCode(value) {
+  return typeof value === 'string' && /^[a-z0-9][a-z0-9_.-]{0,63}$/i.test(value) ? value : undefined;
+}
 function validateConnectionKey(key) {
   if (!key || typeof key !== 'object') throw new ConnectionManagerError('invalid_connection_key', 'Connection key is required');
   for (const field of ['airiUserId', 'projectId', 'providerId', 'connectionId']) {
-    if (!isNonEmptyString(key[field])) {
-      throw new ConnectionManagerError('invalid_connection_key', `${field} is required`, { field });
-    }
-    if (key[field].length > 128) {
-      throw new ConnectionManagerError('invalid_connection_key', `${field} exceeds maximum length`, { field });
-    }
+    if (!isNonEmptyString(key[field])) throw new ConnectionManagerError('invalid_connection_key', `${field} is required`, { field });
+    if (key[field].length > 128) throw new ConnectionManagerError('invalid_connection_key', `${field} exceeds maximum length`, { field });
   }
   if (/\s/.test(key.connectionId) || /[\\/]/.test(key.connectionId)) {
     throw new ConnectionManagerError('invalid_connection_id', 'connectionId must be opaque and path-safe');
   }
-  return {
-    airiUserId: key.airiUserId,
-    projectId: key.projectId,
-    providerId: key.providerId,
-    connectionId: key.connectionId,
-  };
+  return { airiUserId: key.airiUserId, projectId: key.projectId, providerId: key.providerId, connectionId: key.connectionId };
 }
-
 function canonicalKey(key) {
-  return [key.airiUserId, key.projectId, key.providerId, key.connectionId]
-    .map((part) => `${part.length}:${part}`)
-    .join('|');
+  return [key.airiUserId, key.projectId, key.providerId, key.connectionId].map((part) => `${part.length}:${part}`).join('|');
 }
-
 function hashConnectionKey(key) {
   return crypto.createHash('sha256').update(canonicalKey(key)).digest('hex');
 }
-
-function defaultAuthorize(key, caller) {
-  return Boolean(caller && caller.airiUserId === key.airiUserId);
-}
-
-function unique(values) {
-  return [...new Set((values || []).filter(isNonEmptyString))];
-}
-
+function unique(values) { return [...new Set((values || []).filter(isNonEmptyString))]; }
 function safeSnapshot(record) {
   const snapshot = clone(record);
-  delete snapshot.token;
-  delete snapshot.accessToken;
-  delete snapshot.refreshToken;
-  delete snapshot.authorizationCode;
+  for (const field of ['token', 'accessToken', 'refreshToken', 'authorizationCode', 'code', 'secret', 'clientSecret', 'rawError']) delete snapshot[field];
   return freezeDeep(snapshot);
-}
-
-class InMemoryConnectionRepository {
-  constructor() {
-    this.records = new Map();
-  }
-
-  async get(keyHash) {
-    const record = this.records.get(keyHash);
-    return record ? clone(record) : null;
-  }
-
-  async put(record) {
-    this.records.set(record.keyHash, clone(record));
-    return clone(record);
-  }
-
-  async delete(keyHash) {
-    this.records.delete(keyHash);
-  }
-
-  async clear() {
-    this.records.clear();
-  }
 }
 
 class ConnectionManager {
   constructor({
     registry,
-    repository = new InMemoryConnectionRepository(),
+    repository,
     now = () => Date.now(),
     idGenerator = () => crypto.randomBytes(18).toString('base64url'),
-    authorize = defaultAuthorize,
+    authorize = null,
     healthChecker = null,
     refreshHandler = null,
     revokeHandler = null,
   } = {}) {
     if (!registry || typeof registry.get !== 'function' || typeof registry.validateScopeRequest !== 'function') {
       throw new TypeError('ConnectionManager requires a ProviderAdapterRegistry');
+    }
+    const isDeployedFunction = Boolean(process.env.K_SERVICE || process.env.FUNCTION_TARGET || process.env.NODE_ENV === 'production');
+    if (!repository && isDeployedFunction) {
+      throw new TypeError('ConnectionManager requires a durable repository in production');
+    }
+    if (typeof authorize !== 'function') {
+      throw new TypeError('ConnectionManager requires a trusted project-membership authorizer');
+    }
+    repository = repository || new InMemoryConnectionRepository();
+    for (const method of ['get', 'beginAuthorization', 'compareAndSet', 'consumeAuthorizationSession']) {
+      if (!repository || typeof repository[method] !== 'function') throw new TypeError(`Connection repository requires ${method}`);
     }
     this.registry = registry;
     this.repository = repository;
@@ -156,20 +100,15 @@ class ConnectionManager {
     this.healthChecker = healthChecker;
     this.refreshHandler = refreshHandler;
     this.revokeHandler = revokeHandler;
-    this.sessions = new Map();
   }
 
   _key(key) {
     const normalized = validateConnectionKey(key);
     return { value: normalized, hash: hashConnectionKey(normalized) };
   }
-
   _assertAccess(key, caller) {
-    if (!this.authorize(key, caller)) {
-      throw new ConnectionManagerError('connection_forbidden', 'Caller is not authorized for this connection');
-    }
+    if (!this.authorize(key, caller)) throw new ConnectionManagerError('connection_forbidden', 'Caller is not authorized for this connection');
   }
-
   _provider(key) {
     const provider = this.registry.get(key.providerId);
     if (!provider) throw new ConnectionManagerError('provider_not_registered', `Provider is not registered: ${key.providerId}`);
@@ -178,20 +117,28 @@ class ConnectionManager {
     }
     return provider;
   }
-
-  async _record(ref) {
-    return this.repository.get(ref.hash);
-  }
-
+  async _record(ref) { return this.repository.get(ref.hash); }
   _transition(record, nextState) {
     if (record.state === nextState) return;
     if (!(TRANSITIONS[record.state] || []).includes(nextState)) {
-      throw new ConnectionManagerError('invalid_state_transition', `${record.state} cannot transition to ${nextState}`, {
-        from: record.state,
-        to: nextState,
-      });
+      throw new ConnectionManagerError('invalid_state_transition', `${record.state} cannot transition to ${nextState}`, { from: record.state, to: nextState });
     }
     record.state = nextState;
+  }
+  async _persist(before, after, type, code) {
+    after.version = (before ? before.version : 0) + 1;
+    after.updatedAtMs = this.now();
+    const event = {
+      keyHash: after.keyHash,
+      version: after.version,
+      type,
+      fromState: before ? before.state : undefined,
+      toState: after.state,
+      atMs: after.updatedAtMs,
+      safeCode: safeCode(code),
+    };
+    const saved = await this.repository.compareAndSet(after, before.version, event);
+    if (!saved) throw new ConnectionManagerError('connection_conflict', 'Connection changed during this operation; retry from the latest state');
   }
 
   async beginAuthorization({ key, requestedScopes, mode, caller }) {
@@ -200,8 +147,9 @@ class ConnectionManager {
     const provider = this._provider(ref.value);
     if (!STORAGE_MODES.includes(mode)) throw new ConnectionManagerError('invalid_storage_mode', `Unknown storage mode: ${mode}`);
     const scopeValidation = this.registry.validateScopeRequest(ref.value.providerId, requestedScopes);
-    if (!scopeValidation.ok) {
-      throw new ConnectionManagerError('invalid_scope_request', 'Requested scopes are not allowed', scopeValidation);
+    if (!scopeValidation.ok) throw new ConnectionManagerError('invalid_scope_request', 'Requested scopes are not allowed', scopeValidation);
+    if (mode !== 'DEVICE_HPKE') {
+      throw new ConnectionManagerError('storage_mode_unavailable', 'Only DEVICE_HPKE is implemented; server-side vault storage is not available');
     }
 
     const existing = await this._record(ref);
@@ -228,8 +176,11 @@ class ConnectionManager {
       version: existing ? existing.version + 1 : 1,
       explicitDisconnect: false,
     };
-    await this.repository.put(record);
-    this.sessions.set(sessionId, { keyHash: ref.hash, providerId: ref.value.providerId, expiresAtMs: now + 10 * 60 * 1000 });
+    const expectedVersion = existing ? existing.version : null;
+    const event = { keyHash: ref.hash, version: record.version, type: 'AUTHORIZATION_STARTED', fromState: existing && existing.state, toState: record.state, atMs: now };
+    const started = await this.repository.beginAuthorization(record, expectedVersion, sessionId,
+      { keyHash: ref.hash, providerId: ref.value.providerId, expiresAtMs: now + 10 * 60 * 1000 }, event);
+    if (!started) throw new ConnectionManagerError('connection_conflict', 'Connection changed while authorization was starting');
     return freezeDeep({ sessionId, providerId: ref.value.providerId, authorizationState: 'AUTHORIZING', requestedScopes: record.requestedScopes });
   }
 
@@ -237,38 +188,37 @@ class ConnectionManager {
     const ref = this._key(key);
     this._assertAccess(ref.value, caller);
     const provider = this._provider(ref.value);
-    const session = this.sessions.get(sessionId);
-    if (!session || session.keyHash !== ref.hash || session.providerId !== provider.providerId || session.expiresAtMs <= this.now()) {
-      if (session && session.keyHash === ref.hash && session.expiresAtMs <= this.now()) {
+    const consumed = await this.repository.consumeAuthorizationSession({
+      sessionId, keyHash: ref.hash, providerId: provider.providerId, nowMs: this.now(),
+    });
+    if (consumed.status !== 'consumed') {
+      if (consumed.status === 'expired') {
         const expiredRecord = await this._record(ref);
         if (expiredRecord && expiredRecord.state === 'AUTHORIZING') {
-          expiredRecord.state = 'REAUTH_REQUIRED';
-          expiredRecord.updatedAtMs = this.now();
-          await this.repository.put(expiredRecord);
+          this._transition(expiredRecord, 'REAUTH_REQUIRED');
+          await this._persist({ ...expiredRecord, state: 'AUTHORIZING' }, expiredRecord, 'AUTHORIZATION_EXPIRED', 'authorization_session_expired');
         }
-        this.sessions.delete(sessionId);
       }
       throw new ConnectionManagerError('authorization_session_invalid', 'Authorization session is invalid or expired');
     }
-    this.sessions.delete(sessionId);
     const record = await this._record(ref);
     if (!record || record.state !== 'AUTHORIZING') throw new ConnectionManagerError('connection_not_authorizing', 'Connection is not awaiting authorization');
     const scopes = unique(grantedScopes);
     const coverage = this.registry.validateGrantedScopes(ref.value.providerId, record.requestedScopes, scopes);
     if (!coverage.ok) {
-      record.state = 'REAUTH_REQUIRED';
-      record.updatedAtMs = this.now();
-      await this.repository.put(record);
+      const before = clone(record);
+      this._transition(record, 'REAUTH_REQUIRED');
+      await this._persist(before, record, 'AUTHORIZATION_REJECTED', 'scope_insufficient');
       throw new ConnectionManagerError('scope_insufficient', 'Provider did not grant the requested scopes', coverage);
     }
+    const before = clone(record);
     record.grantedScopes = scopes;
     record.providerSubject = isNonEmptyString(callback.providerSubject) ? callback.providerSubject : undefined;
     record.providerTenant = isNonEmptyString(callback.providerTenant) ? callback.providerTenant : undefined;
     record.providerResourceId = isNonEmptyString(callback.providerResourceId) ? callback.providerResourceId : undefined;
     record.health = { status: 'UNKNOWN' };
-    record.updatedAtMs = this.now();
     this._transition(record, 'CONNECTED_UNVERIFIED');
-    await this.repository.put(record);
+    await this._persist(before, record, 'AUTHORIZATION_COMPLETED');
     return safeSnapshot(record);
   }
 
@@ -287,21 +237,19 @@ class ConnectionManager {
     if (!record) throw new ConnectionManagerError('connection_not_found', 'Connection does not exist');
     if (!force && record.health.expiresAtMs && record.health.expiresAtMs > this.now()) return freezeDeep({ ...record.health, cached: true });
     if (!this.healthChecker) throw new ConnectionManagerError('health_checker_not_configured', 'A provider health checker is required');
-
     let result;
     try {
       result = await this.healthChecker({ provider, record: safeSnapshot(record) });
     } catch (_) {
-      // Provider/network details never cross the lifecycle boundary. A failed
-      // probe is a typed state, not an exception containing raw provider text.
       result = { status: 'FAILED', safeCode: 'provider_unavailable' };
     }
+    const before = clone(record);
     const healthStatus = HEALTH_STATUSES.includes(result && result.status) ? result.status : 'FAILED';
     record.health = {
       status: healthStatus,
       checkedAtMs: this.now(),
       expiresAtMs: this.now() + (Number.isInteger(result && result.ttlMs) && result.ttlMs > 0 ? result.ttlMs : 60_000),
-      safeCode: isNonEmptyString(result && result.safeCode) ? result.safeCode : undefined,
+      safeCode: safeCode(result && result.safeCode),
     };
     if (result && result.revoked) this._transition(record, 'REAUTH_REQUIRED');
     else if (result && result.insufficientScope) this._transition(record, 'DEGRADED');
@@ -315,13 +263,16 @@ class ConnectionManager {
     } else if (record.state === 'CONNECTED_UNVERIFIED' || record.state === 'HEALTHY') {
       this._transition(record, healthStatus === 'FAILED' ? 'ERROR' : 'DEGRADED');
     }
-    record.updatedAtMs = this.now();
-    await this.repository.put(record);
+    await this._persist(before, record, 'HEALTH_CHECKED', record.health.safeCode);
     return freezeDeep({ ...record.health, state: record.state, cached: false });
   }
 
   async requireHealthy({ key, action, caller }) {
-    const snapshot = await this.get({ key, caller });
+    const ref = this._key(key);
+    this._assertAccess(ref.value, caller);
+    this._provider(ref.value);
+    const current = await this._record(ref);
+    const snapshot = current ? safeSnapshot(current) : null;
     if (!snapshot) throw new ConnectionManagerError('connection_not_found', 'Connection does not exist');
     if (snapshot.state !== 'HEALTHY' || snapshot.health.status !== 'HEALTHY') {
       throw new ConnectionManagerError('connection_not_healthy', 'Connection must pass a health check before execution', { state: snapshot.state });
@@ -330,72 +281,85 @@ class ConnectionManager {
     const coverage = this.registry.validateGrantedScopes(snapshot.providerId, requiredScopes, snapshot.grantedScopes);
     if (!coverage.ok) throw new ConnectionManagerError('scope_insufficient', 'Connection lacks scopes for this action', coverage);
     return freezeDeep({
-      type: 'AIRI_ACCESS_HANDLE',
-      keyHash: snapshot.keyHash,
-      connectionId: snapshot.connectionId,
-      providerId: snapshot.providerId,
-      tokenStorageMode: snapshot.tokenStorageMode,
-      version: snapshot.version,
+      type: 'AIRI_ACCESS_HANDLE', keyHash: snapshot.keyHash, connectionId: snapshot.connectionId,
+      providerId: snapshot.providerId, tokenStorageMode: snapshot.tokenStorageMode, version: snapshot.version,
     });
   }
 
   async refreshIfNeeded({ key, force = false, caller }) {
     const ref = this._key(key);
     this._assertAccess(ref.value, caller);
+    this._provider(ref.value);
     const record = await this._record(ref);
     if (!record) throw new ConnectionManagerError('connection_not_found', 'Connection does not exist');
     if (!force && record.state === 'HEALTHY') return freezeDeep({ ok: true, refreshed: false, state: record.state });
     if (!this.refreshHandler) return freezeDeep({ ok: false, refreshed: false, code: 'refresh_not_configured', state: record.state });
     const result = await this.refreshHandler({ record: safeSnapshot(record) });
+    const before = clone(record);
     if (!result || result.ok !== true) {
       if (result && (result.reauthRequired || result.code === 'invalid_grant')) this._transition(record, 'REAUTH_REQUIRED');
       else if (record.state === 'HEALTHY' || record.state === 'CONNECTED_UNVERIFIED') this._transition(record, 'DEGRADED');
-      record.updatedAtMs = this.now();
-      await this.repository.put(record);
+      await this._persist(before, record, 'REFRESH_FAILED', safeCode(result && result.code));
       return freezeDeep({ ok: false, refreshed: false, code: result && result.code || 'refresh_failed', state: record.state });
     }
     if (record.state === 'EXPIRED' || record.state === 'DEGRADED') this._transition(record, 'CONNECTED_UNVERIFIED');
-    record.updatedAtMs = this.now();
-    await this.repository.put(record);
+    await this._persist(before, record, 'REFRESH_SUCCEEDED');
     return freezeDeep({ ok: true, refreshed: true, state: record.state, requiresHealthCheck: true });
   }
 
-  async revoke({ key, caller }) {
-    return this._clearConnection({ key, caller, providerAction: 'revoke' });
-  }
-
-  async disconnect({ key, caller }) {
-    return this._clearConnection({ key, caller, providerAction: 'disconnect' });
-  }
+  async revoke({ key, caller }) { return this._clearConnection({ key, caller, providerAction: 'revoke' }); }
+  async disconnect({ key, caller }) { return this._clearConnection({ key, caller, providerAction: 'disconnect' }); }
 
   async _clearConnection({ key, caller, providerAction }) {
     const ref = this._key(key);
     this._assertAccess(ref.value, caller);
-    const provider = this._provider(ref.value);
+    // Local disconnect/revoke cleanup must remain possible when an adapter is disabled or absent.
+    const provider = this.registry.get(ref.value.providerId);
     const record = await this._record(ref);
-    if (!record) return freezeDeep({ ok: true, state: 'DISCONNECTED', alreadyDisconnected: true });
-    if (record.state === 'DISCONNECTED') return freezeDeep({ ok: true, state: 'DISCONNECTED', alreadyDisconnected: true });
-    if (record.state !== 'DISCONNECTING') this._transition(record, 'DISCONNECTING');
-    record.updatedAtMs = this.now();
-    await this.repository.put(record);
-    let providerResult = { ok: true, skipped: providerAction === 'disconnect' || !provider.revoke.supported };
-    if (providerAction === 'revoke' && provider.revoke.supported && this.revokeHandler) {
-      providerResult = await this.revokeHandler({ provider, record: safeSnapshot(record) });
+    if (!record || record.state === 'DISCONNECTED') return freezeDeep({ ok: true, state: 'DISCONNECTED', alreadyDisconnected: true });
+    if (record.state === 'DISCONNECTING') throw new ConnectionManagerError('connection_busy', 'Connection cleanup is already in progress');
+    const beforeDisconnecting = clone(record);
+    this._transition(record, 'DISCONNECTING');
+    await this._persist(beforeDisconnecting, record, 'DISCONNECT_STARTED');
+
+    const providerMayRevoke = Boolean(provider && provider.enabledInRelease &&
+      ['DEVICE_VERIFIED', 'ENABLED'].includes(provider.evidenceStatus) && provider.revoke && provider.revoke.supported);
+    let providerResult = { ok: false, skipped: providerAction === 'disconnect' || !providerMayRevoke };
+    if (providerAction === 'revoke' && providerMayRevoke) {
+      if (!this.revokeHandler) providerResult = { ok: false, skipped: false };
+      else {
+        try {
+          const result = await this.revokeHandler({ provider, record: safeSnapshot(record) });
+          providerResult = result && result.ok === true ? { ok: true } : { ok: false };
+        } catch (_) {
+          // Provider exception details are neither persisted nor returned; local cleanup proceeds.
+          providerResult = { ok: false };
+        }
+      }
     }
-    record.state = 'DISCONNECTED';
-    record.explicitDisconnect = true;
-    record.health = { status: 'UNKNOWN' };
-    record.grantedScopes = [];
-    record.requestedScopes = [];
-    record.updatedAtMs = this.now();
-    record.version += 1;
-    await this.repository.put(record);
-    return freezeDeep({
+
+    const cleanupBefore = await this._record(ref);
+    if (!cleanupBefore || cleanupBefore.state !== 'DISCONNECTING') {
+      throw new ConnectionManagerError('connection_conflict', 'Connection changed during cleanup; local cleanup was not overwritten');
+    }
+    const cleaned = clone(cleanupBefore);
+    this._transition(cleaned, 'DISCONNECTED');
+    cleaned.explicitDisconnect = true;
+    cleaned.health = { status: 'UNKNOWN' };
+    cleaned.grantedScopes = [];
+    cleaned.requestedScopes = [];
+    await this._persist(cleanupBefore, cleaned, 'DISCONNECT_COMPLETED', providerResult.ok ? undefined : 'provider_revoke_failed');
+    const result = {
       ok: true,
       state: 'DISCONNECTED',
       providerRevoked: providerResult.ok === true,
-      providerRevokeCode: providerResult.ok === true ? undefined : 'provider_revoke_failed_local_cleanup_completed',
-    });
+    };
+    if (providerAction === 'revoke' && providerResult.ok !== true) {
+      result.providerRevokeCode = providerResult.skipped
+        ? 'provider_revoke_not_attempted_local_cleanup_completed'
+        : 'provider_revoke_failed_local_cleanup_completed';
+    }
+    return freezeDeep(result);
   }
 }
 

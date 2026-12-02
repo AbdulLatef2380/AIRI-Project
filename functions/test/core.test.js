@@ -9,6 +9,9 @@ const { sealInfo } = require('../broker/canonical');
 const { createBroker } = require('../broker/core');
 const { createStore, memoryKv } = require('../broker/store');
 const { PROVIDERS } = require('../broker/providers');
+const TEST_PROVIDERS = Object.fromEntries(Object.entries(PROVIDERS).map(([id, spec]) => [id, {
+  ...spec, docsChecked: true, evidenceStatus: 'DEVICE_VERIFIED', releaseStatus: 'READY', enabledInRelease: true,
+}]));
 
 const REDIRECT = 'https://airi.example.web.app/oauth/callback';
 const SECRET = 'CLIENT-SECRET-VALUE';
@@ -18,7 +21,7 @@ const NEW_AT = 'NEW-ACCESS-TOKEN';
 const NEW_RT = 'NEW-REFRESH-TOKEN';
 const uuid = () => crypto.randomUUID();
 
-function setup({ enabled = ['box'], handler, clock } = {}) {
+function setup({ enabled = ['box'], handler, clock, providers = TEST_PROVIDERS } = {}) {
   const calls = [];
   const logs = [];
   let t = 1_000_000;
@@ -29,7 +32,7 @@ function setup({ enabled = ['box'], handler, clock } = {}) {
     return handler ? handler(url, init, calls.length) : ok({ access_token: NEW_AT, refresh_token: NEW_RT, expires_in: 3600, scope: 'root_readonly', token_type: 'bearer' });
   };
   const broker = createBroker({
-    providers: PROVIDERS, enabledProviders: enabled,
+    providers, enabledProviders: enabled,
     getClientId: () => 'public-client-id', getSecret: () => SECRET,
     allowedRedirects: () => [REDIRECT], store: createStore(kv, { now }), fetchImpl, now, log: (e) => logs.push(e),
   });
@@ -191,6 +194,13 @@ test('validation: provider gate, redirect allow-list, ids, device key, verifier'
   assert.match(String(calls[0].init.body), /code_verifier=/);
 });
 
+test('release evidence blocks a real legacy provider even when explicitly requested', async () => {
+  const { broker, calls } = setup({ providers: PROVIDERS, enabled: ['box'] });
+  const result = await broker.exchange(ctx, exchangeReq(device()));
+  assert.equal(result.code, 'provider_not_enabled');
+  assert.equal(calls.length, 0);
+});
+
 test('providers without refresh tokens (ClickUp) refuse refresh', async () => {
   const { broker } = setup({ enabled: ['clickup'] });
   assert.equal((await broker.refresh(ctx, refreshReq(device(), { provider: 'clickup' }))).code, 'refresh_unsupported');
@@ -252,14 +262,14 @@ test('logs: closed vocabulary only; no code, token, secret, verifier or redirect
   for (const entry of f.logs) for (const k of Object.keys(entry)) assert.ok(allowed.has(k), `unexpected log field ${k}`);
 });
 
-test('static: clients cannot reach broker collections; TTL policy covers all three', () => {
+test('static: clients cannot reach broker collections; TTL policy covers transient broker state', () => {
   const root = path.join(__dirname, '..', '..');
   const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
-  for (const c of ['brokerOperations', 'brokerLeases', 'brokerRate']) {
+  for (const c of ['brokerOperations', 'brokerLeases', 'brokerRate', 'brokerConnectionMetadata', 'brokerAuthorizationSessions', 'brokerConnectionEvents']) {
     assert.match(rules, new RegExp(`match /${c}/\\{id\\} \\{ allow read, write: if false; \\}`));
   }
   const idx = JSON.parse(fs.readFileSync(path.join(root, 'firestore.indexes.json'), 'utf8'));
-  for (const c of ['brokerOperations', 'brokerLeases', 'brokerRate']) {
+  for (const c of ['brokerOperations', 'brokerLeases', 'brokerRate', 'brokerAuthorizationSessions']) {
     assert.ok(idx.fieldOverrides.some((o) => o.collectionGroup === c && o.fieldPath === 'expiresAt' && o.ttl === true), `ttl ${c}`);
   }
 });

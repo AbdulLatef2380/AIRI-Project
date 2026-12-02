@@ -107,28 +107,23 @@ class TelegramConnector(private val secureStorage: SecureStorage) : Connector {
         }
         return@withContext try {
             val me = get(token, "getMe")
-            if (me.optBoolean("ok", false)) {
-                val result   = me.optJSONObject("result")
-                val username = result?.optString("username", "") ?: ""
-                val display  = if (username.isNotBlank()) "@$username" else "Bot"
-                _state.value = ConnectorState(
-                    connected   = true,
-                    statusLine  = "Connected as $display",
-                    lastUpdatedMs = System.currentTimeMillis()
-                )
-                ExecutionTraceGateway.emit("Telegram connected as $display", ActivityCategory.CONNECTOR)
-                Log.i(TAG, "AIRI TELEGRAM_CONNECTED bot=$display")
-            } else {
-                val desc = me.optString("description", "Auth failed")
-                _state.value = ConnectorState(false, statusLine = "Auth failed", errorMessage = desc)
-            }
+            val result   = me.optJSONObject("result")
+            val username = result?.optString("username", "") ?: ""
+            val display  = if (username.isNotBlank()) "@$username" else "Bot"
+            _state.value = ConnectorState(
+                connected   = true,
+                statusLine  = "Connected as $display",
+                lastUpdatedMs = System.currentTimeMillis()
+            )
+            ExecutionTraceGateway.emit("Telegram connected as $display", ActivityCategory.CONNECTOR)
+            Log.i(TAG, "AIRI TELEGRAM_CONNECTED bot=$display")
             _state.value
         } catch (e: Exception) {
-            Log.w(TAG, "Telegram connect failed: ${e.message}")
+            Log.w(TAG, "Telegram connect failed: ${e::class.simpleName}")
             _state.value = ConnectorState(
                 connected    = false,
                 statusLine   = "Connection failed",
-                errorMessage = e.message
+                errorMessage = if (e is TelegramApiException) "Telegram authorization failed" else "Telegram provider unavailable"
             )
             _state.value
         }
@@ -180,11 +175,16 @@ class TelegramConnector(private val secureStorage: SecureStorage) : Connector {
             ConnectorOutput.Success(result, durationMs = System.currentTimeMillis() - t0)
         } catch (e: Exception) {
             Log.e(TAG, "Telegram execute failed", e)
-            ConnectorOutput.Failure(
-                "api_error",
-                "Telegram request was rejected or could not be completed.",
-                retryable = false,
-            )
+            if (e is TelegramApiException) {
+                val classification = ConnectorHttpFailurePolicy.classifyTelegram(e.statusCode, e.providerDescription)
+                ConnectorOutput.Failure(
+                    classification.code,
+                    "Telegram request failed (HTTP ${e.statusCode}).",
+                    retryable = classification.retryable,
+                )
+            } else {
+                ConnectorOutput.Failure("network_error", "Telegram request could not be completed.", retryable = true)
+            }
         }
     }
 
@@ -202,10 +202,11 @@ class TelegramConnector(private val secureStorage: SecureStorage) : Connector {
             .header("Content-Type", "application/json")
             .build()
         val json = http.newCall(request).execute().use { resp ->
-            JSONObject(resp.body?.string() ?: "{}")
-        }
-        if (!json.optBoolean("ok", false)) {
-            throw Exception(json.optString("description", "sendMessage failed"))
+            val payload = JSONObject(resp.body?.string() ?: "{}")
+            if (!resp.isSuccessful || !payload.optBoolean("ok", false)) {
+                throw TelegramApiException(resp.code, payload.optString("description", "Telegram request failed"))
+            }
+            payload
         }
         val msgId = json.optJSONObject("result")?.optInt("message_id") ?: 0
         return "Message sent to chat $chatId (message_id: $msgId)"
@@ -213,9 +214,6 @@ class TelegramConnector(private val secureStorage: SecureStorage) : Connector {
 
     private fun getUpdates(token: String, limit: Int): String {
         val json = get(token, "getUpdates?limit=${limit.coerceIn(1, 100)}&allowed_updates=%5B%22message%22%5D")
-        if (!json.optBoolean("ok", false)) {
-            throw Exception(json.optString("description", "getUpdates failed"))
-        }
         val results = json.optJSONArray("result") ?: return "No updates found"
         if (results.length() == 0) return "No recent messages"
         return buildString {
@@ -234,9 +232,6 @@ class TelegramConnector(private val secureStorage: SecureStorage) : Connector {
 
     private fun getChatInfo(token: String, chatId: String): String {
         val json = get(token, "getChat?chat_id=${encode(chatId)}")
-        if (!json.optBoolean("ok", false)) {
-            throw Exception(json.optString("description", "getChat failed"))
-        }
         val result = json.optJSONObject("result") ?: return "No info"
         return buildString {
             appendLine("Chat info for $chatId:")
@@ -253,9 +248,15 @@ class TelegramConnector(private val secureStorage: SecureStorage) : Connector {
         val url      = "$API$token/$method"
         val request  = Request.Builder().url(url).build()
         return http.newCall(request).execute().use { response ->
-            JSONObject(response.body?.string() ?: "{}")
+            val payload = JSONObject(response.body?.string() ?: "{}")
+            if (!response.isSuccessful || !payload.optBoolean("ok", false)) {
+                throw TelegramApiException(response.code, payload.optString("description", "Telegram request failed"))
+            }
+            payload
         }
     }
 
     private fun encode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name())
+
+    private class TelegramApiException(val statusCode: Int, val providerDescription: String) : Exception()
 }

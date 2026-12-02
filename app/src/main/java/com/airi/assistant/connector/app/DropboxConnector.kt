@@ -224,9 +224,18 @@ class DropboxConnector(
             http.newCall(Request.Builder().url(DropboxOAuthConfiguration.TOKEN_URL).post(body).build()).execute().use { response ->
                 val json = JSONObject(response.body?.string() ?: "{}")
                 val access = json.optString("access_token")
-                check(response.isSuccessful && access.isNotBlank()) { "Dropbox token refresh failed (${response.code})" }
+                if (!response.isSuccessful || access.isBlank()) {
+                    if (OAuthRefreshRotationPolicy.shouldRevokeRefreshFailure(response.code, json.optString("error"))) {
+                        authManager.revokeToken(id)
+                    }
+                    error("Dropbox token refresh failed (${response.code})")
+                }
+                val newRefresh = OAuthRefreshRotationPolicy.effectiveRefreshToken(
+                    json.optString("refresh_token").takeIf { it.isNotBlank() },
+                    refresh,
+                )
                 val expiresIn = json.optLong("expires_in", 14_400L).coerceIn(60L, 86_400L)
-                check(authManager.storeToken(id, access, refresh, System.currentTimeMillis() + expiresIn * 1000L, authManager.getTokenScopes(id))) { "Secure storage unavailable" }
+                check(authManager.storeToken(id, access, newRefresh, System.currentTimeMillis() + expiresIn * 1000L, authManager.getTokenScopes(id))) { "Secure storage unavailable" }
                 access
             }
         }

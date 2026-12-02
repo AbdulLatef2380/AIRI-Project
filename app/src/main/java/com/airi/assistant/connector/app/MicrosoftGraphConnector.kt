@@ -177,7 +177,11 @@ class MicrosoftGraphConnector(
             "status" -> "/me?\$select=id,displayName,mail,userPrincipalName"
             else -> return ConnectorOutput.Failure("unknown_action", "Unknown Microsoft Graph action: ${input.action}")
         }
-        val response = graphGet(path, token)
+        var response = graphGet(path, token)
+        if (MicrosoftUnauthorizedRetryPolicy.shouldRefreshAndReplay(response.code, alreadyReplayed = false)) {
+            val refreshed = tokenService.accessToken(forceRefresh = true)
+            if (refreshed.isSuccess) response = graphGet(path, refreshed.getOrThrow())
+        }
         if (response.code == 401) {
             tokenService.clear()
             _state.value = ConnectorState(false, false, "Authorization expired")

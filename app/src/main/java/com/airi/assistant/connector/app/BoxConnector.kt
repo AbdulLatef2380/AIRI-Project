@@ -108,9 +108,8 @@ class BoxConnector(
                 val refresh = json.optString("refresh_token").ifBlank { null }
                 val expiresIn = json.optLong("expires_in", 3_600L).coerceIn(60L, 86_400L)
                 val granted = json.optString("scope").split(" ").map(String::trim).filter(String::isNotBlank).toSet()
-                val effective = granted.ifEmpty { request.requestedScopes }
-                if (!effective.contains(ROOT_READONLY)) return@use false
-                authManager.storeToken(id, access, refresh, System.currentTimeMillis() + expiresIn * 1000L, effective)
+                if (!BoxScopePolicy.accepts(granted, ROOT_READONLY)) return@use false
+                authManager.storeToken(id, access, refresh, System.currentTimeMillis() + expiresIn * 1000L, granted)
             }
         }.getOrDefault(false)
     }

@@ -205,9 +205,11 @@ class GoogleConnector(private val googleAuthService: GoogleAuthService) : Connec
     // ── Gmail (read-only) ─────────────────────────────────────────────────────
 
     private fun executeGmailList(token: String, input: ConnectorInput): ConnectorOutput {
-        val maxResults = input.params["max_results"]?.toIntOrNull() ?: 10
+        val maxResults = GmailRequestPolicy.maxResults(input.params["max_results"])
+            .getOrElse { return ConnectorOutput.Failure("invalid_params", it.message ?: "Invalid max_results") }
+        val query = GmailRequestPolicy.query(input.params["query"])
+            .getOrElse { return ConnectorOutput.Failure("invalid_params", it.message ?: "Invalid query") }
         return try {
-            val query = input.params["query"].orEmpty().trim()
             val queryPart = if (query.isBlank()) "" else "&q=${java.net.URLEncoder.encode(query, "UTF-8") }"
             val url = "https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=$maxResults$queryPart"
             val response = get(url, token)
@@ -230,10 +232,10 @@ class GoogleConnector(private val googleAuthService: GoogleAuthService) : Connec
     }
 
     private fun executeGmailRead(token: String, input: ConnectorInput): ConnectorOutput {
-        val messageId = input.params["message_id"].orEmpty()
-        if (messageId.isBlank()) return ConnectorOutput.Failure("invalid_params", "message_id is required")
+        val messageId = GmailRequestPolicy.messageId(input.params["message_id"])
+            .getOrElse { return ConnectorOutput.Failure("invalid_params", it.message ?: "Invalid message_id") }
         return try {
-            val url = "https://gmail.googleapis.com/gmail/v1/users/me/messages/$messageId?format=full"
+            val url = "https://gmail.googleapis.com/gmail/v1/users/me/messages/${Uri.encode(messageId)}?format=full"
             val response = get(url, token)
             val payload = response.optJSONObject("payload")
             val headers = payload?.optJSONArray("headers")
@@ -379,16 +381,25 @@ class GoogleConnector(private val googleAuthService: GoogleAuthService) : Connec
 
     private fun googleRequestFailure(operation: String, error: Exception, surfaceId: String): ConnectorOutput.Failure =
         if (error is GoogleApiHttpException) {
-            val authorizationInvalid = error.statusCode == 401 || error.statusCode == 403
+            val authorizationInvalid = error.statusCode == 401
             if (authorizationInvalid) googleAuthService.clearDataAccessToken(surfaceId)
+            val code = if (surfaceId == "google_gmail") GmailRequestPolicy.failureCode(error.statusCode)
+                else if (authorizationInvalid) "authorization_required"
+                else if (error.statusCode == 403) "permission_denied"
+                else if (error.statusCode == 429) "rate_limited"
+                else if (error.statusCode >= 500) "provider_unavailable"
+                else "api_error"
             ConnectorOutput.Failure(
-                code = if (authorizationInvalid) "authorization_required" else "api_error",
+                code = code,
                 message = if (authorizationInvalid) {
                     "Google authorization for this product surface must be renewed."
+                } else if (error.statusCode == 403) {
+                    "Google denied this capability for the authorized account."
                 } else {
                     "$operation request was rejected (HTTP ${error.statusCode})."
                 },
-                retryable = error.statusCode >= 500
+                retryable = if (surfaceId == "google_gmail") GmailRequestPolicy.retryable(error.statusCode)
+                    else error.statusCode == 429 || error.statusCode >= 500
             )
         } else {
             ConnectorOutput.Failure(

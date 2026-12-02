@@ -181,9 +181,16 @@ class IftttConnector(private val authManager: ConnectorAuthManager) : Connector 
                     ConnectorOutput.Success(text, durationMs = System.currentTimeMillis() - startedAt)
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: IftttHttpException) {
+                    val classification = ConnectorHttpFailurePolicy.classify(e.statusCode)
+                    ConnectorOutput.Failure(
+                        classification.code,
+                        "IFTTT request failed (HTTP ${e.statusCode}).",
+                        retryable = classification.retryable,
+                    )
                 } catch (e: Exception) {
                     Log.e(TAG, "IFTTT_EXECUTION_FAILURE action=${input.action} causeType=${e::class.simpleName}")
-                    ConnectorOutput.Failure("api_error", "IFTTT request failed (${e::class.simpleName}).", retryable = true)
+                    ConnectorOutput.Failure("network_error", "IFTTT request could not be completed.", retryable = true)
                 }
             }
         }
@@ -249,11 +256,11 @@ class IftttConnector(private val authManager: ConnectorAuthManager) : Connector 
         val body = payload.toRequestBody("application/json".toMediaType())
         val request = Request.Builder().url(url).post(body).build()
         return client.newCall(request).execute().use { response ->
-            if (response.isSuccessful) {
+            if (IftttTriggerResponsePolicy.isSuccessful(response.code)) {
                 val responseBody = response.body?.string().orEmpty()
                 "Applet '$eventName' triggered — $responseBody"
             } else {
-                "Trigger failed: HTTP ${response.code} ${response.message}"
+                throw IftttHttpException(response.code)
             }
         }
     }
@@ -262,5 +269,7 @@ class IftttConnector(private val authManager: ConnectorAuthManager) : Connector 
         val key = authManager.getCredential(id, CRED_KEY) ?: return "No webhook key configured."
         return "Webhook key ••••${key.takeLast(4)} is stored. Send a test event to verify it works."
     }
+
+    private class IftttHttpException(val statusCode: Int) : Exception()
 
 }

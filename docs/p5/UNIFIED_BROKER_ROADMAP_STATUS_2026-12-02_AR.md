@@ -16,6 +16,16 @@
 
 **M5 — بوابة CI قابلة للتوسع:** منفذ محليًا. أضيف manifest لجميع الموصلات التسعة وبوابة تتحقق من تطابق الجرد والأدلة ومحاولات التفعيل، وربطت بسير عملي CI. نجحت البوابة مع 9 موصلات محجوبة و0 مفعّلة.
 
+## مطابقة المرفق مع المصدر الحالي
+
+المرفق كان مراجعة استطلاعية بتاريخ 2026-12-02، وذكر أن `functions/broker` لا يملك Registry غنيًا أو Connection Manager دائمًا أو Vault أو lifecycle موحدًا. هذه النقاط كانت فجوات صحيحة عند وقت المراجعة، ثم أُغلقت في commits لاحقة على `main`: أضيف Provider Adapter Registry وعقود الأدلة والنطاقات، وأضيف Connection Manager مع Firestore repository وCAS وجلسات تفويض أحادية الاستخدام، ونُفذ `GcpSecretVault`، وأضيفت سياسات Google/Microsoft/GitHub واختباراتها. لذلك لا يصح اعتبار نص المرفق لقطة الحالة الحالية، ولا يصح في الوقت نفسه اعتبار التنفيذ المحلي تكاملًا حيًا.
+
+المصدر الحالي يعرّف **34 سطح موصل** في `ConnectorDefinition.kt`، وليس 43. هذا هو العدد المعتمد في التقرير والبوابة. التصنيف إلى Google/Microsoft/GitHub وdirect PKCE وconfidential broker وAPI-key/MCP بقي تصنيفًا معماريًا، وليس دليل تفعيل. بوابة الإصدار الحالية تمنع تفعيل جميع الموصلات التسعة الموجودة في manifest حتى تكتمل أدلة الوثائق والاعتماد والجهاز.
+
+أُغلقت محليًا البنود المشتركة التالية: عزل المفتاح المركب `airiUserId + projectId + providerId + connectionId`، التحقق المنفصل للصلاحيات المطلوبة والممنوحة، الحالات `CONNECTED_UNVERIFIED` و`HEALTHY` و`DEGRADED` و`REAUTH_REQUIRED`، تنظيف الاتصال حتى عند فشل revoke الخارجي، منع تسرب الأسرار والأخطاء الخام، وتدوير أسرار Vault مع اختبارات fake. كما أثبتت اختبارات Node خصائص HPKE وreplay وidempotency وrefresh lease وscope gate وVault.
+
+لم يُغلق بعد: callable إنتاجي يربط ConnectionManager بمصدر عضوية مشروع موثوق، اختبار HPKE بين Android/Tink وNode على جهاز، دورة OAuth حية لأي مزود، health/revoke حي، اختبار Firebase/App Check/Auth بعد النشر، واختبار Secret Manager الحقيقي. السبب ليس نقص عقد برمجي فقط؛ لا يوجد في المصدر مسار موثوق لعضوية المشروع، ومشروع Firebase لا يملك حساب فوترة، ولا توجد بيانات اعتماد اختبار أو جهاز فعلي.
+
 ## الحماية وحدود التفعيل
 
 متغير `BROKER_ENABLED_PROVIDERS` أصبح طلبًا لا تفويضًا: يرفض runtime إدراج أي موصل لا يحقق حقول سياسة الإصدار، وتظل كل الموصلات الحالية محجوبة. كذلك يشترط ConnectionManager authorizer موثوقًا، ويمنع التشغيل الإنتاجي دون مخزن دائم، ويرفض التخزين الخادمي غير المنفذ. يمكن تنظيف الاتصال محليًا حتى إذا كان موصله معطلًا، ولا تُكشف تفاصيل أخطاء المزود في metadata أو سجل الأحداث.
@@ -32,6 +42,19 @@
 
 فشل أول تفعيل لـ`secretmanager.googleapis.com` قبل أي تغيير بسبب `UREQ_PROJECT_BILLING_NOT_FOUND`: لا يوجد حساب فوترة مرتبط بالمشروع. وبذلك لم تُفعّل Secret Manager أو Cloud Functions/Build/Artifact Registry في هذه الجولة، ولم تُنشأ أسرار، ولم تُمنح أدوار IAM، ولم يُنفذ `firebase deploy`. هذا مانع خارجي قابل للتحقق، وليس فشلًا في كود Vault.
 
-إصلاح checksum الأحدث موجود في `main` ابتداءً من `3abcb3ed`؛ لم يُكرر ضمن تغييرات هذا الفرع.
+## البناء والتوقيع التجاري
+
+ملف `.github/workflows/android_build.yml` يفرض على فرع `main` وجود الأسرار الأربعة `KEYSTORE_BASE64` و`STORE_PASSWORD` و`KEY_ALIAS` و`KEY_PASSWORD`، ثم يتحقق من APK الموقع عبر `apksigner` وينشر release artifacts فقط عند نجاح ذلك. لا توجد هذه القيم في بيئة Sandbox ولا يجوز طلبها أو كشفها في المحادثة. لذلك لا يمكن إعلان نجاح التوقيع من البناء المحلي، ولا يُعد APK غير موقع مرشحًا تجاريًا. الحل هو أن يضيف مالك المستودع الأسرار عبر GitHub Actions Secrets، ثم يعاد تشغيل Android CI على `main` ويُتحقق من خطوة `apksigner` وartifact وSHA256 دون كشف keystore أو كلمات المرور.
+
+## طريقة إغلاق البنود المتبقية
+
+1. ربط حساب فوترة بالمشروع `fir-96852` من Google Cloud Billing، ثم إعادة تفعيل `secretmanager.googleapis.com` و`cloudfunctions.googleapis.com` و`cloudbuild.googleapis.com` و`artifactregistry.googleapis.com`.
+2. بعد النشر الأول، اكتشاف runtime service account من إعداد Function المنشورة، ومنحه `roles/secretmanager.secretAccessor` على الأسرار المطلوبة فقط، وعدم استخدام `firebase-adminsdk` إلا إذا أثبتت إعدادات Function أنه الحساب الفعلي.
+3. تحديد مصدر عضوية المشروع في Firestore أو خدمة موثوقة موجودة في المصدر. إذا لم يوجد، يبقى callable محجوبًا fail-closed؛ لا يجوز اختراع collection أو اعتبار `projectId` القادم من العميل إثباتًا.
+4. نشر Functions بعد نجاح الاختبارات، ثم اختبار 401/403 وAuth وApp Check وTTL وreplay وhealth/revoke وسجل الأحداث، مع اختبار Secret Manager create/version/access/delete بقيمة اختبار غير حساسة وعدم تسجيلها.
+5. توفير جهاز Android وبيانات اعتماد sandbox للمزود المراد إثباته، ثم اختبار exchange وrefresh rotation وexpired/revoked/wrong-scope/outage/crash recovery وHPKE interop. لا يُفعّل الموصل في manifest قبل نجاح بوابة الأدلة.
+6. إضافة أسرار توقيع Android الأربعة إلى GitHub Actions Secrets من مالك المستودع، ثم انتظار Android CI حتى ينجح build الموقع و`apksigner verify` ونشر artifacts. لا يمكن إتمام هذه الخطوة من Sandbox ولا ينبغي إنشاء keystore تجريبي لتمثيل توقيع تجاري.
+
+إصلاحات checksum السابقة موجودة في `main` ابتداءً من `3abcb3ed`؛ لم تُكرر ضمن تغييرات هذا التقرير.
 
 **النتيجة:** دفعة الأساس الآمنة وVault البرمجي والعقود المحلية مثبتة، لكن M1 وM2 الحي وM3 وM4 الحي ما زالت محجوبة أو مؤجلة لأسباب موثقة، بينما M5 يعمل كحاجز إصدار. لا يجوز إعلان جاهزية النشر أو تفعيل موصل اعتمادًا على هذه الاختبارات وحدها. يلزم أولًا ربط حساب فوترة بالمشروع، ثم تفعيل APIs ومنح أقل صلاحية لحساب runtime الفعلي، مع توفير مصدر عضوية/ملكية مشروع موثوق وبيانات اعتماد وجهاز اختبار لإكمال الربط الحي والتحقق الخارجي.

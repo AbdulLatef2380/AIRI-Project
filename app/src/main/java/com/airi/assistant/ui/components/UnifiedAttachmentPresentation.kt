@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.airi.assistant.domain.ChatAttachment
@@ -198,6 +199,7 @@ fun UnifiedAttachmentItemCard(
     onPlay: () -> Unit = {},
     onDownload: () -> Unit = {},
     onShare: () -> Unit = {},
+    imageLoader: ImageLoader? = null,
 ) {
     val typeLabel = item.kind.label()
     val isVisual = item.kind == AttachmentPresentationKind.IMAGE
@@ -234,12 +236,26 @@ fun UnifiedAttachmentItemCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (isVisual && item.previewData != null) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current).data(item.previewData).crossfade(true).build(),
-                            contentDescription = item.displayName,
-                            modifier = Modifier.fillMaxWidth(),
-                            contentScale = ContentScale.Crop,
-                        )
+                        val imageRequest = ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                            .data(item.previewData)
+                            .crossfade(true)
+                            .build()
+                        if (imageLoader != null) {
+                            AsyncImage(
+                                model = imageRequest,
+                                imageLoader = imageLoader,
+                                contentDescription = item.displayName,
+                                modifier = Modifier.fillMaxWidth(),
+                                contentScale = ContentScale.Crop,
+                            )
+                        } else {
+                            AsyncImage(
+                                model = imageRequest,
+                                contentDescription = item.displayName,
+                                modifier = Modifier.fillMaxWidth(),
+                                contentScale = ContentScale.Crop,
+                            )
+                        }
                     } else {
                         Icon(item.icon(), typeLabel, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(if (compact) 28.dp else 34.dp))
                     }

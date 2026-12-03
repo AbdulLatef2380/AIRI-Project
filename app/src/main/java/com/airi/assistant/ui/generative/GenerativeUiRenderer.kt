@@ -54,7 +54,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -65,11 +64,12 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import androidx.compose.ui.res.stringResource
 import com.airi.assistant.R
 import com.airi.assistant.ui.theme.AIRIShapes
 import com.airi.assistant.ui.theme.AiriTheme
+import com.airi.assistant.ui.components.UnifiedAttachmentItemCard
+import com.airi.assistant.ui.components.genUiMediaAttachmentPresentation
 
 @Composable
 fun GenerativeUiRenderer(
@@ -347,12 +347,15 @@ private fun ImageBlock(block: GenerativeUiBlock.Image) {
         Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             block.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
             if (host != null && approved) {
-                AsyncImage(
-                    model = block.source,
+                UnifiedAttachmentItemCard(
+                    item = genUiMediaAttachmentPresentation(
+                        id = block.id,
+                        displayName = block.title ?: block.alt,
+                        mimeType = "image/*",
+                        previewData = block.source,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
                     imageLoader = GenerativeUiImageLoader.get(context),
-                    contentDescription = block.alt,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().height(180.dp),
                 )
             } else if (host != null) {
                 OutlinedButton(onClick = { approved = true }, modifier = Modifier.fillMaxWidth(), shape = AIRIShapes.md) {

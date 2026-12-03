@@ -66,3 +66,37 @@ test('Vault refresh rotation stores the new refresh credential and invalid_grant
   assert.equal(failed.reauthRequired, true);
   assert.equal(stored, null);
 });
+
+test('DEVICE_HPKE accessToken refreshes with the device credential and seals only the access token', async () => {
+  const dev = hpke.generateKeyPair();
+  const record = { ...key, tokenStorageMode: 'DEVICE_HPKE', keyHash: hashConnectionKey(key) };
+  const execution = createConnectionExecution({
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ access_token: 'ACCESS-ONLY', expires_in: 60 }),
+    }),
+    getClientId: () => 'id',
+    getClientSecret: () => 'secret',
+  });
+  const operationId = 'device-op-1';
+  const credential = 'DEVICE-REFRESH';
+  const result = await execution.accessToken({
+    provider: spec(),
+    record,
+    context: {
+      credential,
+      operationId,
+      devicePublicKey: dev.publicKey.toString('base64url'),
+    },
+  });
+  assert.equal(result.accessToken, undefined);
+  assert.equal(JSON.stringify(result).includes('ACCESS-ONLY'), false);
+  const info = sealInfo({
+    kind: 'accessToken', uid: record.subjectUid, serverProjectId: record.serverProjectId,
+    provider: record.providerId, connectionId: record.connectionId, operationId,
+    fingerprint: crypto.createHash('sha256').update(credential).digest('hex'),
+  });
+  const opened = hpke.open(dev.privateKey, dev.publicKey, info, Buffer.from(result.sealed, 'base64url'));
+  assert.deepEqual(JSON.parse(opened.toString('utf8')), { access_token: 'ACCESS-ONLY', expires_in: 60 });
+});

@@ -39,6 +39,8 @@ class BrokerTokenService(
     private val pending: BrokerPendingStore,
     private val vault: OAuthTokenVault,
     private val uid: () -> String?,
+    /** Server-issued project identifier; never derive this from local WorkspaceSession.sessionId. */
+    private val serverProjectId: () -> String? = { null },
     private val clock: () -> Long = System::currentTimeMillis,
     private val newOperationId: () -> String = { UUID.randomUUID().toString() },
 ) {
@@ -99,7 +101,7 @@ class BrokerTokenService(
         val tokens = vault.read(connectionKey)
         if (tokens != null && uid() != null) {
             val token = tokens.refreshToken ?: tokens.accessToken
-            runCatching { api.revoke(spec.connectorId, token, if (tokens.refreshToken != null) "refresh_token" else "access_token") }
+            runCatching { serverProjectId()?.let { api.revoke(it, spec.connectorId, connectionKey, token, if (tokens.refreshToken != null) "refresh_token" else "access_token") } }
         }
         vault.clear(connectionKey)
         pending.clear(KIND_REFRESH, connectionKey)
@@ -112,6 +114,7 @@ class BrokerTokenService(
         val publicKey = deviceKey.publicKeyB64Url
         val call = if (op.kind == KIND_EXCHANGE) {
             api.exchange(
+                serverProjectId() ?: return abandon(op, spec, "server_project_required"),
                 op.provider, op.operationId, key, op.code ?: return abandon(op, spec, "pending_incomplete"),
                 op.codeVerifier, op.redirectUri ?: return abandon(op, spec, "pending_incomplete"), publicKey,
             )
@@ -120,7 +123,7 @@ class BrokerTokenService(
             if (current == null || BrokerCanonical.fingerprint(current.refreshToken!!) != op.fingerprint) {
                 pending.clear(op.kind, key); return BrokerOutcome.Transient("pending_superseded")
             }
-            api.refresh(op.provider, op.operationId, key, current.refreshToken!!, publicKey)
+            api.refresh(serverProjectId() ?: return abandon(op, spec, "server_project_required"), op.provider, op.operationId, key, current.refreshToken!!, publicKey)
         }
         return when (call) {
             is BrokerCall.Success -> commit(spec, key, op, deviceKey, call.value)
@@ -131,7 +134,7 @@ class BrokerTokenService(
     private suspend fun commit(
         spec: BrokerProviderSpec, key: String, op: PendingBrokerOperation, deviceKey: BrokerDeviceKey, sealed: BrokerSealedResult,
     ): BrokerOutcome {
-        val info = BrokerCanonical.sealInfo(op.kind, op.uid, op.provider, key, op.operationId, op.fingerprint)
+        val info = BrokerCanonical.sealInfo(op.kind, op.uid, serverProjectId() ?: return abandon(op, spec, "server_project_required"), op.provider, key, op.operationId, op.fingerprint)
         val plain = runCatching { Base64.getUrlDecoder().decode(sealed.sealedB64Url) }.getOrNull()
             ?.let { deviceKey.open(it, info) }
             ?: return abandon(op, spec, "seal_open_failed")
@@ -143,7 +146,7 @@ class BrokerTokenService(
         repeat(PERSIST_ATTEMPTS) {
             if (vault.write(key, tokens)) {
                 pending.clear(op.kind, key)
-                runCatching { api.ack(op.operationId) } // best effort: server copy also expires (<= 15 min)
+                runCatching { serverProjectId()?.let { api.ack(it, op.operationId, op.provider, key) } } // best effort: server copy also expires (<= 15 min)
                 return BrokerOutcome.Ready(tokens.accessToken, tokens.grantedScopes)
             }
         }

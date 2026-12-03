@@ -30,17 +30,17 @@ sealed interface BrokerCall<out T> {
 /** Transport seam to the Broker (Firebase callable protocol). Implementations must never log bodies. */
 interface BrokerApi {
     suspend fun exchange(
-        provider: String, operationId: String, connectionId: String, code: String,
+        serverProjectId: String, provider: String, operationId: String, connectionId: String, code: String,
         codeVerifier: String?, redirectUri: String, devicePublicKey: String,
     ): BrokerCall<BrokerSealedResult>
 
     suspend fun refresh(
-        provider: String, operationId: String, connectionId: String, refreshToken: String, devicePublicKey: String,
+        serverProjectId: String, provider: String, operationId: String, connectionId: String, refreshToken: String, devicePublicKey: String,
     ): BrokerCall<BrokerSealedResult>
 
-    suspend fun revoke(provider: String, token: String, tokenTypeHint: String?): BrokerCall<Boolean>
+    suspend fun revoke(serverProjectId: String, provider: String, connectionId: String, token: String, tokenTypeHint: String?): BrokerCall<Boolean>
 
-    suspend fun ack(operationId: String): BrokerCall<Unit>
+    suspend fun ack(serverProjectId: String, operationId: String, provider: String?, connectionId: String?): BrokerCall<Unit>
 }
 
 /** The two independent layers every Broker call must carry. */
@@ -66,24 +66,24 @@ class CallableBrokerApi(
 ) : BrokerApi {
 
     override suspend fun exchange(
-        provider: String, operationId: String, connectionId: String, code: String,
+        serverProjectId: String, provider: String, operationId: String, connectionId: String, code: String,
         codeVerifier: String?, redirectUri: String, devicePublicKey: String,
     ) = sealed("brokerExchange", limitedUse = true, data = JSONObject().apply {
-        put("provider", provider); put("operationId", operationId); put("connectionId", connectionId)
+        put("serverProjectId", serverProjectId); put("provider", provider); put("operationId", operationId); put("connectionId", connectionId)
         put("code", code); put("redirectUri", redirectUri); put("devicePublicKey", devicePublicKey)
         codeVerifier?.let { put("codeVerifier", it) }
     })
 
     override suspend fun refresh(
-        provider: String, operationId: String, connectionId: String, refreshToken: String, devicePublicKey: String,
+        serverProjectId: String, provider: String, operationId: String, connectionId: String, refreshToken: String, devicePublicKey: String,
     ) = sealed("brokerRefresh", limitedUse = true, data = JSONObject().apply {
-        put("provider", provider); put("operationId", operationId); put("connectionId", connectionId)
+        put("serverProjectId", serverProjectId); put("provider", provider); put("operationId", operationId); put("connectionId", connectionId)
         put("refreshToken", refreshToken); put("devicePublicKey", devicePublicKey)
     })
 
-    override suspend fun revoke(provider: String, token: String, tokenTypeHint: String?): BrokerCall<Boolean> =
+    override suspend fun revoke(serverProjectId: String, provider: String, connectionId: String, token: String, tokenTypeHint: String?): BrokerCall<Boolean> =
         call("brokerRevoke", limitedUse = false, data = JSONObject().apply {
-            put("provider", provider); put("token", token); tokenTypeHint?.let { put("tokenTypeHint", it) }
+            put("serverProjectId", serverProjectId); put("provider", provider); put("connectionId", connectionId); put("token", token); tokenTypeHint?.let { put("tokenTypeHint", it) }
         }).let { r ->
             when (r) {
                 is Raw.Ok -> BrokerCall.Success(r.json.optBoolean("revoked", false))
@@ -91,8 +91,8 @@ class CallableBrokerApi(
             }
         }
 
-    override suspend fun ack(operationId: String): BrokerCall<Unit> =
-        call("brokerAck", limitedUse = false, data = JSONObject().put("operationId", operationId)).let { r ->
+    override suspend fun ack(serverProjectId: String, operationId: String, provider: String?, connectionId: String?): BrokerCall<Unit> =
+        call("brokerAck", limitedUse = false, data = JSONObject().apply { put("serverProjectId", serverProjectId); put("operationId", operationId); provider?.let { put("provider", it) }; connectionId?.let { put("connectionId", it) } }).let { r ->
             when (r) { is Raw.Ok -> BrokerCall.Success(Unit); is Raw.Fail -> r.failure }
         }
 

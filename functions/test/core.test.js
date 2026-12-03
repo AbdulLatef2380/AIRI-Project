@@ -41,17 +41,17 @@ function setup({ enabled = ['box'], handler, clock, providers = TEST_PROVIDERS }
 const ok = (obj, status = 200) => ({ status, text: async () => JSON.stringify(obj) });
 const device = () => hpke.generateKeyPair();
 const b64 = (buf) => Buffer.from(buf).toString('base64url');
-const ctx = { uid: 'user-1' };
+const ctx = { uid: 'user-1', projectId: 'project-1' };
 
 function exchangeReq(dev, extra = {}) {
-  return { provider: 'box', operationId: uuid(), connectionId: 'box', code: CODE, redirectUri: REDIRECT, devicePublicKey: b64(dev.publicKey), ...extra };
+  return { projectId: 'project-1', provider: 'box', operationId: uuid(), connectionId: 'box', code: CODE, redirectUri: REDIRECT, devicePublicKey: b64(dev.publicKey), ...extra };
 }
 function refreshReq(dev, extra = {}) {
-  return { provider: 'box', operationId: uuid(), connectionId: 'box', refreshToken: OLD_RT, devicePublicKey: b64(dev.publicKey), ...extra };
+  return { projectId: 'project-1', provider: 'box', operationId: uuid(), connectionId: 'box', refreshToken: OLD_RT, devicePublicKey: b64(dev.publicKey), ...extra };
 }
 function openResult(dev, res, req, kind, uid = 'user-1') {
   const fingerprint = crypto.createHash('sha256').update(kind === 'exchange' ? req.code : req.refreshToken).digest('hex');
-  const info = sealInfo({ kind, uid, provider: req.provider, connectionId: req.connectionId, operationId: req.operationId, fingerprint });
+  const info = sealInfo({ kind, uid, projectId: req.projectId, provider: req.provider, connectionId: req.connectionId, operationId: req.operationId, fingerprint });
   return JSON.parse(hpke.open(dev.privateKey, dev.publicKey, info, Buffer.from(res.sealed, 'base64url')).toString());
 }
 
@@ -87,7 +87,7 @@ test('server storage never holds a plaintext credential, and ack deletes the sea
   for (const secret of [NEW_AT, NEW_RT, CODE, SECRET]) assert.equal(dump.includes(secret), false, `stored ${secret}`);
   const stored = [...kv._data.values()].find((d) => d.sealed);
   assert.ok(stored.expiresAtMs - 1_000_000 <= 15 * 60 * 1000, 'TTL cap 15 minutes');
-  assert.deepEqual(await broker.ack(ctx, { operationId: req.operationId }), { ok: true });
+  assert.deepEqual(await broker.ack(ctx, { projectId: 'project-1', operationId: req.operationId, provider: req.provider, connectionId: req.connectionId }), { ok: true });
   assert.equal([...kv._data.values()].some((d) => d.sealed), false);
 });
 
@@ -95,7 +95,7 @@ test('ack by another user is rejected and does not delete', async () => {
   const { broker, kv } = setup();
   const dev = device(); const req = exchangeReq(dev);
   await broker.exchange(ctx, req);
-  assert.equal((await broker.ack({ uid: 'attacker' }, { operationId: req.operationId })).code, 'operation_conflict');
+  assert.equal((await broker.ack({ uid: 'attacker', projectId: 'project-1' }, { projectId: 'project-1', operationId: req.operationId, provider: req.provider, connectionId: req.connectionId })).code, 'operation_conflict');
   assert.equal([...kv._data.values()].some((d) => d.sealed), true);
 });
 
@@ -110,7 +110,7 @@ test('another user replaying a victim operationId gets a conflict, not the seale
   const { broker, calls } = setup();
   const dev = device(); const req = exchangeReq(dev);
   await broker.exchange(ctx, req);
-  const res = await broker.exchange({ uid: 'attacker' }, req);
+  const res = await broker.exchange({ uid: 'attacker', projectId: 'project-1' }, req);
   assert.equal(res.ok, false); assert.equal(res.code, 'operation_conflict'); assert.equal(res.sealed, undefined);
   assert.equal(calls.length, 1);
 });
@@ -145,7 +145,7 @@ test('a different connection or user is not blocked by someone else\'s lease', a
   const dev = device();
   const a = broker.refresh(ctx, refreshReq(dev));
   await new Promise((r) => setTimeout(r, 20));
-  const b = broker.refresh({ uid: 'user-2' }, refreshReq(dev));
+  const b = broker.refresh({ uid: 'user-2', projectId: 'project-1' }, refreshReq(dev));
   release();
   assert.equal((await a).ok, true); assert.equal((await b).ok, true);
 });
@@ -223,7 +223,7 @@ test('rate limit per user and provider', async () => {
   let last;
   for (let i = 0; i < 12; i++) last = await broker.exchange(ctx, exchangeReq(dev));
   assert.equal(last.code, 'rate_limited');
-  assert.equal((await broker.exchange({ uid: 'user-9' }, exchangeReq(dev))).ok, true);
+  assert.equal((await broker.exchange({ uid: 'user-9', projectId: 'project-1' }, exchangeReq(dev))).ok, true);
 });
 
 test('expired operations are not trusted even before TTL deletion runs', async () => {
@@ -238,9 +238,9 @@ test('expired operations are not trusted even before TTL deletion runs', async (
 
 test('revoke: calls the provider revoke endpoint; unsupported providers answer honestly', async () => {
   const f = setup({ enabled: ['box', 'todoist'], handler: async () => ok({}, 200) });
-  assert.deepEqual(await f.broker.revoke(ctx, { provider: 'box', token: OLD_RT, tokenTypeHint: 'refresh_token' }), { ok: true, revoked: true });
+  assert.deepEqual(await f.broker.revoke(ctx, { projectId: 'project-1', provider: 'box', connectionId: 'box', token: OLD_RT, tokenTypeHint: 'refresh_token' }), { ok: true, revoked: true });
   assert.match(f.calls[0].url, /box\.com\/oauth2\/revoke/);
-  assert.deepEqual(await f.broker.revoke(ctx, { provider: 'todoist', token: OLD_RT }), { ok: true, revoked: false, reason: 'unsupported' });
+  assert.deepEqual(await f.broker.revoke(ctx, { projectId: 'project-1', provider: 'todoist', connectionId: 'todoist', token: OLD_RT }), { ok: true, revoked: false, reason: 'unsupported' });
 });
 
 test('logs: closed vocabulary only; no code, token, secret, verifier or redirect ever appears in logs or console', async () => {

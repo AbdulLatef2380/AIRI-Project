@@ -108,8 +108,14 @@ class ConnectionManager {
     const normalized = validateConnectionKey(key);
     return { value: normalized, hash: hashConnectionKey(normalized) };
   }
-  _assertAccess(key, caller) {
-    if (!this.authorize(key, caller)) throw new ConnectionManagerError('connection_forbidden', 'Caller is not authorized for this connection');
+  async _assertAccess(key, caller) {
+    let decision;
+    try {
+      decision = await this.authorize(key, caller);
+    } catch (_) {
+      throw new ConnectionManagerError('connection_forbidden', 'Caller is not authorized for this connection');
+    }
+    if (decision !== true) throw new ConnectionManagerError('connection_forbidden', 'Caller is not authorized for this connection');
   }
   _provider(key) {
     const provider = this.registry.get(key.providerId);
@@ -145,7 +151,7 @@ class ConnectionManager {
 
   async beginAuthorization({ key, requestedScopes, mode, caller }) {
     const ref = this._key(key);
-    this._assertAccess(ref.value, caller);
+    await this._assertAccess(ref.value, caller);
     const provider = this._provider(ref.value);
     if (!STORAGE_MODES.includes(mode)) throw new ConnectionManagerError('invalid_storage_mode', `Unknown storage mode: ${mode}`);
     const scopeValidation = this.registry.validateScopeRequest(ref.value.providerId, requestedScopes);
@@ -192,7 +198,7 @@ class ConnectionManager {
 
   async completeAuthorization({ key, sessionId, callback = {}, grantedScopes, caller }) {
     const ref = this._key(key);
-    this._assertAccess(ref.value, caller);
+    await this._assertAccess(ref.value, caller);
     const provider = this._provider(ref.value);
     if (!callback || typeof callback !== 'object') callback = {};
     if (callback.credential !== undefined && (typeof callback.credential !== 'string' || callback.credential.length === 0 || callback.credential.length > 65536)) {
@@ -246,14 +252,14 @@ class ConnectionManager {
 
   async get({ key, caller }) {
     const ref = this._key(key);
-    this._assertAccess(ref.value, caller);
+    await this._assertAccess(ref.value, caller);
     const record = await this._record(ref);
     return record ? safeSnapshot(record) : null;
   }
 
   async healthCheck({ key, force = false, caller }) {
     const ref = this._key(key);
-    this._assertAccess(ref.value, caller);
+    await this._assertAccess(ref.value, caller);
     const provider = this._provider(ref.value);
     const record = await this._record(ref);
     if (!record) throw new ConnectionManagerError('connection_not_found', 'Connection does not exist');
@@ -291,7 +297,7 @@ class ConnectionManager {
 
   async requireHealthy({ key, action, caller }) {
     const ref = this._key(key);
-    this._assertAccess(ref.value, caller);
+    await this._assertAccess(ref.value, caller);
     this._provider(ref.value);
     const current = await this._record(ref);
     const snapshot = current ? safeSnapshot(current) : null;
@@ -310,7 +316,7 @@ class ConnectionManager {
 
   async refreshIfNeeded({ key, force = false, caller }) {
     const ref = this._key(key);
-    this._assertAccess(ref.value, caller);
+    await this._assertAccess(ref.value, caller);
     this._provider(ref.value);
     const record = await this._record(ref);
     if (!record) throw new ConnectionManagerError('connection_not_found', 'Connection does not exist');
@@ -334,7 +340,7 @@ class ConnectionManager {
 
   async _clearConnection({ key, caller, providerAction }) {
     const ref = this._key(key);
-    this._assertAccess(ref.value, caller);
+    await this._assertAccess(ref.value, caller);
     // Local disconnect/revoke cleanup must remain possible when an adapter is disabled or absent.
     const provider = this.registry.get(ref.value.providerId);
     const record = await this._record(ref);

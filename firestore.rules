@@ -252,6 +252,18 @@ service cloud.firestore {
         allow create, update, delete: if false;
       }
     }
+
+    // Unified Integration Broker membership source. Project and membership records are
+    // server-managed by callable functions/Admin SDK; clients cannot create, alter,
+    // enumerate, or promote a member through Firestore rules.
+    match /projects/{projectId} {
+      allow read, write: if false;
+
+      match /members/{memberId} {
+        allow read, write: if false;
+      }
+    }
+
     // P3 Broker state (operations, refresh leases, rate counters). Written ONLY by the Admin SDK in
     // Cloud Functions; clients can neither read nor write it. Expiry is enforced by TTL on `expiresAt`.
     match /brokerOperations/{id} { allow read, write: if false; }

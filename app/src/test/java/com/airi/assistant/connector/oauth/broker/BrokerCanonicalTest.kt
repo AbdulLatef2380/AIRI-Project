@@ -12,7 +12,7 @@ class BrokerCanonicalTest {
             operationId = "123e4567-e89b-42d3-a456-426614174000", fingerprint = "ab12",
         )
         assertEquals(
-            "AIRI-BROKER-RESULT-v1|7:refresh|2:u1|3:box|3:box|36:123e4567-e89b-42d3-a456-426614174000|4:ab12",
+            "AIRI-BROKER-RESULT-v2|7:refresh|2:u1|3:box|3:box|36:123e4567-e89b-42d3-a456-426614174000|4:ab12",
             String(info, Charsets.UTF_8),
         )
     }

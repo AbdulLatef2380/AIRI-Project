@@ -251,3 +251,17 @@ test('deployed production construction fails closed without a durable repository
     else process.env.K_SERVICE = previous;
   }
 });
+
+test('async authorizer must resolve to literal true; Promise false and rejection fail closed', async () => {
+  const registry = new ProviderAdapterRegistry([providerSpec()]);
+  const denied = new ConnectionManager({ registry, authorize: async () => false });
+  await assert.rejects(
+    denied.beginAuthorization({ key: keyA, requestedScopes: ['items:read'], mode: 'DEVICE_HPKE', caller: callerA }),
+    (error) => error.code === 'connection_forbidden',
+  );
+  const rejected = new ConnectionManager({ registry, authorize: async () => { throw new Error('membership read failed'); } });
+  await assert.rejects(
+    rejected.beginAuthorization({ key: keyA, requestedScopes: ['items:read'], mode: 'DEVICE_HPKE', caller: callerA }),
+    (error) => error.code === 'connection_forbidden',
+  );
+});

@@ -819,7 +819,7 @@ fun ChatScreen(
         AiriCameraCaptureDialog(
             onDismiss = { showAiriCamera = false },
             onCaptured = { bitmap ->
-                addAttachment(
+                val added = addAttachment(
                     ChatAttachment(
                         kind = ChatAttachment.Kind.CAMERA,
                         bitmap = bitmap,
@@ -827,8 +827,12 @@ fun ChatScreen(
                         mimeType = "image/jpeg",
                     )
                 )
-                showAiriCamera = false
-                scope.launch { snackbarHost.showSnackbar(context.getString(R.string.photo_captured)) }
+                if (added) {
+                    showAiriCamera = false
+                    scope.launch { snackbarHost.showSnackbar(context.getString(R.string.photo_captured)) }
+                } else if (!bitmap.isRecycled) {
+                    bitmap.recycle()
+                }
             },
         )
     }
@@ -1300,8 +1304,6 @@ fun ChatScreen(
                 inlineTraceWorking = agentState.isWorking &&
                     agentState.sessionId == currentSessionId,
                 finalAnswerVerification = agentState.finalAnswerVerification.takeIf { generationBelongsToCurrentSession || !agentState.isWorking },
-                isModelReady  = modelState.isModelReady,
-                isCloudReady  = modelState.isCloudReady,
                 sessionLoadState = sessionLoadState,
                 onRetrySession = { id -> id?.let(viewModel::loadSession) },
                 onLoadOlderMessages = viewModel::loadOlderMessages,
@@ -1316,7 +1318,6 @@ fun ChatScreen(
                     voiceStateRef.value = VoiceSessionState.SPEAKING
                     voiceManager.speak(text)
                 },
-                onSuggestionClick  = { suggestion -> viewModel.sendMessage(suggestion) },
                 onInteractiveAction = { action -> viewModel.handleGenerativeUiAction(action) },
                 onLocalInteractiveAction = { action -> viewModel.recordLocalGenerativeUiAction(action) },
                 generativeUiStateStore = viewModel.generativeUiStateStore,
@@ -2328,12 +2329,9 @@ fun ChatMessageList(
     focusRequest: com.airi.assistant.ui.viewmodel.MessageFocusRequest? = null,
     onFocusHandled: (com.airi.assistant.ui.viewmodel.MessageFocusRequest) -> Unit = {},
     finalAnswerVerification: FinalAnswerUiState? = null,
-    isModelReady: Boolean = false,
-    isCloudReady: Boolean = false,
     onOpenModels: () -> Unit = {},
     onShareAiResponse: (String) -> Unit = {},
     onSpeak: (String) -> Unit = {},
-    onSuggestionClick: (String) -> Unit = {},
     onInteractiveAction: (com.airi.assistant.ui.generative.GenerativeUiAction) -> Unit = {},
     onLocalInteractiveAction: (com.airi.assistant.ui.generative.GenerativeUiAction) -> Unit = {},
     generativeUiStateStore: com.airi.assistant.ui.generative.GenerativeUiStateStore? = null,
@@ -2539,10 +2537,6 @@ fun ChatMessageList(
                     fontSize = 13.sp,
                     textAlign = TextAlign.Center
                 )
-                if (isModelReady || isCloudReady) {
-                    Spacer(Modifier.height(20.dp))
-                    StarterSuggestions(onPick = onSuggestionClick)
-                }
                 Spacer(Modifier.height(28.dp))
             }
         }
@@ -5136,6 +5130,7 @@ fun AiriChatInputBar(
                         label = stringResource(R.string.attach_files),
                         modifier = Modifier.weight(1f)
                     ) { showAttachPopup = false; prepareRawAttachmentSelection(); onPickFile() }
+                    Spacer(modifier = Modifier.weight(1f))
                     Spacer(modifier = Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(12.dp))

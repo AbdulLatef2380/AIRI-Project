@@ -9,7 +9,9 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -21,7 +23,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.airi.assistant.execution.CloudProvider
@@ -95,13 +100,13 @@ fun ExecutionModePanel(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "Internet Permission",
+                            stringResource(R.string.internet_permission),
                             color = AiriTheme.onBackground,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            "Allow AIRI to reach cloud providers",
+                            stringResource(R.string.internet_permission_desc),
                             color = dimWhite(),
                             fontSize = 11.sp
                         )
@@ -147,13 +152,13 @@ fun ExecutionModePanel(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "Offline Fallback",
+                            stringResource(R.string.offline_fallback),
                             color = AiriTheme.onBackground,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            "Use local model when cloud is unavailable",
+                            stringResource(R.string.offline_fallback_desc),
                             color = dimWhite(),
                             fontSize = 11.sp
                         )
@@ -343,38 +348,70 @@ private fun CloudProviderSelector(
 ) {
     val providers = CloudProvider.entries.filter { it != CloudProvider.BRAVE }
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         providers.forEach { provider ->
             val sel = provider == current
             Box(
                 modifier = Modifier
-                    .weight(1f)
+                    .widthIn(min = 108.dp, max = 144.dp)
                     .clip(AIRIShapes.xs)
                     .background(
-                        if (sel) CosmicAccent.copy(alpha = 0.15f)
+                        if (sel) CosmicAccent.copy(alpha = 0.16f)
                         else AiriTheme.onSurface.copy(alpha = 0.05f)
                     )
                     .border(
-                        1.dp,
+                        if (sel) 1.5.dp else 1.dp,
                         if (sel) CosmicAccent.copy(alpha = 0.5f)
                         else AiriTheme.outline,
                         AIRIShapes.xs
                     )
                     .clickable { onSelected(provider) }
-                    .padding(horizontal = 4.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                contentAlignment = Alignment.CenterStart
             ) {
-                Text(
-                    provider.displayName.split(" ").first(),
-                    color    = if (sel) CosmicAccent else subtleWhite(),
-                    fontSize = 11.sp,
-                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal
-                )
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = providerLabel(provider),
+                        color = if (sel) CosmicAccent else AiriTheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp,
+                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                        style = TextStyle(textDirection = TextDirection.Content),
+                        maxLines = 2
+                    )
+                    if (sel) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = stringResource(R.string.preferred_provider_badge),
+                            color = CosmicAccent,
+                            fontSize = 9.sp,
+                            lineHeight = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun providerLabel(provider: CloudProvider): String = when (provider) {
+    CloudProvider.GEMINI -> stringResource(R.string.provider_google_gemini)
+    CloudProvider.OPENAI -> stringResource(R.string.provider_openai)
+    CloudProvider.ANTHROPIC -> stringResource(R.string.provider_anthropic_claude)
+    CloudProvider.OPENROUTER -> stringResource(R.string.provider_openrouter)
+    CloudProvider.KIMI -> stringResource(R.string.provider_moonshot_kimi)
+    CloudProvider.CUSTOM -> stringResource(R.string.provider_custom_endpoint)
+    CloudProvider.BRAVE -> stringResource(R.string.provider_brave_search)
 }
 
 @Composable

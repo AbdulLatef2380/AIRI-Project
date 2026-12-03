@@ -1,6 +1,5 @@
 package com.airi.assistant.ui.screens
 
-import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
@@ -12,11 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -25,8 +21,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Event
-import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -36,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -158,75 +151,5 @@ private fun SmartReplyChip(reply: SmartReply, onSend: () -> Unit, onEdit: () -> 
                 modifier = Modifier.size(14.dp),
             )
         }
-    }
-}
-
-private data class Starter(
-    val icon: ImageVector,
-    @StringRes val label: Int,
-    @StringRes val prompt: Int,
-)
-
-private val STARTERS = listOf(
-    Starter(Icons.Outlined.AutoAwesome, R.string.starter_capabilities_label, R.string.starter_capabilities_prompt),
-    Starter(Icons.Outlined.Event, R.string.starter_plan_label, R.string.starter_plan_prompt),
-    Starter(Icons.Outlined.Lightbulb, R.string.starter_explain_label, R.string.starter_explain_prompt),
-    Starter(Icons.Outlined.Edit, R.string.starter_write_label, R.string.starter_write_prompt),
-)
-
-/**
- * Four self-contained starting points for an empty chat, in a 2x2 grid. Each one asks AIRI to
- * begin by asking the person what it needs, so a single tap is enough to start a useful turn.
- */
-@Composable
-fun StarterSuggestions(onPick: (String) -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        STARTERS.chunked(2).forEach { pair ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                pair.forEach { starter ->
-                    StarterChip(starter = starter, onPick = onPick, modifier = Modifier.weight(1f))
-                }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun StarterChip(starter: Starter, onPick: (String) -> Unit, modifier: Modifier = Modifier) {
-    val label = stringResource(starter.label)
-    val prompt = stringResource(starter.prompt)
-    Row(
-        modifier = modifier
-            .heightIn(min = 52.dp)
-            .clip(AIRIShapes.md)
-            .background(AiriTheme.surfaceVariant.copy(alpha = 0.78f))
-            .border(1.dp, AiriTheme.outline.copy(alpha = 0.32f), AIRIShapes.md)
-            .clickable(role = Role.Button) { onPick(prompt) }
-            .semantics { contentDescription = prompt }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(
-            imageVector = starter.icon,
-            contentDescription = null,
-            tint = AiriTheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
-        )
-        Text(
-            text = label,
-            color = AiriTheme.onSurface,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }

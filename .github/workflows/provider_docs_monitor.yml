@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 jobs:
   provider-docs:
@@ -18,11 +19,30 @@ jobs:
         with:
           python-version: '3.11'
       - name: Check declared provider documentation
-        run: python3 scripts/check_provider_docs.py --output provider-docs-report.json
+        id: docs-check
+        continue-on-error: true
+        run: python3 scripts/check_provider_docs.py --output provider-docs-report.json --issue-payload provider-docs-issue.json
+      - name: Open contract review issue when docs drift
+        if: steps.docs-check.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(jq -r 'length' provider-docs-issue.json 2>/dev/null || echo 0)" -gt 0 ] && [ "$(jq -r '.title' provider-docs-issue.json)" != "Provider documentation drift (0 URL(s))" ]; then
+            gh issue create --title "$(jq -r '.title' provider-docs-issue.json)" --body "$(jq -r '.body' provider-docs-issue.json)" --label provider-contract-review || true
+          fi
+      - name: Enforce monitor failures (not documentation drift)
+        if: steps.docs-check.outcome == 'failure'
+        run: |
+          if [ "$(jq '.failures | length' provider-docs-report.json)" -gt 0 ] || [ "$(jq '.unmonitoredProviders | length' provider-docs-report.json)" -gt 0 ]; then
+            echo 'Provider documentation monitor could not establish a complete report.' >&2
+            exit 1
+          fi
       - name: Upload documentation report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: provider-docs-report
-          path: provider-docs-report.json
+          path: |
+            provider-docs-report.json
+            provider-docs-issue.json
           if-no-files-found: error

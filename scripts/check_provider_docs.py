@@ -23,6 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BASELINE = ROOT / "config" / "provider_docs_baseline.json"
 DEFAULT_OUTPUT = ROOT / "reports" / "provider-docs" / "latest.json"
+DEFAULT_ISSUE_PAYLOAD = ROOT / "reports" / "provider-docs" / "issue-payload.json"
 
 
 def registry_docs() -> dict[str, list[str]]:
@@ -62,6 +63,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--baseline", type=Path, default=DEFAULT_BASELINE)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--issue-payload", type=Path, default=DEFAULT_ISSUE_PAYLOAD)
     parser.add_argument("--update", action="store_true", help="write current hashes as the new baseline")
     args = parser.parse_args()
 
@@ -98,6 +100,9 @@ def main() -> int:
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+    issue = {"title": f"Provider documentation drift ({len(changes)} URL(s))", "labels": ["provider-contract-review"], "body": "Documentation hashes changed. Review contracts before enabling or promoting an adapter.\n\n" + "\n".join(f"- {item['provider']}: {item['url']} ({item['previous'][:12]} -> {item['current'][:12]})" for item in changes)}
+    args.issue_payload.parent.mkdir(parents=True, exist_ok=True)
+    args.issue_payload.write_text(json.dumps(issue, indent=2, sort_keys=True) + "\n")
 
     if report["unmonitoredProviders"]:
         print(f"provider-docs: provider(s) have no declared docs: {report['unmonitoredProviders']}", file=sys.stderr)

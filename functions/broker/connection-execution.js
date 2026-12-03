@@ -32,7 +32,7 @@ function pkceRequiredForRedirect(provider, redirectUri) {
   return kinds.includes('CUSTOM_SCHEME') && !['http:', 'https:'].includes(url.protocol);
 }
 
-async function requestToken({ fetchImpl, provider, getClientId, getClientSecret, grantType, params, timeoutMs }) {
+async function requestToken({ fetchImpl, provider, getClientId, getClientSecret, grantType, params, timeoutMs, metrics }) {
   const endpoint = grantType === 'refresh_token'
     ? (provider.refreshEndpoint || provider.tokenEndpoint)
     : provider.tokenEndpoint;
@@ -57,8 +57,11 @@ async function requestToken({ fetchImpl, provider, getClientId, getClientSecret,
     payload = new URLSearchParams(body).toString();
   }
   let response;
+  const startedAt = Date.now();
   try { response = await timeoutFetch(fetchImpl, endpoint, { method: 'POST', headers, body: payload }, timeoutMs || 15000); }
-  catch (_) { return { ok: false, code: 'provider_unavailable', retryable: true, ambiguous: grantType === 'refresh_token' }; }
+  catch (_) { if (metrics && metrics.healthFailure) metrics.healthFailure({ provider: provider.providerId, operation: grantType }); return { ok: false, code: 'provider_unavailable', retryable: true, ambiguous: grantType === 'refresh_token' }; }
+  if (metrics && metrics.latency) metrics.latency({ provider: provider.providerId, operation: grantType }, Date.now() - startedAt);
+  if (response.status === 429 && metrics && metrics.rateLimited) metrics.rateLimited({ provider: provider.providerId, operation: grantType });
   let text;
   try { text = await response.text(); }
   catch (_) { return { ok: false, code: 'refresh_rotation_outcome_unknown', ambiguous: grantType === 'refresh_token' }; }
@@ -78,7 +81,7 @@ async function requestToken({ fetchImpl, provider, getClientId, getClientSecret,
     expiresIn: Number.isInteger(json.expires_in) ? json.expires_in : undefined, scope: typeof json.scope === 'string' ? json.scope : undefined };
 }
 
-function createConnectionExecution({ fetchImpl = globalThis.fetch, getClientId = () => '', getClientSecret = () => '', vault = null } = {}) {
+function createConnectionExecution({ fetchImpl = globalThis.fetch, getClientId = () => '', getClientSecret = () => '', vault = null, metrics = null } = {}) {
   const clearVaultCredential = async (record) => {
     if (record.tokenStorageMode !== 'SERVER_VAULT') return true;
     if (!vault || typeof vault.clear !== 'function') return false;
@@ -98,17 +101,19 @@ function createConnectionExecution({ fetchImpl = globalThis.fetch, getClientId =
       catch (_) { return { ok: false, code: 'vault_read_failed', retryable: true }; }
     }
     const credential = tokenString(record.tokenStorageMode === 'SERVER_VAULT' ? storedCredential : context.credential);
-    if (!safeToken(credential)) return { ok: false, code: 'credential_required', reauthRequired: true };
+    if (!safeToken(credential)) { if (metrics && metrics.reauth) metrics.reauth({ provider: provider.providerId, reason: 'credential_required' }); return { ok: false, code: 'credential_required', reauthRequired: true }; }
     const result = await requestToken({ fetchImpl, provider, getClientId, getClientSecret, grantType: 'refresh_token',
-      params: { refresh_token: credential }, timeoutMs: provider.health && provider.health.timeoutMs });
+      params: { refresh_token: credential }, timeoutMs: provider.health && provider.health.timeoutMs, metrics });
     if (!result.ok) {
       if (result.code === 'invalid_grant') {
         const cleared = await clearVaultCredential(record);
+        if (metrics && metrics.reauth) metrics.reauth({ provider: provider.providerId, reason: result.code });
         return { ...result, reauthRequired: true, credentialCleanupCompleted: cleared, credentialCleanupRequired: !cleared,
           ...(cleared ? {} : { code: 'vault_clear_failed' }) };
       }
       if (result.ambiguous && provider.tokenPolicy && provider.tokenPolicy.refreshRotationPolicy === 'ROTATES') {
         const cleared = await clearVaultCredential(record);
+        if (metrics && metrics.reauth) metrics.reauth({ provider: provider.providerId, reason: result.code });
         return { ...result, reauthRequired: true, credentialCleanupCompleted: cleared, credentialCleanupRequired: !cleared,
           code: cleared ? 'refresh_rotation_outcome_unknown' : 'vault_clear_failed' };
       }
@@ -120,7 +125,7 @@ function createConnectionExecution({ fetchImpl = globalThis.fetch, getClientId =
         reauthRequired: true, credentialCleanupCompleted: cleared, credentialCleanupRequired: !cleared };
     }
     if (record.tokenStorageMode === 'SERVER_VAULT' && result.refreshToken && result.refreshToken !== credential) {
-      try { await vault.put(record, result.refreshToken); }
+      try { await vault.put(record, result.refreshToken); if (metrics && metrics.vaultWrite) metrics.vaultWrite({ provider: provider.providerId, operation: 'refresh_rotation' }); }
       catch (_) {
         const cleared = await clearVaultCredential(record);
         return { ok: false, code: cleared ? 'refresh_rotation_persist_failed' : 'vault_clear_failed',
@@ -137,6 +142,7 @@ function createConnectionExecution({ fetchImpl = globalThis.fetch, getClientId =
       return { status: 'FAILED', revoked: refreshed.reauthRequired === true, safeCode: safeCode(refreshed.code) || 'credential_unavailable' };
     }
     const credential = refreshed.accessToken;
+    const healthStartedAt = Date.now();
     let response;
     let headers = { Accept: 'application/json', Authorization: `Bearer ${credential}` };
     let healthBody;
@@ -154,8 +160,9 @@ function createConnectionExecution({ fetchImpl = globalThis.fetch, getClientId =
       response = await timeoutFetch(fetchImpl, provider.health.endpoint, {
         method: provider.health.method || 'GET', headers, body: healthBody,
       }, provider.health.timeoutMs);
-    } catch (_) { return { status: 'FAILED', safeCode: 'provider_unavailable' }; }
-    if (provider.health.revokedStatuses.includes(response.status)) return { status: 'FAILED', revoked: true, safeCode: 'reauth_required' };
+    } catch (_) { if (metrics && metrics.healthFailure) metrics.healthFailure({ provider: provider.providerId, reason: 'transport' }); return { status: 'FAILED', safeCode: 'provider_unavailable' }; }
+    if (metrics && metrics.latency) metrics.latency({ provider: provider.providerId, operation: 'health' }, Date.now() - healthStartedAt);
+    if (provider.health.revokedStatuses.includes(response.status)) { if (metrics && metrics.reauth) metrics.reauth({ provider: provider.providerId, reason: 'health_revoked' }); return { status: 'FAILED', revoked: true, safeCode: 'reauth_required' }; }
     if (provider.health.insufficientScopeStatuses.includes(response.status)) return { status: 'DEGRADED', insufficientScope: true, safeCode: 'scope_insufficient' };
     if (response.status === 429 || response.status >= 500) return { status: 'FAILED', safeCode: 'provider_unavailable' };
     if (!provider.health.successStatuses.includes(response.status)) return { status: 'FAILED', safeCode: 'provider_request_rejected' };
@@ -234,7 +241,7 @@ function createConnectionExecution({ fetchImpl = globalThis.fetch, getClientId =
     if (verifier !== undefined && (!['REQUIRED_S256', 'OPTIONAL_S256'].includes(provider.pkce) ||
         typeof verifier !== 'string' || !PKCE_VERIFIER.test(verifier))) throw new Error('invalid_code_verifier');
     const result = await requestToken({ fetchImpl, provider, getClientId, getClientSecret, grantType: 'authorization_code',
-      params: { code: callback.authorizationCode || callback.code, redirect_uri: callback.redirectUri || '', ...(verifier ? { code_verifier: verifier } : {}) }, timeoutMs: provider.health && provider.health.timeoutMs });
+      params: { code: callback.authorizationCode || callback.code, redirect_uri: callback.redirectUri || '', ...(verifier ? { code_verifier: verifier } : {}) }, timeoutMs: provider.health && provider.health.timeoutMs, metrics });
     if (!result.ok) throw new Error(safeCode(result.code) || 'provider_exchange_failed');
     if (!result.refreshToken) throw new Error('token_response_malformed');
     return { credential: result.refreshToken, providerSubject: callback.providerSubject };

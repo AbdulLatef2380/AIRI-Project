@@ -172,6 +172,9 @@ class ConnectionManager {
         typeof this.vault.get !== 'function' || typeof this.vault.clear !== 'function')) {
       throw new ConnectionManagerError('storage_mode_unavailable', 'Server-side vault is not configured');
     }
+    if (mode === 'SERVER_VAULT' && provider.tokenPolicy && provider.tokenPolicy.refresh === 'NONE') {
+      throw new ConnectionManagerError('storage_mode_unavailable', 'Server-side vault requires a refreshable provider credential');
+    }
     if (mode !== 'DEVICE_HPKE' && mode !== 'SERVER_VAULT') {
       throw new ConnectionManagerError('invalid_storage_mode', `Unknown storage mode: ${mode}`);
     }

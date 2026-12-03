@@ -113,7 +113,8 @@ function createConnectionExecution({ fetchImpl = globalThis.fetch, getClientId =
     const result = await requestToken({ fetchImpl, provider, getClientId, getClientSecret, grantType: 'authorization_code',
       params: { code: callback.authorizationCode || callback.code, redirect_uri: callback.redirectUri || '' }, timeoutMs: provider.health && provider.health.timeoutMs });
     if (!result.ok) throw new Error(safeCode(result.code) || 'provider_exchange_failed');
-    return { credential: result.refreshToken || result.accessToken, providerSubject: callback.providerSubject };
+    if (!result.refreshToken) throw new Error('token_response_malformed');
+    return { credential: result.refreshToken, providerSubject: callback.providerSubject };
   };
   return { exchange, refresh, health, revoke, accessToken };
 }

@@ -233,3 +233,5 @@ Object.assign(exports, require('./connections'));
 Object.assign(exports, require('./github-app'));
 // M2b: all project and membership writes use authenticated callable/Admin SDK paths.
 Object.assign(exports, require('./membership/callables'));
+// Section 6: server-owned local workspace linking and resumable migration.
+Object.assign(exports, require('./migration/callables'));

@@ -222,3 +222,21 @@ Apache Tika يبيّن أن تغطية Office وOOXML وODF وPDF وEPUB وRTF �
 ### ما تبقى
 
 يلزم بعد الدفع مراقبة Android CI والتأكد من نجاح compile/unit/instrumentation. كما ينبغي في مرحلة لاحقة ربط موافقة أفعال الجهاز بسجل governance continuation قابل للاستئناف بعد إعادة تشغيل التطبيق، بدلاً من إبقائها one-shot داخل دورة المحادثة الحالية؛ التنفيذ الحالي fail-closed ولا ينفذ الفعل قبل الموافقة ولا يكرر الفعل بعد الرفض.
+
+## القسم السادس — ربط مساحة العمل والترحيل القابل للاستئناف (2026-12-03)
+
+تم تنفيذ القسم السادس على الخادم وتطبيق Android من دون اعتبار `localWorkspaceId` معرفاً للـtenant. ينشئ المسار server-owned رابطاً صريحاً بين `localWorkspaceId` و`serverProjectId` بعد التحقق من المستخدم، ويمنع إعادة ربط مساحة محلية بمشروع سحابي مختلف. جميع عمليات الترحيل تمر عبر callable functions مع Auth وApp Check والتحقق من عضوية المشروع، بينما تبقى مجموعات `workspaceLinks` و`workspaceMigrations` و`workspaceMigrationItems` ممنوعة على العميل في Firestore Rules.
+
+يشمل العقد أنواع `FILE` و`TASK` و`MEMORY`، وmanifest ثابتاً لكل عنصر، وSHA-256 لـcontent وsnapshot، وprovenance يثبت `LOCAL_WORKSPACE` و`sourceId`، ومفاتيح idempotency للربط والهجرة والدفعات. يدعم الخادم cursor متسلسلاً وbatch retry آمناً؛ إعادة إرسال الدفعة نفسها لا ينشئ duplicate، وأي hash مختلف لنفس العنصر يسجل حالة `CONFLICT` ولا يستبدل المحتوى السحابي بصمت. في مستودع Firestore تُحفظ حالة التعارض داخل transaction ثم يعاد الخطأ خارجها، حتى لا يؤدي رمي الاستثناء إلى rollback يمحو دليل التعارض.
+
+يستخدم Android منسقاً typed يبدأ بـclaim/link ثم begin ثم push على دفعات ثم complete. لا يستدعي حذف البيانات المحلية؛ بل يقبل `LocalMigrationStore` من المستدعي ولا ينفذ الحذف إلا بعد تأكيد الخادم لحالة `COMPLETED` وتطابق snapshot hash، كما يبدأ من cursor الخادم عند الاستئناف. تم توحيد canonical JSON بترتيب مفاتيح الكائنات قبل hash في Kotlin وNode، مع الحفاظ على ترتيب المصفوفات، لمنع اختلاف Gson و`JSON.stringify`.
+
+### تحقق القسم السادس
+
+- اختبارات Functions الكاملة: **139/139 PASS**.
+- فحص JavaScript syntax للملفات الجديدة والمعدلة: **PASS**.
+- اختبار Android المستهدف لم يصل إلى compilation؛ توقّف Gradle قبل ذلك لأن البيئة لا تحتوي Android SDK (`SDK location not found`). هذا قيد بيئي وليس نتيجة فشل في اختبار المنسق، ويجب أن يثبته CI بعد الدفع.
+
+### ما تبقى من التحقق والنشر
+
+يلزم تشغيل Android CI بعد الدفع والتأكد من compile وunit/instrumentation، ثم مراجعة نتيجة CI الفعلية قبل إعلان الإغلاق. لا تُحذف البيانات المحلية تلقائياً ضمن هذا القسم، ولا يُعد تفعيل GitHub App الإنتاجي جزءاً من هذا المسار؛ فهو ما يزال محكوماً بأدلة Secret Manager والجهاز الحي الخاصة بالقسم الخامس.

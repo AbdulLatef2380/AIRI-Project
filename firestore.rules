@@ -273,5 +273,9 @@ service cloud.firestore {
     match /brokerAuthorizationSessions/{id} { allow read, write: if false; }
     match /brokerConnectionEvents/{id} { allow read, write: if false; }
     match /githubAppInstallations/{id} { allow read, write: if false; }
+    // Section 6 migration sessions, links and migrated payloads are Admin SDK only.
+    match /workspaceLinks/{id} { allow read, write: if false; }
+    match /workspaceMigrations/{id} { allow read, write: if false; }
+    match /workspaceMigrationItems/{id} { allow read, write: if false; }
   }
 }

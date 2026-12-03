@@ -11,5 +11,6 @@ internal object GeminiPayloadContract {
             request.inlineDataParts.map { ContentDescriptor(it.mimeType, it.base64Data.length) }
 
     fun containsNonEmptyInlineContent(request: ExecutionRequest): Boolean =
-        descriptors(request).all { it.mimeType.isNotBlank() && it.encodedLength > 0 }
+        descriptors(request).isNotEmpty() &&
+            descriptors(request).all { it.mimeType.isNotBlank() && it.encodedLength > 0 }
 }

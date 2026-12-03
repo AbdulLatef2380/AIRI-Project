@@ -131,6 +131,10 @@ class LocalLlamaBackend(
             onError("LocalLlamaBackend: no model loaded")
             return
         }
+        request.sendableContentError()?.let { error ->
+            onError(error)
+            return
+        }
         if (!capabilities.canFit(request)) {
             onError("Local context budget exceeded before generation")
             return

@@ -126,6 +126,19 @@ data class ExecutionRequest(
 
     val estimatedTotalTokens: Int get() = estimatedPromptTokens + maxTokens
 
+    /**
+     * True when this request carries user-sendable content through either the
+     * text channel or a native multimodal channel. A blank prompt is valid for
+     * attachment-only turns; an actually empty request is not.
+     */
+    fun hasSendableContent(): Boolean = prompt.isNotBlank() ||
+        localPrompt.isNotBlank() ||
+        imageParts.any { it.mimeType.isNotBlank() && it.base64Data.isNotBlank() } ||
+        inlineDataParts.any { it.mimeType.isNotBlank() && it.base64Data.isNotBlank() }
+
+    fun sendableContentError(): String? = if (hasSendableContent()) null
+        else "Request must contain text or at least one non-empty attachment."
+
     /** Ensures every request entering a backend has a traceable identity. */
     fun withResolvedIdentity(): ExecutionRequest =
         if (identity != null) this else copy(

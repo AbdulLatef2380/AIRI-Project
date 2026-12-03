@@ -19,7 +19,8 @@ internal object OpenAIResponsesPayloadContract {
             .distinct()
 
     fun containsNonEmptyContent(request: ExecutionRequest): Boolean =
-        request.imageParts.all { it.mimeType.isNotBlank() && it.base64Data.isNotBlank() } &&
+        (request.imageParts.isNotEmpty() || request.inlineDataParts.isNotEmpty()) &&
+            request.imageParts.all { it.mimeType.isNotBlank() && it.base64Data.isNotBlank() } &&
             request.inlineDataParts.all { it.mimeType.isNotBlank() && it.base64Data.isNotBlank() }
 
     fun buildRequestBody(request: ExecutionRequest, model: String): String = buildString {

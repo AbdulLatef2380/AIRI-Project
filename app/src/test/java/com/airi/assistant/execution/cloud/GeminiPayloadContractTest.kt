@@ -35,4 +35,22 @@ class GeminiPayloadContractTest {
         )
         assertFalse(GeminiPayloadContract.containsNonEmptyInlineContent(request))
     }
+
+    @Test
+    fun attachmentOnlyPayloadIsValidWithoutUserText() {
+        val request = ExecutionRequest(
+            prompt = "   ",
+            imageParts = listOf(
+                ExecutionRequest.ImagePart("image/png", "aW1hZ2U=", attachmentId = "image-1")
+            ),
+        )
+        assertTrue(request.hasSendableContent())
+        assertTrue(GeminiPayloadContract.containsNonEmptyInlineContent(request))
+    }
+
+    @Test
+    fun noTextAndNoAttachmentRemainsInvalid() {
+        assertFalse(ExecutionRequest(prompt = "\n\t").hasSendableContent())
+        assertFalse(GeminiPayloadContract.containsNonEmptyInlineContent(ExecutionRequest(prompt = "")))
+    }
 }

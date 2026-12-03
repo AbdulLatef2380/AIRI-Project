@@ -16,7 +16,8 @@ internal object AnthropicPayloadContract {
             .distinct()
 
     fun containsNonEmptyContent(request: ExecutionRequest): Boolean =
-        request.imageParts.all { it.mimeType.isNotBlank() && it.base64Data.isNotBlank() } &&
+        (request.imageParts.isNotEmpty() || request.inlineDataParts.isNotEmpty()) &&
+            request.imageParts.all { it.mimeType.isNotBlank() && it.base64Data.isNotBlank() } &&
             request.inlineDataParts.all {
                 it.mimeType.equals("application/pdf", ignoreCase = true) && it.base64Data.isNotBlank()
             }

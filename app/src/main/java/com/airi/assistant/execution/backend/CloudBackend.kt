@@ -129,6 +129,10 @@ class CloudBackend(
         cancelRequested.set(false)
         activeRequestJob = currentCoroutineContext()[Job]
         try {
+        request.sendableContentError()?.let { error ->
+            onError(error)
+            return
+        }
         if (!capabilities.canFit(request)) {
             onError("Cloud context budget exceeded before request dispatch")
             return

@@ -73,4 +73,25 @@ class NativeProviderPayloadContractTest {
         assertTrue(openAi.contains("attachment_summary"))
         assertTrue(anthropic.contains("attachment_summary"))
     }
+
+    @Test
+    fun nativeProvidersAcceptAttachmentOnlyTurns() {
+        val attachmentOnly = ExecutionRequest(
+            prompt = "",
+            imageParts = listOf(ExecutionRequest.ImagePart("image/png", "aW1hZ2U=", "image-1")),
+        )
+        assertTrue(attachmentOnly.hasSendableContent())
+        assertTrue(OpenAIResponsesPayloadContract.containsNonEmptyContent(attachmentOnly))
+        assertTrue(AnthropicPayloadContract.containsNonEmptyContent(attachmentOnly))
+        assertTrue(OpenAIResponsesPayloadContract.buildRequestBody(attachmentOnly, "gpt-4.1").contains("input_image"))
+        assertTrue(AnthropicPayloadContract.buildRequestBody(attachmentOnly, "claude-sonnet-4-5").contains("\"type\":\"image\""))
+    }
+
+    @Test
+    fun nativeProviderContractsRejectNoTextAndNoParts() {
+        val empty = ExecutionRequest(prompt = "")
+        assertFalse(empty.hasSendableContent())
+        assertFalse(OpenAIResponsesPayloadContract.containsNonEmptyContent(empty))
+        assertFalse(AnthropicPayloadContract.containsNonEmptyContent(empty))
+    }
 }

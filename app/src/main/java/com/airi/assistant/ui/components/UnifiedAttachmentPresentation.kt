@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.components
 
+import android.media.MediaPlayer
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Icon
@@ -38,6 +41,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,24 +110,30 @@ data class AttachmentPresentationItem(
 
 fun ChatAttachment.toAttachmentPresentationItem(
     status: AttachmentPresentationStatus = AttachmentPresentationStatus.READY,
-    capabilities: AttachmentPresentationCapabilities = AttachmentPresentationCapabilities(open = true),
-): AttachmentPresentationItem = AttachmentPresentationItem(
-    id = uid,
-    displayName = safeDisplayName,
-    mimeType = normalizedMimeType,
-    sizeBytes = sizeBytes,
-    kind = when {
+    capabilities: AttachmentPresentationCapabilities? = null,
+): AttachmentPresentationItem {
+    val kind = when {
         normalizedMimeType.startsWith("audio/") -> AttachmentPresentationKind.AUDIO
         contentType == AttachmentPolicy.ContentType.IMAGE -> AttachmentPresentationKind.IMAGE
         contentType == AttachmentPolicy.ContentType.VIDEO -> AttachmentPresentationKind.VIDEO
         contentType == AttachmentPolicy.ContentType.TEXT -> AttachmentPresentationKind.TEXT
         contentType == AttachmentPolicy.ContentType.DOCUMENT -> AttachmentPresentationKind.DOCUMENT
         else -> AttachmentPresentationKind.FILE
-    },
-    previewData = uri ?: bitmap,
-    status = status,
-    capabilities = capabilities,
-)
+    }
+    return AttachmentPresentationItem(
+        id = uid,
+        displayName = safeDisplayName,
+        mimeType = normalizedMimeType,
+        sizeBytes = sizeBytes,
+        kind = kind,
+        previewData = uri ?: persistedPath ?: bitmap,
+        status = status,
+        capabilities = capabilities ?: AttachmentPresentationCapabilities(
+            open = true,
+            play = kind == AttachmentPresentationKind.AUDIO && (uri != null || !persistedPath.isNullOrBlank()),
+        ),
+    )
+}
 
 @Composable
 fun UnifiedAttachmentCollection(
@@ -205,6 +219,71 @@ fun UnifiedAttachmentItemCard(
     val isVisual = item.kind == AttachmentPresentationKind.IMAGE
     val isVideo = item.kind == AttachmentPresentationKind.VIDEO
     val isAudio = item.kind == AttachmentPresentationKind.AUDIO
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val audioPlayer = remember(item.id, item.previewData) { mutableStateOf<MediaPlayer?>(null) }
+    var audioPlaying by remember(item.id, item.previewData) { mutableStateOf(false) }
+    var audioLoading by remember(item.id, item.previewData) { mutableStateOf(false) }
+    var audioError by remember(item.id, item.previewData) { mutableStateOf(false) }
+    DisposableEffect(item.id, item.previewData) {
+        onDispose {
+            audioPlayer.value?.runCatching { reset() }
+            audioPlayer.value?.runCatching { release() }
+            audioPlayer.value = null
+            audioPlaying = false
+            audioLoading = false
+        }
+    }
+    fun toggleAudio() {
+        if (!isAudio || item.previewData == null || audioLoading) return
+        val current = audioPlayer.value
+        if (current?.isPlaying == true) {
+            current.pause()
+            audioPlaying = false
+            return
+        }
+        if (current != null) {
+            runCatching { current.start() }
+                .onSuccess { audioPlaying = true }
+                .onFailure { audioError = true }
+            return
+        }
+        val player = MediaPlayer()
+        audioPlayer.value = player
+        audioLoading = true
+        audioError = false
+        runCatching {
+            when (val source = item.previewData) {
+                is Uri -> player.setDataSource(context, source)
+                is String -> player.setDataSource(source)
+                else -> error("Audio source is not a URI or file path")
+            }
+            player.setOnPreparedListener {
+                audioLoading = false
+                audioPlaying = true
+                it.start()
+            }
+            player.setOnCompletionListener {
+                audioPlaying = false
+                audioPlayer.value?.runCatching { release() }
+                audioPlayer.value = null
+            }
+            player.setOnErrorListener { failed, _, _ ->
+                audioLoading = false
+                audioPlaying = false
+                audioError = true
+                failed.runCatching { release() }
+                audioPlayer.value = null
+                true
+            }
+            player.prepareAsync()
+        }.onFailure {
+            audioLoading = false
+            audioPlaying = false
+            audioError = true
+            player.runCatching { release() }
+            audioPlayer.value = null
+        }
+    }
     val cardModifier = if (compact) {
         modifier.size(AttachmentPresentationTokens.composerCardWidth, AttachmentPresentationTokens.composerCardHeight)
     } else {
@@ -262,9 +341,21 @@ fun UnifiedAttachmentItemCard(
                     if (isVideo && item.capabilities.play) {
                         MediaActionButton(icon = Icons.Outlined.PlayArrow, label = "Play", onClick = onPlay)
                     } else if (isAudio && item.capabilities.play) {
-                        MediaActionButton(icon = Icons.Outlined.PlayArrow, label = "Play", onClick = onPlay)
+                        MediaActionButton(
+                            icon = if (audioPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                            label = when {
+                                audioLoading -> "Loading audio"
+                                audioPlaying -> "Pause audio"
+                                else -> "Play audio"
+                            },
+                            onClick = {
+                                toggleAudio()
+                                onPlay()
+                            },
+                        )
                     }
-                    if (item.status == AttachmentPresentationStatus.LOADING) Text("…", color = AiriTheme.onSurface, fontWeight = FontWeight.Bold)
+                    if (item.status == AttachmentPresentationStatus.LOADING || audioLoading) Text("…", color = AiriTheme.onSurface, fontWeight = FontWeight.Bold)
+                    if (audioError) Text("Audio unavailable", color = AiriTheme.error, fontSize = 10.sp, modifier = Modifier.padding(top = 42.dp))
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),

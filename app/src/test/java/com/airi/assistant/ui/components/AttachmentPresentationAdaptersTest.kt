@@ -13,14 +13,16 @@ import org.junit.Test
 
 class AttachmentPresentationAdaptersTest {
     @Test
-    fun chatAudioUsesAudioPresentationWithoutClaimingPlayback() {
+    fun chatAudioWithPrivatePathExposesLazyPlaybackCapability() {
         val item = ChatAttachment(
             kind = ChatAttachment.Kind.FILE,
             displayName = "voice.mp3",
             mimeType = "audio/mpeg",
+            persistedPath = "/data/user/0/com.airi/files/voice.mp3",
         ).toAttachmentPresentationItem()
         assertEquals(AttachmentPresentationKind.AUDIO, item.kind)
-        assertFalse(item.capabilities.play)
+        assertTrue(item.capabilities.play)
+        assertEquals("/data/user/0/com.airi/files/voice.mp3", item.previewData)
     }
 
     @Test

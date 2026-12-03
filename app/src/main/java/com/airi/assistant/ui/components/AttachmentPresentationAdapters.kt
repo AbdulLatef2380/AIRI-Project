@@ -33,10 +33,19 @@ fun ArtifactManager.Artifact.toAttachmentPresentationItem(): AttachmentPresentat
         mimeType = effectiveMime,
         sizeBytes = sizeBytes,
         kind = effectiveKind,
-        previewData = if (effectiveKind == AttachmentPresentationKind.TEXT) previewSnippet else null,
+        previewData = when {
+            effectiveKind == AttachmentPresentationKind.TEXT -> previewSnippet
+            effectiveKind == AttachmentPresentationKind.AUDIO && filePath.isNotBlank() -> filePath
+            else -> null
+        },
         status = if (filePath.isBlank()) AttachmentPresentationStatus.MISSING else AttachmentPresentationStatus.READY,
         statusMessage = provenanceSummary.takeIf { it.isNotBlank() },
-        capabilities = AttachmentPresentationCapabilities(open = true, download = true, share = true),
+        capabilities = AttachmentPresentationCapabilities(
+            open = true,
+            play = effectiveKind == AttachmentPresentationKind.AUDIO && filePath.isNotBlank(),
+            download = true,
+            share = true,
+        ),
         subtitle = "v$version",
     )
 

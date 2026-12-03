@@ -36,9 +36,9 @@ fun ArtifactReferenceCards(
         }
         artifacts.forEach { artifact ->
             UnifiedAttachmentItemCard(
-                item = artifact.toAttachmentPresentationItem().copy(
-                    capabilities = AttachmentPresentationCapabilities(open = true),
-                ),
+                item = artifact.toAttachmentPresentationItem().let { item ->
+                    item.copy(capabilities = AttachmentPresentationCapabilities(open = true, play = item.capabilities.play))
+                },
                 modifier = Modifier.fillMaxWidth(),
                 onOpen = { onPreview(artifact.id) },
             )

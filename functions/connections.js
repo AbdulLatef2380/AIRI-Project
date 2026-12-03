@@ -10,6 +10,7 @@ const { FirestoreConnectionRepository } = require('./broker/connection-store');
 const { createProjectMembershipRepository } = require('./membership/project-membership');
 const { createGcpSecretVault } = require('./broker/secret-vault');
 const { createConnectionExecution } = require('./broker/connection-execution');
+const { createQuotaPolicy } = require('./broker/quotas');
 
 const db = getFirestore();
 const repository = new FirestoreConnectionRepository(db);
@@ -24,6 +25,10 @@ const registrySpecs = Object.entries(PROVIDERS).map(([id, legacy]) => {
 });
 const registry = createProviderAdapterRegistry(registrySpecs);
 const execution = createConnectionExecution({ getClientId: (id) => (process.env[`BROKER_${id.toUpperCase()}_CLIENT_ID`] || '').trim(), getClientSecret: (id) => clientSecrets[id] ? clientSecrets[id].value() : '', vault });
+// Process-local admission control is intentionally conservative. Firestore-backed
+// broker rate counters remain the cross-instance source of truth for refresh paths;
+// this guard provides bounded backpressure before a callable starts expensive work.
+const quotaPolicy = createQuotaPolicy();
 
 function input(request) { return request.data && typeof request.data === 'object' ? request.data : {}; }
 function requireAuth(request) { const uid = request.auth && request.auth.uid; if (typeof uid !== 'string' || !uid) throw new HttpsError('unauthenticated', 'Sign in first'); if (!request.app) throw new HttpsError('failed-precondition', 'App Check is required'); return uid; }
@@ -83,7 +88,18 @@ function mapError(error) {
   }
   console.error('connection_manager_callable_failed', { code: error && error.code }); throw new HttpsError('internal', 'internal');
 }
-function managed(handler, options = {}) { return onCall({ enforceAppCheck: true, secrets: Object.values(clientSecrets), timeoutSeconds: 30, memory: '256MiB', maxInstances: 20, ...options }, async (request) => { try { return await handler(request); } catch (error) { return mapError(error); } }); }
+function managed(handler, options = {}) { return onCall({ enforceAppCheck: true, secrets: Object.values(clientSecrets), timeoutSeconds: 30, memory: '256MiB', maxInstances: 20, ...options }, async (request) => {
+  let lease;
+  try {
+    const uid = requireAuth(request);
+    const data = input(request);
+    const admission = quotaPolicy.acquire({ subjectId: uid, projectId: data.serverProjectId, providerId: data.provider || 'list', connectionId: data.connectionId || 'callable' });
+    if (!admission.ok) throw new HttpsError('resource-exhausted', admission.code);
+    lease = admission;
+    return await handler(request);
+  } catch (error) { return mapError(error); }
+  finally { if (lease && typeof lease.release === 'function') lease.release(); }
+}); }
 async function authorizedKey(request, operation) {
   const uid = requireAuth(request); const data = input(request); const ownKey = key(data, uid);
   const caller = { uid, operation, requiredScopes: Array.isArray(data.requiredScopes) ? data.requiredScopes : undefined };

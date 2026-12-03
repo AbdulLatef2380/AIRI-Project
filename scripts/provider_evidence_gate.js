@@ -61,8 +61,9 @@ function checkContract(providerId, kind, contract, entry, errors) {
       contract.officialDocsRefs.some((url) => !urls.includes(url))) {
     errors.push(`${at}: verified contract must cite verified official HTTPS documentation`);
   }
-  if (kind === 'scope' && (!Array.isArray(contract.scopes) || contract.scopes.length === 0 || contract.scopes.some((scope) => !nonEmpty(scope)))) {
-    errors.push(`${at}: verified scope contract requires non-empty declared scopes`);
+  if (kind === 'scope' && (!Array.isArray(contract.scopes) || contract.scopes.some((scope) => !nonEmpty(scope)) ||
+      (contract.scopes.length === 0 && !(contract.scopeModel === 'WORKSPACE_SELECTION' && entry.sourceSnapshot.scopeModel === 'WORKSPACE_SELECTION')))) {
+    errors.push(`${at}: verified scope contract requires declared scopes or documented WORKSPACE_SELECTION`);
   }
   if (kind === 'health' && (!isHttps(contract.endpoint) || !['GET', 'POST'].includes(contract.method) ||
       !Array.isArray(contract.successStatuses) || contract.successStatuses.length === 0 ||
@@ -108,6 +109,11 @@ function checkProvider(root, providerId, source, entry, errors) {
         docs.verificationSource !== 'OFFICIAL_PROVIDER_PUBLISHER')) {
       errors.push(`${at}.officialDocs: verified docs require official publisher HTTPS URLs and checkedAt`);
     }
+    const declaredUrls = Array.isArray(source.officialDocs) ? source.officialDocs : [];
+    if (source.docsChecked === true && (docs.status !== 'VERIFIED' || declaredUrls.length === 0 ||
+        declaredUrls.length !== docs.officialHttpsUrls.length || declaredUrls.some((url) => !docs.officialHttpsUrls.includes(url)))) {
+      errors.push(`${at}.officialDocs: docsChecked=true requires a reviewed manifest entry for every declared official URL`);
+    }
   }
 
   if (!entry.contracts || typeof entry.contracts !== 'object' || Array.isArray(entry.contracts)) {
@@ -117,7 +123,7 @@ function checkProvider(root, providerId, source, entry, errors) {
   }
 
   const tests = entry.lifecycleTests;
-  if (!tests || typeof tests !== 'object' || !['MISSING', 'SHARED_CONTRACT_ONLY', 'PROVIDER_VERIFIED'].includes(tests.status) ||
+  if (!tests || typeof tests !== 'object' || !['MISSING', 'SHARED_CONTRACT_ONLY', 'LOCAL_CONTRACT_TESTED', 'PROVIDER_VERIFIED'].includes(tests.status) ||
       typeof tests.providerSpecific !== 'boolean' || !Array.isArray(tests.references)) {
     errors.push(`${at}.lifecycleTests: missing or malformed lifecycle-test evidence`);
   } else {

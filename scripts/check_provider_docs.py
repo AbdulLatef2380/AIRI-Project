@@ -8,6 +8,7 @@ review it before any adapter is enabled.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import json
 import re
@@ -41,7 +42,7 @@ def normalize(body: bytes) -> bytes:
 
 def fetch(url: str) -> tuple[str, int, str]:
     request = urllib.request.Request(url, headers={"User-Agent": "AIRI-provider-docs-monitor/1.0"})
-    with urllib.request.urlopen(request, timeout=20) as response:
+    with urllib.request.urlopen(request, timeout=15) as response:
         body = normalize(response.read())
         return hashlib.sha256(body).hexdigest(), int(response.status), response.headers.get_content_type()
 
@@ -60,11 +61,14 @@ def main() -> int:
     changes: list[dict] = []
     declared = 0
 
-    for provider, urls in sorted(docs.items()):
-        for url in urls:
-            declared += 1
+    tasks = [(provider, url) for provider, urls in sorted(docs.items()) for url in urls]
+    declared = len(tasks)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = {pool.submit(fetch, url): (provider, url) for provider, url in tasks}
+        for future in as_completed(futures):
+            provider, url = futures[future]
             try:
-                digest, status, content_type = fetch(url)
+                digest, status, content_type = future.result()
                 current[url] = {"provider": provider, "sha256": digest, "status": status, "contentType": content_type}
                 old = previous.get("urls", {}).get(url, {}).get("sha256")
                 if old and old != digest:
@@ -84,6 +88,9 @@ def main() -> int:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
 
+    if report["unmonitoredProviders"]:
+        print(f"provider-docs: provider(s) have no declared docs: {report['unmonitoredProviders']}", file=sys.stderr)
+        return 1
     if failures:
         print(f"provider-docs: {len(failures)} fetch failure(s)", file=sys.stderr)
         return 1

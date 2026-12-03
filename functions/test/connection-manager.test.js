@@ -179,6 +179,54 @@ test('revoke performs local cleanup even when provider revoke throws raw provide
   assert.deepEqual(snapshot.grantedScopes, []);
 });
 
+test('SERVER_VAULT revoke deletes the local secret even when remote revocation fails', async () => {
+  const cleared = [];
+  const vault = {
+    put: async () => ({ ok: true }),
+    get: async () => Buffer.from('opaque-token'),
+    clear: async (key) => { cleared.push(key.connectionId); return { ok: true }; },
+  };
+  const { manager } = setup({ vault, revokeHandler: async () => ({ ok: false, code: 'timeout' }) });
+  const session = await manager.beginAuthorization({ key: keyA, requestedScopes: ['items:read'], mode: 'SERVER_VAULT', caller: callerA });
+  await manager.completeAuthorization({ key: keyA, sessionId: session.sessionId, callback: { credential: 'opaque-token' }, grantedScopes: ['items:read'], caller: callerA });
+
+  const result = await manager.revoke({ key: keyA, caller: callerA });
+  assert.deepEqual(cleared, ['conn-a']);
+  assert.equal(result.state, 'DISCONNECTED');
+  assert.equal(result.providerRevoked, false);
+  assert.equal((await manager.get({ key: keyA, caller: callerA })).state, 'DISCONNECTED');
+});
+
+test('SERVER_VAULT cleanup failure does not claim disconnect and blocks reuse until cleanup retry', async () => {
+  let clearCalls = 0;
+  const vault = {
+    put: async () => ({ ok: true }),
+    get: async () => Buffer.from('opaque-token'),
+    clear: async () => {
+      clearCalls += 1;
+      if (clearCalls === 1) throw new Error('secret-manager failure with private details');
+      return { ok: true };
+    },
+  };
+  const { manager } = setup({ vault });
+  const session = await manager.beginAuthorization({ key: keyA, requestedScopes: ['items:read'], mode: 'SERVER_VAULT', caller: callerA });
+  await manager.completeAuthorization({ key: keyA, sessionId: session.sessionId, callback: { credential: 'opaque-token' }, grantedScopes: ['items:read'], caller: callerA });
+
+  await assert.rejects(manager.disconnect({ key: keyA, caller: callerA }),
+    (error) => error.code === 'vault_clear_failed' && !error.message.includes('private details'));
+  const failed = await manager.get({ key: keyA, caller: callerA });
+  assert.equal(failed.state, 'ERROR');
+  assert.equal(failed.explicitDisconnect, true);
+  assert.deepEqual(failed.grantedScopes, []);
+  assert.equal(JSON.stringify(failed).includes('opaque-token'), false);
+  await assert.rejects(manager.beginAuthorization({ key: keyA, requestedScopes: ['items:read'], mode: 'SERVER_VAULT', caller: callerA }),
+    (error) => error.code === 'vault_cleanup_required');
+
+  const retried = await manager.disconnect({ key: keyA, caller: callerA });
+  assert.equal(retried.state, 'DISCONNECTED');
+  assert.equal(clearCalls, 2);
+});
+
 test('disconnect is idempotent after local cleanup', async () => {
   const { manager } = setup();
   await authorizeConnection(manager);

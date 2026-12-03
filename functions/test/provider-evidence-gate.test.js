@@ -8,6 +8,7 @@ const path = require('node:path');
 const { PROVIDERS } = require('../broker/providers');
 const { validateEvidence } = require('../../scripts/provider_evidence_gate');
 const baseline = require('../../docs/p5/provider-evidence-manifest.json');
+const repositoryRoot = path.resolve(__dirname, '..', '..');
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
@@ -22,12 +23,13 @@ function validEnabledFixture(root) {
   const source = providers[providerId];
   source.docsChecked = true;
   const entry = manifest.providers[providerId];
+  const doc = 'https://developer.box.com/guides/oauth2';
+  source.officialDocs = [doc];
   entry.sourceSnapshot = clone(source);
   entry.evidenceStatus = 'DEVICE_VERIFIED';
   entry.releaseStatus = 'READY';
   entry.enabledInRelease = true;
   entry.blockedReasons = [];
-  const doc = 'https://developer.box.com/guides/oauth2';
   entry.officialDocs = {
     status: 'VERIFIED',
     verificationSource: 'OFFICIAL_PROVIDER_PUBLISHER',
@@ -42,6 +44,10 @@ function validEnabledFixture(root) {
   };
   const testPath = 'functions/test/box.lifecycle.test.js';
   const title = 'box lifecycle exchange refresh revoke and disconnect';
+  const conformancePath = 'functions/test/provider-conformance.test.js';
+  const conformanceTarget = path.join(root, conformancePath);
+  fs.mkdirSync(path.dirname(conformanceTarget), { recursive: true });
+  fs.copyFileSync(path.join(repositoryRoot, conformancePath), conformanceTarget);
   const target = path.join(root, testPath);
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.writeFileSync(target, `test('${title}', async () => {});\n`);
@@ -55,14 +61,14 @@ function validEnabledFixture(root) {
 }
 
 test('baseline manifest covers every legacy provider and keeps all explicitly blocked', () => {
-  const result = validateEvidence({ root: process.cwd(), providers: PROVIDERS, manifest: baseline });
+  const result = validateEvidence({ root: repositoryRoot, providers: PROVIDERS, manifest: baseline });
   assert.deepEqual(result, { ok: true, errors: [], providerCount: 9, enabledCount: 0, blockedCount: 9 });
   for (const [id, evidence] of Object.entries(baseline.providers)) {
-    assert.equal(evidence.evidenceStatus, id === 'box' ? 'DOCS_VERIFIED' : 'UNVERIFIED', id);
+    assert.equal(evidence.evidenceStatus, 'DOCS_VERIFIED', id);
     assert.equal(evidence.releaseStatus, 'BLOCKED', id);
     assert.equal(evidence.enabledInRelease, false, id);
-    assert.equal(evidence.sourceSnapshot.docsChecked, id === 'box', id);
-    assert.equal(evidence.officialDocs.status, id === 'box' ? 'VERIFIED' : 'UNVERIFIED', id);
+    assert.equal(evidence.sourceSnapshot.docsChecked, true, id);
+    assert.equal(evidence.officialDocs.status, 'VERIFIED', id);
     assert.equal(evidence.credentials.providerCredentialsAvailable, false, id);
     assert.equal(evidence.credentials.realDeviceAvailable, false, id);
   }
@@ -71,12 +77,12 @@ test('baseline manifest covers every legacy provider and keeps all explicitly bl
 test('source or provider inventory drift fails against the canonical snapshots', () => {
   const changed = clone(PROVIDERS);
   changed.box.tokenUrl = 'https://unexpected.example/token';
-  let result = validateEvidence({ root: process.cwd(), providers: changed, manifest: baseline });
+  let result = validateEvidence({ root: repositoryRoot, providers: changed, manifest: baseline });
   assert.equal(result.ok, false);
   assert.ok(result.errors.some((error) => error.includes('providers.box.sourceSnapshot: registry/source drift')));
 
   const added = { ...PROVIDERS, invented_provider: { docsChecked: false } };
-  result = validateEvidence({ root: process.cwd(), providers: added, manifest: baseline });
+  result = validateEvidence({ root: repositoryRoot, providers: added, manifest: baseline });
   assert.equal(result.ok, false);
   assert.ok(result.errors.some((error) => error.includes('missing registry provider invented_provider')));
 });
@@ -84,21 +90,21 @@ test('source or provider inventory drift fails against the canonical snapshots',
 test('missing entries, malformed docs and malformed contracts fail deterministically', () => {
   const missing = clone(baseline);
   delete missing.providers.box;
-  let result = validateEvidence({ root: process.cwd(), providers: PROVIDERS, manifest: missing });
+  let result = validateEvidence({ root: repositoryRoot, providers: PROVIDERS, manifest: missing });
   assert.equal(result.ok, false);
   assert.ok(result.errors.some((error) => error.includes('missing registry provider box')));
 
   const malformed = clone(baseline);
   malformed.providers.box.officialDocs.status = 'TRUST_ME';
   malformed.providers.box.contracts.health = null;
-  result = validateEvidence({ root: process.cwd(), providers: PROVIDERS, manifest: malformed });
+  result = validateEvidence({ root: repositoryRoot, providers: PROVIDERS, manifest: malformed });
   assert.equal(result.ok, false);
   assert.ok(result.errors.some((error) => error.includes('providers.box.officialDocs: missing or malformed')));
   assert.ok(result.errors.some((error) => error.includes('providers.box.contracts.health: missing or malformed')));
 });
 
 test('an environment attempt to enable a blocked provider fails closed', () => {
-  const result = validateEvidence({ root: process.cwd(), providers: PROVIDERS, manifest: baseline, requestedProviders: ['box'] });
+  const result = validateEvidence({ root: repositoryRoot, providers: PROVIDERS, manifest: baseline, requestedProviders: ['box'] });
   assert.equal(result.ok, false);
   assert.ok(result.errors.some((error) => error.includes('BROKER_ENABLED_PROVIDERS: box requested')));
 });
@@ -109,14 +115,15 @@ test('any evidence-state or enablement attempt without verified docs/contracts/d
     const fixture = validEnabledFixture(root);
     const { providers, manifest, providerId } = fixture;
     const run = () => validateEvidence({ root, providers, manifest });
-    assert.equal(run().ok, true, 'complete synthetic fixture should satisfy the structural contract');
+    const initialResult = run();
+    assert.equal(initialResult.ok, true, `complete synthetic fixture should satisfy the structural contract: ${initialResult.errors.join('; ')}`);
 
     manifest.providers[providerId].officialDocs.officialHttpsUrls = ['http://developer.box.com/oauth'];
     assert.equal(run().ok, false, 'non-HTTPS documentation cannot satisfy activation');
     manifest.providers[providerId].officialDocs.officialHttpsUrls = ['https://developer.box.com/guides/oauth2'];
 
     manifest.providers[providerId].contracts.scope.scopes = [];
-    assert.ok(run().errors.some((error) => error.includes('verified scope contract requires non-empty declared scopes')));
+    assert.ok(run().errors.some((error) => error.includes('verified scope contract requires declared scopes')));
     manifest.providers[providerId].contracts.scope.scopes = ['item_read'];
     manifest.providers[providerId].contracts.health.endpoint = 'http://api.box.com/me';
     assert.ok(run().errors.some((error) => error.includes('verified health contract requires HTTPS endpoint')));

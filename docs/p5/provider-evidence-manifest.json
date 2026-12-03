@@ -11,71 +11,212 @@
       "existing credentialed real-device evidence artifact",
       "evidenceStatus DEVICE_VERIFIED or ENABLED and enabledInRelease=true"
     ],
-    "baseline": "All current legacy providers remain BLOCKED and disabled; Box has official documentation review only (DOCS_VERIFIED), while other providers remain UNVERIFIED. This manifest is not live/device proof."
+    "baseline": "All nine legacy providers remain release-blocked and disabled. Official documentation has been reviewed for declared contracts; local conformance tests are deterministic simulations only. No live provider, real credential, Android device, or production evidence is claimed."
   },
   "providers": {
     "asana": {
       "providerId": "asana",
-      "evidenceStatus": "UNVERIFIED",
+      "evidenceStatus": "DOCS_VERIFIED",
       "releaseStatus": "BLOCKED",
       "enabledInRelease": false,
       "blockedReasons": [
-        "docsChecked is false; official provider documentation has not been verified",
-        "no real provider credentials are available for credentialed testing",
-        "no real-device lifecycle proof is available"
+        "Documentation and local contract review do not establish live provider interoperability.",
+        "No provider credentials are available for credentialed lifecycle testing.",
+        "No real-device lifecycle or production evidence is available."
       ],
       "sourceSnapshot": {
+        "docsChecked": true,
+        "evidenceStatus": "DOCS_VERIFIED",
+        "releaseStatus": "BLOCKED",
+        "enabledInRelease": false,
+        "authorizeUrl": "https://app.asana.com/-/oauth_authorize",
         "tokenUrl": "https://app.asana.com/-/oauth_token",
+        "refreshUrl": "https://app.asana.com/-/oauth_token",
         "revokeUrl": "https://app.asana.com/-/oauth_revoke",
+        "healthUrl": "https://app.asana.com/api/1.0/users/me",
+        "healthMethod": "GET",
+        "healthRequiredScopes": [
+          "users:read"
+        ],
         "clientAuth": "body",
+        "tokenClientAuth": "body",
+        "revokeClientAuth": "body",
         "requestFormat": "form",
         "pkce": true,
+        "pkcePolicy": "OPTIONAL_S256",
+        "pkceRequiredRedirectKinds": [
+          "LOOPBACK",
+          "CUSTOM_SCHEME"
+        ],
         "rotatesRefreshToken": false,
+        "refreshRotationPolicy": "UNKNOWN",
         "refreshGraceSeconds": 0,
-        "docsChecked": false,
-        "evidenceStatus": "UNVERIFIED",
-        "releaseStatus": "BLOCKED",
-        "enabledInRelease": false
+        "revokeAccepts": "REFRESH_TOKEN",
+        "revokeBehavior": "Revoking the refresh token also revokes associated bearer tokens.",
+        "scopeCatalog": [
+          {
+            "id": "users:read",
+            "permission": "READ",
+            "description": "Read user profile information.",
+            "implies": []
+          },
+          {
+            "id": "tasks:read",
+            "permission": "READ",
+            "description": "Read tasks.",
+            "implies": []
+          },
+          {
+            "id": "tasks:write",
+            "permission": "WRITE",
+            "description": "Create and update tasks.",
+            "implies": []
+          },
+          {
+            "id": "tasks:delete",
+            "permission": "DELETE",
+            "description": "Delete tasks.",
+            "implies": []
+          },
+          {
+            "id": "projects:read",
+            "permission": "READ",
+            "description": "Read projects.",
+            "implies": []
+          },
+          {
+            "id": "projects:write",
+            "permission": "WRITE",
+            "description": "Create and update projects.",
+            "implies": []
+          },
+          {
+            "id": "workspaces:read",
+            "permission": "READ",
+            "description": "Read workspaces.",
+            "implies": []
+          }
+        ],
+        "errorMappings": [
+          {
+            "providerCondition": "HTTP 401 invalid or missing authentication",
+            "airiCode": "reauthorization_required"
+          },
+          {
+            "providerCondition": "HTTP 403 or forbidden_scopes",
+            "airiCode": "scope_insufficient"
+          },
+          {
+            "providerCondition": "HTTP 429 with Retry-After",
+            "airiCode": "provider_unavailable"
+          },
+          {
+            "providerCondition": "HTTP 5xx",
+            "airiCode": "provider_unavailable"
+          }
+        ],
+        "officialDocs": [
+          "https://developers.asana.com/docs/oauth",
+          "https://developers.asana.com/docs/oauth-scopes",
+          "https://developers.asana.com/docs/authentication",
+          "https://developers.asana.com/docs/errors",
+          "https://developers.asana.com/docs/rate-limits",
+          "https://developers.asana.com/reference/getuser"
+        ]
       },
       "officialDocs": {
-        "status": "UNVERIFIED",
-        "verificationSource": null,
-        "officialHttpsUrls": [],
-        "checkedAt": null,
-        "note": "No official provider documentation or endpoint was opened/verified for this entry."
+        "status": "VERIFIED",
+        "verificationSource": "OFFICIAL_PROVIDER_PUBLISHER",
+        "officialHttpsUrls": [
+          "https://developers.asana.com/docs/oauth",
+          "https://developers.asana.com/docs/oauth-scopes",
+          "https://developers.asana.com/docs/authentication",
+          "https://developers.asana.com/docs/errors",
+          "https://developers.asana.com/docs/rate-limits",
+          "https://developers.asana.com/reference/getuser"
+        ],
+        "checkedAt": "2026-12-03",
+        "note": "Official documentation is recorded in docs/verification/ASANA_OAUTH_DOCS_EVIDENCE_2026-12-03_AR.md. Documentation evidence only; not a live or device test."
       },
       "contracts": {
         "scope": {
-          "status": "MISSING",
-          "scopes": [],
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "scopes": [
+            "users:read",
+            "tasks:read",
+            "tasks:write",
+            "tasks:delete",
+            "projects:read",
+            "projects:write",
+            "workspaces:read"
+          ],
+          "officialDocsRefs": [
+            "https://developers.asana.com/docs/oauth-scopes"
+          ]
         },
         "health": {
-          "status": "MISSING",
-          "endpoint": null,
-          "method": null,
-          "successStatuses": [],
-          "failureStatuses": [],
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "endpoint": "https://app.asana.com/api/1.0/users/me",
+          "method": "GET",
+          "successStatuses": [
+            200
+          ],
+          "failureStatuses": [
+            401,
+            403,
+            429,
+            500
+          ],
+          "officialDocsRefs": [
+            "https://developers.asana.com/reference/getuser"
+          ],
+          "note": "Functional current-user probe requiring users:read; not a general service-availability proof."
         },
         "revoke": {
-          "status": "MISSING",
-          "supported": null,
-          "endpoint": null,
-          "behavior": null,
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "supported": true,
+          "endpoint": "https://app.asana.com/-/oauth_revoke",
+          "behavior": "The documented request uses the refresh token and revokes associated bearer tokens.",
+          "officialDocsRefs": [
+            "https://developers.asana.com/docs/oauth"
+          ]
         },
         "errors": {
-          "status": "MISSING",
-          "mappings": [],
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "mappings": [
+            {
+              "providerCondition": "401 invalid or missing authentication",
+              "airiCode": "reauthorization_required"
+            },
+            {
+              "providerCondition": "403 forbidden or insufficient scope",
+              "airiCode": "scope_insufficient"
+            },
+            {
+              "providerCondition": "429 with Retry-After",
+              "airiCode": "provider_unavailable"
+            },
+            {
+              "providerCondition": "HTTP 5xx",
+              "airiCode": "provider_unavailable"
+            }
+          ],
+          "officialDocsRefs": [
+            "https://developers.asana.com/docs/errors",
+            "https://developers.asana.com/docs/rate-limits"
+          ]
         }
       },
       "lifecycleTests": {
-        "status": "SHARED_CONTRACT_ONLY",
-        "providerSpecific": false,
-        "references": [],
-        "note": "Existing shared lifecycle tests are not provider-specific evidence and do not prove live provider behavior."
+        "status": "LOCAL_CONTRACT_TESTED",
+        "providerSpecific": true,
+        "references": [
+          {
+            "path": "functions/test/provider-conformance.test.js",
+            "testName": "provider asana local conformance: form exchange carries optional S256 verifier"
+          }
+        ],
+        "note": "Deterministic local mock test only; not a provider request, credentialed test, device test, or production evidence."
       },
       "deviceVerification": {
         "status": "MISSING",
@@ -93,17 +234,25 @@
       "releaseStatus": "BLOCKED",
       "enabledInRelease": false,
       "blockedReasons": [
-        "provider-specific lifecycle, refresh lost-response, and error-mapping tests are not verified",
-        "provider credentials are unavailable for a credentialed Box test",
-        "no real-device lifecycle or Node-to-Android HPKE interop evidence is available"
+        "Documentation and local contract review do not establish live provider interoperability.",
+        "No provider credentials are available for credentialed lifecycle testing.",
+        "No real-device lifecycle or production evidence is available.",
+        "Box health minimum scope and provider error mapping remain unverified."
       ],
       "sourceSnapshot": {
+        "docsChecked": true,
+        "evidenceStatus": "DOCS_VERIFIED",
+        "releaseStatus": "BLOCKED",
+        "enabledInRelease": false,
         "authorizeUrl": "https://account.box.com/api/oauth2/authorize",
         "tokenUrl": "https://api.box.com/oauth2/token",
         "refreshUrl": "https://api.box.com/oauth2/token",
         "revokeUrl": "https://api.box.com/oauth2/revoke",
         "healthUrl": "https://api.box.com/2.0/users/me",
+        "healthMethod": "GET",
         "clientAuth": "body",
+        "tokenClientAuth": "body",
+        "revokeClientAuth": "body",
         "requestFormat": "form",
         "pkce": false,
         "rotatesRefreshToken": true,
@@ -112,6 +261,21 @@
         "refreshTokenLifetimeSeconds": 5184000,
         "refreshTokenSingleUse": true,
         "revokeAccepts": "ACCESS_TOKEN",
+        "scopeCatalog": [
+          {
+            "id": "root_readonly",
+            "permission": "READ",
+            "description": "Read-only access to Box content.",
+            "implies": []
+          },
+          {
+            "id": "root_readwrite",
+            "permission": "WRITE",
+            "description": "Read and write Box content.",
+            "implies": []
+          }
+        ],
+        "healthRequiredScopes": [],
         "officialDocs": [
           "https://developer.box.com/guides/authentication/oauth2",
           "https://developer.box.com/reference/get-authorize",
@@ -122,11 +286,7 @@
           "https://developer.box.com/guides/api-calls/permissions-and-errors/expiration",
           "https://developer.box.com/guides/api-calls/permissions-and-errors/scopes",
           "https://developer.box.com/reference/get-users-me"
-        ],
-        "docsChecked": true,
-        "evidenceStatus": "DOCS_VERIFIED",
-        "releaseStatus": "BLOCKED",
-        "enabledInRelease": false
+        ]
       },
       "officialDocs": {
         "status": "VERIFIED",
@@ -142,8 +302,8 @@
           "https://developer.box.com/guides/api-calls/permissions-and-errors/scopes",
           "https://developer.box.com/reference/get-users-me"
         ],
-        "checkedAt": "2026-12-02",
-        "note": "Official Box authorization, token exchange, refresh, revoke, scope, expiration, and current-user pages were opened and recorded in docs/verification/BOX_OAUTH_DOCS_EVIDENCE_2026-12-02_AR.md. Documentation review is not live provider or device proof."
+        "checkedAt": "2026-12-03",
+        "note": "Official documentation is recorded in docs/verification/BOX_OAUTH_DOCS_EVIDENCE_2026-12-03_AR.md. Documentation evidence only; not a live or device test."
       },
       "contracts": {
         "scope": {
@@ -155,7 +315,7 @@
           "officialDocsRefs": [
             "https://developer.box.com/guides/api-calls/permissions-and-errors/scopes"
           ],
-          "note": "Read-only and read-write root scopes are distinct; this does not declare a runtime scope validator implemented."
+          "note": "Read-only and read-write root scopes are distinct; documentation does not prove a runtime validator."
         },
         "health": {
           "status": "UNVERIFIED",
@@ -166,13 +326,13 @@
           "officialDocsRefs": [
             "https://developer.box.com/reference/get-users-me"
           ],
-          "note": "The current-user endpoint is documented, but minimum scope and lifecycle outcome mapping have not been live-tested."
+          "note": "The endpoint is documented, but its minimum scope and lifecycle status mapping are unresolved."
         },
         "revoke": {
           "status": "VERIFIED",
           "supported": true,
           "endpoint": "https://api.box.com/oauth2/revoke",
-          "behavior": "The official reference describes revoking an access token; refresh-family revocation is not asserted.",
+          "behavior": "The reference documents revocation of an access token; refresh-family revocation is not asserted.",
           "officialDocsRefs": [
             "https://developer.box.com/reference/post-oauth2-revoke"
           ]
@@ -185,10 +345,15 @@
         }
       },
       "lifecycleTests": {
-        "status": "SHARED_CONTRACT_ONLY",
-        "providerSpecific": false,
-        "references": [],
-        "note": "Shared broker tests are not provider-specific evidence and do not prove live Box behavior."
+        "status": "LOCAL_CONTRACT_TESTED",
+        "providerSpecific": true,
+        "references": [
+          {
+            "path": "functions/test/provider-conformance.test.js",
+            "testName": "provider box local conformance: token exchange is form encoded with body client authentication"
+          }
+        ],
+        "note": "Deterministic local mock test only; not a provider request, credentialed test, device test, or production evidence."
       },
       "deviceVerification": {
         "status": "MISSING",
@@ -202,66 +367,192 @@
     },
     "canva": {
       "providerId": "canva",
-      "evidenceStatus": "UNVERIFIED",
+      "evidenceStatus": "DOCS_VERIFIED",
       "releaseStatus": "BLOCKED",
       "enabledInRelease": false,
       "blockedReasons": [
-        "docsChecked is false; official provider documentation has not been verified",
-        "no real provider credentials are available for credentialed testing",
-        "no real-device lifecycle proof is available"
+        "Documentation and local contract review do not establish live provider interoperability.",
+        "No provider credentials are available for credentialed lifecycle testing.",
+        "No real-device lifecycle or production evidence is available."
       ],
       "sourceSnapshot": {
+        "docsChecked": true,
+        "evidenceStatus": "DOCS_VERIFIED",
+        "releaseStatus": "BLOCKED",
+        "enabledInRelease": false,
+        "authorizeUrl": "https://www.canva.com/api/oauth/authorize",
         "tokenUrl": "https://api.canva.com/rest/v1/oauth/token",
+        "refreshUrl": "https://api.canva.com/rest/v1/oauth/token",
         "revokeUrl": "https://api.canva.com/rest/v1/oauth/revoke",
+        "healthUrl": "https://api.canva.com/rest/v1/oauth/introspect",
+        "healthMethod": "POST",
+        "healthKind": "TOKEN_INTROSPECTION",
         "clientAuth": "basic",
+        "tokenClientAuth": "basic",
+        "revokeClientAuth": "basic",
         "requestFormat": "form",
         "pkce": true,
+        "pkcePolicy": "REQUIRED_S256",
         "rotatesRefreshToken": true,
+        "refreshRotationPolicy": "ROTATES",
         "refreshGraceSeconds": 0,
-        "docsChecked": false,
-        "evidenceStatus": "UNVERIFIED",
-        "releaseStatus": "BLOCKED",
-        "enabledInRelease": false
+        "refreshTokenSingleUse": true,
+        "revokeAccepts": "EITHER",
+        "revokeBehavior": "Revoking refresh token revokes its token family and requires new authorization.",
+        "scopeCatalog": [
+          {
+            "id": "profile:read",
+            "permission": "READ",
+            "description": "Read user profile.",
+            "implies": []
+          },
+          {
+            "id": "design:content:read",
+            "permission": "READ",
+            "description": "Read design content.",
+            "implies": []
+          },
+          {
+            "id": "design:content:write",
+            "permission": "WRITE",
+            "description": "Write design content.",
+            "implies": []
+          },
+          {
+            "id": "design:meta:read",
+            "permission": "READ",
+            "description": "Read design metadata.",
+            "implies": []
+          },
+          {
+            "id": "folder:read",
+            "permission": "READ",
+            "description": "Read folders.",
+            "implies": []
+          },
+          {
+            "id": "folder:write",
+            "permission": "WRITE",
+            "description": "Write folders.",
+            "implies": []
+          }
+        ],
+        "errorMappings": [
+          {
+            "providerCondition": "invalid_access_token or revoked_access_token",
+            "airiCode": "reauthorization_required"
+          },
+          {
+            "providerCondition": "invalid_grant",
+            "airiCode": "reauthorization_required"
+          },
+          {
+            "providerCondition": "missing_scope or permission_denied",
+            "airiCode": "scope_insufficient"
+          },
+          {
+            "providerCondition": "too_many_requests",
+            "airiCode": "provider_unavailable"
+          }
+        ],
+        "officialDocs": [
+          "https://www.canva.dev/docs/apps/rest-apis/authentication/",
+          "https://www.canva.dev/docs/apps/rest-apis/reference/authentication/generate-access-token/",
+          "https://www.canva.dev/docs/apps/rest-apis/reference/authentication/introspect-access-token/",
+          "https://www.canva.dev/docs/apps/rest-apis/reference/authentication/revoke-token/",
+          "https://www.canva.dev/docs/apps/rest-apis/scopes/",
+          "https://www.canva.dev/docs/apps/rest-apis/error-responses/"
+        ]
       },
       "officialDocs": {
-        "status": "UNVERIFIED",
-        "verificationSource": null,
-        "officialHttpsUrls": [],
-        "checkedAt": null,
-        "note": "No official provider documentation or endpoint was opened/verified for this entry."
+        "status": "VERIFIED",
+        "verificationSource": "OFFICIAL_PROVIDER_PUBLISHER",
+        "officialHttpsUrls": [
+          "https://www.canva.dev/docs/apps/rest-apis/authentication/",
+          "https://www.canva.dev/docs/apps/rest-apis/reference/authentication/generate-access-token/",
+          "https://www.canva.dev/docs/apps/rest-apis/reference/authentication/introspect-access-token/",
+          "https://www.canva.dev/docs/apps/rest-apis/reference/authentication/revoke-token/",
+          "https://www.canva.dev/docs/apps/rest-apis/scopes/",
+          "https://www.canva.dev/docs/apps/rest-apis/error-responses/"
+        ],
+        "checkedAt": "2026-12-03",
+        "note": "Official documentation is recorded in docs/verification/CANVA_OAUTH_DOCS_EVIDENCE_2026-12-03_AR.md. Documentation evidence only; not a live or device test."
       },
       "contracts": {
         "scope": {
-          "status": "MISSING",
-          "scopes": [],
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "scopes": [
+            "profile:read",
+            "design:content:read",
+            "design:content:write",
+            "design:meta:read",
+            "folder:read",
+            "folder:write"
+          ],
+          "officialDocsRefs": [
+            "https://www.canva.dev/docs/apps/rest-apis/scopes/"
+          ],
+          "note": "Scopes are granular; write does not imply read."
         },
         "health": {
-          "status": "MISSING",
-          "endpoint": null,
-          "method": null,
-          "successStatuses": [],
-          "failureStatuses": [],
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "endpoint": "https://api.canva.com/rest/v1/oauth/introspect",
+          "method": "POST",
+          "successStatuses": [
+            200
+          ],
+          "failureStatuses": [
+            400,
+            401,
+            403,
+            429,
+            500
+          ],
+          "officialDocsRefs": [
+            "https://www.canva.dev/docs/apps/rest-apis/reference/authentication/introspect-access-token/"
+          ],
+          "note": "Introspection verifies token activity and scope, not general API availability."
         },
         "revoke": {
-          "status": "MISSING",
-          "supported": null,
-          "endpoint": null,
-          "behavior": null,
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "supported": true,
+          "endpoint": "https://api.canva.com/rest/v1/oauth/revoke",
+          "behavior": "Revoking a refresh token revokes its token family; new authorization is required.",
+          "officialDocsRefs": [
+            "https://www.canva.dev/docs/apps/rest-apis/reference/authentication/revoke-token/"
+          ]
         },
         "errors": {
-          "status": "MISSING",
-          "mappings": [],
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "mappings": [
+            {
+              "providerCondition": "invalid_access_token, revoked_access_token, or invalid_grant",
+              "airiCode": "reauthorization_required"
+            },
+            {
+              "providerCondition": "missing_scope or permission_denied",
+              "airiCode": "scope_insufficient"
+            },
+            {
+              "providerCondition": "too_many_requests",
+              "airiCode": "provider_unavailable"
+            }
+          ],
+          "officialDocsRefs": [
+            "https://www.canva.dev/docs/apps/rest-apis/error-responses/"
+          ]
         }
       },
       "lifecycleTests": {
-        "status": "SHARED_CONTRACT_ONLY",
-        "providerSpecific": false,
-        "references": [],
-        "note": "Existing shared lifecycle tests are not provider-specific evidence and do not prove live provider behavior."
+        "status": "LOCAL_CONTRACT_TESTED",
+        "providerSpecific": true,
+        "references": [
+          {
+            "path": "functions/test/provider-conformance.test.js",
+            "testName": "provider canva local conformance: PKCE S256, form encoding, and Basic client authentication"
+          }
+        ],
+        "note": "Deterministic local mock test only; not a provider request, credentialed test, device test, or production evidence."
       },
       "deviceVerification": {
         "status": "MISSING",
@@ -275,67 +566,152 @@
     },
     "clickup": {
       "providerId": "clickup",
-      "evidenceStatus": "UNVERIFIED",
+      "evidenceStatus": "DOCS_VERIFIED",
       "releaseStatus": "BLOCKED",
       "enabledInRelease": false,
       "blockedReasons": [
-        "docsChecked is false; official provider documentation has not been verified",
-        "no real provider credentials are available for credentialed testing",
-        "no real-device lifecycle proof is available"
+        "Documentation and local contract review do not establish live provider interoperability.",
+        "No provider credentials are available for credentialed lifecycle testing.",
+        "No real-device lifecycle or production evidence is available."
       ],
       "sourceSnapshot": {
+        "docsChecked": true,
+        "evidenceStatus": "DOCS_VERIFIED",
+        "releaseStatus": "BLOCKED",
+        "enabledInRelease": false,
+        "authorizeUrl": "https://app.clickup.com/api",
         "tokenUrl": "https://api.clickup.com/api/v2/oauth/token",
+        "refreshUrl": null,
         "revokeUrl": null,
+        "healthUrl": "https://api.clickup.com/api/v2/user",
+        "healthMethod": "GET",
+        "healthRequiredScopes": [],
         "clientAuth": "body",
+        "tokenClientAuth": "body",
         "requestFormat": "json",
         "pkce": false,
-        "rotatesRefreshToken": false,
-        "refreshGraceSeconds": 0,
+        "pkcePolicy": "UNVERIFIED",
         "noRefresh": true,
-        "docsChecked": false,
-        "evidenceStatus": "UNVERIFIED",
-        "releaseStatus": "BLOCKED",
-        "enabledInRelease": false
+        "rotatesRefreshToken": false,
+        "refreshRotationPolicy": "NONE",
+        "refreshGraceSeconds": 0,
+        "noRevoke": true,
+        "revokeAccepts": "NONE",
+        "revokeBehavior": "No app-side revoke endpoint is documented; user revocation appears as token-not-found OAuth error codes.",
+        "scopeModel": "WORKSPACE_SELECTION",
+        "scopeCatalog": [],
+        "errorMappings": [
+          {
+            "providerCondition": "OAUTH_019/OAUTH_021/OAUTH_025/OAUTH_077 token not found or authorization revoked",
+            "airiCode": "reauthorization_required"
+          },
+          {
+            "providerCondition": "HTTP 429 with X-RateLimit-* headers",
+            "airiCode": "provider_unavailable"
+          },
+          {
+            "providerCondition": "workspace not authorized",
+            "airiCode": "scope_insufficient"
+          },
+          {
+            "providerCondition": "HTTP 5xx",
+            "airiCode": "provider_unavailable"
+          }
+        ],
+        "officialDocs": [
+          "https://developer.clickup.com/docs/authentication",
+          "https://developer.clickup.com/reference/getaccesstoken",
+          "https://developer.clickup.com/docs/rate-limits",
+          "https://developer.clickup.com/docs/common_errors",
+          "https://developer.clickup.com/docs/getauthorizeduser"
+        ]
       },
       "officialDocs": {
-        "status": "UNVERIFIED",
-        "verificationSource": null,
-        "officialHttpsUrls": [],
-        "checkedAt": null,
-        "note": "No official provider documentation or endpoint was opened/verified for this entry."
+        "status": "VERIFIED",
+        "verificationSource": "OFFICIAL_PROVIDER_PUBLISHER",
+        "officialHttpsUrls": [
+          "https://developer.clickup.com/docs/authentication",
+          "https://developer.clickup.com/reference/getaccesstoken",
+          "https://developer.clickup.com/docs/rate-limits",
+          "https://developer.clickup.com/docs/common_errors",
+          "https://developer.clickup.com/docs/getauthorizeduser"
+        ],
+        "checkedAt": "2026-12-03",
+        "note": "Official documentation is recorded in docs/verification/CLICKUP_OAUTH_DOCS_EVIDENCE_2026-12-03_AR.md. Documentation evidence only; not a live or device test."
       },
       "contracts": {
         "scope": {
-          "status": "MISSING",
+          "status": "VERIFIED",
+          "scopeModel": "WORKSPACE_SELECTION",
           "scopes": [],
-          "officialDocsRefs": []
+          "officialDocsRefs": [
+            "https://developer.clickup.com/docs/authentication"
+          ],
+          "note": "Authorization selects Workspaces; no OAuth scope names are invented."
         },
         "health": {
-          "status": "MISSING",
-          "endpoint": null,
-          "method": null,
-          "successStatuses": [],
-          "failureStatuses": [],
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "endpoint": "https://api.clickup.com/api/v2/user",
+          "method": "GET",
+          "successStatuses": [
+            200
+          ],
+          "failureStatuses": [
+            401,
+            403,
+            429,
+            500
+          ],
+          "officialDocsRefs": [
+            "https://developer.clickup.com/docs/getauthorizeduser"
+          ],
+          "note": "Limited authenticated current-user probe under Workspace selection."
         },
         "revoke": {
-          "status": "MISSING",
-          "supported": null,
+          "status": "VERIFIED",
+          "supported": false,
           "endpoint": null,
-          "behavior": null,
-          "officialDocsRefs": []
+          "behavior": "No app-side OAuth revoke endpoint was found in reviewed official documentation; local credential deletion remains required.",
+          "officialDocsRefs": [
+            "https://developer.clickup.com/docs/authentication"
+          ]
         },
         "errors": {
-          "status": "MISSING",
-          "mappings": [],
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "mappings": [
+            {
+              "providerCondition": "OAUTH_019/OAUTH_021/OAUTH_025/OAUTH_077 token not found or revoked",
+              "airiCode": "reauthorization_required"
+            },
+            {
+              "providerCondition": "workspace not authorized",
+              "airiCode": "scope_insufficient"
+            },
+            {
+              "providerCondition": "HTTP 429",
+              "airiCode": "provider_unavailable"
+            },
+            {
+              "providerCondition": "HTTP 5xx",
+              "airiCode": "provider_unavailable"
+            }
+          ],
+          "officialDocsRefs": [
+            "https://developer.clickup.com/docs/common_errors",
+            "https://developer.clickup.com/docs/rate-limits"
+          ]
         }
       },
       "lifecycleTests": {
-        "status": "SHARED_CONTRACT_ONLY",
-        "providerSpecific": false,
-        "references": [],
-        "note": "Existing shared lifecycle tests are not provider-specific evidence and do not prove live provider behavior."
+        "status": "LOCAL_CONTRACT_TESTED",
+        "providerSpecific": true,
+        "references": [
+          {
+            "path": "functions/test/provider-conformance.test.js",
+            "testName": "provider clickup local conformance: JSON token exchange and workspace selection without invented scopes"
+          }
+        ],
+        "note": "Deterministic local mock test only; not a provider request, credentialed test, device test, or production evidence."
       },
       "deviceVerification": {
         "status": "MISSING",
@@ -349,67 +725,181 @@
     },
     "figma": {
       "providerId": "figma",
-      "evidenceStatus": "UNVERIFIED",
+      "evidenceStatus": "DOCS_VERIFIED",
       "releaseStatus": "BLOCKED",
       "enabledInRelease": false,
       "blockedReasons": [
-        "docsChecked is false; official provider documentation has not been verified",
-        "no real provider credentials are available for credentialed testing",
-        "no real-device lifecycle proof is available"
+        "Documentation and local contract review do not establish live provider interoperability.",
+        "No provider credentials are available for credentialed lifecycle testing.",
+        "No real-device lifecycle or production evidence is available."
       ],
       "sourceSnapshot": {
+        "docsChecked": true,
+        "evidenceStatus": "DOCS_VERIFIED",
+        "releaseStatus": "BLOCKED",
+        "enabledInRelease": false,
+        "authorizeUrl": "https://www.figma.com/oauth",
         "tokenUrl": "https://api.figma.com/v1/oauth/token",
         "refreshUrl": "https://api.figma.com/v1/oauth/refresh",
         "revokeUrl": null,
+        "healthUrl": "https://api.figma.com/v1/me",
+        "healthMethod": "GET",
+        "healthRequiredScopes": [
+          "current_user:read"
+        ],
         "clientAuth": "basic",
+        "tokenClientAuth": "basic",
         "requestFormat": "form",
         "pkce": true,
+        "pkcePolicy": "OPTIONAL_S256",
         "rotatesRefreshToken": false,
+        "refreshRotationPolicy": "REUSE_REFRESH_TOKEN",
         "refreshGraceSeconds": 0,
-        "docsChecked": false,
-        "evidenceStatus": "UNVERIFIED",
-        "releaseStatus": "BLOCKED",
-        "enabledInRelease": false
+        "noRevoke": true,
+        "revokeAccepts": "NONE",
+        "revokeBehavior": "No OAuth revoke endpoint was found in the official documentation reviewed; local credential deletion remains mandatory.",
+        "scopeCatalog": [
+          {
+            "id": "current_user:read",
+            "permission": "READ",
+            "description": "Read the authenticated user.",
+            "implies": []
+          },
+          {
+            "id": "file_content:read",
+            "permission": "READ",
+            "description": "Read file content.",
+            "implies": []
+          },
+          {
+            "id": "file_metadata:read",
+            "permission": "READ",
+            "description": "Read file metadata.",
+            "implies": []
+          },
+          {
+            "id": "file_comments:read",
+            "permission": "READ",
+            "description": "Read file comments.",
+            "implies": []
+          },
+          {
+            "id": "file_comments:write",
+            "permission": "WRITE",
+            "description": "Create or modify file comments.",
+            "implies": []
+          }
+        ],
+        "errorMappings": [
+          {
+            "providerCondition": "HTTP 401 invalid/expired credential",
+            "airiCode": "reauthorization_required"
+          },
+          {
+            "providerCondition": "HTTP 403 permission or scope denied",
+            "airiCode": "scope_insufficient"
+          },
+          {
+            "providerCondition": "HTTP 429 with Retry-After",
+            "airiCode": "provider_unavailable"
+          },
+          {
+            "providerCondition": "HTTP 5xx",
+            "airiCode": "provider_unavailable"
+          }
+        ],
+        "officialDocs": [
+          "https://developers.figma.com/docs/rest-api/oauth-apps/",
+          "https://developers.figma.com/docs/rest-api/authentication/",
+          "https://developers.figma.com/docs/rest-api/scopes/",
+          "https://developers.figma.com/docs/rest-api/errors/",
+          "https://developers.figma.com/docs/rest-api/rate-limits/"
+        ]
       },
       "officialDocs": {
-        "status": "UNVERIFIED",
-        "verificationSource": null,
-        "officialHttpsUrls": [],
-        "checkedAt": null,
-        "note": "No official provider documentation or endpoint was opened/verified for this entry."
+        "status": "VERIFIED",
+        "verificationSource": "OFFICIAL_PROVIDER_PUBLISHER",
+        "officialHttpsUrls": [
+          "https://developers.figma.com/docs/rest-api/oauth-apps/",
+          "https://developers.figma.com/docs/rest-api/authentication/",
+          "https://developers.figma.com/docs/rest-api/scopes/",
+          "https://developers.figma.com/docs/rest-api/errors/",
+          "https://developers.figma.com/docs/rest-api/rate-limits/"
+        ],
+        "checkedAt": "2026-12-03",
+        "note": "Official documentation is recorded in docs/verification/FIGMA_OAUTH_DOCS_EVIDENCE_2026-12-03_AR.md. Documentation evidence only; not a live or device test."
       },
       "contracts": {
         "scope": {
-          "status": "MISSING",
-          "scopes": [],
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "scopes": [
+            "current_user:read",
+            "file_content:read",
+            "file_metadata:read",
+            "file_comments:read",
+            "file_comments:write"
+          ],
+          "officialDocsRefs": [
+            "https://developers.figma.com/docs/rest-api/scopes/"
+          ],
+          "note": "Actual access remains limited by plan, seat, role, and resource permissions."
         },
         "health": {
-          "status": "MISSING",
-          "endpoint": null,
-          "method": null,
+          "status": "UNVERIFIED",
+          "endpoint": "https://api.figma.com/v1/me",
+          "method": "GET",
           "successStatuses": [],
           "failureStatuses": [],
-          "officialDocsRefs": []
+          "officialDocsRefs": [
+            "https://developers.figma.com/docs/rest-api/authentication/"
+          ],
+          "note": "A current-user route exists, but the minimum probe scope and stable health mapping remain unresolved."
         },
         "revoke": {
-          "status": "MISSING",
-          "supported": null,
+          "status": "VERIFIED",
+          "supported": false,
           "endpoint": null,
-          "behavior": null,
-          "officialDocsRefs": []
+          "behavior": "No OAuth revoke endpoint was found in the reviewed official documentation; local credential deletion remains mandatory.",
+          "officialDocsRefs": [
+            "https://developers.figma.com/docs/rest-api/oauth-apps/"
+          ]
         },
         "errors": {
-          "status": "MISSING",
-          "mappings": [],
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "mappings": [
+            {
+              "providerCondition": "HTTP 401 invalid or expired credential",
+              "airiCode": "reauthorization_required"
+            },
+            {
+              "providerCondition": "HTTP 403 permission or scope denied",
+              "airiCode": "scope_insufficient"
+            },
+            {
+              "providerCondition": "HTTP 429 with Retry-After",
+              "airiCode": "provider_unavailable"
+            },
+            {
+              "providerCondition": "HTTP 5xx",
+              "airiCode": "provider_unavailable"
+            }
+          ],
+          "officialDocsRefs": [
+            "https://developers.figma.com/docs/rest-api/errors/",
+            "https://developers.figma.com/docs/rest-api/rate-limits/"
+          ]
         }
       },
       "lifecycleTests": {
-        "status": "SHARED_CONTRACT_ONLY",
-        "providerSpecific": false,
-        "references": [],
-        "note": "Existing shared lifecycle tests are not provider-specific evidence and do not prove live provider behavior."
+        "status": "LOCAL_CONTRACT_TESTED",
+        "providerSpecific": true,
+        "references": [
+          {
+            "path": "functions/test/provider-conformance.test.js",
+            "testName": "provider figma local conformance: Basic authentication and form encoding are used"
+          }
+        ],
+        "note": "Deterministic local mock test only; not a provider request, credentialed test, device test, or production evidence."
       },
       "deviceVerification": {
         "status": "MISSING",
@@ -423,66 +913,167 @@
     },
     "jira": {
       "providerId": "jira",
-      "evidenceStatus": "UNVERIFIED",
+      "evidenceStatus": "DOCS_VERIFIED",
       "releaseStatus": "BLOCKED",
       "enabledInRelease": false,
       "blockedReasons": [
-        "docsChecked is false; official provider documentation has not been verified",
-        "no real provider credentials are available for credentialed testing",
-        "no real-device lifecycle proof is available"
+        "Documentation and local contract review do not establish live provider interoperability.",
+        "No provider credentials are available for credentialed lifecycle testing.",
+        "No real-device lifecycle or production evidence is available."
       ],
       "sourceSnapshot": {
+        "docsChecked": true,
+        "evidenceStatus": "DOCS_VERIFIED",
+        "releaseStatus": "BLOCKED",
+        "enabledInRelease": false,
+        "authorizeUrl": "https://auth.atlassian.com/authorize",
         "tokenUrl": "https://auth.atlassian.com/oauth/token",
+        "refreshUrl": "https://auth.atlassian.com/oauth/token",
         "revokeUrl": null,
+        "healthUrl": "https://api.atlassian.com/oauth/token/accessible-resources",
+        "healthMethod": "GET",
+        "healthRequiredScopes": [],
         "clientAuth": "body",
+        "tokenClientAuth": "body",
         "requestFormat": "json",
         "pkce": false,
+        "pkcePolicy": "UNVERIFIED",
         "rotatesRefreshToken": true,
+        "refreshRotationPolicy": "ROTATES",
         "refreshGraceSeconds": 600,
-        "docsChecked": false,
-        "evidenceStatus": "UNVERIFIED",
-        "releaseStatus": "BLOCKED",
-        "enabledInRelease": false
+        "noRevoke": true,
+        "revokeAccepts": "NONE",
+        "revokeBehavior": "No client-side OAuth revoke endpoint was found; user-side Connected apps revocation is documented.",
+        "scopeCatalog": [
+          {
+            "id": "read:jira-work",
+            "permission": "READ",
+            "description": "Read Jira work data.",
+            "implies": []
+          },
+          {
+            "id": "write:jira-work",
+            "permission": "WRITE",
+            "description": "Write Jira work data.",
+            "implies": []
+          },
+          {
+            "id": "read:jira-user",
+            "permission": "READ",
+            "description": "Read Jira user data.",
+            "implies": []
+          },
+          {
+            "id": "offline_access",
+            "permission": "READ",
+            "description": "Request a refresh token.",
+            "implies": []
+          }
+        ],
+        "errorMappings": [
+          {
+            "providerCondition": "invalid_grant or refresh HTTP 403",
+            "airiCode": "reauthorization_required"
+          },
+          {
+            "providerCondition": "HTTP 401",
+            "airiCode": "reauthorization_required"
+          },
+          {
+            "providerCondition": "HTTP 429 or 503 with Retry-After",
+            "airiCode": "provider_unavailable"
+          },
+          {
+            "providerCondition": "HTTP 403 insufficient permission/scope",
+            "airiCode": "scope_insufficient"
+          }
+        ],
+        "officialDocs": [
+          "https://developer.atlassian.com/cloud/jira/platform/oauth-2-3lo-apps/",
+          "https://developer.atlassian.com/cloud/jira/platform/scopes-for-oauth-2-3LO-and-forge-apps/",
+          "https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/",
+          "https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-myself/",
+          "https://developer.atlassian.com/cloud/jira/platform/rate-limiting/"
+        ]
       },
       "officialDocs": {
-        "status": "UNVERIFIED",
-        "verificationSource": null,
-        "officialHttpsUrls": [],
-        "checkedAt": null,
-        "note": "No official provider documentation or endpoint was opened/verified for this entry."
+        "status": "VERIFIED",
+        "verificationSource": "OFFICIAL_PROVIDER_PUBLISHER",
+        "officialHttpsUrls": [
+          "https://developer.atlassian.com/cloud/jira/platform/oauth-2-3lo-apps/",
+          "https://developer.atlassian.com/cloud/jira/platform/scopes-for-oauth-2-3LO-and-forge-apps/",
+          "https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/",
+          "https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-myself/",
+          "https://developer.atlassian.com/cloud/jira/platform/rate-limiting/"
+        ],
+        "checkedAt": "2026-12-03",
+        "note": "Official documentation is recorded in docs/verification/JIRA_OAUTH_DOCS_EVIDENCE_2026-12-03_AR.md. Documentation evidence only; not a live or device test."
       },
       "contracts": {
         "scope": {
-          "status": "MISSING",
-          "scopes": [],
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "scopes": [
+            "read:jira-work",
+            "write:jira-work",
+            "read:jira-user",
+            "offline_access"
+          ],
+          "officialDocsRefs": [
+            "https://developer.atlassian.com/cloud/jira/platform/scopes-for-oauth-2-3LO-and-forge-apps/"
+          ],
+          "note": "Scopes do not bypass the user's Jira product permissions; offline_access requests refresh credentials."
         },
         "health": {
-          "status": "MISSING",
-          "endpoint": null,
-          "method": null,
+          "status": "UNVERIFIED",
+          "endpoint": "https://api.atlassian.com/oauth/token/accessible-resources",
+          "method": "GET",
           "successStatuses": [],
           "failureStatuses": [],
-          "officialDocsRefs": []
+          "officialDocsRefs": [
+            "https://developer.atlassian.com/cloud/jira/platform/oauth-2-3lo-apps/"
+          ],
+          "note": "The endpoint lists accessible sites, but minimum health scope and lifecycle mapping remain unresolved."
         },
         "revoke": {
-          "status": "MISSING",
-          "supported": null,
+          "status": "VERIFIED",
+          "supported": false,
           "endpoint": null,
-          "behavior": null,
-          "officialDocsRefs": []
+          "behavior": "No client-side OAuth grant-revocation endpoint was found; user revocation through Connected apps is distinct.",
+          "officialDocsRefs": [
+            "https://developer.atlassian.com/cloud/jira/platform/oauth-2-3lo-apps/"
+          ]
         },
         "errors": {
-          "status": "MISSING",
-          "mappings": [],
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "mappings": [
+            {
+              "providerCondition": "invalid_grant or HTTP 401",
+              "airiCode": "reauthorization_required"
+            },
+            {
+              "providerCondition": "HTTP 403 insufficient permission or scope",
+              "airiCode": "scope_insufficient"
+            },
+            {
+              "providerCondition": "HTTP 429 or 503 with Retry-After",
+              "airiCode": "provider_unavailable"
+            }
+          ],
+          "officialDocsRefs": [
+            "https://developer.atlassian.com/cloud/jira/platform/rate-limiting/"
+          ]
         }
       },
       "lifecycleTests": {
-        "status": "SHARED_CONTRACT_ONLY",
-        "providerSpecific": false,
-        "references": [],
-        "note": "Existing shared lifecycle tests are not provider-specific evidence and do not prove live provider behavior."
+        "status": "LOCAL_CONTRACT_TESTED",
+        "providerSpecific": true,
+        "references": [
+          {
+            "path": "functions/test/provider-conformance.test.js",
+            "testName": "provider jira local conformance: JSON body and no unverified PKCE assumption"
+          }
+        ],
+        "note": "Deterministic local mock test only; not a provider request, credentialed test, device test, or production evidence."
       },
       "deviceVerification": {
         "status": "MISSING",
@@ -496,66 +1087,195 @@
     },
     "monday": {
       "providerId": "monday",
-      "evidenceStatus": "UNVERIFIED",
+      "evidenceStatus": "DOCS_VERIFIED",
       "releaseStatus": "BLOCKED",
       "enabledInRelease": false,
       "blockedReasons": [
-        "docsChecked is false; official provider documentation has not been verified",
-        "no real provider credentials are available for credentialed testing",
-        "no real-device lifecycle proof is available"
+        "Documentation and local contract review do not establish live provider interoperability.",
+        "No provider credentials are available for credentialed lifecycle testing.",
+        "No real-device lifecycle or production evidence is available."
       ],
       "sourceSnapshot": {
-        "tokenUrl": "https://auth.monday.com/oauth2/token",
-        "revokeUrl": null,
-        "clientAuth": "body",
-        "requestFormat": "json",
-        "pkce": true,
-        "rotatesRefreshToken": true,
-        "refreshGraceSeconds": 0,
-        "docsChecked": false,
-        "evidenceStatus": "UNVERIFIED",
+        "docsChecked": true,
+        "evidenceStatus": "DOCS_VERIFIED",
         "releaseStatus": "BLOCKED",
-        "enabledInRelease": false
+        "enabledInRelease": false,
+        "oauthVersion": "2.1",
+        "authorizeUrl": "https://auth.monday.com/oauth2/authorize",
+        "tokenUrl": "https://auth.monday.com/oauth_ms/oauth/token",
+        "refreshUrl": "https://auth.monday.com/oauth_ms/oauth/token",
+        "revokeUrl": "https://auth.monday.com/oauth_ms/oauth/revoke",
+        "healthUrl": "https://api.monday.com/v2",
+        "healthMethod": "POST",
+        "healthBody": "{\"query\":\"query { me { id name } }\"}",
+        "healthRequiredScopes": [
+          "users:read"
+        ],
+        "clientAuth": "body",
+        "tokenClientAuth": "body",
+        "revokeClientAuth": "body",
+        "requestFormat": "json",
+        "revokeRequestFormat": "json",
+        "pkce": true,
+        "pkcePolicy": "REQUIRED_S256",
+        "rotatesRefreshToken": true,
+        "refreshRotationPolicy": "ROTATES",
+        "refreshGraceSeconds": 0,
+        "refreshTokenSingleUse": true,
+        "revokeAccepts": "REFRESH_TOKEN",
+        "revokeBehavior": "Revoking refresh or omitting token_type_hint revokes the authorization; access-token hint revokes issued access tokens while retaining refresh.",
+        "scopeCatalog": [
+          {
+            "id": "boards:read",
+            "permission": "READ",
+            "description": "Read boards.",
+            "implies": []
+          },
+          {
+            "id": "boards:write",
+            "permission": "WRITE",
+            "description": "Write boards.",
+            "implies": []
+          },
+          {
+            "id": "items:read",
+            "permission": "READ",
+            "description": "Read items.",
+            "implies": []
+          },
+          {
+            "id": "items:write",
+            "permission": "WRITE",
+            "description": "Write items.",
+            "implies": []
+          },
+          {
+            "id": "users:read",
+            "permission": "READ",
+            "description": "Read users.",
+            "implies": []
+          }
+        ],
+        "errorMappings": [
+          {
+            "providerCondition": "HTTP 401 authentication failure",
+            "airiCode": "reauthorization_required"
+          },
+          {
+            "providerCondition": "HTTP 403 scope or user permission failure",
+            "airiCode": "scope_insufficient"
+          },
+          {
+            "providerCondition": "GraphQL errors[] with partial data even when HTTP 200",
+            "airiCode": "provider_request_rejected"
+          },
+          {
+            "providerCondition": "429 with Retry-After or retry_in_seconds",
+            "airiCode": "provider_unavailable"
+          }
+        ],
+        "officialDocs": [
+          "https://developer.monday.com/apps/docs/oauth-2-1",
+          "https://developer.monday.com/apps/docs/oauth-2-0",
+          "https://developer.monday.com/apps/docs/oauth",
+          "https://auth.monday.com/oauth_ms/.well-known/oauth-authorization-server",
+          "https://developer.monday.com/api-reference/docs/error-handling",
+          "https://developer.monday.com/api-reference/docs/rate-limits",
+          "https://developer.monday.com/api-reference/docs/authentication"
+        ]
       },
       "officialDocs": {
-        "status": "UNVERIFIED",
-        "verificationSource": null,
-        "officialHttpsUrls": [],
-        "checkedAt": null,
-        "note": "No official provider documentation or endpoint was opened/verified for this entry."
+        "status": "VERIFIED",
+        "verificationSource": "OFFICIAL_PROVIDER_PUBLISHER",
+        "officialHttpsUrls": [
+          "https://developer.monday.com/apps/docs/oauth-2-1",
+          "https://developer.monday.com/apps/docs/oauth-2-0",
+          "https://developer.monday.com/apps/docs/oauth",
+          "https://auth.monday.com/oauth_ms/.well-known/oauth-authorization-server",
+          "https://developer.monday.com/api-reference/docs/error-handling",
+          "https://developer.monday.com/api-reference/docs/rate-limits",
+          "https://developer.monday.com/api-reference/docs/authentication"
+        ],
+        "checkedAt": "2026-12-03",
+        "note": "Official documentation is recorded in docs/verification/MONDAY_OAUTH_DOCS_EVIDENCE_2026-12-03_AR.md. Documentation evidence only; not a live or device test."
       },
       "contracts": {
         "scope": {
-          "status": "MISSING",
-          "scopes": [],
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "scopes": [
+            "boards:read",
+            "boards:write",
+            "items:read",
+            "items:write",
+            "users:read"
+          ],
+          "officialDocsRefs": [
+            "https://developer.monday.com/apps/docs/oauth-2-1"
+          ]
         },
         "health": {
-          "status": "MISSING",
-          "endpoint": null,
-          "method": null,
-          "successStatuses": [],
-          "failureStatuses": [],
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "endpoint": "https://api.monday.com/v2",
+          "method": "POST",
+          "successStatuses": [
+            200
+          ],
+          "failureStatuses": [
+            401,
+            403,
+            429,
+            500
+          ],
+          "officialDocsRefs": [
+            "https://developer.monday.com/api-reference/docs/authentication"
+          ],
+          "note": "Uses query { me { id name } }; GraphQL errors must be examined even on HTTP 200."
         },
         "revoke": {
-          "status": "MISSING",
-          "supported": null,
-          "endpoint": null,
-          "behavior": null,
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "supported": true,
+          "endpoint": "https://auth.monday.com/oauth_ms/oauth/revoke",
+          "behavior": "OAuth 2.1 JSON revoke: refresh-token or omitted token_type_hint revokes the authorization; access-token hint preserves refresh authorization.",
+          "officialDocsRefs": [
+            "https://developer.monday.com/apps/docs/oauth-2-1"
+          ]
         },
         "errors": {
-          "status": "MISSING",
-          "mappings": [],
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "mappings": [
+            {
+              "providerCondition": "HTTP 401",
+              "airiCode": "reauthorization_required"
+            },
+            {
+              "providerCondition": "HTTP 403 or GraphQL permission/scope error",
+              "airiCode": "scope_insufficient"
+            },
+            {
+              "providerCondition": "GraphQL errors[] even with HTTP 200",
+              "airiCode": "provider_request_rejected"
+            },
+            {
+              "providerCondition": "429 with Retry-After or retry_in_seconds",
+              "airiCode": "provider_unavailable"
+            }
+          ],
+          "officialDocsRefs": [
+            "https://developer.monday.com/api-reference/docs/error-handling",
+            "https://developer.monday.com/api-reference/docs/rate-limits"
+          ]
         }
       },
       "lifecycleTests": {
-        "status": "SHARED_CONTRACT_ONLY",
-        "providerSpecific": false,
-        "references": [],
-        "note": "Existing shared lifecycle tests are not provider-specific evidence and do not prove live provider behavior."
+        "status": "LOCAL_CONTRACT_TESTED",
+        "providerSpecific": true,
+        "references": [
+          {
+            "path": "functions/test/provider-conformance.test.js",
+            "testName": "provider monday local conformance: OAuth 2.1 requires PKCE and uses JSON for token exchange and revoke"
+          }
+        ],
+        "note": "Deterministic local mock test only; not a provider request, credentialed test, device test, or production evidence."
       },
       "deviceVerification": {
         "status": "MISSING",
@@ -569,66 +1289,202 @@
     },
     "todoist": {
       "providerId": "todoist",
-      "evidenceStatus": "UNVERIFIED",
+      "evidenceStatus": "DOCS_VERIFIED",
       "releaseStatus": "BLOCKED",
       "enabledInRelease": false,
       "blockedReasons": [
-        "docsChecked is false; official provider documentation has not been verified",
-        "no real provider credentials are available for credentialed testing",
-        "no real-device lifecycle proof is available"
+        "Documentation and local contract review do not establish live provider interoperability.",
+        "No provider credentials are available for credentialed lifecycle testing.",
+        "No real-device lifecycle or production evidence is available."
       ],
       "sourceSnapshot": {
-        "tokenUrl": "https://todoist.com/oauth/access_token",
-        "revokeUrl": null,
-        "clientAuth": "body",
-        "requestFormat": "form",
-        "pkce": false,
-        "rotatesRefreshToken": true,
-        "refreshGraceSeconds": 60,
-        "docsChecked": false,
-        "evidenceStatus": "UNVERIFIED",
+        "docsChecked": true,
+        "evidenceStatus": "DOCS_VERIFIED",
         "releaseStatus": "BLOCKED",
-        "enabledInRelease": false
+        "enabledInRelease": false,
+        "authorizeUrl": "https://app.todoist.com/oauth/authorize",
+        "tokenUrl": "https://api.todoist.com/oauth/access_token",
+        "refreshUrl": "https://api.todoist.com/oauth/access_token",
+        "revokeUrl": "https://api.todoist.com/api/v1/revoke",
+        "healthUrl": "https://api.todoist.com/api/v1/user",
+        "healthMethod": "GET",
+        "healthRequiredScopes": [
+          "user:read"
+        ],
+        "clientAuth": "body",
+        "tokenClientAuth": "body",
+        "revokeClientAuth": "basic",
+        "requestFormat": "form",
+        "pkce": true,
+        "pkcePolicy": "OPTIONAL_S256",
+        "rotatesRefreshToken": true,
+        "refreshRotationPolicy": "ROTATES",
+        "refreshGraceSeconds": 60,
+        "refreshTokenSingleUse": true,
+        "preserveRefreshTokenWhenOmitted": true,
+        "revokeAccepts": "ACCESS_TOKEN",
+        "revokeBehavior": "Documented RFC 7009 revoke endpoint accepts an access token; refresh-family invalidation is not asserted.",
+        "scopeCatalog": [
+          {
+            "id": "task:add",
+            "permission": "WRITE",
+            "description": "Add new tasks without reading existing data.",
+            "implies": []
+          },
+          {
+            "id": "user:read",
+            "permission": "READ",
+            "description": "Read user information.",
+            "implies": []
+          },
+          {
+            "id": "data:read",
+            "permission": "READ",
+            "description": "Read application data.",
+            "implies": []
+          },
+          {
+            "id": "data:read_write",
+            "permission": "WRITE",
+            "description": "Read and write application data.",
+            "implies": []
+          },
+          {
+            "id": "data:delete",
+            "permission": "DELETE",
+            "description": "Delete application data.",
+            "implies": []
+          },
+          {
+            "id": "project:delete",
+            "permission": "DELETE",
+            "description": "Delete projects.",
+            "implies": []
+          },
+          {
+            "id": "backups:read",
+            "permission": "READ",
+            "description": "List backups; downloading requires data:read_write.",
+            "implies": []
+          }
+        ],
+        "errorMappings": [
+          {
+            "providerCondition": "401 UNAUTHORIZED / invalid_token",
+            "airiCode": "reauthorization_required"
+          },
+          {
+            "providerCondition": "insufficient scope",
+            "airiCode": "scope_insufficient"
+          },
+          {
+            "providerCondition": "429 and Retry-After/retry_after present",
+            "airiCode": "provider_unavailable"
+          },
+          {
+            "providerCondition": "invalid_grant after refresh replay/expiry",
+            "airiCode": "reauthorization_required"
+          }
+        ],
+        "officialDocs": [
+          "https://developer.todoist.com/api/v1/authorization.md",
+          "https://developer.todoist.com/api/v1/request-limits.md",
+          "https://developer.todoist.com/api/v1/user.md",
+          "https://developer.todoist.com/api/v1/introduction.md"
+        ]
       },
       "officialDocs": {
-        "status": "UNVERIFIED",
-        "verificationSource": null,
-        "officialHttpsUrls": [],
-        "checkedAt": null,
-        "note": "No official provider documentation or endpoint was opened/verified for this entry."
+        "status": "VERIFIED",
+        "verificationSource": "OFFICIAL_PROVIDER_PUBLISHER",
+        "officialHttpsUrls": [
+          "https://developer.todoist.com/api/v1/authorization.md",
+          "https://developer.todoist.com/api/v1/request-limits.md",
+          "https://developer.todoist.com/api/v1/user.md",
+          "https://developer.todoist.com/api/v1/introduction.md"
+        ],
+        "checkedAt": "2026-12-03",
+        "note": "Official documentation is recorded in docs/verification/TODOIST_OAUTH_DOCS_EVIDENCE_2026-12-03_AR.md. Documentation evidence only; not a live or device test."
       },
       "contracts": {
         "scope": {
-          "status": "MISSING",
-          "scopes": [],
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "scopes": [
+            "task:add",
+            "user:read",
+            "data:read",
+            "data:read_write",
+            "data:delete",
+            "project:delete",
+            "backups:read"
+          ],
+          "officialDocsRefs": [
+            "https://developer.todoist.com/api/v1/authorization.md"
+          ],
+          "note": "Granted scopes may be narrower than requested; preserve the provider-returned grant."
         },
         "health": {
-          "status": "MISSING",
-          "endpoint": null,
-          "method": null,
-          "successStatuses": [],
-          "failureStatuses": [],
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "endpoint": "https://api.todoist.com/api/v1/user",
+          "method": "GET",
+          "successStatuses": [
+            200
+          ],
+          "failureStatuses": [
+            401,
+            403,
+            429,
+            500
+          ],
+          "officialDocsRefs": [
+            "https://developer.todoist.com/api/v1/user.md"
+          ],
+          "note": "Functional User Info probe; documented minimum scopes include user:read or data:read."
         },
         "revoke": {
-          "status": "MISSING",
-          "supported": null,
-          "endpoint": null,
-          "behavior": null,
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "supported": true,
+          "endpoint": "https://api.todoist.com/api/v1/revoke",
+          "behavior": "RFC 7009 endpoint accepts an access token with HTTP Basic client authentication; refresh-family invalidation is not asserted.",
+          "officialDocsRefs": [
+            "https://developer.todoist.com/api/v1/authorization.md"
+          ]
         },
         "errors": {
-          "status": "MISSING",
-          "mappings": [],
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "mappings": [
+            {
+              "providerCondition": "401 UNAUTHORIZED or invalid_token",
+              "airiCode": "reauthorization_required"
+            },
+            {
+              "providerCondition": "insufficient scope",
+              "airiCode": "scope_insufficient"
+            },
+            {
+              "providerCondition": "429 with Retry-After or retry_after",
+              "airiCode": "provider_unavailable"
+            },
+            {
+              "providerCondition": "invalid_grant after refresh replay or expiry",
+              "airiCode": "reauthorization_required"
+            }
+          ],
+          "officialDocsRefs": [
+            "https://developer.todoist.com/api/v1/authorization.md",
+            "https://developer.todoist.com/api/v1/request-limits.md"
+          ]
         }
       },
       "lifecycleTests": {
-        "status": "SHARED_CONTRACT_ONLY",
-        "providerSpecific": false,
-        "references": [],
-        "note": "Existing shared lifecycle tests are not provider-specific evidence and do not prove live provider behavior."
+        "status": "LOCAL_CONTRACT_TESTED",
+        "providerSpecific": true,
+        "references": [
+          {
+            "path": "functions/test/provider-conformance.test.js",
+            "testName": "provider todoist local conformance: form auth and omitted refresh token preserve the existing credential"
+          }
+        ],
+        "note": "Deterministic local mock test only; not a provider request, credentialed test, device test, or production evidence."
       },
       "deviceVerification": {
         "status": "MISSING",
@@ -642,66 +1498,190 @@
     },
     "trello": {
       "providerId": "trello",
-      "evidenceStatus": "UNVERIFIED",
+      "evidenceStatus": "DOCS_VERIFIED",
       "releaseStatus": "BLOCKED",
       "enabledInRelease": false,
       "blockedReasons": [
-        "docsChecked is false; official provider documentation has not been verified",
-        "no real provider credentials are available for credentialed testing",
-        "no real-device lifecycle proof is available"
+        "Documentation and local contract review do not establish live provider interoperability.",
+        "No provider credentials are available for credentialed lifecycle testing.",
+        "No real-device lifecycle or production evidence is available.",
+        "Official documentation conflicts on the OAuth 2 token endpoint; tokenUrl remains null."
       ],
       "sourceSnapshot": {
-        "tokenUrl": null,
-        "revokeUrl": null,
-        "clientAuth": "body",
-        "requestFormat": "form",
-        "pkce": true,
-        "rotatesRefreshToken": true,
-        "refreshGraceSeconds": 0,
-        "docsChecked": false,
-        "evidenceStatus": "UNVERIFIED",
+        "docsChecked": true,
+        "evidenceStatus": "DOCS_VERIFIED",
         "releaseStatus": "BLOCKED",
-        "enabledInRelease": false
+        "enabledInRelease": false,
+        "authorizeUrl": "https://auth.atlassian.com/authorize",
+        "tokenUrl": null,
+        "refreshUrl": null,
+        "revokeUrl": null,
+        "healthUrl": "https://api.trello.com/1/members/me",
+        "healthMethod": "GET",
+        "clientAuth": "body",
+        "tokenClientAuth": "body",
+        "requestFormat": "json",
+        "pkce": true,
+        "pkcePolicy": "REQUIRED_S256",
+        "rotatesRefreshToken": true,
+        "refreshRotationPolicy": "ROTATES",
+        "refreshGraceSeconds": 0,
+        "refreshTokenSingleUse": true,
+        "noRevoke": true,
+        "revokeAccepts": "NONE",
+        "revokeBehavior": "OAuth 2 revoke endpoint is not documented; legacy API-token deletion is a separate flow.",
+        "scopeCatalog": [
+          {
+            "id": "read:member:trello",
+            "permission": "READ",
+            "description": "Read the authorized member.",
+            "implies": []
+          },
+          {
+            "id": "read:board:trello",
+            "permission": "READ",
+            "description": "Read authorized boards.",
+            "implies": []
+          },
+          {
+            "id": "write:board:trello",
+            "permission": "WRITE",
+            "description": "Write to authorized boards.",
+            "implies": []
+          },
+          {
+            "id": "offline_access",
+            "permission": "READ",
+            "description": "Request a refresh token.",
+            "implies": []
+          },
+          {
+            "id": "read:enterprise:trello",
+            "permission": "READ",
+            "description": "Read enterprise resources where authorized.",
+            "implies": []
+          }
+        ],
+        "errorMappings": [
+          {
+            "providerCondition": "HTTP 401 invalid or missing token",
+            "airiCode": "reauthorization_required"
+          },
+          {
+            "providerCondition": "HTTP 403 permission denied",
+            "airiCode": "scope_insufficient"
+          },
+          {
+            "providerCondition": "HTTP 429 API_KEY_LIMIT_EXCEEDED or API_TOKEN_LIMIT_EXCEEDED",
+            "airiCode": "provider_unavailable"
+          },
+          {
+            "providerCondition": "HTTP 5xx/503",
+            "airiCode": "provider_unavailable"
+          }
+        ],
+        "tokenEndpointConflict": "The official docs page overview and direct-call examples list different OAuth 2 token URLs; tokenUrl remains null until resolved.",
+        "officialDocs": [
+          "https://developer.atlassian.com/cloud/trello/guides/rest-api/oauth-2-confidential-client-usage/",
+          "https://developer.atlassian.com/cloud/trello/guides/rest-api/oauth-2-client-configuration/",
+          "https://developer.atlassian.com/cloud/trello/guides/rest-api/oauth-2-getting-started/",
+          "https://developer.atlassian.com/cloud/trello/guides/rest-api/rate-limits/",
+          "https://developer.atlassian.com/cloud/trello/guides/rest-api/status-codes/"
+        ]
       },
       "officialDocs": {
-        "status": "UNVERIFIED",
-        "verificationSource": null,
-        "officialHttpsUrls": [],
-        "checkedAt": null,
-        "note": "No official provider documentation or endpoint was opened/verified for this entry."
+        "status": "VERIFIED",
+        "verificationSource": "OFFICIAL_PROVIDER_PUBLISHER",
+        "officialHttpsUrls": [
+          "https://developer.atlassian.com/cloud/trello/guides/rest-api/oauth-2-confidential-client-usage/",
+          "https://developer.atlassian.com/cloud/trello/guides/rest-api/oauth-2-client-configuration/",
+          "https://developer.atlassian.com/cloud/trello/guides/rest-api/oauth-2-getting-started/",
+          "https://developer.atlassian.com/cloud/trello/guides/rest-api/rate-limits/",
+          "https://developer.atlassian.com/cloud/trello/guides/rest-api/status-codes/"
+        ],
+        "checkedAt": "2026-12-03",
+        "note": "Official documentation is recorded in docs/verification/TRELLO_OAUTH_DOCS_EVIDENCE_2026-12-03_AR.md. Documentation evidence only; not a live or device test."
       },
       "contracts": {
         "scope": {
-          "status": "MISSING",
-          "scopes": [],
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "scopes": [
+            "read:member:trello",
+            "read:board:trello",
+            "write:board:trello",
+            "offline_access",
+            "read:enterprise:trello"
+          ],
+          "officialDocsRefs": [
+            "https://developer.atlassian.com/cloud/trello/guides/rest-api/oauth-2-client-configuration/"
+          ],
+          "note": "OAuth 2 granular scopes differ from legacy OAuth 1 permissions and remain subject to Workspace/resource policy."
         },
         "health": {
-          "status": "MISSING",
-          "endpoint": null,
-          "method": null,
-          "successStatuses": [],
-          "failureStatuses": [],
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "endpoint": "https://api.trello.com/1/members/me",
+          "method": "GET",
+          "successStatuses": [
+            200
+          ],
+          "failureStatuses": [
+            401,
+            403,
+            429,
+            500,
+            503
+          ],
+          "officialDocsRefs": [
+            "https://developer.atlassian.com/cloud/trello/guides/rest-api/oauth-2-getting-started/",
+            "https://developer.atlassian.com/cloud/trello/guides/rest-api/status-codes/"
+          ],
+          "note": "Limited authenticated member probe; token exchange remains blocked because the official sources conflict on its endpoint."
         },
         "revoke": {
-          "status": "MISSING",
-          "supported": null,
+          "status": "VERIFIED",
+          "supported": false,
           "endpoint": null,
-          "behavior": null,
-          "officialDocsRefs": []
+          "behavior": "Reviewed OAuth 2 documentation does not establish a revoke endpoint; legacy API-token deletion is separate.",
+          "officialDocsRefs": [
+            "https://developer.atlassian.com/cloud/trello/guides/rest-api/oauth-2-confidential-client-usage/"
+          ]
         },
         "errors": {
-          "status": "MISSING",
-          "mappings": [],
-          "officialDocsRefs": []
+          "status": "VERIFIED",
+          "mappings": [
+            {
+              "providerCondition": "HTTP 401",
+              "airiCode": "reauthorization_required"
+            },
+            {
+              "providerCondition": "HTTP 403",
+              "airiCode": "scope_insufficient"
+            },
+            {
+              "providerCondition": "HTTP 429",
+              "airiCode": "provider_unavailable"
+            },
+            {
+              "providerCondition": "HTTP 5xx",
+              "airiCode": "provider_unavailable"
+            }
+          ],
+          "officialDocsRefs": [
+            "https://developer.atlassian.com/cloud/trello/guides/rest-api/status-codes/",
+            "https://developer.atlassian.com/cloud/trello/guides/rest-api/rate-limits/"
+          ]
         }
       },
       "lifecycleTests": {
-        "status": "SHARED_CONTRACT_ONLY",
-        "providerSpecific": false,
-        "references": [],
-        "note": "Existing shared lifecycle tests are not provider-specific evidence and do not prove live provider behavior."
+        "status": "LOCAL_CONTRACT_TESTED",
+        "providerSpecific": true,
+        "references": [
+          {
+            "path": "functions/test/provider-conformance.test.js",
+            "testName": "provider trello local conformance: conflicted token endpoint remains unset and cannot issue a request"
+          }
+        ],
+        "note": "Deterministic local mock test only; not a provider request, credentialed test, device test, or production evidence."
       },
       "deviceVerification": {
         "status": "MISSING",

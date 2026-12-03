@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "exceptions": [
+    {
+      "kind": "rollout_not_in_catalog",
+      "id": "bitbucket",
+      "owner": "AIRI Connector maintainers",
+      "reviewedAt": "2026-12-03",
+      "expiresAt": "2027-03-03",
+      "reason": "Bitbucket remains in the development rollout set for migration tracking, but its catalog/runtime integration is outside this OAuth evidence work. The catalog gate continues to prevent it from appearing as a live connector; this exception requires either catalog integration or rollout removal before expiry."
+    },
+    {
+      "kind": "doc_dir_not_in_catalog",
+      "id": "bitbucket",
+      "owner": "AIRI Connector maintainers",
+      "reviewedAt": "2026-12-03",
+      "expiresAt": "2027-03-03",
+      "reason": "The existing Bitbucket connector documentation is retained as migration context while its catalog/runtime integration remains outside this OAuth evidence work. It must be integrated or removed before expiry."
+    }
+  ]
+}

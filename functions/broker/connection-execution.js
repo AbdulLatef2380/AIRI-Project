@@ -5,6 +5,7 @@ const hpke = require('./hpke');
 const { sealInfo } = require('./canonical');
 
 const MAX_BODY = 64 * 1024;
+const PKCE_VERIFIER = /^[A-Za-z0-9\-._~]{43,128}$/;
 const timeoutFetch = async (fetchImpl, url, init, timeoutMs = 15000) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -22,28 +23,52 @@ function credentials(provider, getClientId, getClientSecret) {
   return { clientId, clientSecret };
 }
 
+function pkceRequiredForRedirect(provider, redirectUri) {
+  const kinds = provider.pkceRequiredRedirectKinds || [];
+  if (typeof redirectUri !== 'string') return false;
+  let url;
+  try { url = new URL(redirectUri); } catch (_) { return false; }
+  if (kinds.includes('LOOPBACK') && ['localhost', '127.0.0.1', '::1'].includes(url.hostname)) return true;
+  return kinds.includes('CUSTOM_SCHEME') && !['http:', 'https:'].includes(url.protocol);
+}
+
 async function requestToken({ fetchImpl, provider, getClientId, getClientSecret, grantType, params, timeoutMs }) {
   const auth = credentials(provider, getClientId, getClientSecret);
   if (!auth) return { ok: false, code: 'client_misconfigured' };
-  const body = new URLSearchParams({ ...params, grant_type: grantType });
-  const headers = { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' };
+  const body = { ...params, grant_type: grantType };
+  const headers = { Accept: 'application/json' };
   if (provider.clientAuthentication && provider.clientAuthentication.kind === 'BASIC') {
     headers.Authorization = `Basic ${Buffer.from(`${auth.clientId}:${auth.clientSecret}`).toString('base64')}`;
-    body.delete('client_id');
+    delete body.client_id;
   } else {
-    body.set('client_id', auth.clientId);
-    if (auth.clientSecret) body.set('client_secret', auth.clientSecret);
+    body.client_id = auth.clientId;
+    if (auth.clientSecret) body.client_secret = auth.clientSecret;
+  }
+  let payload;
+  if (provider.requestFormat === 'json') {
+    headers['Content-Type'] = 'application/json';
+    payload = JSON.stringify(body);
+  } else {
+    headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    payload = new URLSearchParams(body).toString();
   }
   let response;
-  try { response = await timeoutFetch(fetchImpl, provider.tokenEndpoint, { method: 'POST', headers, body }, timeoutMs || 15000); }
-  catch (_) { return { ok: false, code: 'provider_unavailable', retryable: true }; }
-  const text = await response.text();
-  if (text.length > MAX_BODY) return { ok: false, code: 'token_response_malformed' };
+  try { response = await timeoutFetch(fetchImpl, provider.tokenEndpoint, { method: 'POST', headers, body: payload }, timeoutMs || 15000); }
+  catch (_) { return { ok: false, code: 'provider_unavailable', retryable: true, ambiguous: grantType === 'refresh_token' }; }
+  let text;
+  try { text = await response.text(); }
+  catch (_) { return { ok: false, code: 'refresh_rotation_outcome_unknown', ambiguous: grantType === 'refresh_token' }; }
+  if (text.length > MAX_BODY) return { ok: false, code: 'refresh_rotation_response_unknown', ambiguous: grantType === 'refresh_token' };
   let json;
-  try { json = JSON.parse(text); } catch (_) { return { ok: false, code: 'token_response_malformed' }; }
+  try { json = JSON.parse(text); } catch (_) { return { ok: false, code: 'refresh_rotation_response_unknown', ambiguous: grantType === 'refresh_token' }; }
   if (!response.ok || !json || !safeToken(json.access_token)) {
-    const mapped = provider.errorMapVersion ? (json.error === 'invalid_grant' ? 'invalid_grant' : undefined) : undefined;
-    return { ok: false, code: mapped || (response.status === 429 || response.status >= 500 ? 'provider_unavailable' : 'request_rejected'), retryable: response.status === 429 || response.status >= 500 };
+    const mapped = provider.errorMapVersion ? (json && json.error === 'invalid_grant' ? 'invalid_grant' : undefined) : undefined;
+    const unavailable = response.status === 429 || response.status >= 500;
+    return { ok: false, code: mapped || (unavailable ? 'provider_unavailable' : (grantType === 'refresh_token' ? 'refresh_rotation_response_unknown' : 'token_response_malformed')),
+      retryable: unavailable, ambiguous: grantType === 'refresh_token' && (!unavailable && response.status >= 200 && response.status < 300) };
+  }
+  if (grantType === 'refresh_token' && provider.tokenPolicy && provider.tokenPolicy.preserveRefreshTokenWhenOmitted && !safeToken(json.refresh_token)) {
+    json.refresh_token = params.refresh_token;
   }
   return { ok: true, accessToken: json.access_token, refreshToken: safeToken(json.refresh_token) ? json.refresh_token : undefined,
     expiresIn: Number.isInteger(json.expires_in) ? json.expires_in : undefined, scope: typeof json.scope === 'string' ? json.scope : undefined };
@@ -51,6 +76,7 @@ async function requestToken({ fetchImpl, provider, getClientId, getClientSecret,
 
 function createConnectionExecution({ fetchImpl = globalThis.fetch, getClientId = () => '', getClientSecret = () => '', vault = null } = {}) {
   const refresh = async ({ provider, record, context = {} }) => {
+    if (provider.tokenPolicy && provider.tokenPolicy.refresh === 'NONE') return { ok: false, code: 'refresh_unsupported' };
     const credential = tokenString(record.tokenStorageMode === 'SERVER_VAULT' ? await vault.get(record) : context.credential);
     if (!safeToken(credential)) return { ok: false, code: 'credential_required', reauthRequired: true };
     const result = await requestToken({ fetchImpl, provider, getClientId, getClientSecret, grantType: 'refresh_token',
@@ -60,10 +86,25 @@ function createConnectionExecution({ fetchImpl = globalThis.fetch, getClientId =
         if (record.tokenStorageMode === 'SERVER_VAULT') await vault.clear(record).catch(() => {});
         return { ...result, reauthRequired: true };
       }
+      if (result.ambiguous && provider.tokenPolicy && provider.tokenPolicy.refreshRotationPolicy === 'ROTATES') {
+        if (record.tokenStorageMode === 'SERVER_VAULT') await vault.clear(record).catch(() => {});
+        return { ...result, reauthRequired: true, code: 'refresh_rotation_outcome_unknown' };
+      }
       return result;
     }
-    if (record.tokenStorageMode === 'SERVER_VAULT' && result.refreshToken) await vault.put(record, result.refreshToken);
-    return { ok: true, refreshed: true, accessToken: result.accessToken, expiresIn: result.expiresIn };
+    if (provider.tokenPolicy && provider.tokenPolicy.refreshRotationPolicy === 'ROTATES' && !provider.tokenPolicy.preserveRefreshTokenWhenOmitted && !result.refreshToken) {
+      if (record.tokenStorageMode === 'SERVER_VAULT') await vault.clear(record).catch(() => {});
+      return { ok: false, code: 'refresh_rotation_token_missing', reauthRequired: true };
+    }
+    if (record.tokenStorageMode === 'SERVER_VAULT' && result.refreshToken && result.refreshToken !== credential) {
+      try { await vault.put(record, result.refreshToken); }
+      catch (_) {
+        await vault.clear(record).catch(() => {});
+        return { ok: false, code: 'refresh_rotation_persist_failed', reauthRequired: true };
+      }
+    }
+    return { ok: true, refreshed: true, accessToken: result.accessToken, expiresIn: result.expiresIn,
+      refreshToken: result.refreshToken };
   };
 
   const health = async ({ provider, record }) => {
@@ -73,28 +114,75 @@ function createConnectionExecution({ fetchImpl = globalThis.fetch, getClientId =
     }
     const credential = refreshed.accessToken;
     let response;
+    let headers = { Accept: 'application/json', Authorization: `Bearer ${credential}` };
+    let healthBody;
+    if (provider.health.kind === 'TOKEN_INTROSPECTION') {
+      const auth = credentials(provider, getClientId, getClientSecret);
+      if (!auth) return { status: 'FAILED', safeCode: 'client_misconfigured' };
+      headers = { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded',
+        Authorization: `Basic ${Buffer.from(`${auth.clientId}:${auth.clientSecret}`).toString('base64')}` };
+      healthBody = new URLSearchParams({ token: credential }).toString();
+    } else if (provider.health.body) {
+      headers['Content-Type'] = 'application/json';
+      healthBody = provider.health.body;
+    }
     try {
       response = await timeoutFetch(fetchImpl, provider.health.endpoint, {
-        method: provider.health.method || 'GET', headers: { Accept: 'application/json', Authorization: `Bearer ${credential}` },
+        method: provider.health.method || 'GET', headers, body: healthBody,
       }, provider.health.timeoutMs);
     } catch (_) { return { status: 'FAILED', safeCode: 'provider_unavailable' }; }
     if (provider.health.revokedStatuses.includes(response.status)) return { status: 'FAILED', revoked: true, safeCode: 'reauth_required' };
     if (provider.health.insufficientScopeStatuses.includes(response.status)) return { status: 'DEGRADED', insufficientScope: true, safeCode: 'scope_insufficient' };
-    return { status: provider.health.successStatuses.includes(response.status) ? 'HEALTHY' : 'FAILED', safeCode: provider.health.successStatuses.includes(response.status) ? 'probe_ok' : 'provider_request_rejected' };
+    if (response.status === 429 || response.status >= 500) return { status: 'FAILED', safeCode: 'provider_unavailable' };
+    if (!provider.health.successStatuses.includes(response.status)) return { status: 'FAILED', safeCode: 'provider_request_rejected' };
+    if (provider.health.kind === 'TOKEN_INTROSPECTION') {
+      try {
+        const body = await response.json();
+        return body && body.active === true
+          ? { status: 'HEALTHY', safeCode: 'probe_ok' }
+          : { status: 'FAILED', revoked: true, safeCode: 'reauth_required' };
+      } catch (_) { return { status: 'FAILED', safeCode: 'provider_request_rejected' }; }
+    }
+    if (provider.providerId === 'monday') {
+      try {
+        const body = await response.json();
+        if (body && Array.isArray(body.errors) && body.errors.length) {
+          const denied = body.errors.some((error) => {
+            const code = error && error.extensions && error.extensions.code;
+            const status = error && error.extensions && Number(error.extensions.status_code);
+            return status === 403 || (typeof code === 'string' && /FORBIDDEN|PERMISSION|SCOPE/i.test(code));
+          });
+          return { status: 'DEGRADED', insufficientScope: denied, safeCode: denied ? 'scope_insufficient' : 'provider_request_rejected' };
+        }
+      } catch (_) { return { status: 'FAILED', safeCode: 'provider_request_rejected' }; }
+    }
+    return { status: 'HEALTHY', safeCode: 'probe_ok' };
   };
 
   const revoke = async ({ provider, record }) => {
     if (!provider.revoke || !provider.revoke.supported || !provider.revocationEndpoint) return { ok: false, skipped: true };
+    // The vault stores refresh tokens only. Never send a refresh token to an endpoint
+    // whose documented contract only accepts access tokens (Box).
+    if (provider.revoke.accepts === 'ACCESS_TOKEN') return { ok: false, skipped: false };
     const credential = record.tokenStorageMode === 'SERVER_VAULT' && vault ? tokenString(await vault.get(record)) : null;
     if (!safeToken(credential)) return { ok: false };
     const auth = credentials(provider, getClientId, getClientSecret);
     if (!auth) return { ok: false };
-    const body = new URLSearchParams({ token: credential });
-    const headers = { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' };
-    if (provider.clientAuthentication && provider.clientAuthentication.kind === 'BASIC') headers.Authorization = `Basic ${Buffer.from(`${auth.clientId}:${auth.clientSecret}`).toString('base64')}`;
-    else { body.set('client_id', auth.clientId); body.set('client_secret', auth.clientSecret); }
+    const body = { token: credential };
+    const headers = { Accept: 'application/json' };
+    const revokeAuth = provider.revokeClientAuthentication || provider.clientAuthentication;
+    if (revokeAuth && revokeAuth.kind === 'BASIC') headers.Authorization = `Basic ${Buffer.from(`${auth.clientId}:${auth.clientSecret}`).toString('base64')}`;
+    else { body.client_id = auth.clientId; body.client_secret = auth.clientSecret; }
+    let payload;
+    if (provider.revokeRequestFormat === 'json') {
+      headers['Content-Type'] = 'application/json';
+      payload = JSON.stringify(body);
+    } else {
+      headers['Content-Type'] = 'application/x-www-form-urlencoded';
+      payload = new URLSearchParams(body).toString();
+    }
     try {
-      const response = await timeoutFetch(fetchImpl, provider.revocationEndpoint, { method: 'POST', headers, body }, 15000);
+      const response = await timeoutFetch(fetchImpl, provider.revocationEndpoint, { method: 'POST', headers, body: payload }, 15000);
       return { ok: response.ok };
     } catch (_) { return { ok: false }; }
   };
@@ -110,8 +198,13 @@ function createConnectionExecution({ fetchImpl = globalThis.fetch, getClientId =
   };
 
   const exchange = async ({ provider, callback }) => {
+    const verifier = callback.codeVerifier;
+    const pkceRequired = provider.pkce === 'REQUIRED_S256' || pkceRequiredForRedirect(provider, callback.redirectUri);
+    if (pkceRequired && (typeof verifier !== 'string' || !PKCE_VERIFIER.test(verifier))) throw new Error('invalid_code_verifier');
+    if (verifier !== undefined && (!['REQUIRED_S256', 'OPTIONAL_S256'].includes(provider.pkce) ||
+        typeof verifier !== 'string' || !PKCE_VERIFIER.test(verifier))) throw new Error('invalid_code_verifier');
     const result = await requestToken({ fetchImpl, provider, getClientId, getClientSecret, grantType: 'authorization_code',
-      params: { code: callback.authorizationCode || callback.code, redirect_uri: callback.redirectUri || '' }, timeoutMs: provider.health && provider.health.timeoutMs });
+      params: { code: callback.authorizationCode || callback.code, redirect_uri: callback.redirectUri || '', ...(verifier ? { code_verifier: verifier } : {}) }, timeoutMs: provider.health && provider.health.timeoutMs });
     if (!result.ok) throw new Error(safeCode(result.code) || 'provider_exchange_failed');
     if (!result.refreshToken) throw new Error('token_response_malformed');
     return { credential: result.refreshToken, providerSubject: callback.providerSubject };

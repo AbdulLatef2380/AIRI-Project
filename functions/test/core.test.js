@@ -154,7 +154,7 @@ test('refresh: concurrent refresh for one connection is blocked by the lease; le
 
 test('a different connection or user is not blocked by someone else\'s lease', async () => {
   let release; const gate = new Promise((r) => { release = r; });
-  const { broker } = setup({ handler: async () => { await gate; return ok({ access_token: NEW_AT, expires_in: 60 }); } });
+  const { broker } = setup({ handler: async () => { await gate; return ok({ access_token: NEW_AT, refresh_token: NEW_RT, expires_in: 60 }); } });
   const dev = device();
   const a = broker.refresh(ctx, refreshReq(dev));
   await new Promise((r) => setTimeout(r, 20));
@@ -171,6 +171,23 @@ test('transient provider failure leaves no trace: the same operationId is retrie
   assert.deepEqual([first.ok, first.code, first.retryable], [false, 'provider_unavailable', true]);
   const second = await broker.refresh(ctx, req);
   assert.equal(second.ok, true); assert.equal(calls.length, 2);
+});
+
+test('refresh rate-limit and outage responses remain retryable even for rotating tokens', async () => {
+  for (const status of [429, 503]) {
+    const f = setup({ handler: async () => ok({ error: 'temporarily_unavailable' }, status) });
+    const result = await f.broker.refresh(ctx, refreshReq(device()));
+    assert.deepEqual([result.ok, result.code, result.retryable], [false, 'provider_unavailable', true]);
+  }
+});
+
+test('Todoist refresh response may omit refresh_token and the previous token is preserved during its retry window', async () => {
+  const f = setup({ enabled: ['todoist'], handler: async () => ok({ access_token: NEW_AT, expires_in: 3600 }) });
+  const dev = device(); const req = refreshReq(dev, { provider: 'todoist' });
+  const result = await f.broker.refresh(ctx, req);
+  assert.equal(result.ok, true);
+  const plain = openResult(dev, result, req, 'refresh');
+  assert.equal(plain.refresh_token, OLD_RT);
 });
 
 test('invalid_grant is final: replay returns the same failure without calling the provider again', async () => {
@@ -251,9 +268,9 @@ test('expired operations are not trusted even before TTL deletion runs', async (
 
 test('revoke: calls the provider revoke endpoint; unsupported providers answer honestly', async () => {
   const f = setup({ enabled: ['box', 'todoist'], handler: async () => ok({}, 200) });
-  assert.deepEqual(await f.broker.revoke(ctx, { projectId: 'project-1', provider: 'box', connectionId: 'box', token: OLD_RT, tokenTypeHint: 'refresh_token' }), { ok: true, revoked: true });
+  assert.deepEqual(await f.broker.revoke(ctx, { projectId: 'project-1', provider: 'box', connectionId: 'box', token: NEW_AT, tokenTypeHint: 'access_token' }), { ok: true, revoked: true });
   assert.match(f.calls[0].url, /box\.com\/oauth2\/revoke/);
-  assert.deepEqual(await f.broker.revoke(ctx, { projectId: 'project-1', provider: 'todoist', connectionId: 'todoist', token: OLD_RT }), { ok: true, revoked: false, reason: 'unsupported' });
+  assert.deepEqual(await f.broker.revoke(ctx, { projectId: 'project-1', provider: 'todoist', connectionId: 'todoist', token: NEW_AT, tokenTypeHint: 'access_token' }), { ok: true, revoked: true });
 });
 
 test('logs: closed vocabulary only; no code, token, secret, verifier or redirect ever appears in logs or console', async () => {

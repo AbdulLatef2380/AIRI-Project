@@ -42,7 +42,7 @@ const EVIDENCE_STATUSES = Object.freeze([
 ]);
 
 const PERMISSIONS = Object.freeze(['READ', 'WRITE', 'DELETE', 'ADMIN']);
-const AUTHENTICATED_HEALTH_KINDS = Object.freeze(['AUTHENTICATED_PROBE', 'PROVIDER_STATUS_ONLY', 'COMPOSITE']);
+const AUTHENTICATED_HEALTH_KINDS = Object.freeze(['AUTHENTICATED_PROBE', 'PROVIDER_STATUS_ONLY', 'TOKEN_INTROSPECTION', 'COMPOSITE']);
 const HTTP_METHODS = Object.freeze(['GET', 'POST']);
 const REDIRECT_KINDS = Object.freeze(['CUSTOM_SCHEME', 'HTTPS_APP_LINK', 'LOOPBACK', 'PROVIDER_CALLBACK']);
 const STORAGE_MODES = Object.freeze(['DEVICE_HPKE', 'SERVER_VAULT']);
@@ -142,8 +142,11 @@ function validateSpec(input) {
   }
 
   const oauthMode = ['DIRECT_PKCE', 'CONFIDENTIAL_BROKER', 'PROVIDER_SPECIFIC'].includes(input.authMode);
+  const releaseEligible = input.enabledInRelease === true || ['DEVICE_VERIFIED', 'ENABLED'].includes(input.evidenceStatus);
   if (oauthMode && !isNonEmptyString(input.authorizationEndpoint)) errors.push(issue('authorizationEndpoint', 'required', 'OAuth adapter requires authorizationEndpoint'));
-  if (oauthMode && !isNonEmptyString(input.tokenEndpoint)) errors.push(issue('tokenEndpoint', 'required', 'OAuth adapter requires tokenEndpoint'));
+  // A reviewed but unresolved endpoint may remain visible as a blocked contract. It cannot be
+  // enabled until all runtime endpoints are present and the credentialed/device gates pass.
+  if (oauthMode && releaseEligible && !isNonEmptyString(input.tokenEndpoint)) errors.push(issue('tokenEndpoint', 'required', 'release-eligible OAuth adapter requires tokenEndpoint'));
   if (input.authMode === 'CONFIDENTIAL_BROKER' && input.clientAuthentication && input.clientAuthentication.kind === 'NONE') {
     errors.push(issue('clientAuthentication', 'invalid_combination', 'confidential broker cannot use NONE client authentication'));
   }
@@ -162,7 +165,7 @@ function validateSpec(input) {
   ]) {
     if (value !== undefined && value !== null) validateEndpoint(path, value, errors, input.evidenceStatus);
   }
-  if (oauthMode && !isNonEmptyString(input.refreshEndpoint)) {
+  if (oauthMode && input.tokenPolicy && input.tokenPolicy.refresh !== 'NONE' && releaseEligible && !isNonEmptyString(input.refreshEndpoint)) {
     errors.push(issue('refreshEndpoint', 'required', 'OAuth adapter must explicitly declare refreshEndpoint'));
   }
 
@@ -202,7 +205,9 @@ function validateSpec(input) {
     if (input.revoke.supported && !isNonEmptyString(input.revocationEndpoint)) errors.push(issue('revocationEndpoint', 'required', 'supported revoke requires revocationEndpoint'));
   }
 
-  validateScopeCatalog(input.scopeCatalog, errors);
+  if (!Array.isArray(input.scopeCatalog) || (input.scopeCatalog.length === 0 && input.scopeModel !== 'WORKSPACE_SELECTION')) {
+    errors.push(issue('scopeCatalog', 'invalid_type', 'scopeCatalog must be non-empty unless scopeModel is WORKSPACE_SELECTION'));
+  } else if (input.scopeCatalog.length) validateScopeCatalog(input.scopeCatalog, errors);
   const declaredScopes = new Set((input.scopeCatalog || []).filter(isObject).map((scope) => scope.id));
   for (const [path, scopes] of [
     ['health.requiredScopes', input.health && input.health.requiredScopes],
@@ -343,8 +348,9 @@ function createProviderAdapterRegistry(specs = []) {
 
 function fromLegacyProviderSpec(providerId, legacy) {
   if (!isObject(legacy)) throw new TypeError('legacy provider spec must be an object');
-  const authMode = legacy.pkce ? 'DIRECT_PKCE' : 'CONFIDENTIAL_BROKER';
+  const authMode = legacy.authMode || 'CONFIDENTIAL_BROKER';
   const scope = 'provider:default';
+  const scopeCatalog = Array.isArray(legacy.scopeCatalog) ? legacy.scopeCatalog : [{ id: scope, permission: 'READ', description: 'Legacy provider scope placeholder', implies: [] }];
   return {
     contractVersion: CONTRACT_VERSION,
     providerId,
@@ -352,37 +358,48 @@ function fromLegacyProviderSpec(providerId, legacy) {
     providerName: providerId,
     authMode,
     authorizationEndpoint: legacy.authorizeUrl || `https://${providerId}.invalid/oauth/authorize`,
-    tokenEndpoint: legacy.tokenUrl,
-    refreshEndpoint: legacy.refreshUrl || legacy.tokenUrl,
+    tokenEndpoint: legacy.tokenUrl || undefined,
+    refreshEndpoint: legacy.noRefresh ? undefined : (legacy.refreshUrl || legacy.tokenUrl || undefined),
     revocationEndpoint: legacy.revokeUrl || undefined,
-    clientAuthentication: { kind: legacy.clientAuth === 'basic' ? 'BASIC' : 'BODY' },
-    pkce: legacy.pkce ? 'OPTIONAL_S256' : 'UNVERIFIED',
+    clientAuthentication: { kind: (legacy.tokenClientAuth || legacy.clientAuth) === 'basic' ? 'BASIC' : 'BODY' },
+    revokeClientAuthentication: { kind: (legacy.revokeClientAuth || legacy.clientAuth) === 'basic' ? 'BASIC' : 'BODY' },
+    pkce: legacy.pkcePolicy || (legacy.pkce ? 'OPTIONAL_S256' : 'UNVERIFIED'),
+    pkceRequiredRedirectKinds: legacy.pkceRequiredRedirectKinds || [],
     redirectPolicy: { kind: 'HTTPS_APP_LINK', exact: true, hosts: [], },
     authorizationParameters: {},
-    scopeCatalog: [{ id: scope, permission: 'READ', description: 'Legacy provider scope placeholder', implies: [] }],
+    scopeModel: legacy.scopeModel,
+    scopeCatalog,
     tokenPolicy: {
       accessToken: 'PROVIDER_DEFINED',
       refresh: legacy.noRefresh ? 'NONE' : 'PROVIDER_DEFINED',
       rotatesRefreshToken: Boolean(legacy.rotatesRefreshToken),
+      refreshRotationPolicy: legacy.noRefresh ? 'NONE' : (legacy.refreshRotationPolicy || (legacy.rotatesRefreshToken ? 'ROTATES' : 'UNKNOWN')),
+      refreshTokenSingleUse: Boolean(legacy.refreshTokenSingleUse),
       refreshReuseWindowSeconds: legacy.refreshGraceSeconds || 0,
-      preserveRefreshTokenWhenOmitted: true,
+      preserveRefreshTokenWhenOmitted: Boolean(legacy.preserveRefreshTokenWhenOmitted),
       refreshFailureRequiresReauth: true,
     },
     health: {
-      kind: 'AUTHENTICATED_PROBE', endpoint: `legacy-unverified:${providerId}`, method: 'GET', requiredScopes: [scope],
+      kind: legacy.healthKind || 'AUTHENTICATED_PROBE', endpoint: legacy.healthUrl || `legacy-unverified:${providerId}`,
+      method: legacy.healthMethod || 'GET', body: legacy.healthBody,
+      requiredScopes: legacy.healthRequiredScopes || (scopeCatalog.length ? [scopeCatalog[0].id] : []),
       timeoutMs: 10000, successStatuses: [200], revokedStatuses: [401], insufficientScopeStatuses: [403],
     },
     revoke: {
-      supported: Boolean(legacy.revokeUrl),
-      accepts: legacy.revokeUrl ? 'EITHER' : 'NONE',
-      cascadesTokenFamily: 'UNKNOWN',
+      supported: !legacy.noRevoke && Boolean(legacy.revokeUrl),
+      accepts: !legacy.noRevoke && legacy.revokeUrl ? (legacy.revokeAccepts || 'EITHER') : 'NONE',
+      cascadesTokenFamily: legacy.revokeCascadesTokenFamily === true || legacy.revokeCascadesTokenFamily === false
+        ? legacy.revokeCascadesTokenFamily : 'UNKNOWN',
       localClearAlways: true,
     },
+    requestFormat: legacy.requestFormat || 'form',
+    revokeRequestFormat: legacy.revokeRequestFormat || 'form',
+    errorMappings: legacy.errorMappings || [],
     errorMapVersion: 1,
     // This is deliberately a non-URL marker. It lets migration tooling register the
     // legacy entry for diagnostics while evidenceStatus/enabledInRelease keep it disabled.
-    officialDocs: [`legacy-unverified:${providerId}`],
-    evidenceStatus: 'UNVERIFIED',
+    officialDocs: legacy.officialDocs || [`legacy-unverified:${providerId}`],
+    evidenceStatus: legacy.evidenceStatus || 'UNVERIFIED',
     enabledInRelease: false,
   };
 }

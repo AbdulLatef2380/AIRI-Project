@@ -21,7 +21,7 @@ const TRANSITIONS = Object.freeze({
   REAUTH_REQUIRED: ['AUTHORIZING', 'DISCONNECTING'],
   REVOKED: ['AUTHORIZING', 'DISCONNECTING'],
   ERROR: ['AUTHORIZING', 'DISCONNECTING'],
-  DISCONNECTING: ['DISCONNECTED'],
+  DISCONNECTING: ['DISCONNECTED', 'ERROR'],
 });
 
 class ConnectionManagerError extends Error {
@@ -180,6 +180,9 @@ class ConnectionManager {
     }
 
     const existing = await this._record(ref);
+    if (existing && existing.explicitDisconnect === true && existing.state === 'ERROR') {
+      throw new ConnectionManagerError('vault_cleanup_required', 'Retry local credential cleanup before creating a new connection');
+    }
     if (existing && !['DISCONNECTED', 'DEGRADED', 'EXPIRED', 'REAUTH_REQUIRED', 'REVOKED', 'ERROR'].includes(existing.state)) {
       throw new ConnectionManagerError('connection_busy', `Cannot authorize from ${existing.state}`);
     }
@@ -314,6 +317,9 @@ class ConnectionManager {
     const provider = this._provider(ref.value);
     const record = await this._record(ref);
     if (!record) throw new ConnectionManagerError('connection_not_found', 'Connection does not exist');
+    if (record.state === 'DISCONNECTING' || record.explicitDisconnect === true) {
+      throw new ConnectionManagerError('connection_busy', 'Connection cleanup is in progress');
+    }
     if (!force && record.health.expiresAtMs && record.health.expiresAtMs > this.now()) return freezeDeep({ ...record.health, cached: true });
     if (!this.healthChecker) throw new ConnectionManagerError('health_checker_not_configured', 'A provider health checker is required');
     let result;
@@ -371,6 +377,9 @@ class ConnectionManager {
     this._provider(ref.value);
     const record = await this._record(ref);
     if (!record) throw new ConnectionManagerError('connection_not_found', 'Connection does not exist');
+    if (record.state === 'DISCONNECTING' || record.explicitDisconnect === true) {
+      throw new ConnectionManagerError('connection_busy', 'Connection cleanup is in progress');
+    }
     if (!force && record.state === 'HEALTHY') return freezeDeep({ ok: true, refreshed: false, state: record.state });
     if (!this.refreshHandler) return freezeDeep({ ok: false, refreshed: false, code: 'refresh_not_configured', state: record.state });
     const result = await this.refreshHandler({ record: safeSnapshot(record), context });
@@ -438,6 +447,27 @@ class ConnectionManager {
           // Provider exception details are neither persisted nor returned; local cleanup proceeds.
           providerResult = { ok: false };
         }
+      }
+    }
+
+    // Remote revocation is best-effort, but local secret deletion is not. Do not
+    // transition to DISCONNECTED while a server-held credential may still exist.
+    if (record.tokenStorageMode === 'SERVER_VAULT') {
+      try {
+        if (!this.vault || typeof this.vault.clear !== 'function') throw new Error('vault_clear_unavailable');
+        await this.vault.clear(ref.value);
+      } catch (_) {
+        const failed = await this._record(ref);
+        if (failed && failed.state === 'DISCONNECTING') {
+          const beforeFailure = clone(failed);
+          failed.explicitDisconnect = true;
+          this._transition(failed, 'ERROR');
+          failed.health = { status: 'UNKNOWN' };
+          failed.grantedScopes = [];
+          failed.requestedScopes = [];
+          await this._persist(beforeFailure, failed, 'LOCAL_CREDENTIAL_CLEAR_FAILED', 'vault_clear_failed');
+        }
+        throw new ConnectionManagerError('vault_clear_failed', 'Server-held credential could not be deleted; connection remains unavailable');
       }
     }
 

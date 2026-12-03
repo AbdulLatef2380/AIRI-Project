@@ -11,17 +11,39 @@ Checks (all derived from source, nothing hand-maintained except KNOWN_DRIFT):
 KNOWN_DRIFT lists accepted, explained exceptions. An exception that stops being drift fails too,
 so the list cannot rot.
 """
-import glob, os, re, sys
+import datetime, glob, json, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONN = os.path.join(ROOT, "app/src/main/java/com/airi/assistant/connector")
+EXCEPTIONS_PATH = os.path.join(ROOT, "config/connector_drift_exceptions.json")
 
-# bitbucket: listed in ConnectorRolloutRegistry and documented under connectors/, but not in the
-# catalog and never audited against official docs (plan section 3 note). Needs an audit or removal.
-KNOWN_DRIFT = {
-    ("rollout_not_in_catalog", "bitbucket"),
-    ("doc_dir_not_in_catalog", "bitbucket"),
-}
+def load_exceptions():
+    with open(EXCEPTIONS_PATH, encoding="utf-8") as f:
+        data = json.load(f)
+    entries = data.get("exceptions", [])
+    known, errors, by_key = set(), [], {}
+    today = datetime.date.today()
+    for entry in entries:
+        key = (entry.get("kind"), entry.get("id"))
+        if not all(isinstance(entry.get(field), str) and entry[field].strip()
+                   for field in ("kind", "id", "owner", "reason", "reviewedAt", "expiresAt")):
+            errors.append("exception requires kind, id, owner, reason, reviewedAt, and expiresAt")
+            continue
+        try:
+            reviewed = datetime.date.fromisoformat(entry["reviewedAt"])
+            expiry = datetime.date.fromisoformat(entry["expiresAt"])
+        except ValueError:
+            errors.append("exception %s %s has invalid ISO date" % key)
+            continue
+        if expiry <= today:
+            errors.append("expired drift exception %s %s (owner=%s, expires=%s)" % (key[0], key[1], entry["owner"], expiry))
+        if reviewed > today or expiry <= reviewed:
+            errors.append("invalid review/expiry ordering for %s %s" % key)
+        if key in by_key:
+            errors.append("duplicate drift exception %s %s" % key)
+        by_key[key] = entry
+        known.add(key)
+    return known, by_key, errors
 
 def read(path):
     with open(path, encoding="utf-8") as f:
@@ -40,6 +62,7 @@ def kotlin_set(src, name):
     return set(re.findall(r'"([a-z_0-9]+)"', m.group(1))) if m else set()
 
 def main():
+    known_drift, exception_details, exception_errors = load_exceptions()
     cat = catalog()
     problems = set()
     docs = {os.path.basename(os.path.dirname(p)): p for p in glob.glob(os.path.join(ROOT, "connectors/*/CONNECTOR.md"))}
@@ -72,14 +95,19 @@ def main():
             problems.add(("adapter_not_in_catalog", cid))
         elif cat[cid] == "COMING_SOON":
             problems.add(("adapter_but_coming_soon", cid))
-    unexpected = sorted(problems - KNOWN_DRIFT)
-    stale = sorted(KNOWN_DRIFT - problems)
+    unexpected = sorted(problems - known_drift)
+    stale = sorted(known_drift - problems)
+    for error in exception_errors:
+        print("INVALID DRIFT EXCEPTION: %s" % error)
     for kind, what in unexpected:
         print("DRIFT %s: %s" % (kind, what))
     for kind, what in stale:
         print("STALE KNOWN_DRIFT entry (no longer drifting, remove it): %s %s" % (kind, what))
-    print("catalog=%d docs=%d live=%d known_drift=%d" % (len(cat), len(docs), len(live), len(KNOWN_DRIFT & problems)))
-    return 1 if unexpected or stale else 0
+    for kind, what in sorted(known_drift & problems):
+        entry = exception_details[(kind, what)]
+        print("ACCEPTED DRIFT %s: %s (owner=%s, expires=%s): %s" % (kind, what, entry["owner"], entry["expiresAt"], entry["reason"]))
+    print("catalog=%d docs=%d live=%d owned_drift=%d" % (len(cat), len(docs), len(live), len(known_drift & problems)))
+    return 1 if unexpected or stale or exception_errors else 0
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -33,6 +33,15 @@ const sha256Hex = (s) => crypto.createHash('sha256').update(s, 'utf8').digest('h
 const b64urlDecode = (s) => Buffer.from(s, 'base64url');
 const fail = (code, retryable = false) => ({ ok: false, code, retryable });
 
+function pkceRequiredForRedirect(spec, redirectUri) {
+  const kinds = spec.pkceRequiredRedirectKinds || [];
+  if (typeof redirectUri !== 'string') return false;
+  let url;
+  try { url = new URL(redirectUri); } catch (_) { return false; }
+  if (kinds.includes('LOOPBACK') && ['localhost', '127.0.0.1', '::1'].includes(url.hostname)) return true;
+  return kinds.includes('CUSTOM_SCHEME') && !['http:', 'https:'].includes(url.protocol);
+}
+
 /** Closed vocabulary: no free text, no request or response fragments can reach the log. */
 const LOG_FIELDS = ['event', 'provider', 'kind', 'code', 'status'];
 function safeLogger(sink) {
@@ -77,14 +86,14 @@ function createBroker({
     if (!clientId || !clientSecret) return fail('provider_not_configured');
     const headers = { Accept: 'application/json' };
     const body = { ...params };
-    if (spec.clientAuth === 'basic') {
+    if ((spec.tokenClientAuth || spec.clientAuth) === 'basic') {
       headers.Authorization = 'Basic ' + Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
     } else {
       body.client_id = clientId;
       body.client_secret = clientSecret;
     }
     let payload;
-    if (spec.requestFormat === 'json') {
+    if ((spec.tokenRequestFormat || spec.requestFormat) === 'json') {
       headers['Content-Type'] = 'application/json';
       payload = JSON.stringify(body);
     } else {
@@ -94,26 +103,36 @@ function createBroker({
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
     let status; let text;
+    const rotatingRefresh = params.grant_type === 'refresh_token' &&
+      (spec.refreshRotationPolicy === 'ROTATES' || spec.rotatesRefreshToken === true);
     try {
       const res = await fetchImpl(url, { method: 'POST', headers, body: payload, signal: controller.signal, redirect: 'error' });
       status = res.status;
       text = await res.text();
     } catch (_) {
-      return fail('provider_unavailable', true);
+      return rotatingRefresh ? fail('refresh_rotation_outcome_unknown') : fail('provider_unavailable', true);
     } finally {
       clearTimeout(timer);
     }
+    // A definitive 429/5xx response is retryable; only a lost or malformed response
+    // leaves rotation outcome ambiguous. Never log or persist response text.
     if (status === 429 || status >= 500) return fail('provider_unavailable', true);
-    if (text.length > MAX_PROVIDER_BODY) return fail('token_response_malformed');
+    if (text.length > MAX_PROVIDER_BODY) return rotatingRefresh ? fail('refresh_rotation_response_unknown') : fail('token_response_malformed');
     let json;
     try { json = JSON.parse(text); } catch (_) { json = null; }
+    if (!json && rotatingRefresh) return fail('refresh_rotation_response_unknown');
     const err = json && typeof json.error === 'string' ? json.error : '';
     if (err === 'invalid_client' || err === 'unauthorized_client') return fail('provider_rejected_client');
     if (err || status < 200 || status >= 300) {
       return fail(err === 'invalid_grant' || err === 'bad_refresh_token' || status === 400 || status === 401
         ? 'grant_rejected' : 'token_exchange_rejected');
     }
-    if (!json || typeof json.access_token !== 'string' || !json.access_token) return fail('token_response_malformed');
+    if (!json || typeof json.access_token !== 'string' || !json.access_token) return rotatingRefresh ? fail('refresh_rotation_response_unknown') : fail('token_response_malformed');
+    if (params.grant_type === 'refresh_token' && spec.preserveRefreshTokenWhenOmitted === true &&
+        (typeof json.refresh_token !== 'string' || !json.refresh_token)) {
+      json.refresh_token = params.refresh_token;
+    }
+    if (rotatingRefresh && (typeof json.refresh_token !== 'string' || !json.refresh_token)) return fail('refresh_rotation_token_missing');
     return { ok: true, json };
   }
 
@@ -181,8 +200,11 @@ function createBroker({
       if (!secretField(req.code)) return fail('invalid_code');
       if (typeof req.redirectUri !== 'string' || !allowedRedirects(spec.id).includes(req.redirectUri)) return fail('redirect_not_allowed');
       const params = { grant_type: 'authorization_code', code: req.code, redirect_uri: req.redirectUri };
+      const pkceRequired = spec.pkcePolicy === 'REQUIRED_S256' || pkceRequiredForRedirect(spec, req.redirectUri);
+      const pkceAllowed = ['REQUIRED_S256', 'OPTIONAL_S256'].includes(spec.pkcePolicy) || spec.pkce === true;
+      if (pkceRequired && req.codeVerifier === undefined) return fail('invalid_code_verifier');
       if (req.codeVerifier !== undefined) {
-        if (!spec.pkce || typeof req.codeVerifier !== 'string' || !PKCE_VERIFIER.test(req.codeVerifier)) return fail('invalid_code_verifier');
+        if (!pkceAllowed || typeof req.codeVerifier !== 'string' || !PKCE_VERIFIER.test(req.codeVerifier)) return fail('invalid_code_verifier');
         params.code_verifier = req.codeVerifier;
       }
       return run(ctx, req, spec, 'exchange', req.code, spec.tokenUrl, params);
@@ -209,6 +231,8 @@ function createBroker({
         return fail('rate_limited', true);
       }
       if (!spec.revokeUrl) return { ok: true, revoked: false, reason: 'unsupported' };
+      if (spec.revokeAccepts === 'ACCESS_TOKEN' && req.tokenTypeHint !== 'access_token') return fail('invalid_token_type');
+      if (spec.revokeAccepts === 'REFRESH_TOKEN' && req.tokenTypeHint !== 'refresh_token') return fail('invalid_token_type');
       const params = { token: req.token };
       if (req.tokenTypeHint === 'refresh_token' || req.tokenTypeHint === 'access_token') params.token_type_hint = req.tokenTypeHint;
       // A revoke endpoint answers with an empty body on success: reuse the provider call but accept that.
@@ -216,12 +240,15 @@ function createBroker({
       if (!clientId || !clientSecret) return fail('provider_not_configured');
       const headers = { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' };
       const body = { ...params };
-      if (spec.clientAuth === 'basic') headers.Authorization = 'Basic ' + Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
+      if ((spec.revokeClientAuth || spec.clientAuth) === 'basic') headers.Authorization = 'Basic ' + Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
       else { body.client_id = clientId; body.client_secret = clientSecret; }
+      const revokeFormat = spec.revokeRequestFormat || 'form';
+      const revokePayload = revokeFormat === 'json' ? JSON.stringify(body) : new URLSearchParams(body).toString();
+      headers['Content-Type'] = revokeFormat === 'json' ? 'application/json' : 'application/x-www-form-urlencoded';
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
       try {
-        const res = await fetchImpl(spec.revokeUrl, { method: 'POST', headers, body: new URLSearchParams(body).toString(), signal: controller.signal, redirect: 'error' });
+        const res = await fetchImpl(spec.revokeUrl, { method: 'POST', headers, body: revokePayload, signal: controller.signal, redirect: 'error' });
         emit({ event: 'revoke', provider: spec.id, status: res.status });
         if (res.status >= 200 && res.status < 300) return { ok: true, revoked: true };
         return fail(res.status === 429 || res.status >= 500 ? 'provider_unavailable' : 'revoke_rejected', res.status === 429 || res.status >= 500);

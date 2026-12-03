@@ -1,6 +1,7 @@
 package com.airi.assistant.ui.components
 
 import com.airi.assistant.agent.loop.tool.AgentFileCard
+import com.airi.assistant.domain.ChatAttachment
 import com.airi.assistant.execution.AttachmentDeliveryEvidence
 import com.airi.assistant.execution.AttachmentDeliveryStage
 import com.airi.assistant.execution.AttachmentDeliveryStatus
@@ -11,6 +12,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AttachmentPresentationAdaptersTest {
+    @Test
+    fun chatAudioUsesAudioPresentationWithoutClaimingPlayback() {
+        val item = ChatAttachment(
+            kind = ChatAttachment.Kind.FILE,
+            displayName = "voice.mp3",
+            mimeType = "audio/mpeg",
+        ).toAttachmentPresentationItem()
+        assertEquals(AttachmentPresentationKind.AUDIO, item.kind)
+        assertFalse(item.capabilities.play)
+    }
+
     @Test
     fun agentFileProjectionPreservesActionsAndStableIdentity() {
         val item = AgentFileCard("report.json", 2048, AgentFileCard.Kind.DATA).toAttachmentPresentationItem()

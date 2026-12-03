@@ -107,12 +107,13 @@ fun ChatAttachment.toAttachmentPresentationItem(
     displayName = safeDisplayName,
     mimeType = normalizedMimeType,
     sizeBytes = sizeBytes,
-    kind = when (contentType) {
-        AttachmentPolicy.ContentType.IMAGE -> AttachmentPresentationKind.IMAGE
-        AttachmentPolicy.ContentType.VIDEO -> AttachmentPresentationKind.VIDEO
-        AttachmentPolicy.ContentType.TEXT -> AttachmentPresentationKind.TEXT
-        AttachmentPolicy.ContentType.DOCUMENT -> AttachmentPresentationKind.DOCUMENT
-        AttachmentPolicy.ContentType.FILE -> AttachmentPresentationKind.FILE
+    kind = when {
+        normalizedMimeType.startsWith("audio/") -> AttachmentPresentationKind.AUDIO
+        contentType == AttachmentPolicy.ContentType.IMAGE -> AttachmentPresentationKind.IMAGE
+        contentType == AttachmentPolicy.ContentType.VIDEO -> AttachmentPresentationKind.VIDEO
+        contentType == AttachmentPolicy.ContentType.TEXT -> AttachmentPresentationKind.TEXT
+        contentType == AttachmentPolicy.ContentType.DOCUMENT -> AttachmentPresentationKind.DOCUMENT
+        else -> AttachmentPresentationKind.FILE
     },
     previewData = uri ?: bitmap,
     status = status,

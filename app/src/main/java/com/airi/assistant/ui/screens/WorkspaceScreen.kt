@@ -30,6 +30,9 @@ import com.airi.assistant.workspace.WorkspaceRuntime
 import com.airi.assistant.ui.AiriRoute
 import com.airi.assistant.ui.theme.*
 import com.airi.assistant.ui.theme.AiriTheme
+import com.airi.assistant.ui.components.AttachmentPresentationCapabilities
+import com.airi.assistant.ui.components.UnifiedAttachmentItemCard
+import com.airi.assistant.ui.components.toAttachmentPresentationItem
 import kotlinx.coroutines.launch
 import androidx.compose.ui.res.stringResource
 import com.airi.assistant.R
@@ -325,20 +328,26 @@ private fun ArtifactCard(
         color    = if (isSelected) CosmicAccent.copy(0.08f) else AiriTheme.surfaceVariant,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.clickable(onClick = onClick).padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(artifact.type.emoji, fontSize = 18.sp)
                 Spacer(Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(artifact.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AiriTheme.onBackground)
-                    Text(stringResource(R.string.workspace_artifact_version, artifact.type.name, artifact.version, artifact.sizeBytes / 1024),
-                        fontSize = 11.sp, color = AiriTheme.onBackground.copy(0.4f))
-                }
-                IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Outlined.Delete, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                Text(
+                    stringResource(R.string.workspace_artifact_version, artifact.type.name, artifact.version, artifact.sizeBytes / 1024),
+                    fontSize = 11.sp,
+                    color = AiriTheme.onBackground.copy(0.4f),
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Outlined.Delete, stringResource(R.string.delete), tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 }
             }
+            UnifiedAttachmentItemCard(
+                item = artifact.toAttachmentPresentationItem().copy(
+                    capabilities = AttachmentPresentationCapabilities(open = true),
+                ),
+                onOpen = { onPreview(artifact) },
+            )
             if (!artifact.description.isBlank()) {
                 Text(artifact.description, fontSize = 12.sp, color = AiriTheme.onBackground.copy(0.55f))
             }
@@ -356,16 +365,8 @@ private fun ArtifactCard(
                     )
                 }
                 
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(
-                        onClick = { onPreview(artifact) },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Icon(Icons.Outlined.OpenInNew, null,
-                            modifier = Modifier.size(13.dp), tint = AiriTheme.onSurfaceVariant)
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.workspace_preview), fontSize = 11.sp, color = CosmicAccent)
-                    }
+                TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.workspace_preview), fontSize = 11.sp, color = CosmicAccent)
                 }
             }
         }

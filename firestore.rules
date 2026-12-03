@@ -272,5 +272,6 @@ service cloud.firestore {
     match /brokerConnectionMetadata/{id} { allow read, write: if false; }
     match /brokerAuthorizationSessions/{id} { allow read, write: if false; }
     match /brokerConnectionEvents/{id} { allow read, write: if false; }
+    match /githubAppInstallations/{id} { allow read, write: if false; }
   }
 }

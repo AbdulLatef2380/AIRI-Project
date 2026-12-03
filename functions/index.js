@@ -228,5 +228,8 @@ Object.assign(exports, require('./broker/callables'));
 // Unified connection lifecycle boundary. Provider activation remains fail-closed
 // until Registry evidence and live provider gates are satisfied.
 Object.assign(exports, require('./connections'));
+// GitHub App is a separate, fail-closed boundary from the existing GitHub OAuth adapter.
+// It remains disabled until the server-side App secrets and external evidence are configured.
+Object.assign(exports, require('./github-app'));
 // M2b: all project and membership writes use authenticated callable/Admin SDK paths.
 Object.assign(exports, require('./membership/callables'));

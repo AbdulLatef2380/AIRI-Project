@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import html
 import hashlib
+import http.client
 import json
 import re
 import sys
@@ -36,6 +38,15 @@ process.stdout.write(JSON.stringify(Object.fromEntries(Object.entries(PROVIDERS)
 
 def normalize(body: bytes) -> bytes:
     text = body.decode("utf-8", errors="replace")
+    # Provider documentation sites commonly embed build ids, hydration state,
+    # analytics, and generated JSON in script/style blocks. Hashing the raw
+    # HTML turns those implementation details into false contract drift. Keep
+    # the rendered text and links, while excluding non-document payloads and
+    # markup that can change without changing the documented contract.
+    text = re.sub(r"<(script|style|noscript|template)\b[^>]*>.*?</\1>", " ", text, flags=re.IGNORECASE | re.DOTALL)
+    text = re.sub(r"<!--.*?-->", " ", text, flags=re.DOTALL)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = html.unescape(text)
     text = re.sub(r"\s+", " ", text).strip()
     return text.encode("utf-8")
 
@@ -73,7 +84,7 @@ def main() -> int:
                 old = previous.get("urls", {}).get(url, {}).get("sha256")
                 if old and old != digest:
                     changes.append({"provider": provider, "url": url, "previous": old, "current": digest})
-            except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
+            except (urllib.error.URLError, http.client.IncompleteRead, TimeoutError, ValueError, OSError) as exc:
                 failures.append({"provider": provider, "url": url, "error": type(exc).__name__})
 
     report = {

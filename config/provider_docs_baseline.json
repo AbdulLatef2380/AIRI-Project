@@ -1,57 +1,315 @@
 {
   "urls": {
+    "https://auth.monday.com/oauth_ms/.well-known/oauth-authorization-server": {
+      "contentType": "application/json",
+      "provider": "monday",
+      "sha256": "3ebbc1109ca867247d37c4c0385e0d10f35c5b2b37d13ae34426e0e442d54e3f",
+      "status": 200
+    },
+    "https://developer.atlassian.com/cloud/jira/platform/oauth-2-3lo-apps/": {
+      "contentType": "text/html",
+      "provider": "jira",
+      "sha256": "e940dd766cd0aea5f51f1f44242d8d1ebe3232bb503f37e4783131ee9b4b72ff",
+      "status": 200
+    },
+    "https://developer.atlassian.com/cloud/jira/platform/rate-limiting/": {
+      "contentType": "text/html",
+      "provider": "jira",
+      "sha256": "0aa1d7271557efc3af5463839fb304a396ca71fbbb810ac59206c492a7187924",
+      "status": 200
+    },
+    "https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-myself/": {
+      "contentType": "text/html",
+      "provider": "jira",
+      "sha256": "5868adbb3ed356efcf0483cad884a8e6c4f4652867c95509dece2b026b112365",
+      "status": 200
+    },
+    "https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/": {
+      "contentType": "text/html",
+      "provider": "jira",
+      "sha256": "680b4fcf2a45b0025c287e07ae7748ad5b8225b86406f50fa4107170514fa453",
+      "status": 200
+    },
+    "https://developer.atlassian.com/cloud/jira/platform/scopes-for-oauth-2-3LO-and-forge-apps/": {
+      "contentType": "text/html",
+      "provider": "jira",
+      "sha256": "677810899f453fb121afe09b4acbca43b5e7ca5c3d734b02d0b9ecf997196fa8",
+      "status": 200
+    },
+    "https://developer.atlassian.com/cloud/trello/guides/rest-api/oauth-2-client-configuration/": {
+      "contentType": "text/html",
+      "provider": "trello",
+      "sha256": "f435f71cca70755ae8566c675e3fcacb91919518662a8c541432159eb76f5b55",
+      "status": 200
+    },
+    "https://developer.atlassian.com/cloud/trello/guides/rest-api/oauth-2-confidential-client-usage/": {
+      "contentType": "text/html",
+      "provider": "trello",
+      "sha256": "0e4c991e0c3d2eb0db1b479049374056e9d3fae24edb58d1111c77b7fbc8da9d",
+      "status": 200
+    },
+    "https://developer.atlassian.com/cloud/trello/guides/rest-api/oauth-2-getting-started/": {
+      "contentType": "text/html",
+      "provider": "trello",
+      "sha256": "9ed21763f5717d7fdd6d5bc34bc2a512c57e149df173ee3ac4f5473bb00ec71c",
+      "status": 200
+    },
+    "https://developer.atlassian.com/cloud/trello/guides/rest-api/rate-limits/": {
+      "contentType": "text/html",
+      "provider": "trello",
+      "sha256": "b685d6953e4a389e8e813f38ad9a496cb2e3d777caf8f2b1894303647a7df169",
+      "status": 200
+    },
+    "https://developer.atlassian.com/cloud/trello/guides/rest-api/status-codes/": {
+      "contentType": "text/html",
+      "provider": "trello",
+      "sha256": "303f54a07ae19a7421a31c9b0f3b5899967dbf82c90288194ced6dfe9583a7d2",
+      "status": 200
+    },
     "https://developer.box.com/guides/api-calls/permissions-and-errors/expiration": {
       "contentType": "text/html",
       "provider": "box",
-      "sha256": "9edde2a843e960f224ac9f817265915ee394ff78b3036eacbd23b62f2112b31f",
+      "sha256": "0eae75f4d659546e28b132c4f1f166e43e1cbd9eaddbeb1c96179441f6cee423",
       "status": 200
     },
     "https://developer.box.com/guides/api-calls/permissions-and-errors/scopes": {
       "contentType": "text/html",
       "provider": "box",
-      "sha256": "5e91d853a0957277783bf0bc7140c68b89d57097f4c87e3ee3fa24234d3244f0",
+      "sha256": "87cf6d928394636e9d6764b0ab32d450626bb6869b78106a8c531fb58c6c7335",
       "status": 200
     },
     "https://developer.box.com/guides/authentication/oauth2": {
       "contentType": "text/html",
       "provider": "box",
-      "sha256": "6668176be1b61bf6f0ff95ef2bcbafb1c3544004e7883603a23242ce939ca895",
+      "sha256": "bd0f38a435d9239b8fab8165e01f61f457d21faeb3c20cf9085ca88b06e7761f",
       "status": 200
     },
     "https://developer.box.com/guides/authentication/tokens/refresh/": {
       "contentType": "text/html",
       "provider": "box",
-      "sha256": "0381e335816fb013fb5a11950ca5dc191ffb578d769a351b9d6c51831f61c0a9",
+      "sha256": "05bdd165d5a35c79661661f78aa657117b072b453ce42d8d813c800c4a7bf9f5",
       "status": 200
     },
     "https://developer.box.com/reference/get-authorize": {
       "contentType": "text/html",
       "provider": "box",
-      "sha256": "64836a39e0bd3adf5cf0d1776394d16fd25c1e3ffb30a28a0298a5eb873ba57c",
+      "sha256": "b744cd8b5d1e89f317a29df87ce131b2b8d03e5b2d0cc1ae1ccb860af7e29a55",
       "status": 200
     },
     "https://developer.box.com/reference/get-users-me": {
       "contentType": "text/html",
       "provider": "box",
-      "sha256": "358f7ca6c2fe0d5a83ed373a4553c46b396b03faf36f56b60d64eaccfbc9dbf3",
+      "sha256": "f82abb99ba3d9e1e8a9aac7b69cb8756500c1b33551f1b02f5a9f8be7097639a",
       "status": 200
     },
     "https://developer.box.com/reference/post-oauth2-revoke": {
       "contentType": "text/html",
       "provider": "box",
-      "sha256": "c679cb4fa04020fd47392d199c51b1b617339516d3a726b689f1defcd3b12afd",
+      "sha256": "a475501b0f3da88914661047176c0a75f5888a854e7bd33be707f72ec7910f2c",
       "status": 200
     },
     "https://developer.box.com/reference/post-oauth2-token": {
       "contentType": "text/html",
       "provider": "box",
-      "sha256": "157fc3069478dd30046d8fd7a60c5e4403f53dd988be3a593c1a92710daf4ecb",
+      "sha256": "9c38fc86a0e121b454c347ffde2d8b1748c6d7c9661e87139d6d1dbd12de8a8c",
       "status": 200
     },
     "https://developer.box.com/reference/post-oauth2-token--refresh": {
       "contentType": "text/html",
       "provider": "box",
-      "sha256": "7f237c02bf35cc49af5b1217b692da441f42c59a4cebfc5fe7ea2c5edde434b7",
+      "sha256": "468d6b1ec8f305a125c21a809b68927b3393b78e874c5589998f9ad8aa788b36",
+      "status": 200
+    },
+    "https://developer.clickup.com/docs/authentication": {
+      "contentType": "text/html",
+      "provider": "clickup",
+      "sha256": "808c3592767a49aa1fc48e344109ebe9f7ac077bd903c87c9fd993164adeb79e",
+      "status": 200
+    },
+    "https://developer.clickup.com/docs/common_errors": {
+      "contentType": "text/html",
+      "provider": "clickup",
+      "sha256": "fb1a50bb6b779a1278b4faca05fff85e474b88557b13772fb97d44ad2dc1f702",
+      "status": 200
+    },
+    "https://developer.clickup.com/docs/getauthorizeduser": {
+      "contentType": "text/html",
+      "provider": "clickup",
+      "sha256": "d7115e40ac480df2368097c87237f61a5d60cb3ce5eb3ea70026bc42b6fe09c3",
+      "status": 200
+    },
+    "https://developer.clickup.com/docs/rate-limits": {
+      "contentType": "text/html",
+      "provider": "clickup",
+      "sha256": "6efe81df53871d05fe855f980ac8ae109cd827494153aca7711296a075ae155a",
+      "status": 200
+    },
+    "https://developer.clickup.com/reference/getaccesstoken": {
+      "contentType": "text/html",
+      "provider": "clickup",
+      "sha256": "cb2ffc897a126342601ac3b57440c7e02d8742f4b4389742c2961aefd737d05c",
+      "status": 200
+    },
+    "https://developer.monday.com/api-reference/docs/authentication": {
+      "contentType": "text/html",
+      "provider": "monday",
+      "sha256": "3f418347a93a807e60d605a5337434e014625a389c452ab2a520c823a35d4f2b",
+      "status": 200
+    },
+    "https://developer.monday.com/api-reference/docs/error-handling": {
+      "contentType": "text/html",
+      "provider": "monday",
+      "sha256": "4a53e07a808a50c58c725ff8d6d74dc9c1ed9da0babe5c52d330695e951faf8c",
+      "status": 200
+    },
+    "https://developer.monday.com/api-reference/docs/rate-limits": {
+      "contentType": "text/html",
+      "provider": "monday",
+      "sha256": "fb956c4c13a0e6d6fafe7bdf01bae9d25c76c31fcad3c78e652acff0c7bcbc00",
+      "status": 200
+    },
+    "https://developer.monday.com/apps/docs/oauth": {
+      "contentType": "text/html",
+      "provider": "monday",
+      "sha256": "f06fa3eb6c71e40e60e7ae5dba279d8435f7a8f5d1196c71bfe87dcedad0b3de",
+      "status": 200
+    },
+    "https://developer.monday.com/apps/docs/oauth-2-0": {
+      "contentType": "text/html",
+      "provider": "monday",
+      "sha256": "b3913e267fa51ace50fadf1e0e378d448c71f96f869a09e49c5995bca82c4ea6",
+      "status": 200
+    },
+    "https://developer.monday.com/apps/docs/oauth-2-1": {
+      "contentType": "text/html",
+      "provider": "monday",
+      "sha256": "17eb9296c4acd1dc160d28cd38670a53c4cf387433b11d325b0a5c07ccdca397",
+      "status": 200
+    },
+    "https://developer.todoist.com/api/v1/authorization.md": {
+      "contentType": "text/markdown",
+      "provider": "todoist",
+      "sha256": "c87fc34e929ae766b9c3f431fa5e25f55baaeea1fa6e00a96ab5670dd271320e",
+      "status": 200
+    },
+    "https://developer.todoist.com/api/v1/introduction.md": {
+      "contentType": "text/markdown",
+      "provider": "todoist",
+      "sha256": "3a09b1859b3d2b719bc5860011d2ec1bb1c0b2e2f54744e790de1a56204414dd",
+      "status": 200
+    },
+    "https://developer.todoist.com/api/v1/request-limits.md": {
+      "contentType": "text/markdown",
+      "provider": "todoist",
+      "sha256": "40f65f19b1bb4705609fb4680faecb2be371d1d009e002da6ba6bd155d6ba233",
+      "status": 200
+    },
+    "https://developer.todoist.com/api/v1/user.md": {
+      "contentType": "text/markdown",
+      "provider": "todoist",
+      "sha256": "2a2b2fe982d0003b2afc9a4f5c2a9358e7423f2a51ebce7e733cd5c6e6f8ecac",
+      "status": 200
+    },
+    "https://developers.asana.com/docs/authentication": {
+      "contentType": "text/html",
+      "provider": "asana",
+      "sha256": "e0d88ab5a8a107c04903a76d720a631296e8ace35b75167c32d499c4882a0350",
+      "status": 200
+    },
+    "https://developers.asana.com/docs/errors": {
+      "contentType": "text/html",
+      "provider": "asana",
+      "sha256": "5b8736369cc46e8ff0adc90c7df8dd02be7316c7b24b0e6cd5a1ab39c1de8a14",
+      "status": 200
+    },
+    "https://developers.asana.com/docs/oauth": {
+      "contentType": "text/html",
+      "provider": "asana",
+      "sha256": "cbfef6c931641294c128f532ce8494083be00251140d0d0da63d7eb9ebc37fce",
+      "status": 200
+    },
+    "https://developers.asana.com/docs/oauth-scopes": {
+      "contentType": "text/html",
+      "provider": "asana",
+      "sha256": "4d88c80f6f7c037c897fcfe912c777e75a5cb7a55b8960ebfc87d89b682ff451",
+      "status": 200
+    },
+    "https://developers.asana.com/docs/rate-limits": {
+      "contentType": "text/html",
+      "provider": "asana",
+      "sha256": "361b7a96595b4d7881836386aa0bf13904a7824f85fce7ee0aa9a5a60e3a2f3f",
+      "status": 200
+    },
+    "https://developers.asana.com/reference/getuser": {
+      "contentType": "text/html",
+      "provider": "asana",
+      "sha256": "84957e6f92249a8e41487e0157e9e2057d77b3d4de11b61ec4d0ef8c63f6562f",
+      "status": 200
+    },
+    "https://developers.figma.com/docs/rest-api/authentication/": {
+      "contentType": "text/html",
+      "provider": "figma",
+      "sha256": "a3023b929039718543ab15d316344effb39a203931f3bdee3be15ca50108d6d9",
+      "status": 200
+    },
+    "https://developers.figma.com/docs/rest-api/errors/": {
+      "contentType": "text/html",
+      "provider": "figma",
+      "sha256": "51fb33a0c88cfd07dfce1d5b6338533a136f7f074ae84919901f23d09704accb",
+      "status": 200
+    },
+    "https://developers.figma.com/docs/rest-api/oauth-apps/": {
+      "contentType": "text/html",
+      "provider": "figma",
+      "sha256": "13d348713a07688b8956b222fcc11da453c08da8cbf92d3f7901bf818092dd9d",
+      "status": 200
+    },
+    "https://developers.figma.com/docs/rest-api/rate-limits/": {
+      "contentType": "text/html",
+      "provider": "figma",
+      "sha256": "54ab77939fd9d86e288a13c42caba6db2de41ce77051eb7c3ef73a9e316014fc",
+      "status": 200
+    },
+    "https://developers.figma.com/docs/rest-api/scopes/": {
+      "contentType": "text/html",
+      "provider": "figma",
+      "sha256": "51d7649db8b2093989e30a186adedd7f2d51a935f3e17f6c1533b4d3504ced2c",
+      "status": 200
+    },
+    "https://www.canva.dev/docs/apps/rest-apis/authentication/": {
+      "contentType": "text/html",
+      "provider": "canva",
+      "sha256": "17f4b3e3d914c378b449d4904d061519da32562ceccc6c86ad668c933bee82fd",
+      "status": 200
+    },
+    "https://www.canva.dev/docs/apps/rest-apis/error-responses/": {
+      "contentType": "text/html",
+      "provider": "canva",
+      "sha256": "fab2d1dbd4387c95962b4209decd181f0afe80e41273c3bd00292aa657f779a4",
+      "status": 200
+    },
+    "https://www.canva.dev/docs/apps/rest-apis/reference/authentication/generate-access-token/": {
+      "contentType": "text/html",
+      "provider": "canva",
+      "sha256": "f196c400337212ab365f338dc70085c69c2da59f180bdd6b5821578e9fbd9a89",
+      "status": 200
+    },
+    "https://www.canva.dev/docs/apps/rest-apis/reference/authentication/introspect-access-token/": {
+      "contentType": "text/html",
+      "provider": "canva",
+      "sha256": "f3c0ae1e1a13fb6bad223b1041297e9e0441e2391be807b0007b51b9aa4af9d0",
+      "status": 200
+    },
+    "https://www.canva.dev/docs/apps/rest-apis/reference/authentication/revoke-token/": {
+      "contentType": "text/html",
+      "provider": "canva",
+      "sha256": "55c4e67971625d94e155c858b72ecbb062dcbd556a30ff64566fe5b735118a76",
+      "status": 200
+    },
+    "https://www.canva.dev/docs/apps/rest-apis/scopes/": {
+      "contentType": "text/html",
+      "provider": "canva",
+      "sha256": "7f9f5e0b8c8c2513a772f11d2e1c77b937ef3e92389ba5adb5d1dd33083a9259",
       "status": 200
     }
   }

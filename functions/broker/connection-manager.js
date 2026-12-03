@@ -386,10 +386,21 @@ class ConnectionManager {
     const before = clone(record);
     if (!result || result.ok !== true) {
       if (result && (result.reauthRequired || result.code === 'invalid_grant')) {
-        if (this.vault && typeof this.vault.clear === 'function') {
-          try { await this.vault.clear(ref.value); } catch (_) { /* state still fails closed */ }
+        let cleared = result.credentialCleanupCompleted === true || record.tokenStorageMode !== 'SERVER_VAULT';
+        if (!cleared && record.tokenStorageMode === 'SERVER_VAULT' && this.vault && typeof this.vault.clear === 'function') {
+          try { await this.vault.clear(ref.value); cleared = true; } catch (_) { cleared = false; }
         }
-        this._transition(record, 'REAUTH_REQUIRED');
+        if (cleared) this._transition(record, 'REAUTH_REQUIRED');
+        else {
+          // A failed invalid_grant/ambiguous rotation with an uncleared
+          // server credential must not look like a normal reauth state. Keep
+          // the connection unusable and require an explicit cleanup retry.
+          record.explicitDisconnect = true;
+          record.health = { status: 'UNKNOWN' };
+          record.grantedScopes = [];
+          record.requestedScopes = [];
+          this._transition(record, 'ERROR');
+        }
       }
       else if (record.state === 'HEALTHY' || record.state === 'CONNECTED_UNVERIFIED') this._transition(record, 'DEGRADED');
       await this._persist(before, record, 'REFRESH_FAILED', safeCode(result && result.code));

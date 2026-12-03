@@ -156,6 +156,35 @@ test('refresh failure requiring reauth transitions to REAUTH_REQUIRED', async ()
   assert.equal(result.state, 'REAUTH_REQUIRED');
 });
 
+test('refresh cleanup failure remains ERROR and blocks reuse until explicit cleanup succeeds', async () => {
+  let clearCalls = 0;
+  const vault = {
+    put: async () => ({ ok: true }),
+    get: async () => Buffer.from('opaque-refresh'),
+    clear: async () => {
+      clearCalls += 1;
+      if (clearCalls === 1) throw new Error('secret manager unavailable');
+      return { ok: true };
+    },
+  };
+  const { manager } = setup({
+    vault,
+    refreshHandler: async () => ({ ok: false, code: 'vault_clear_failed', reauthRequired: true, credentialCleanupRequired: true }),
+  });
+  const session = await manager.beginAuthorization({ key: keyA, requestedScopes: ['items:read'], mode: 'SERVER_VAULT', caller: callerA });
+  await manager.completeAuthorization({ key: keyA, sessionId: session.sessionId, callback: { credential: 'opaque-refresh' }, grantedScopes: ['items:read'], caller: callerA });
+  const result = await manager.refreshIfNeeded({ key: keyA, force: true, caller: callerA });
+  assert.equal(result.state, 'ERROR');
+  const failed = await manager.get({ key: keyA, caller: callerA });
+  assert.equal(failed.explicitDisconnect, true);
+  assert.deepEqual(failed.grantedScopes, []);
+  await assert.rejects(manager.beginAuthorization({ key: keyA, requestedScopes: ['items:read'], mode: 'SERVER_VAULT', caller: callerA }),
+    (error) => error.code === 'vault_cleanup_required');
+  const cleaned = await manager.disconnect({ key: keyA, caller: callerA });
+  assert.equal(cleaned.state, 'DISCONNECTED');
+  assert.equal(clearCalls, 2);
+});
+
 test('revoke performs local cleanup even when provider revoke fails', async () => {
   const { manager } = setup({ revokeHandler: async () => ({ ok: false, code: 'timeout' }) });
   await authorizeConnection(manager);

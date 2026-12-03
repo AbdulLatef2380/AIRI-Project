@@ -74,7 +74,7 @@ test('DEVICE_HPKE accessToken refreshes with the device credential and seals onl
     fetchImpl: async () => ({
       ok: true,
       status: 200,
-      text: async () => JSON.stringify({ access_token: 'ACCESS-ONLY', expires_in: 60 }),
+      text: async () => JSON.stringify({ access_token: 'ACCESS-ONLY', refresh_token: 'ROTATED-REFRESH', expires_in: 60 }),
     }),
     getClientId: () => 'id',
     getClientSecret: () => 'secret',
@@ -98,5 +98,25 @@ test('DEVICE_HPKE accessToken refreshes with the device credential and seals onl
     fingerprint: crypto.createHash('sha256').update(credential).digest('hex'),
   });
   const opened = hpke.open(dev.privateKey, dev.publicKey, info, Buffer.from(result.sealed, 'base64url'));
-  assert.deepEqual(JSON.parse(opened.toString('utf8')), { access_token: 'ACCESS-ONLY', expires_in: 60 });
+  assert.deepEqual(JSON.parse(opened.toString('utf8')), { access_token: 'ACCESS-ONLY', expires_in: 60, refresh_token: 'ROTATED-REFRESH' });
+});
+
+test('SERVER_VAULT never places a rotated refresh token in the HPKE payload', async () => {
+  const dev = hpke.generateKeyPair();
+  const record = { ...key, tokenStorageMode: 'SERVER_VAULT', keyHash: hashConnectionKey(key) };
+  const vault = { async get() { return Buffer.from('OLD-REFRESH'); }, async put() {}, async clear() {} };
+  const execution = createConnectionExecution({
+    vault,
+    fetchImpl: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ access_token: 'SERVER-ACCESS', refresh_token: 'SERVER-ROTATED', expires_in: 60 }) }),
+    getClientId: () => 'id', getClientSecret: () => 'secret',
+  });
+  const operationId = 'server-op-1';
+  const result = await execution.accessToken({ provider: spec(), record, context: {
+    operationId, devicePublicKey: dev.publicKey.toString('base64url'),
+  }});
+  const info = sealInfo({ kind: 'accessToken', uid: record.subjectUid, serverProjectId: record.serverProjectId,
+    provider: record.providerId, connectionId: record.connectionId, operationId,
+    fingerprint: crypto.createHash('sha256').update(record.keyHash).digest('hex') });
+  const opened = JSON.parse(hpke.open(dev.privateKey, dev.publicKey, info, Buffer.from(result.sealed, 'base64url')).toString('utf8'));
+  assert.deepEqual(opened, { access_token: 'SERVER-ACCESS', expires_in: 60 });
 });

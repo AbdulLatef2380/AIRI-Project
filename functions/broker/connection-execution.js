@@ -75,32 +75,52 @@ async function requestToken({ fetchImpl, provider, getClientId, getClientSecret,
 }
 
 function createConnectionExecution({ fetchImpl = globalThis.fetch, getClientId = () => '', getClientSecret = () => '', vault = null } = {}) {
+  const clearVaultCredential = async (record) => {
+    if (record.tokenStorageMode !== 'SERVER_VAULT') return true;
+    if (!vault || typeof vault.clear !== 'function') return false;
+    try {
+      await vault.clear(record);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  };
+
   const refresh = async ({ provider, record, context = {} }) => {
     if (provider.tokenPolicy && provider.tokenPolicy.refresh === 'NONE') return { ok: false, code: 'refresh_unsupported' };
-    const credential = tokenString(record.tokenStorageMode === 'SERVER_VAULT' ? await vault.get(record) : context.credential);
+    let storedCredential;
+    if (record.tokenStorageMode === 'SERVER_VAULT') {
+      try { storedCredential = await vault.get(record); }
+      catch (_) { return { ok: false, code: 'vault_read_failed', retryable: true }; }
+    }
+    const credential = tokenString(record.tokenStorageMode === 'SERVER_VAULT' ? storedCredential : context.credential);
     if (!safeToken(credential)) return { ok: false, code: 'credential_required', reauthRequired: true };
     const result = await requestToken({ fetchImpl, provider, getClientId, getClientSecret, grantType: 'refresh_token',
       params: { refresh_token: credential }, timeoutMs: provider.health && provider.health.timeoutMs });
     if (!result.ok) {
       if (result.code === 'invalid_grant') {
-        if (record.tokenStorageMode === 'SERVER_VAULT') await vault.clear(record).catch(() => {});
-        return { ...result, reauthRequired: true };
+        const cleared = await clearVaultCredential(record);
+        return { ...result, reauthRequired: true, credentialCleanupCompleted: cleared, credentialCleanupRequired: !cleared,
+          ...(cleared ? {} : { code: 'vault_clear_failed' }) };
       }
       if (result.ambiguous && provider.tokenPolicy && provider.tokenPolicy.refreshRotationPolicy === 'ROTATES') {
-        if (record.tokenStorageMode === 'SERVER_VAULT') await vault.clear(record).catch(() => {});
-        return { ...result, reauthRequired: true, code: 'refresh_rotation_outcome_unknown' };
+        const cleared = await clearVaultCredential(record);
+        return { ...result, reauthRequired: true, credentialCleanupCompleted: cleared, credentialCleanupRequired: !cleared,
+          code: cleared ? 'refresh_rotation_outcome_unknown' : 'vault_clear_failed' };
       }
       return result;
     }
     if (provider.tokenPolicy && provider.tokenPolicy.refreshRotationPolicy === 'ROTATES' && !provider.tokenPolicy.preserveRefreshTokenWhenOmitted && !result.refreshToken) {
-      if (record.tokenStorageMode === 'SERVER_VAULT') await vault.clear(record).catch(() => {});
-      return { ok: false, code: 'refresh_rotation_token_missing', reauthRequired: true };
+      const cleared = await clearVaultCredential(record);
+      return { ok: false, code: cleared ? 'refresh_rotation_token_missing' : 'vault_clear_failed',
+        reauthRequired: true, credentialCleanupCompleted: cleared, credentialCleanupRequired: !cleared };
     }
     if (record.tokenStorageMode === 'SERVER_VAULT' && result.refreshToken && result.refreshToken !== credential) {
       try { await vault.put(record, result.refreshToken); }
       catch (_) {
-        await vault.clear(record).catch(() => {});
-        return { ok: false, code: 'refresh_rotation_persist_failed', reauthRequired: true };
+        const cleared = await clearVaultCredential(record);
+        return { ok: false, code: cleared ? 'refresh_rotation_persist_failed' : 'vault_clear_failed',
+          reauthRequired: true, credentialCleanupCompleted: cleared, credentialCleanupRequired: !cleared };
       }
     }
     return { ok: true, refreshed: true, accessToken: result.accessToken, expiresIn: result.expiresIn,
@@ -193,7 +213,13 @@ function createConnectionExecution({ fetchImpl = globalThis.fetch, getClientId =
     if (!safeToken(context.devicePublicKey) || !safeToken(context.operationId)) throw new Error('device_binding_required');
     const fingerprint = crypto.createHash('sha256').update(String(context.credential || record.keyHash)).digest('hex');
     const info = sealInfo({ kind: 'accessToken', uid: record.subjectUid, serverProjectId: record.serverProjectId, provider: record.providerId, connectionId: record.connectionId, operationId: context.operationId, fingerprint });
-    const sealed = hpke.seal(Buffer.from(context.devicePublicKey, 'base64url'), info, Buffer.from(JSON.stringify({ access_token: result.accessToken, expires_in: result.expiresIn }), 'utf8')).toString('base64url');
+    const payload = { access_token: result.accessToken, expires_in: result.expiresIn };
+    // DEVICE_HPKE has no server-side durable refresh credential. When the
+    // provider rotates it, the replacement must cross the boundary only in
+    // the authenticated HPKE result so the device can durably replace its
+    // local credential. SERVER_VAULT never receives a refresh token.
+    if (record.tokenStorageMode === 'DEVICE_HPKE' && safeToken(result.refreshToken)) payload.refresh_token = result.refreshToken;
+    const sealed = hpke.seal(Buffer.from(context.devicePublicKey, 'base64url'), info, Buffer.from(JSON.stringify(payload), 'utf8')).toString('base64url');
     return { sealed, suite: hpke.SUITE, operationId: context.operationId };
   };
 

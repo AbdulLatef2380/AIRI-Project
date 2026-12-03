@@ -6,6 +6,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.ConnectException
@@ -17,144 +18,88 @@ class BrokerSealedResult(val operationId: String, val sealedB64Url: String, val 
     override fun toString() = "BrokerSealedResult(operationId=$operationId, sealed=<redacted>, replay=$replay)"
 }
 
+/** Metadata returned by Connection Manager; credentials are deliberately absent. */
+data class BrokerConnectionSnapshot(
+    val connectionId: String,
+    val provider: String,
+    val state: String,
+    val connectionClass: String?,
+    val ownerUid: String?,
+    val grantedScopes: Set<String>,
+    val version: Long?,
+)
+
 sealed interface BrokerCall<out T> {
     data class Success<T>(val value: T) : BrokerCall<T>
-    /**
-     * [code] is a closed AIRI/Broker code, never provider text. [ambiguous] is true only when the
-     * request may have reached the provider without an answer arriving (e.g. a read timeout): a
-     * rotating refresh token may then already be spent server-side.
-     */
+    /** [code] is a closed AIRI/Broker code, never provider text. */
     data class Failure(val code: String, val retryable: Boolean, val ambiguous: Boolean = false) : BrokerCall<Nothing>
 }
 
 /** Transport seam to the Broker (Firebase callable protocol). Implementations must never log bodies. */
 interface BrokerApi {
-    suspend fun exchange(
-        serverProjectId: String, provider: String, operationId: String, connectionId: String, code: String,
-        codeVerifier: String?, redirectUri: String, devicePublicKey: String,
-    ): BrokerCall<BrokerSealedResult>
-
-    suspend fun refresh(
-        serverProjectId: String, provider: String, operationId: String, connectionId: String, refreshToken: String, devicePublicKey: String,
-    ): BrokerCall<BrokerSealedResult>
-
+    suspend fun exchange(serverProjectId: String, provider: String, operationId: String, connectionId: String, code: String, codeVerifier: String?, redirectUri: String, devicePublicKey: String): BrokerCall<BrokerSealedResult>
+    suspend fun refresh(serverProjectId: String, provider: String, operationId: String, connectionId: String, refreshToken: String, devicePublicKey: String): BrokerCall<BrokerSealedResult>
     suspend fun revoke(serverProjectId: String, provider: String, connectionId: String, token: String, tokenTypeHint: String?): BrokerCall<Boolean>
-
     suspend fun ack(serverProjectId: String, operationId: String, provider: String?, connectionId: String?): BrokerCall<Unit>
+
+    /** New unified surface. Defaults preserve source compatibility for deterministic test fakes. */
+    suspend fun connectionStatus(serverProjectId: String, provider: String, connectionId: String): BrokerCall<BrokerConnectionSnapshot> = unsupported()
+    suspend fun connectionHealth(serverProjectId: String, provider: String, connectionId: String, force: Boolean): BrokerCall<BrokerConnectionSnapshot> = unsupported()
+    suspend fun connectionRefresh(serverProjectId: String, provider: String, connectionId: String, force: Boolean, credential: String?): BrokerCall<BrokerConnectionSnapshot> = unsupported()
+    suspend fun connectionAccessToken(serverProjectId: String, provider: String, connectionId: String, operationId: String, devicePublicKey: String, requiredScopes: Set<String>, credential: String? = null): BrokerCall<BrokerSealedResult> = unsupported()
+    suspend fun connectionList(serverProjectId: String, provider: String? = null, connectionId: String? = null): BrokerCall<List<BrokerConnectionSnapshot>> = unsupported()
+
+    private fun <T> unsupported(): BrokerCall<T> = BrokerCall.Failure("not_implemented", retryable = false)
 }
 
-/** The two independent layers every Broker call must carry. */
 interface BrokerCredentialProvider {
-    /** Firebase Auth ID token of the signed-in user, or null. */
     suspend fun idToken(): String?
-    /** App Check token (Play Integrity); [limitedUse] tokens are single-use for replay protection. */
     suspend fun appCheckToken(limitedUse: Boolean): String?
-    /** The signed-in Firebase uid (the Broker binds every operation to it). */
     fun uid(): String?
 }
 
-/**
- * Calls the Broker's callable functions over HTTPS using the documented callable wire protocol:
- * POST {base}/{function}, `{"data": {...}}`, Authorization: Bearer <ID token>,
- * X-Firebase-AppCheck: <token>. [baseUrl] is e.g. https://us-central1-<project>.cloudfunctions.net.
- */
+/** HTTPS Firebase callable client. Secrets only occur in request bodies and are never logged. */
 class CallableBrokerApi(
     private val baseUrl: String,
     private val credentials: BrokerCredentialProvider,
-    private val client: OkHttpClient = com.airi.assistant.net.SharedHttp.newBuilder()
-        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(40, TimeUnit.SECONDS).callTimeout(45, TimeUnit.SECONDS).build(),
+    private val client: OkHttpClient = com.airi.assistant.net.SharedHttp.newBuilder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(40, TimeUnit.SECONDS).callTimeout(45, TimeUnit.SECONDS).build(),
 ) : BrokerApi {
+    override suspend fun exchange(serverProjectId: String, provider: String, operationId: String, connectionId: String, code: String, codeVerifier: String?, redirectUri: String, devicePublicKey: String) = sealed("brokerExchange", true, JSONObject().apply { put("serverProjectId", serverProjectId); put("provider", provider); put("operationId", operationId); put("connectionId", connectionId); put("code", code); put("redirectUri", redirectUri); put("devicePublicKey", devicePublicKey); codeVerifier?.let { put("codeVerifier", it) } })
+    override suspend fun refresh(serverProjectId: String, provider: String, operationId: String, connectionId: String, refreshToken: String, devicePublicKey: String) = sealed("brokerRefresh", true, JSONObject().apply { put("serverProjectId", serverProjectId); put("provider", provider); put("operationId", operationId); put("connectionId", connectionId); put("refreshToken", refreshToken); put("devicePublicKey", devicePublicKey) })
+    override suspend fun revoke(serverProjectId: String, provider: String, connectionId: String, token: String, tokenTypeHint: String?): BrokerCall<Boolean> = when (val r = call("brokerRevoke", false, JSONObject().apply { put("serverProjectId", serverProjectId); put("provider", provider); put("connectionId", connectionId); put("token", token); tokenTypeHint?.let { put("tokenTypeHint", it) } })) { is Raw.Ok -> BrokerCall.Success((r.value as? JSONObject)?.optBoolean("revoked", false) ?: false); is Raw.Fail -> r.failure }
+    override suspend fun ack(serverProjectId: String, operationId: String, provider: String?, connectionId: String?): BrokerCall<Unit> = when (val r = call("brokerAck", false, JSONObject().apply { put("serverProjectId", serverProjectId); put("operationId", operationId); provider?.let { put("provider", it) }; connectionId?.let { put("connectionId", it) } })) { is Raw.Ok -> BrokerCall.Success(Unit); is Raw.Fail -> r.failure }
 
-    override suspend fun exchange(
-        serverProjectId: String, provider: String, operationId: String, connectionId: String, code: String,
-        codeVerifier: String?, redirectUri: String, devicePublicKey: String,
-    ) = sealed("brokerExchange", limitedUse = true, data = JSONObject().apply {
-        put("serverProjectId", serverProjectId); put("provider", provider); put("operationId", operationId); put("connectionId", connectionId)
-        put("code", code); put("redirectUri", redirectUri); put("devicePublicKey", devicePublicKey)
-        codeVerifier?.let { put("codeVerifier", it) }
-    })
+    override suspend fun connectionStatus(serverProjectId: String, provider: String, connectionId: String) = snapshot("connectionStatus", common(serverProjectId, provider, connectionId))
+    override suspend fun connectionHealth(serverProjectId: String, provider: String, connectionId: String, force: Boolean) = snapshot("connectionHealth", common(serverProjectId, provider, connectionId).put("force", force))
+    override suspend fun connectionRefresh(serverProjectId: String, provider: String, connectionId: String, force: Boolean, credential: String?) = snapshot("connectionRefresh", common(serverProjectId, provider, connectionId).put("force", force).apply { credential?.let { put("credential", it) } })
+    override suspend fun connectionAccessToken(serverProjectId: String, provider: String, connectionId: String, operationId: String, devicePublicKey: String, requiredScopes: Set<String>, credential: String?) = sealed("connectionAccessToken", true, common(serverProjectId, provider, connectionId).apply { put("operationId", operationId); put("devicePublicKey", devicePublicKey); put("requiredScopes", JSONArray(requiredScopes.sorted())); credential?.let { put("credential", it) } })
+    override suspend fun connectionList(serverProjectId: String, provider: String?, connectionId: String?): BrokerCall<List<BrokerConnectionSnapshot>> = when (val r = call("connectionList", false, JSONObject().apply { put("serverProjectId", serverProjectId); provider?.let { put("provider", it) }; connectionId?.let { put("connectionId", it) } })) { is Raw.Fail -> r.failure; is Raw.Ok -> (r.value as? JSONArray)?.let { BrokerCall.Success(it.toSnapshots()) } ?: BrokerCall.Failure("broker_response_malformed", false) }
 
-    override suspend fun refresh(
-        serverProjectId: String, provider: String, operationId: String, connectionId: String, refreshToken: String, devicePublicKey: String,
-    ) = sealed("brokerRefresh", limitedUse = true, data = JSONObject().apply {
-        put("serverProjectId", serverProjectId); put("provider", provider); put("operationId", operationId); put("connectionId", connectionId)
-        put("refreshToken", refreshToken); put("devicePublicKey", devicePublicKey)
-    })
+    private fun common(project: String, provider: String, connection: String) = JSONObject().apply { put("serverProjectId", project); put("provider", provider); put("connectionId", connection) }
+    private suspend fun snapshot(fn: String, data: JSONObject): BrokerCall<BrokerConnectionSnapshot> = when (val r = call(fn, false, data)) { is Raw.Fail -> r.failure; is Raw.Ok -> (r.value as? JSONObject)?.toSnapshot()?.let { BrokerCall.Success(it) } ?: BrokerCall.Failure("broker_response_malformed", false) }
+    private suspend fun sealed(fn: String, limitedUse: Boolean, data: JSONObject): BrokerCall<BrokerSealedResult> = when (val r = call(fn, limitedUse, data)) { is Raw.Fail -> r.failure; is Raw.Ok -> { val j = r.value as? JSONObject; val s = j?.optString("sealed").orEmpty(); val op = j?.optString("operationId").orEmpty(); if (s.isBlank() || op.isBlank()) BrokerCall.Failure("broker_response_malformed", false) else BrokerCall.Success(BrokerSealedResult(op, s, j.optBoolean("replay", false))) } }
 
-    override suspend fun revoke(serverProjectId: String, provider: String, connectionId: String, token: String, tokenTypeHint: String?): BrokerCall<Boolean> =
-        call("brokerRevoke", limitedUse = false, data = JSONObject().apply {
-            put("serverProjectId", serverProjectId); put("provider", provider); put("connectionId", connectionId); put("token", token); tokenTypeHint?.let { put("tokenTypeHint", it) }
-        }).let { r ->
-            when (r) {
-                is Raw.Ok -> BrokerCall.Success(r.json.optBoolean("revoked", false))
-                is Raw.Fail -> r.failure
-            }
-        }
-
-    override suspend fun ack(serverProjectId: String, operationId: String, provider: String?, connectionId: String?): BrokerCall<Unit> =
-        call("brokerAck", limitedUse = false, data = JSONObject().apply { put("serverProjectId", serverProjectId); put("operationId", operationId); provider?.let { put("provider", it) }; connectionId?.let { put("connectionId", it) } }).let { r ->
-            when (r) { is Raw.Ok -> BrokerCall.Success(Unit); is Raw.Fail -> r.failure }
-        }
-
-    private suspend fun sealed(fn: String, limitedUse: Boolean, data: JSONObject): BrokerCall<BrokerSealedResult> =
-        when (val r = call(fn, limitedUse, data)) {
-            is Raw.Fail -> r.failure
-            is Raw.Ok -> {
-                val sealed = r.json.optString("sealed")
-                val op = r.json.optString("operationId")
-                if (sealed.isBlank() || op.isBlank()) BrokerCall.Failure("broker_response_malformed", retryable = false)
-                else BrokerCall.Success(BrokerSealedResult(op, sealed, r.json.optBoolean("replay", false)))
-            }
-        }
-
-    private sealed interface Raw {
-        class Ok(val json: JSONObject) : Raw
-        class Fail(val failure: BrokerCall.Failure) : Raw
-    }
-
+    private sealed interface Raw { data class Ok(val value: Any) : Raw; data class Fail(val failure: BrokerCall.Failure) : Raw }
     private suspend fun call(fn: String, limitedUse: Boolean, data: JSONObject): Raw = withContext(Dispatchers.IO) {
-        val idToken = runCatching { credentials.idToken() }.getOrNull()
-            ?: return@withContext Raw.Fail(BrokerCall.Failure("sign_in_required", retryable = false))
-        val appCheck = runCatching { credentials.appCheckToken(limitedUse) }.getOrNull()
-            ?: return@withContext Raw.Fail(BrokerCall.Failure("app_check_unavailable", retryable = true))
-        val request = Request.Builder()
-            .url(baseUrl.trimEnd('/') + "/" + fn)
-            .header("Authorization", "Bearer $idToken")
-            .header("X-Firebase-AppCheck", appCheck)
-            .post(JSONObject().put("data", data).toString().toRequestBody("application/json".toMediaType()))
-            .build()
-        try {
-            client.newCall(request).execute().use { response ->
-                val text = response.body?.string().orEmpty()
-                when {
-                    response.code == 401 || response.code == 403 ->
-                        Raw.Fail(BrokerCall.Failure("broker_auth_rejected", retryable = false))
-                    response.code == 429 || response.code >= 500 ->
-                        Raw.Fail(BrokerCall.Failure("broker_unavailable", retryable = true, ambiguous = response.code >= 500))
-                    !response.isSuccessful -> Raw.Fail(BrokerCall.Failure("broker_request_rejected", retryable = false))
-                    else -> {
-                        val result = runCatching { JSONObject(text).getJSONObject("result") }.getOrNull()
-                            ?: return@use Raw.Fail(BrokerCall.Failure("broker_response_malformed", retryable = false))
-                        if (result.optBoolean("ok", false)) Raw.Ok(result)
-                        else Raw.Fail(
-                            BrokerCall.Failure(
-                                code = result.optString("code").takeIf { SAFE_CODE.matches(it) } ?: "broker_error",
-                                retryable = result.optBoolean("retryable", false),
-                            ),
-                        )
-                    }
-                }
-            }
-        } catch (e: UnknownHostException) {
-            Raw.Fail(BrokerCall.Failure("network_error", retryable = true))        // never left the device
-        } catch (e: ConnectException) {
-            Raw.Fail(BrokerCall.Failure("network_error", retryable = true))
-        } catch (e: IOException) {
-            Raw.Fail(BrokerCall.Failure("network_error", retryable = true, ambiguous = true)) // request may have been served
-        }
+        val idToken = runCatching { credentials.idToken() }.getOrNull() ?: return@withContext Raw.Fail(BrokerCall.Failure("sign_in_required", false))
+        val appCheck = runCatching { credentials.appCheckToken(limitedUse) }.getOrNull() ?: return@withContext Raw.Fail(BrokerCall.Failure("app_check_unavailable", true))
+        val request = Request.Builder().url(baseUrl.trimEnd('/') + "/" + fn).header("Authorization", "Bearer $idToken").header("X-Firebase-AppCheck", appCheck).post(JSONObject().put("data", data).toString().toRequestBody("application/json".toMediaType())).build()
+        try { client.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            when { response.code == 401 || response.code == 403 -> Raw.Fail(BrokerCall.Failure("broker_auth_rejected", false)); response.code == 429 || response.code >= 500 -> Raw.Fail(BrokerCall.Failure("broker_unavailable", true, response.code >= 500)); !response.isSuccessful -> Raw.Fail(BrokerCall.Failure("broker_request_rejected", false)); else -> {
+                val result = runCatching { JSONObject(text).get("result") }.getOrNull() ?: return@use Raw.Fail(BrokerCall.Failure("broker_response_malformed", false))
+                if (result is JSONArray) Raw.Ok(result) else if (result is JSONObject && result.optBoolean("ok", false)) Raw.Ok(result) else { val j = result as? JSONObject; Raw.Fail(BrokerCall.Failure(j?.optString("code")?.takeIf { SAFE_CODE.matches(it) } ?: "broker_error", j?.optBoolean("retryable", false) == true)) }
+            } }
+        } } catch (_: UnknownHostException) { Raw.Fail(BrokerCall.Failure("network_error", true)) } catch (_: ConnectException) { Raw.Fail(BrokerCall.Failure("network_error", true)) } catch (_: IOException) { Raw.Fail(BrokerCall.Failure("network_error", true, true)) }
     }
-
-    private companion object {
-        val SAFE_CODE = Regex("^[a-z0-9_]{1,40}$")
-    }
+    private companion object { val SAFE_CODE = Regex("^[a-z0-9_]{1,40}$") }
 }
+
+private fun JSONObject.toSnapshot(): BrokerConnectionSnapshot? = runCatching {
+    val id = optString("connectionId").takeIf { it.isNotBlank() } ?: return null
+    val provider = optString("providerId", optString("provider")).takeIf { it.isNotBlank() } ?: return null
+    val state = optString("state").takeIf { it.isNotBlank() } ?: return null
+    val scopes = optJSONArray("grantedScopes")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf { value -> value.isNotBlank() } }.toSet() } ?: emptySet()
+    BrokerConnectionSnapshot(id, provider, state, optString("connectionClass").takeIf { it.isNotBlank() }, optString("ownerUid").takeIf { it.isNotBlank() }, scopes, if (has("version")) optLong("version") else null)
+}.getOrNull()
+private fun JSONArray.toSnapshots() = (0 until length()).mapNotNull { optJSONObject(it)?.toSnapshot() }

@@ -39,6 +39,8 @@ import com.airi.assistant.ui.generative.GenerativeUiRenderer
 import com.airi.assistant.ui.generative.GenerativeUiStateStore
 import com.airi.assistant.memory.entity.ChatMessagePart
 import com.airi.assistant.memory.entity.ChatMessagePartsCodec
+import com.airi.assistant.ui.components.UnifiedAttachmentItemCollection
+import com.airi.assistant.ui.components.toAttachmentPresentationItem
 
 /** Routes assistant content to shared presentation primitives across all providers. */
 @Composable
@@ -193,12 +195,14 @@ fun ContentAwareMessageRenderer(
                     }
                 }
             }
-            plan.toolOutputs.forEach { output ->
-                key(output.id) {
-                    ToolOutputCard(
-                        output = output,
-                    )
-                }
+        }
+        plan.toolOutputs.forEach { output ->
+            key(output.id) {
+                UnifiedAttachmentItemCollection(
+                    items = listOf(output.toAttachmentPresentationItem()),
+                    compact = true,
+                )
+                ToolOutputCard(output = output)
             }
         }
     }

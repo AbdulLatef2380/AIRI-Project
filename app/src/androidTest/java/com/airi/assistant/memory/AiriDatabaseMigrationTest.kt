@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.airi.assistant.memory.entity.ChatMessage
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -152,6 +153,25 @@ class AiriDatabaseMigrationTest {
         assertTrue("index_episodic_memory_expiry" in memoryIndices)
         assertFalse("index_episodic_memory_projectId_memoryScope" in memoryIndices)
         assertFalse("index_episodic_memory_expiresAtMs" in memoryIndices)
+    }
+
+    @Test
+    fun pruneContractReturnsOldManifestRowsAndFindsSurvivingFileReferences() = runBlocking {
+        database = Room.inMemoryDatabaseBuilder(context, AiriDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val dao = database!!.memoryDao()
+        val sharedManifest = """[{"file_name":"shared.png"}]"""
+        dao.insertMessage(ChatMessage(sessionId = "prune", role = "user", content = "old", timestamp = 1, attachmentJson = sharedManifest))
+        dao.insertMessage(ChatMessage(sessionId = "prune", role = "user", content = "new", timestamp = 2, attachmentJson = sharedManifest))
+
+        val candidates = dao.getOldSessionMessagesToPrune("prune", keepRecent = 1)
+        assertEquals(1, candidates.size)
+        assertEquals(sharedManifest, candidates.single().attachmentJson)
+        dao.pruneOldSessionMessages("prune", keepRecent = 1)
+
+        assertEquals(1, dao.countSessionMessages("prune"))
+        assertEquals(listOf(sharedManifest), dao.getAttachmentMetadataCandidates("shared.png"))
     }
 
     private fun createVersionOneDatabase() {

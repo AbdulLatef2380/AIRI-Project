@@ -246,6 +246,14 @@ data class ChatMessage(
     val durableTaskRunId: String? = null,
     /** Ordered structured transcript metadata; legacy messages decode to a text part. */
     val messageParts: List<ChatMessagePart> = emptyList(),
+    /** Safe attachment manifest persisted in Room; never contains attachment bytes. */
+    val attachmentJson: String? = null,
+    /** Versioned structured transcript retained for import/export round-trips. */
+    val partsJson: String? = null,
+    /** Metadata-only delivery evidence owned by the attachment trace for this assistant turn. */
+    val attachmentEvidence: List<com.airi.assistant.execution.AttachmentDeliveryEvidence> = emptyList(),
+    /** Imported manifest descriptors shown as missing unless the private local file is present. */
+    val attachmentManifestItems: List<com.airi.assistant.ui.components.AttachmentPresentationItem> = emptyList(),
 ) {
     val outputPresentation: AssistantOutputPresentation
         get() = AssistantOutputPresentation(
@@ -2324,6 +2332,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 id = msg.id,
                 imageUri = attachmentPreviewUri(msg.attachmentJson),
                 attachments = messageAttachments,
+                attachmentManifestItems = if (messageAttachments.isEmpty()) {
+                    com.airi.assistant.ui.components.attachmentManifestPresentationItems(msg.attachmentJson)
+                } else emptyList(),
+                attachmentJson = msg.attachmentJson,
+                partsJson = msg.partsJson,
                 executionTraceId = archived.firstOrNull()?.executionId,
                 traceId = archived.firstOrNull()?.executionId?.let { "trace-$it" },
                 executionTraceSnapshot = archived,
@@ -3286,6 +3299,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         id = userMessage.id,
                         imageUri = attachedForBubble,
                         attachments = messageAttachments,
+                        attachmentJson = attachmentJson,
+                        partsJson = userMessage.partsJson,
                     )
                 }
             }
@@ -3581,9 +3596,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 executionTraceId = traceExecutionId,
                 executionTraceSnapshot = ExecutionStatusBus.traceSnapshot(traceExecutionId),
                 executionActivitySnapshot = AgentActivityBus.recentEvents.value.filter { it.executionId == traceExecutionId },
+                attachmentEvidence = attachmentTrace?.snapshot().orEmpty(),
                 toolOutputs = toolOutputs.toList(),
                 fileCards = fileCards.toList(),
                 messageParts = messageParts,
+                partsJson = ChatMessagePartsCodec.encode(messageParts),
                 continuationHops = continuationHops,
                 durableTaskId = activeDurableTaskId,
                 durableTaskRunId = activeDurableTaskId?.let { ServiceLocator.durableTaskManager.getTask(it)?.currentRunId },
@@ -6596,6 +6613,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         id = userMsg.id,
                         imageUri = displayableUri,
                         attachments = messageAttachments,
+                        attachmentJson = attachmentJson,
+                        partsJson = userMsg.partsJson,
                     )
                 }
             }
@@ -6661,7 +6680,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         )
                         if (SessionGenerationPolicy.mayPublishToVisibleSession(sessionId, _currentSessionId.value)) {
                             _messages.update {
-                                it + ChatMessage(fullText, isUser = false, id = asstMsg.id)
+                                it + ChatMessage(
+                                    fullText,
+                                    isUser = false,
+                                    id = asstMsg.id,
+                                    attachmentEvidence = attachmentTrace?.snapshot().orEmpty(),
+                                )
                             }
                         }
                         finishGeneration(generationId)
@@ -7127,10 +7151,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         attachmentJson = m.attachmentJson,
                         partsJson = m.partsJson,
                     )
+                    val importedAttachments = attachmentPreviews(saved.attachmentJson)
+                    val importedText = attachmentBubbleText(saved.content, importedAttachments)
                     newUiMessages += ChatMessage(
-                        text = m.content,
+                        text = importedText,
                         isUser = (m.role == "user"),
-                        id = saved.id
+                        id = saved.id,
+                        imageUri = attachmentPreviewUri(saved.attachmentJson),
+                        attachments = importedAttachments,
+                        attachmentManifestItems = if (importedAttachments.isEmpty()) {
+                            com.airi.assistant.ui.components.attachmentManifestPresentationItems(saved.attachmentJson)
+                        } else emptyList(),
+                        messageParts = ChatMessagePartsCodec.decodeOrLegacy(
+                            json = saved.partsJson,
+                            legacyText = importedText,
+                            legacyId = "legacy-${saved.id}",
+                        ),
+                        attachmentJson = saved.attachmentJson,
+                        partsJson = saved.partsJson,
                     )
                     added++
                 }.onFailure {

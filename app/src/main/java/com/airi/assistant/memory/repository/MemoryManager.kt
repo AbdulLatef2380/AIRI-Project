@@ -216,8 +216,19 @@ class MemoryManager(context: Context, private val applicationScope: CoroutineSco
 
         // Keep a bounded session transcript. Long-term rows are separately
         // admitted below and never become an accidental replacement for history.
-        runCatching { dao.pruneOldSessionMessages(sessionId, MAX_MESSAGES_PER_SESSION) }
-            .onFailure { android.util.Log.w("AIRI_MEMORY", "Session prune failed: ${it.javaClass.simpleName}") }
+        val prunedAttachmentManifests = runCatching {
+            db.withTransaction {
+                val prunedRows = dao.getOldSessionMessagesToPrune(sessionId, MAX_MESSAGES_PER_SESSION)
+                dao.pruneOldSessionMessages(sessionId, MAX_MESSAGES_PER_SESSION)
+                prunedRows.mapNotNull { it.attachmentJson }
+            }
+        }.onFailure {
+            android.util.Log.w("AIRI_MEMORY", "Session prune failed: ${it.javaClass.simpleName}")
+        }.getOrDefault(emptyList())
+        if (prunedAttachmentManifests.isNotEmpty()) {
+            runCatching { withContext(Dispatchers.IO) { deleteAttachmentFiles(prunedAttachmentManifests) } }
+                .onFailure { android.util.Log.w("AIRI_MEMORY", "Pruned attachment cleanup failed: ${it.javaClass.simpleName}") }
+        }
 
         // Durable facts require an explicit memory request and then pass a
         // second allow-list. Identity, location, employer and credentials are
@@ -341,8 +352,9 @@ class MemoryManager(context: Context, private val applicationScope: CoroutineSco
         return true
     }
 
-    private fun deleteAttachmentFiles(metadataEntries: List<String>) {
-        val attachmentDirectory = File(appContext.filesDir, "attachments").canonicalFile
+    private suspend fun deleteAttachmentFiles(metadataEntries: List<String>) {
+        val attachmentDirectory = runCatching { File(appContext.filesDir, "attachments").canonicalFile }
+            .getOrNull() ?: return
         metadataEntries.forEach { metadata ->
             val names = runCatching {
                 val entries = JSONArray(metadata)
@@ -356,6 +368,15 @@ class MemoryManager(context: Context, private val applicationScope: CoroutineSco
                 }
             }.getOrDefault(emptyList())
             names.forEach { name ->
+                val stillReferenced = runCatching {
+                    dao.getAttachmentMetadataCandidates(name).any { candidateMetadata ->
+                        val candidates = JSONArray(candidateMetadata)
+                        (0 until candidates.length()).any { index ->
+                            candidates.optJSONObject(index)?.optString("file_name") == name
+                        }
+                    }
+                }.getOrDefault(true)
+                if (stillReferenced) return@forEach
                 val candidate = File(attachmentDirectory, name)
                 val file = runCatching { candidate.canonicalFile }.getOrNull()
                 val safe = file != null && file.parentFile == attachmentDirectory &&

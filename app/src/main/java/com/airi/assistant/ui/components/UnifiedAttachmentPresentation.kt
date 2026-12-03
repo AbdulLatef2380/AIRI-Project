@@ -1,7 +1,14 @@
 package com.airi.assistant.ui.components
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Build
+import android.widget.MediaController
+import android.widget.VideoView
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -10,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -42,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -59,12 +69,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
 import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.airi.assistant.domain.ChatAttachment
 import com.airi.assistant.ui.theme.AiriTheme
 import com.airi.core.attachments.AttachmentPolicy
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Shared geometry. Context-specific layouts must use these tokens. */
 object AttachmentPresentationTokens {
@@ -130,7 +145,8 @@ fun ChatAttachment.toAttachmentPresentationItem(
         status = status,
         capabilities = capabilities ?: AttachmentPresentationCapabilities(
             open = true,
-            play = kind == AttachmentPresentationKind.AUDIO && (uri != null || !persistedPath.isNullOrBlank()),
+            play = kind in setOf(AttachmentPresentationKind.AUDIO, AttachmentPresentationKind.VIDEO) &&
+                (uri != null || !persistedPath.isNullOrBlank()),
         ),
     )
 }
@@ -219,7 +235,23 @@ fun UnifiedAttachmentItemCard(
     val isVisual = item.kind == AttachmentPresentationKind.IMAGE
     val isVideo = item.kind == AttachmentPresentationKind.VIDEO
     val isAudio = item.kind == AttachmentPresentationKind.AUDIO
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val hasVideoSource = item.previewData is Uri || (item.previewData as? String)?.isNotBlank() == true
+    val context = LocalContext.current
+    var videoPoster by remember(item.id, item.previewData) { mutableStateOf<Bitmap?>(null) }
+    var showVideoPlayer by remember(item.id, item.previewData) { mutableStateOf(false) }
+    var activeVideoView by remember(item.id, item.previewData) { mutableStateOf<VideoView?>(null) }
+    var videoPlaybackError by remember(item.id, item.previewData) { mutableStateOf(false) }
+    LaunchedEffect(item.id, item.previewData, isVideo) {
+        videoPoster = if (isVideo && item.previewData != null) {
+            extractVideoPoster(context, item.previewData)
+        } else null
+    }
+    DisposableEffect(item.id, item.previewData, showVideoPlayer) {
+        onDispose {
+            activeVideoView?.runCatching { stopPlayback() }
+            activeVideoView = null
+        }
+    }
     val audioPlayer = remember(item.id, item.previewData) { mutableStateOf<MediaPlayer?>(null) }
     var audioPlaying by remember(item.id, item.previewData) { mutableStateOf(false) }
     var audioLoading by remember(item.id, item.previewData) { mutableStateOf(false) }
@@ -308,7 +340,11 @@ fun UnifiedAttachmentItemCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(if (isVisual || isVideo) Modifier.aspectRatio(if (compact) 1.16f else 1.55f) else Modifier.height(if (compact) 54.dp else 76.dp))
+                        .then(
+                            if (isVisual || isVideo) Modifier.aspectRatio(
+                                if (compact) 1.16f else videoPoster?.let { it.width.toFloat() / it.height.coerceAtLeast(1) }?.coerceIn(0.8f, 2.4f) ?: (16f / 9f),
+                            ) else Modifier.height(if (compact) 54.dp else 76.dp),
+                        )
                         .padding(4.dp)
                         .clip(RoundedCornerShape(AttachmentPresentationTokens.thumbnailRadius))
                         .background(AiriTheme.surface),
@@ -335,11 +371,22 @@ fun UnifiedAttachmentItemCard(
                                 contentScale = ContentScale.Crop,
                             )
                         }
+                    } else if (isVideo && videoPoster != null) {
+                        Image(
+                            bitmap = videoPoster!!.asImageBitmap(),
+                            contentDescription = "Video preview: ${item.displayName}",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Fit,
+                        )
                     } else {
                         Icon(item.icon(), typeLabel, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(if (compact) 28.dp else 34.dp))
                     }
-                    if (isVideo && item.capabilities.play) {
-                        MediaActionButton(icon = Icons.Outlined.PlayArrow, label = "Play", onClick = onPlay)
+                    if (isVideo && item.capabilities.play && hasVideoSource) {
+                        MediaActionButton(
+                            icon = Icons.Outlined.PlayArrow,
+                            label = "Play video",
+                            onClick = { showVideoPlayer = true; onPlay() },
+                        )
                     } else if (isAudio && item.capabilities.play) {
                         MediaActionButton(
                             icon = if (audioPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
@@ -384,6 +431,98 @@ fun UnifiedAttachmentItemCard(
                 }
             }
         }
+    }
+    if (showVideoPlayer && isVideo && item.capabilities.play && hasVideoSource) {
+        Dialog(onDismissRequest = {
+            activeVideoView?.runCatching { stopPlayback() }
+            activeVideoView = null
+            showVideoPlayer = false
+        }) {
+            Surface(
+                shape = RoundedCornerShape(AttachmentPresentationTokens.cardRadius),
+                color = AiriTheme.surface,
+                border = BorderStroke(1.dp, AiriTheme.outline.copy(alpha = 0.7f)),
+            ) {
+                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                    Text(item.displayName, color = AiriTheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(8.dp))
+                    AndroidView(
+                        factory = { playerContext ->
+                            VideoView(playerContext).apply {
+                                activeVideoView = this
+                                val controller = MediaController(playerContext)
+                                controller.setAnchorView(this)
+                                setMediaController(controller)
+                                when (val source = item.previewData) {
+                                    is Uri -> setVideoURI(source)
+                                    is String -> if (source.startsWith("content://") || source.startsWith("file://") || source.startsWith("http://") || source.startsWith("https://")) {
+                                        setVideoURI(Uri.parse(source))
+                                    } else {
+                                        setVideoPath(source)
+                                    }
+                                    else -> videoPlaybackError = true
+                                }
+                                setOnPreparedListener { controller.show(0) }
+                                setOnErrorListener { _, _, _ -> videoPlaybackError = true; true }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().aspectRatio(
+                            videoPoster?.let { it.width.toFloat() / it.height.coerceAtLeast(1) }?.coerceIn(0.8f, 2.4f) ?: (16f / 9f),
+                        ),
+                    )
+                    if (videoPlaybackError) {
+                        Text("Video unavailable", color = AiriTheme.error, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    TextButton(onClick = {
+                        activeVideoView?.runCatching { stopPlayback() }
+                        activeVideoView = null
+                        showVideoPlayer = false
+                    }, modifier = Modifier.align(Alignment.End)) {
+                        Text("Close", color = AiriTheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Extract one downscaled sync frame away from the UI thread; unsupported or expired URIs fall back silently. */
+internal suspend fun extractVideoPoster(context: Context, source: Any?): Bitmap? = withContext(Dispatchers.IO) {
+    val retriever = MediaMetadataRetriever()
+    try {
+        when (source) {
+            is Uri -> retriever.setDataSource(context.applicationContext, source)
+            is String -> if (source.startsWith("content://") || source.startsWith("file://")) {
+                retriever.setDataSource(context.applicationContext, Uri.parse(source))
+            } else {
+                retriever.setDataSource(source)
+            }
+            else -> return@withContext null
+        }
+        var width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 640
+        var height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 360
+        val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull()
+        if (rotation == 90 || rotation == 270) width = height.also { height = width }
+        width = width.coerceAtLeast(1)
+        height = height.coerceAtLeast(1)
+        val scale = minOf(1f, 640f / width, 480f / height)
+        val targetWidth = (width * scale).toInt().coerceAtLeast(1)
+        val targetHeight = (height * scale).toInt().coerceAtLeast(1)
+        val frame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            retriever.getScaledFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, targetWidth, targetHeight)
+        } else {
+            retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { original ->
+                if (original.width <= 640 && original.height <= 480) original
+                else Bitmap.createScaledBitmap(original, targetWidth, targetHeight, true).also { scaled ->
+                    if (scaled !== original) original.recycle()
+                }
+            }
+        }
+        frame
+    } catch (_: Exception) {
+        null
+    } finally {
+        runCatching { retriever.release() }
     }
 }
 

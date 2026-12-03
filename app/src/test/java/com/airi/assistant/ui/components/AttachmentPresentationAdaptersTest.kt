@@ -6,6 +6,7 @@ import com.airi.assistant.execution.AttachmentDeliveryEvidence
 import com.airi.assistant.execution.AttachmentDeliveryStage
 import com.airi.assistant.execution.AttachmentDeliveryStatus
 import com.airi.assistant.execution.AttachmentTransport
+import com.airi.assistant.ui.text.AssistantToolOutput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -23,6 +24,20 @@ class AttachmentPresentationAdaptersTest {
         assertEquals(AttachmentPresentationKind.AUDIO, item.kind)
         assertTrue(item.capabilities.play)
         assertEquals("/data/user/0/com.airi/files/voice.mp3", item.previewData)
+    }
+
+    @Test
+    fun chatVideoWithPersistedPathProjectsPosterSourceAndRealPlaybackCapability() {
+        val item = ChatAttachment(
+            kind = ChatAttachment.Kind.FILE,
+            displayName = "clip.mp4",
+            mimeType = "video/mp4",
+            persistedPath = "/data/user/0/com.airi/files/attachments/clip.mp4",
+        ).toAttachmentPresentationItem()
+
+        assertEquals(AttachmentPresentationKind.VIDEO, item.kind)
+        assertEquals("/data/user/0/com.airi/files/attachments/clip.mp4", item.previewData)
+        assertTrue(item.capabilities.play)
     }
 
     @Test
@@ -45,6 +60,39 @@ class AttachmentPresentationAdaptersTest {
         )
         assertEquals(AttachmentPresentationKind.DOCUMENT, item.kind)
         assertFalse(item.capabilities.open)
+        assertFalse(item.capabilities.download)
+        assertFalse(item.capabilities.share)
+    }
+
+    @Test
+    fun actualAssistantToolOutputProjectsAsMetadataOnlyText() {
+        val item = AssistantToolOutput(
+            id = "tool-42-search",
+            toolName = "connector_drive_search",
+            step = 2,
+            text = "Found 3 matching documents",
+        ).toAttachmentPresentationItem()
+
+        assertEquals("tool:tool-42-search", item.id)
+        assertEquals("connector_drive_search", item.displayName)
+        assertEquals("text/plain", item.mimeType)
+        assertEquals(AttachmentPresentationKind.TEXT, item.kind)
+        assertFalse(item.capabilities.open)
+        assertFalse(item.capabilities.download)
+        assertFalse(item.capabilities.share)
+    }
+
+    @Test
+    fun importedManifestProjectsMissingMetadataWithoutInventingFileActions() {
+        val item = attachmentManifestPresentationItems(
+            """[{"uid":"u-1","file_name":"clip.mp4","display_name":"clip.mp4","mime_type":"video/mp4","size_bytes":1024,"kind":"VIDEO"}]""",
+        ).single()
+
+        assertEquals("manifest:u-1:0", item.id)
+        assertEquals(AttachmentPresentationKind.VIDEO, item.kind)
+        assertEquals(AttachmentPresentationStatus.MISSING, item.status)
+        assertFalse(item.capabilities.open)
+        assertFalse(item.capabilities.play)
         assertFalse(item.capabilities.download)
         assertFalse(item.capabilities.share)
     }

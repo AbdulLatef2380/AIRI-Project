@@ -259,6 +259,26 @@ interface MemoryDao {
      * subquery, then delete everything else for this session.
      */
     @Query("""
+        SELECT * FROM episodic_memory
+        WHERE sessionId = :sessionId
+          AND isMemory = 0
+          AND id NOT IN (
+              SELECT id FROM episodic_memory
+              WHERE sessionId = :sessionId AND isMemory = 0
+              ORDER BY timestamp DESC, id DESC
+              LIMIT :keepRecent
+          )
+    """)
+    suspend fun getOldSessionMessagesToPrune(sessionId: String, keepRecent: Int): List<ChatMessage>
+
+    @Query("""
+        SELECT attachmentJson FROM episodic_memory
+        WHERE isMemory = 0 AND attachmentJson IS NOT NULL
+          AND attachmentJson LIKE '%' || :fileName || '%'
+    """)
+    suspend fun getAttachmentMetadataCandidates(fileName: String): List<String>
+
+    @Query("""
         DELETE FROM episodic_memory
         WHERE sessionId = :sessionId
           AND isMemory = 0

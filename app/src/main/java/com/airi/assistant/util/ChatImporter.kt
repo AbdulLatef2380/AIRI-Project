@@ -4,8 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
-import org.json.JSONArray
-import org.json.JSONObject
+import com.airi.assistant.memory.entity.ChatMessagePartsCodec
+import com.google.gson.JsonArray
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import java.io.IOException
 
 /**
@@ -16,7 +19,8 @@ import java.io.IOException
  * Accepted shapes:
  *   1. Bare array:        [ { "role": "...", "content": "..." }, ... ]
  *   2. Wrapped object:    { "messages": [ ... ] }
- * Unknown roles default to "user". Empty / blank `content` entries are skipped silently.
+ * Unknown roles default to "user". Blank content is retained only when a valid attachment
+ * manifest or structured message-parts document is present.
  */
 object ChatImporter {
     private const val TAG = "AIRI_STORAGE"
@@ -58,26 +62,21 @@ object ChatImporter {
         }
     }
 
-    private fun parse(raw: String): List<ImportedMessage> {
+    internal fun parse(raw: String): List<ImportedMessage> {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return emptyList()
 
-        val array: JSONArray = when (trimmed.first()) {
-            '[' -> JSONArray(trimmed)
-            '{' -> {
-                val obj = JSONObject(trimmed)
+        val root = JsonParser.parseString(trimmed)
+        val elements: List<JsonElement> = when {
+            root.isJsonArray -> root.asJsonArray.toList()
+            root.isJsonObject -> {
+                val obj = root.asJsonObject
                 when {
-                    obj.has("messages") -> obj.getJSONArray("messages")
-                    obj.has("chat")     -> obj.getJSONArray("chat")
-                    obj.has("sessions") -> {
-                        val flattened = JSONArray()
-                        val sessions = obj.getJSONArray("sessions")
-                        for (s in 0 until sessions.length()) {
-                            sessions.optJSONObject(s)?.optJSONArray("messages")?.let { messages ->
-                                for (m in 0 until messages.length()) flattened.put(messages.optJSONObject(m))
-                            }
-                        }
-                        flattened
+                    obj.get("messages")?.isJsonArray == true -> obj.getAsJsonArray("messages").toList()
+                    obj.get("chat")?.isJsonArray == true -> obj.getAsJsonArray("chat").toList()
+                    obj.get("sessions")?.isJsonArray == true -> obj.getAsJsonArray("sessions").flatMap { session ->
+                        session.takeIf { it.isJsonObject }?.asJsonObject?.get("messages")
+                            ?.takeIf { it.isJsonArray }?.asJsonArray?.toList().orEmpty()
                     }
                     else -> throw IOException("JSON object missing 'messages' / 'chat' / 'sessions' array")
                 }
@@ -86,21 +85,39 @@ object ChatImporter {
         }
 
         val out = mutableListOf<ImportedMessage>()
-        for (i in 0 until array.length()) {
-            val item = array.optJSONObject(i) ?: continue
-            val role = (item.optString("role").ifBlank { "user" }).lowercase()
-            val content = item.optString("content").ifBlank { item.optString("text") }
-            if (content.isBlank()) continue
+        for (element in elements) {
+            val item = element.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+            val role = (item.stringValue("role").ifBlank { "user" }).lowercase()
+            val content = item.stringValue("content").ifBlank { item.stringValue("text") }
+            val attachmentJson = item.stringValue("attachmentJson")
+                .takeIf(::isValidAttachmentManifest)
+            val partsJson = item.stringValue("partsJson")
+                .takeIf { candidate -> candidate.isNotBlank() && runCatching { ChatMessagePartsCodec.decode(candidate) }.getOrDefault(emptyList()).isNotEmpty() }
+            if (content.isBlank() && attachmentJson == null && partsJson == null) continue
             val normalisedRole = if (role == "assistant" || role == "ai" || role == "model") "assistant" else "user"
             out.add(
                 ImportedMessage(
                     role = normalisedRole,
                     content = content,
-                    attachmentJson = item.optString("attachmentJson").takeIf { it.isNotBlank() },
-                    partsJson = item.optString("partsJson").takeIf { it.isNotBlank() },
+                    attachmentJson = attachmentJson,
+                    partsJson = partsJson,
                 )
             )
         }
         return out
     }
+
+    private fun isValidAttachmentManifest(candidate: String): Boolean = runCatching {
+        val entries = JsonParser.parseString(candidate).asJsonArray
+        entries.size() > 0 && entries.all { element ->
+            val entry = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@all false
+            val fileName = entry.stringValue("file_name")
+            fileName.isNotBlank() && fileName != "." && fileName != ".." &&
+                '/' !in fileName && '\\' !in fileName && java.io.File(fileName).name == fileName
+        }
+    }.getOrDefault(false)
+
+    private fun JsonObject.stringValue(name: String): String = get(name)
+        ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+        ?.asString.orEmpty()
 }

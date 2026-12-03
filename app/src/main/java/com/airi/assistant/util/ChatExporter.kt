@@ -11,6 +11,8 @@ import android.text.TextPaint
 import android.util.Log
 import com.airi.assistant.domain.verification.VerificationTracker
 import com.airi.assistant.ui.viewmodel.ChatMessage
+import com.airi.assistant.memory.entity.ChatMessagePartsCodec
+import com.google.gson.Gson
 
 object ChatExporter {
     private const val TAG = "AIRI_STORAGE"
@@ -117,23 +119,18 @@ object ChatExporter {
         }
     }
 
-    private fun buildJson(messages: List<ChatMessage>): String = buildString {
-        append("[\n")
-        messages.forEachIndexed { index, message ->
-            val escaped = message.text
-                .replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r")
-                .replace("\t", "\\t")
-            append("  {\n")
-            append("    \"role\": \"")
-            append(if (message.isUser) "user" else "assistant")
-            append("\",\n    \"content\": \"")
-            append(escaped).append("\"\n  }")
-            if (index < messages.lastIndex) append(',')
-            append('\n')
+    internal fun buildJson(messages: List<ChatMessage>): String = Gson().toJson(messages.map { message ->
+        linkedMapOf<String, Any>(
+            "role" to if (message.isUser) "user" else "assistant",
+            "content" to message.text,
+            // JSON chat exports carry descriptors only. File bytes remain in the private attachment store.
+            "attachmentBytesIncluded" to false,
+        ).apply {
+            message.attachmentJson?.let { put("attachmentJson", it) }
+            val partsJson = message.partsJson?.takeIf { raw ->
+                runCatching { ChatMessagePartsCodec.decode(raw) }.isSuccess
+            } ?: message.messageParts.takeIf { it.isNotEmpty() }?.let(ChatMessagePartsCodec::encode)
+            partsJson?.let { put("partsJson", it) }
         }
-        append(']')
-    }
+    })
 }

@@ -3,7 +3,9 @@ package com.airi.assistant.ui.components
 import com.airi.assistant.agent.loop.tool.AgentFileCard
 import com.airi.assistant.execution.AttachmentDeliveryEvidence
 import com.airi.assistant.execution.AttachmentDeliveryStatus
+import com.airi.assistant.ui.text.AssistantToolOutput
 import com.airi.assistant.workspace.ArtifactManager
+import com.google.gson.JsonParser
 
 /** Projection for a write_file result; keeps exporter actions outside ChatAttachment. */
 fun AgentFileCard.toAttachmentPresentationItem(): AttachmentPresentationItem =
@@ -35,14 +37,14 @@ fun ArtifactManager.Artifact.toAttachmentPresentationItem(): AttachmentPresentat
         kind = effectiveKind,
         previewData = when {
             effectiveKind == AttachmentPresentationKind.TEXT -> previewSnippet
-            effectiveKind == AttachmentPresentationKind.AUDIO && filePath.isNotBlank() -> filePath
+            effectiveKind in setOf(AttachmentPresentationKind.AUDIO, AttachmentPresentationKind.VIDEO) && filePath.isNotBlank() -> filePath
             else -> null
         },
         status = if (filePath.isBlank()) AttachmentPresentationStatus.MISSING else AttachmentPresentationStatus.READY,
         statusMessage = provenanceSummary.takeIf { it.isNotBlank() },
         capabilities = AttachmentPresentationCapabilities(
             open = true,
-            play = effectiveKind == AttachmentPresentationKind.AUDIO && filePath.isNotBlank(),
+            play = effectiveKind in setOf(AttachmentPresentationKind.AUDIO, AttachmentPresentationKind.VIDEO) && filePath.isNotBlank(),
             download = true,
             share = true,
         ),
@@ -70,6 +72,56 @@ fun toolOutputAttachmentPresentation(
     statusMessage = statusMessage,
     capabilities = AttachmentPresentationCapabilities(canOpen, false, canDownload, canShare),
 )
+
+/** Actual tool results are visible metadata; their body stays in the existing expandable output card. */
+fun AssistantToolOutput.toAttachmentPresentationItem(): AttachmentPresentationItem =
+    toolOutputAttachmentPresentation(
+        id = id,
+        displayName = toolName,
+        mimeType = "text/plain",
+        sizeBytes = text.toByteArray(Charsets.UTF_8).size.toLong(),
+        status = AttachmentPresentationStatus.READY,
+        statusMessage = "Tool output",
+        canOpen = false,
+        canDownload = false,
+        canShare = false,
+    ).copy(subtitle = "Step $step")
+
+/** Restores visible descriptors from an imported JSON manifest without claiming local file access. */
+fun attachmentManifestPresentationItems(json: String?): List<AttachmentPresentationItem> {
+    if (json.isNullOrBlank()) return emptyList()
+    return runCatching {
+        JsonParser.parseString(json).asJsonArray.mapIndexedNotNull { index, element ->
+            val entry = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            val fileName = entry.get("file_name")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+            if (fileName.isBlank() || fileName == "." || fileName == ".." || '/' in fileName || '\\' in fileName) {
+                return@mapNotNull null
+            }
+            val mime = entry.get("mime_type")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+            val kindName = entry.get("kind")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+            val kind = presentationKindForMime(mime).takeUnless { it == AttachmentPresentationKind.FILE }
+                ?: runCatching { AttachmentPresentationKind.valueOf(kindName) }.getOrDefault(AttachmentPresentationKind.FILE)
+            val displayName = entry.get("display_name")?.takeIf { it.isJsonPrimitive }?.asString
+                ?.takeIf { it.isNotBlank() } ?: fileName
+            val id = entry.get("uid")?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() }
+                ?: entry.get("id")?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() }
+                ?: fileName
+            AttachmentPresentationItem(
+                id = "manifest:$id:$index",
+                displayName = displayName,
+                mimeType = mime,
+                sizeBytes = entry.get("size_bytes")
+                    ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
+                    ?.asLong?.takeIf { it >= 0L },
+                kind = kind,
+                status = AttachmentPresentationStatus.MISSING,
+                statusMessage = "File bytes are not included in JSON export",
+                capabilities = AttachmentPresentationCapabilities(),
+                subtitle = "Metadata only",
+            )
+        }
+    }.getOrDefault(emptyList())
+}
 
 /** Compact evidence projection. It contains metadata only and never reads or renders payload bytes. */
 fun AttachmentDeliveryEvidence.toAttachmentPresentationItem(): AttachmentPresentationItem =

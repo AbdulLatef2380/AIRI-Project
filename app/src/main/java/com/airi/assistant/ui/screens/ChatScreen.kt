@@ -144,6 +144,7 @@ import com.airi.assistant.ui.components.ThinkingAnimation
 import com.airi.assistant.ui.components.AgentFileCards
 import com.airi.assistant.ui.components.ArtifactReferenceCards
 import com.airi.assistant.ui.components.UnifiedAttachmentCollection
+import com.airi.assistant.ui.components.UnifiedAttachmentItemCollection
 import com.airi.assistant.agent.loop.tool.AgentFileCard
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.draw.drawWithContent
@@ -165,14 +166,14 @@ private fun ChatMessage.toResponseTurnEvidence(): ResponseTurnMessageEvidence = 
     id = id,
     isUser = isUser,
     text = text,
-    hasAttachments = attachments.isNotEmpty() || fileCards.isNotEmpty(),
+    hasAttachments = attachments.isNotEmpty() || attachmentManifestItems.isNotEmpty() || fileCards.isNotEmpty(),
     hasToolOutputs = toolOutputs.isNotEmpty(),
     hasRemoteSources = execOrigin != com.airi.assistant.execution.ExecOrigin.NONE || !executionSource.isNullOrBlank(),
     hasSkillsOrConnectors = !agentTag.isNullOrBlank(),
-    hasFiles = fileCards.isNotEmpty() || attachments.any { it.kind == ChatAttachment.Kind.FILE },
+    hasFiles = fileCards.isNotEmpty() || attachmentManifestItems.any { it.kind == com.airi.assistant.ui.components.AttachmentPresentationKind.FILE || it.kind == com.airi.assistant.ui.components.AttachmentPresentationKind.DOCUMENT } || attachments.any { it.kind == ChatAttachment.Kind.FILE },
     hasImages = imageUri != null || attachments.any { it.kind == ChatAttachment.Kind.IMAGE || it.kind == ChatAttachment.Kind.CAMERA },
     hasAudio = voiceRecordingPath != null,
-    hasVideo = attachments.any { it.kind == ChatAttachment.Kind.VIDEO },
+    hasVideo = attachmentManifestItems.any { it.kind == com.airi.assistant.ui.components.AttachmentPresentationKind.VIDEO } || attachments.any { it.kind == ChatAttachment.Kind.VIDEO },
 )
 
 enum class VoiceSessionState { IDLE, LISTENING, PROCESSING, SPEAKING }
@@ -2615,6 +2616,7 @@ fun ChatMessageList(
                                 text               = msg.text,
                                 imageUri           = msg.imageUri,
                                 attachments        = msg.attachments,
+                                attachmentManifestItems = msg.attachmentManifestItems,
                                 voiceRecordingPath = msg.voiceRecordingPath,
                                 voiceDurationMs    = msg.voiceDurationMs,
                                 onEdit             = { onEditMessage(msg.text) },
@@ -2662,6 +2664,7 @@ fun ChatMessageList(
                                 executionActivityEvents = msg.executionActivitySnapshot.ifEmpty {
                                     if (msg.executionTraceId == inlineTraceExecutionId) inlineActivityEvents() else emptyList()
                                 },
+                                executionAttachmentEvidence = msg.attachmentEvidence,
                                 executionTraceWorking = inlineTraceWorking && msg.executionTraceId == inlineTraceExecutionId,
                                 continuationHops = msg.continuationHops,
                                 generativeUiStateStore = generativeUiStateStore,
@@ -2835,6 +2838,7 @@ fun UserBubble(
     text: String,
     imageUri: String? = null,
     attachments: List<ChatAttachment> = emptyList(),
+    attachmentManifestItems: List<com.airi.assistant.ui.components.AttachmentPresentationItem> = emptyList(),
     onEdit: () -> Unit = {},
     onDelete: () -> Unit = {},
     voiceRecordingPath: String? = null,
@@ -2887,6 +2891,17 @@ fun UserBubble(
                         modifier = Modifier.widthIn(max = bubbleMaxWidth),
                         compact = false,
                         onOpen = { previewAttachment = it },
+                    )
+                }
+            }
+            if (attachmentManifestItems.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                    horizontalArrangement = ChatPresentationPolicy.userBubbleArrangement(),
+                ) {
+                    UnifiedAttachmentItemCollection(
+                        items = attachmentManifestItems,
+                        modifier = Modifier.widthIn(max = bubbleMaxWidth),
                     )
                 }
             }
@@ -3215,6 +3230,7 @@ private fun TraceAndContent(
     traceEntries: List<ExecutionTraceEvent>,
     activityEvents: List<com.airi.assistant.ui.activity.ActivityEvent>,
     traceWorking: Boolean,
+    attachmentEvidence: List<com.airi.assistant.execution.AttachmentDeliveryEvidence> = emptyList(),
     content: @Composable () -> Unit,
 ) {
     val hasTrace = !traceExecutionId.isNullOrBlank() &&
@@ -3233,6 +3249,7 @@ private fun TraceAndContent(
                         entries = traceEntries,
                         isWorking = traceWorking,
                         activityEvents = activityEvents,
+                        attachmentEvidence = attachmentEvidence,
                     )
                 }
                 Box(
@@ -3250,6 +3267,7 @@ private fun TraceAndContent(
                         entries = traceEntries,
                         isWorking = traceWorking,
                         activityEvents = activityEvents,
+                        attachmentEvidence = attachmentEvidence,
                     )
                 }
                 content()
@@ -3281,6 +3299,7 @@ fun AiBubble(
     generativeUiRunId: String? = null,
     executionTraceEntries: List<ExecutionTraceEvent> = emptyList(),
     executionActivityEvents: List<com.airi.assistant.ui.activity.ActivityEvent> = emptyList(),
+    executionAttachmentEvidence: List<com.airi.assistant.execution.AttachmentDeliveryEvidence> = emptyList(),
     executionTraceWorking: Boolean = false,
     continuationHops: Int = 0,
     conversationContext: AssistantConversationContext = AssistantConversationContext(),
@@ -3422,6 +3441,7 @@ fun AiBubble(
             traceEntries = executionTraceEntries,
             activityEvents = executionActivityEvents,
             traceWorking = executionTraceWorking,
+            attachmentEvidence = executionAttachmentEvidence,
         ) {
                 Box {
                     Box(

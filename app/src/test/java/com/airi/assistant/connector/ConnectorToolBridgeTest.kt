@@ -287,7 +287,7 @@ class ConnectorToolBridgeTest {
 
     private class ScopedConnector(
         grantedScopes: Set<String>?,
-        requiredScopes: Set<String>,
+        private val requiredScopes: Set<String>,
     ) : Connector {
         override val id = "scope_test"
         override val name = id

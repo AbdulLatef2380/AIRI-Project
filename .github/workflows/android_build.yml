@@ -335,14 +335,14 @@ jobs:
           --notes "Signed AIRI Android build generated from ${GITHUB_SHA}. Download release.apk for device testing and verify it with SHA256SUMS."
 
     - name: Upload Android release evidence
-      if: always()
+      if: always() && hashFiles('ci-artifacts/**') != ''
       uses: actions/upload-artifact@v4
       continue-on-error: true
       with:
         name: AIRI-Android-Release-Evidence
         retention-days: 3
         path: ci-artifacts/
-        if-no-files-found: error
+        if-no-files-found: warn
 
   instrumentation_matrix:
     name: Extended Device API ${{ matrix.api-level }} / ${{ matrix.locale }}

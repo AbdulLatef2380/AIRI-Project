@@ -15,15 +15,25 @@ function createProjectMembershipRepository(db) {
           typeof provider !== 'string' || !ID.test(provider) || typeof connectionId !== 'string' || !ID.test(connectionId) ||
           typeof action !== 'string' || !action) return null;
       try {
-        const snap = await db.collection('projects').doc(projectId).collection('members').doc(uid).get();
-        if (!snap.exists) return null;
-        const member = snap.data() || {};
+        const projectRef = db.collection('projects').doc(projectId);
+        const [projectSnap, memberSnap] = await Promise.all([
+          projectRef.get(),
+          projectRef.collection('members').doc(uid).get(),
+        ]);
+        if (!projectSnap.exists || !memberSnap.exists) return null;
+        const project = projectSnap.data() || {};
+        if (project.state !== 'ACTIVE') return null;
+        const member = memberSnap.data() || {};
         if (member.state !== 'ACTIVE') return null;
+        if (member.uid !== uid) return null;
         const role = typeof member.role === 'string' ? member.role : '';
+        if (!['OWNER', 'ADMIN', 'EDITOR', 'VIEWER'].includes(role)) return null;
+        if (member.providers !== undefined &&
+            (!Array.isArray(member.providers) || member.providers.some((item) => typeof item !== 'string' || !ID.test(item)))) return null;
         const allowed = Array.isArray(member.providers) ? member.providers : [];
         if (allowed.length && !allowed.includes(provider)) return null;
         if (action !== 'read' && !['OWNER', 'ADMIN', 'EDITOR'].includes(role)) return null;
-        return { projectId, uid, role, provider, connectionId };
+        return { serverProjectId: projectId, projectId, uid, role, provider, connectionId };
       } catch (_) {
         return null;
       }

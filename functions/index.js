@@ -225,3 +225,5 @@ exports.processAccountDeletionRequest = onDocumentCreated(
 // P3: generic OAuth Broker (exchange / refresh / revoke / ack). Serves nothing until
 // BROKER_ENABLED_PROVIDERS is set; see docs/P3_BROKER_STATUS.md.
 Object.assign(exports, require('./broker/callables'));
+// M2b: all project and membership writes use authenticated callable/Admin SDK paths.
+Object.assign(exports, require('./membership/callables'));

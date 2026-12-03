@@ -1,10 +1,7 @@
 package com.airi.assistant.ui.components
 
-import android.content.Context
-import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,23 +14,29 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Article
-import androidx.compose.material.icons.outlined.BrokenImage
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.outlined.Article
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,11 +54,10 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.airi.assistant.domain.ChatAttachment
-import com.airi.assistant.ui.theme.AIRIShapes
 import com.airi.assistant.ui.theme.AiriTheme
 import com.airi.core.attachments.AttachmentPolicy
 
-/** Shared attachment geometry. Context-specific layouts must use these tokens. */
+/** Shared geometry. Context-specific layouts must use these tokens. */
 object AttachmentPresentationTokens {
     val minTouchTarget = 48.dp
     val collectionSpacing = 8.dp
@@ -70,6 +72,53 @@ object AttachmentPresentationTokens {
 
 enum class AttachmentPresentationStatus { READY, LOADING, ERROR, UNSUPPORTED, MISSING }
 
+enum class AttachmentPresentationKind { IMAGE, VIDEO, AUDIO, TEXT, DOCUMENT, FILE }
+
+data class AttachmentPresentationCapabilities(
+    val open: Boolean = false,
+    val play: Boolean = false,
+    val download: Boolean = false,
+    val share: Boolean = false,
+)
+
+/**
+ * Context-neutral projection shared by chat attachments, generated files, artifacts,
+ * tool results and trace evidence. It deliberately does not require a ChatAttachment
+ * or invent an Android URI when the source is an app-private file/artifact.
+ */
+data class AttachmentPresentationItem(
+    val id: String,
+    val displayName: String,
+    val mimeType: String = "",
+    val sizeBytes: Long? = null,
+    val kind: AttachmentPresentationKind = AttachmentPresentationKind.FILE,
+    val previewData: Any? = null,
+    val status: AttachmentPresentationStatus = AttachmentPresentationStatus.READY,
+    val statusMessage: String? = null,
+    val capabilities: AttachmentPresentationCapabilities = AttachmentPresentationCapabilities(),
+    val subtitle: String? = null,
+)
+
+fun ChatAttachment.toAttachmentPresentationItem(
+    status: AttachmentPresentationStatus = AttachmentPresentationStatus.READY,
+    capabilities: AttachmentPresentationCapabilities = AttachmentPresentationCapabilities(open = true),
+): AttachmentPresentationItem = AttachmentPresentationItem(
+    id = uid,
+    displayName = safeDisplayName,
+    mimeType = normalizedMimeType,
+    sizeBytes = sizeBytes,
+    kind = when (contentType) {
+        AttachmentPolicy.ContentType.IMAGE -> AttachmentPresentationKind.IMAGE
+        AttachmentPolicy.ContentType.VIDEO -> AttachmentPresentationKind.VIDEO
+        AttachmentPolicy.ContentType.TEXT -> AttachmentPresentationKind.TEXT
+        AttachmentPolicy.ContentType.DOCUMENT -> AttachmentPresentationKind.DOCUMENT
+        AttachmentPolicy.ContentType.FILE -> AttachmentPresentationKind.FILE
+    },
+    previewData = uri ?: bitmap,
+    status = status,
+    capabilities = capabilities,
+)
+
 @Composable
 fun UnifiedAttachmentCollection(
     attachments: List<ChatAttachment>,
@@ -79,18 +128,39 @@ fun UnifiedAttachmentCollection(
     onRemove: (ChatAttachment) -> Unit = {},
     onOpen: (ChatAttachment) -> Unit = {},
 ) {
-    if (attachments.isEmpty()) return
+    UnifiedAttachmentItemCollection(
+        items = attachments.map { it.toAttachmentPresentationItem() },
+        modifier = modifier,
+        compact = compact,
+        removable = removable,
+        onRemove = { item -> attachments.firstOrNull { it.uid == item.id }?.let(onRemove) },
+        onOpen = { item -> attachments.firstOrNull { it.uid == item.id }?.let(onOpen) },
+    )
+}
+
+@Composable
+fun UnifiedAttachmentItemCollection(
+    items: List<AttachmentPresentationItem>,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    removable: Boolean = false,
+    onRemove: (AttachmentPresentationItem) -> Unit = {},
+    onOpen: (AttachmentPresentationItem) -> Unit = {},
+    onPlay: (AttachmentPresentationItem) -> Unit = {},
+) {
+    if (items.isEmpty()) return
     LazyRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(AttachmentPresentationTokens.collectionSpacing),
     ) {
-        items(attachments, key = { it.uid }) { attachment ->
-            UnifiedAttachmentCard(
-                attachment = attachment,
+        items(items, key = { it.id }) { item ->
+            UnifiedAttachmentItemCard(
+                item = item,
                 compact = compact,
                 removable = removable,
-                onRemove = { onRemove(attachment) },
-                onOpen = { onOpen(attachment) },
+                onRemove = { onRemove(item) },
+                onOpen = { onOpen(item) },
+                onPlay = { onPlay(item) },
             )
         }
     }
@@ -106,10 +176,32 @@ fun UnifiedAttachmentCard(
     onRemove: () -> Unit = {},
     onOpen: () -> Unit = {},
 ) {
-    val typeLabel = attachmentTypeLabel(attachment)
-    val media = attachment.uri ?: attachment.bitmap
-    val visual = attachment.contentType == AttachmentPolicy.ContentType.IMAGE
-    val video = attachment.contentType == AttachmentPolicy.ContentType.VIDEO
+    UnifiedAttachmentItemCard(
+        item = attachment.toAttachmentPresentationItem(status = status),
+        modifier = modifier,
+        compact = compact,
+        removable = removable,
+        onRemove = onRemove,
+        onOpen = onOpen,
+    )
+}
+
+@Composable
+fun UnifiedAttachmentItemCard(
+    item: AttachmentPresentationItem,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    removable: Boolean = false,
+    onRemove: () -> Unit = {},
+    onOpen: () -> Unit = {},
+    onPlay: () -> Unit = {},
+    onDownload: () -> Unit = {},
+    onShare: () -> Unit = {},
+) {
+    val typeLabel = item.kind.label()
+    val isVisual = item.kind == AttachmentPresentationKind.IMAGE
+    val isVideo = item.kind == AttachmentPresentationKind.VIDEO
+    val isAudio = item.kind == AttachmentPresentationKind.AUDIO
     val cardModifier = if (compact) {
         modifier.size(AttachmentPresentationTokens.composerCardWidth, AttachmentPresentationTokens.composerCardHeight)
     } else {
@@ -119,10 +211,10 @@ fun UnifiedAttachmentCard(
     Surface(
         modifier = cardModifier
             .clip(RoundedCornerShape(AttachmentPresentationTokens.cardRadius))
-            .clickable(onClick = onOpen)
+            .clickable(enabled = item.capabilities.open, onClick = onOpen)
             .semantics {
-                contentDescription = "${attachment.safeDisplayName}, $typeLabel"
-                role = Role.Button
+                contentDescription = "${item.displayName}, $typeLabel${item.statusMessage?.let { ", $it" }.orEmpty()}"
+                role = if (item.capabilities.open) Role.Button else Role.Image
             },
         shape = RoundedCornerShape(AttachmentPresentationTokens.cardRadius),
         color = AiriTheme.surfaceVariant,
@@ -134,78 +226,111 @@ fun UnifiedAttachmentCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(if (visual || video) Modifier.aspectRatio(if (compact) 1.16f else 1.55f) else Modifier.height(if (compact) 54.dp else 76.dp))
+                        .then(if (isVisual || isVideo) Modifier.aspectRatio(if (compact) 1.16f else 1.55f) else Modifier.height(if (compact) 54.dp else 76.dp))
                         .padding(4.dp)
                         .clip(RoundedCornerShape(AttachmentPresentationTokens.thumbnailRadius))
                         .background(AiriTheme.surface),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (visual && media != null) {
+                    if (isVisual && item.previewData != null) {
                         AsyncImage(
-                            model = ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current).data(media).crossfade(true).build(),
-                            contentDescription = typeLabel,
+                            model = ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current).data(item.previewData).crossfade(true).build(),
+                            contentDescription = item.displayName,
                             modifier = Modifier.fillMaxWidth(),
                             contentScale = ContentScale.Crop,
                         )
                     } else {
-                        Icon(attachmentIcon(attachment), typeLabel, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(if (compact) 28.dp else 34.dp))
+                        Icon(item.icon(), typeLabel, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(if (compact) 28.dp else 34.dp))
                     }
-                    if (video) {
-                        Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.62f), modifier = Modifier.size(40.dp)) {
-                            Icon(Icons.Outlined.PlayArrow, "Play", tint = Color.White, modifier = Modifier.padding(9.dp))
-                        }
+                    if (isVideo && item.capabilities.play) {
+                        MediaActionButton(icon = Icons.Outlined.PlayArrow, label = "Play", onClick = onPlay)
+                    } else if (isAudio && item.capabilities.play) {
+                        MediaActionButton(icon = Icons.Outlined.PlayArrow, label = "Play", onClick = onPlay)
                     }
-                    if (status == AttachmentPresentationStatus.LOADING) {
-                        Text("…", color = AiriTheme.onSurface, fontWeight = FontWeight.Bold)
-                    }
+                    if (item.status == AttachmentPresentationStatus.LOADING) Text("…", color = AiriTheme.onSurface, fontWeight = FontWeight.Bold)
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(attachment.safeDisplayName, maxLines = 1, overflow = TextOverflow.Ellipsis, color = AiriTheme.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                        Text(metadataLine(attachment, status), maxLines = 1, overflow = TextOverflow.Ellipsis, color = AiriTheme.onSurfaceVariant, fontSize = 10.sp)
+                        Text(item.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis, color = AiriTheme.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        Text(metadataLine(item), maxLines = 1, overflow = TextOverflow.Ellipsis, color = AiriTheme.onSurfaceVariant, fontSize = 10.sp)
                     }
-                    if (status == AttachmentPresentationStatus.ERROR || status == AttachmentPresentationStatus.UNSUPPORTED || status == AttachmentPresentationStatus.MISSING) {
-                        Text("!", color = AiriTheme.error, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
+                    if (item.status.isFailure) Text("!", color = AiriTheme.error, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
+                }
+                if (item.capabilities.open || item.capabilities.download || item.capabilities.share) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, bottom = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (item.capabilities.open) AttachmentAction(Icons.Outlined.FolderOpen, "Open", onOpen)
+                        if (item.capabilities.download) AttachmentAction(Icons.Outlined.FileDownload, "Save", onDownload)
+                        if (item.capabilities.share) AttachmentAction(Icons.Outlined.Share, "Share", onShare)
                     }
                 }
             }
             if (removable) {
                 IconButton(onClick = onRemove, modifier = Modifier.size(AttachmentPresentationTokens.minTouchTarget).align(Alignment.TopStart)) {
-                    Icon(Icons.Outlined.Close, "Remove ${attachment.safeDisplayName}", tint = AiriTheme.onSurfaceVariant)
+                    Icon(Icons.Outlined.Close, "Remove ${item.displayName}", tint = AiriTheme.onSurfaceVariant)
                 }
             }
         }
     }
 }
 
-private fun metadataLine(attachment: ChatAttachment, status: AttachmentPresentationStatus): String {
-    val ext = attachment.safeDisplayName.substringAfterLast('.', "").takeIf { it.isNotBlank() }?.uppercase()
-    val size = attachment.displaySize
-    val state = when (status) {
-        AttachmentPresentationStatus.READY -> null
-        AttachmentPresentationStatus.LOADING -> "Loading"
-        AttachmentPresentationStatus.ERROR -> "Preview failed"
-        AttachmentPresentationStatus.UNSUPPORTED -> "Unsupported"
-        AttachmentPresentationStatus.MISSING -> "Missing"
+@Composable
+private fun MediaActionButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.62f), modifier = Modifier.size(AttachmentPresentationTokens.minTouchTarget).clickable(onClick = onClick)) {
+        Icon(icon, label, tint = Color.White, modifier = Modifier.padding(12.dp))
     }
-    return listOfNotNull(ext, size, state).joinToString(" · ").ifBlank { "Attachment" }
 }
 
-private fun attachmentTypeLabel(attachment: ChatAttachment): String = when (attachment.contentType) {
-    AttachmentPolicy.ContentType.IMAGE -> "Image"
-    AttachmentPolicy.ContentType.VIDEO -> "Video"
-    AttachmentPolicy.ContentType.TEXT -> "Text"
-    AttachmentPolicy.ContentType.DOCUMENT -> "Document"
-    AttachmentPolicy.ContentType.FILE -> "File"
+@Composable
+private fun AttachmentAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.heightIn(min = AttachmentPresentationTokens.minTouchTarget)) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = AiriTheme.onSurfaceVariant)
+        Spacer(Modifier.width(3.dp))
+        Text(label, color = AiriTheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1)
+    }
 }
 
-private fun attachmentIcon(attachment: ChatAttachment) = when (attachment.contentType) {
-    AttachmentPolicy.ContentType.IMAGE -> Icons.Default.Image
-    AttachmentPolicy.ContentType.VIDEO -> Icons.Outlined.Videocam
-    AttachmentPolicy.ContentType.TEXT -> Icons.Outlined.Description
-    AttachmentPolicy.ContentType.DOCUMENT -> Icons.Outlined.Article
-    AttachmentPolicy.ContentType.FILE -> Icons.Default.AttachFile
+private val AttachmentPresentationStatus.isFailure: Boolean
+    get() = this == AttachmentPresentationStatus.ERROR || this == AttachmentPresentationStatus.UNSUPPORTED || this == AttachmentPresentationStatus.MISSING
+
+private fun metadataLine(item: AttachmentPresentationItem): String {
+    val ext = item.displayName.substringAfterLast('.', "").takeIf { it.isNotBlank() }?.uppercase()
+    val size = item.sizeBytes?.takeIf { it >= 0L }?.let(::formatSize)
+    val state = when (item.status) {
+        AttachmentPresentationStatus.READY -> item.statusMessage
+        AttachmentPresentationStatus.LOADING -> "Loading"
+        AttachmentPresentationStatus.ERROR -> item.statusMessage ?: "Preview failed"
+        AttachmentPresentationStatus.UNSUPPORTED -> item.statusMessage ?: "Unsupported"
+        AttachmentPresentationStatus.MISSING -> item.statusMessage ?: "Missing"
+    }
+    return listOfNotNull(ext, size, item.subtitle, state).joinToString(" · ").ifBlank { "Attachment" }
+}
+
+private fun formatSize(bytes: Long): String = when {
+    bytes < 1024L -> "$bytes B"
+    bytes < 1024L * 1024L -> "%.1f KB".format(bytes / 1024.0)
+    else -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
+}
+
+private fun AttachmentPresentationKind.label(): String = when (this) {
+    AttachmentPresentationKind.IMAGE -> "Image"
+    AttachmentPresentationKind.VIDEO -> "Video"
+    AttachmentPresentationKind.AUDIO -> "Audio"
+    AttachmentPresentationKind.TEXT -> "Text"
+    AttachmentPresentationKind.DOCUMENT -> "Document"
+    AttachmentPresentationKind.FILE -> "File"
+}
+
+private fun AttachmentPresentationItem.icon() = when (kind) {
+    AttachmentPresentationKind.IMAGE -> Icons.Default.Image
+    AttachmentPresentationKind.VIDEO -> Icons.Outlined.Videocam
+    AttachmentPresentationKind.AUDIO -> Icons.Outlined.GraphicEq
+    AttachmentPresentationKind.TEXT -> Icons.Outlined.Description
+    AttachmentPresentationKind.DOCUMENT -> Icons.Outlined.Article
+    AttachmentPresentationKind.FILE -> Icons.Default.AttachFile
 }

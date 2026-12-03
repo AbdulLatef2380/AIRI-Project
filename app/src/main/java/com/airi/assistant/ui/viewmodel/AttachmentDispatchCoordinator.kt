@@ -60,11 +60,6 @@ internal class AttachmentDispatchCoordinator {
         ) {
             return Decision.Rejected(AttachmentDispatchFailure.UNSUPPORTED_CONTENT)
         }
-        AttachmentDispatchPolicy.cloudConsentFailure(
-            request.cloudCanReceiveAttachments,
-            request.cloudAttachmentConsent,
-        )?.let { return Decision.Rejected(it) }
-
         val hasVisualImage = request.attachments.any { it.isVisualImage }
         val visionReady = request.localVisionReady || request.cloudVisionReady
         AttachmentDispatchPolicy.preflight(
@@ -89,6 +84,17 @@ internal class AttachmentDispatchCoordinator {
                     AttachmentDispatchFailure.VISION_UNAVAILABLE
                 }
             )
+        }
+
+        // Ask for cloud consent only when the selected route will actually
+        // leave the device. Cloud readiness alone must not block local vision.
+        val requiresCloudTransport = imageRoute == ImageDispatchRoute.CLOUD_VISION ||
+            (visualImageCount == 0 && request.cloudCanReceiveAttachments)
+        if (requiresCloudTransport) {
+            AttachmentDispatchPolicy.cloudConsentFailure(
+                request.cloudCanReceiveAttachments,
+                request.cloudAttachmentConsent,
+            )?.let { return Decision.Rejected(it) }
         }
 
         if (request.candidateDescriptors.isEmpty()) {

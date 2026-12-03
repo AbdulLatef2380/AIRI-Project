@@ -308,7 +308,12 @@ private fun HtmlArtifactView(html: String) {
                 )
             }
         },
-        update = { /* content is static; no update needed */ }
+        update = { webView ->
+            if (webView.tag != sandboxedHtml) {
+                webView.tag = sandboxedHtml
+                webView.loadDataWithBaseURL(null, sandboxedHtml, "text/html", "UTF-8", null)
+            }
+        }
     )
 }
 

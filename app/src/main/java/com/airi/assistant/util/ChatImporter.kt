@@ -21,7 +21,12 @@ import java.io.IOException
 object ChatImporter {
     private const val TAG = "AIRI_STORAGE"
 
-    data class ImportedMessage(val role: String, val content: String)
+    data class ImportedMessage(
+        val role: String,
+        val content: String,
+        val attachmentJson: String? = null,
+        val partsJson: String? = null,
+    )
 
     fun createImportIntent(): Intent {
         return Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -64,7 +69,17 @@ object ChatImporter {
                 when {
                     obj.has("messages") -> obj.getJSONArray("messages")
                     obj.has("chat")     -> obj.getJSONArray("chat")
-                    else -> throw IOException("JSON object missing 'messages' / 'chat' array")
+                    obj.has("sessions") -> {
+                        val flattened = JSONArray()
+                        val sessions = obj.getJSONArray("sessions")
+                        for (s in 0 until sessions.length()) {
+                            sessions.optJSONObject(s)?.optJSONArray("messages")?.let { messages ->
+                                for (m in 0 until messages.length()) flattened.put(messages.optJSONObject(m))
+                            }
+                        }
+                        flattened
+                    }
+                    else -> throw IOException("JSON object missing 'messages' / 'chat' / 'sessions' array")
                 }
             }
             else -> throw IOException("Unrecognised JSON shape (must start with [ or {)")
@@ -77,7 +92,14 @@ object ChatImporter {
             val content = item.optString("content").ifBlank { item.optString("text") }
             if (content.isBlank()) continue
             val normalisedRole = if (role == "assistant" || role == "ai" || role == "model") "assistant" else "user"
-            out.add(ImportedMessage(normalisedRole, content))
+            out.add(
+                ImportedMessage(
+                    role = normalisedRole,
+                    content = content,
+                    attachmentJson = item.optString("attachmentJson").takeIf { it.isNotBlank() },
+                    partsJson = item.optString("partsJson").takeIf { it.isNotBlank() },
+                )
+            )
         }
         return out
     }

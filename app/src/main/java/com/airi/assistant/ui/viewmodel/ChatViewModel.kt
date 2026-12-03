@@ -7117,7 +7117,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val newUiMessages = mutableListOf<ChatMessage>()
             for (m in imported) {
                 runCatching {
-                    val saved = memoryManager.recordChatMessage(targetSession, m.role, m.content)
+                    val saved = memoryManager.recordChatMessage(
+                        sessionId = targetSession,
+                        role = m.role,
+                        content = m.content,
+                        attachmentJson = m.attachmentJson,
+                        partsJson = m.partsJson,
+                    )
                     newUiMessages += ChatMessage(
                         text = m.content,
                         isUser = (m.role == "user"),
@@ -7156,6 +7162,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 if (messageIndex > 0) append(',')
                                 append("{\"role\":").append(gson.toJson(message.role))
                                 append(",\"content\":").append(gson.toJson(message.content))
+                                message.attachmentJson?.let {
+                                    append(",\"attachmentJson\":").append(gson.toJson(it))
+                                }
+                                message.partsJson?.let {
+                                    append(",\"partsJson\":").append(gson.toJson(it))
+                                }
                                 append(",\"timestamp\":").append(message.timestamp).append('}')
                             }
                             append("]}")

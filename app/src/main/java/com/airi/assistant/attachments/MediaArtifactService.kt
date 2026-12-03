@@ -216,6 +216,9 @@ class MediaArtifactService(
                     description = "Processed image (${scaled.width}×${scaled.height})",
                     agentId = "media_processor",
                 )
+                check(artifactManager.verifyArtifact(artifact.id)) {
+                    "Processed image artifact failed integrity verification"
+                }
                 link(artifact, "image/jpeg", runId, traceId)
             } finally {
                 if (scaled !== bitmap && !scaled.isRecycled) scaled.recycle()

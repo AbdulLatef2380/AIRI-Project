@@ -188,14 +188,7 @@ private fun StatBlock(block: GenerativeUiBlock.Stat) {
 
 @Composable
 private fun BarChartBlock(block: GenerativeUiBlock.BarChart, stateKey: String, stateStore: GenerativeUiStateStore) {
-    val minValue = block.values.minOrNull() ?: 0f
-    val maxValue = block.values.maxOrNull() ?: 1f
-    val range = (maxValue - minValue).coerceAtLeast(1f)
-    val zero = when {
-        minValue < 0f && maxValue > 0f -> (-minValue / range).coerceIn(0f, 1f)
-        maxValue <= 0f -> 1f
-        else -> 0f
-    }
+    val scale = GenerativeUiChartMath.barScale(block.values)
     var selectedIndex by remember(stateKey) { mutableIntStateOf(stateStore.state(stateKey).selectedIndex) }
     val axisColor = AiriTheme.outline.copy(alpha = 0.65f)
     val negativeBarColor = AiriTheme.error
@@ -223,12 +216,12 @@ private fun BarChartBlock(block: GenerativeUiBlock.BarChart, stateKey: String, s
                 Canvas(
                     modifier = Modifier.weight(1f).height(22.dp),
                 ) {
-                    val valuePosition = ((value - minValue) / range).coerceIn(0f, 1f)
-                    val zeroPosition = size.width * zero
+                    val valuePosition = scale.fraction(value)
+                    val zeroPosition = size.width * scale.zeroFraction
                     val valuePositionPx = size.width * valuePosition
                     val left = minOf(zeroPosition, valuePositionPx)
                     val width = kotlin.math.abs(valuePositionPx - zeroPosition)
-                    if (minValue < 0f && maxValue > 0f) {
+                    if (scale.low < 0f && scale.high > 0f) {
                         drawLine(
                             color = axisColor,
                             start = Offset(zeroPosition, 1f),

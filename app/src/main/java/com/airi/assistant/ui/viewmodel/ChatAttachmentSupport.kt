@@ -55,6 +55,10 @@ internal object BoundedFileReader {
 /** Persists/rebuilds attachment metadata for chat history and sent bubbles. */
 internal class ChatAttachmentHistory(private val appContext: Context) {
 
+    private companion object {
+        const val SCHEMA_VERSION = 2
+    }
+
     fun metadataJson(attachments: List<ChatAttachment>): String? {
         val entries = org.json.JSONArray()
         attachments.forEach { attachment ->
@@ -66,6 +70,9 @@ internal class ChatAttachmentHistory(private val appContext: Context) {
                 ?: return@forEach
             entries.put(
                 org.json.JSONObject()
+                    .put("schema_version", SCHEMA_VERSION)
+                    .put("id", metadata.id)
+                    .put("uid", metadata.uid)
                     .put("file_name", storedName)
                     .put("kind", metadata.kind.name)
                     .put("display_name", metadata.safeDisplayName)
@@ -90,7 +97,7 @@ internal class ChatAttachmentHistory(private val appContext: Context) {
         val storedName = item.optString("file_name")
         if (storedName.isBlank() || storedName != File(storedName).name) return null
         val file = File(File(appContext.filesDir, "attachments"), storedName)
-        if (!file.isFile) return null
+        if (!file.isFile || java.nio.file.Files.isSymbolicLink(file.toPath())) return null
         return runCatching {
             androidx.core.content.FileProvider.getUriForFile(
                 appContext,
@@ -112,7 +119,7 @@ internal class ChatAttachmentHistory(private val appContext: Context) {
                     val storedName = entry.optString("file_name")
                     if (storedName.isBlank() || storedName != File(storedName).name) continue
                     val file = File(root, storedName).canonicalFile
-                    if (file.parentFile != root || !file.isFile) continue
+                    if (file.parentFile != root || !file.isFile || java.nio.file.Files.isSymbolicLink(file.toPath())) continue
                     val kind = runCatching {
                         ChatAttachment.Kind.valueOf(entry.optString("kind"))
                     }.getOrDefault(ChatAttachment.Kind.FILE)
@@ -124,13 +131,14 @@ internal class ChatAttachmentHistory(private val appContext: Context) {
                         )
                     }.getOrNull()
                     add(ChatAttachment(
-                        id = "history-${file.name}",
+                        id = entry.optString("id").ifBlank { "history-${file.name}" },
                         kind = kind,
                         uri = uri,
                         displayName = entry.optString("display_name").ifBlank { file.name },
                         mimeType = entry.optString("mime_type").ifBlank { null },
                         sizeBytes = entry.optLong("size_bytes", file.length()),
                         persistedPath = file.absolutePath,
+                        uid = entry.optString("uid").ifBlank { "history-${file.name}" },
                     ))
                 }
             }

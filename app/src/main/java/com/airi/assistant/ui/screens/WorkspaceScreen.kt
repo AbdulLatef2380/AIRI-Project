@@ -342,17 +342,19 @@ private fun ArtifactCard(
             if (!artifact.description.isBlank()) {
                 Text(artifact.description, fontSize = 12.sp, color = AiriTheme.onBackground.copy(0.55f))
             }
-            AnimatedVisibility(visible = isSelected && !artifact.previewSnippet.isNullOrBlank()) {
-                Text(
-                    artifact.previewSnippet ?: "",
-                    fontSize   = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color      = AiriTheme.onBackground.copy(0.6f),
-                    lineHeight = 16.sp,
-                    maxLines   = 12,
-                    modifier   = Modifier.fillMaxWidth().clip(AIRIShapes.xs)
-                        .background(AiriTheme.surface).padding(10.dp)
-                )
+            AnimatedVisibility(visible = isSelected) {
+                if (!artifact.previewSnippet.isNullOrBlank()) {
+                    Text(
+                        artifact.previewSnippet,
+                        fontSize   = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color      = AiriTheme.onBackground.copy(0.6f),
+                        lineHeight = 16.sp,
+                        maxLines   = 12,
+                        modifier   = Modifier.fillMaxWidth().clip(AIRIShapes.xs)
+                            .background(AiriTheme.surface).padding(10.dp)
+                    )
+                }
                 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(

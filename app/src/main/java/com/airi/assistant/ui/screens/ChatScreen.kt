@@ -760,6 +760,9 @@ fun ChatScreen(
         }
     }
     fun removeAttachment(id: String) {
+        pendingAttachments.firstOrNull { it.id == id || it.uid == id }
+            ?.uri
+            ?.let { ComposerTextFileStore.discardIfOwned(context, it) }
         viewModel.updateComposerAttachments(pendingAttachments.filterNot { it.id == id || it.uid == id })
     }
 
@@ -1695,7 +1698,7 @@ private fun MemoryAcceptanceBanner(
                     color = AiriTheme.onBackground
                 )
             }
-            
+
             Text(
                 text = summary,
                 fontSize = 13.sp,
@@ -1703,7 +1706,7 @@ private fun MemoryAcceptanceBanner(
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
-            
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
@@ -2808,15 +2811,15 @@ fun Modifier.verticalScrollbar(
     width: Dp = 4.dp
 ): Modifier = this.drawWithContent {
     drawContent()
-    
+
     val firstVisibleElementIndex = state.layoutInfo.visibleItemsInfo.firstOrNull()?.index
     val totalItemsCount = state.layoutInfo.totalItemsCount
-    
+
     if (firstVisibleElementIndex != null && totalItemsCount > 0) {
         val elementHeight = size.height / totalItemsCount
         val scrollbarHeight = state.layoutInfo.visibleItemsInfo.size * elementHeight
         val scrollbarOffsetY = firstVisibleElementIndex * elementHeight
-        
+
         drawRect(
             color = color,
             topLeft = Offset(size.width - width.toPx(), scrollbarOffsetY),
@@ -3311,7 +3314,7 @@ fun AiBubble(
     initialFeedback: Int = 0,
     generativeUiStateStore: com.airi.assistant.ui.generative.GenerativeUiStateStore? = null,
     generativeUiEnabled: Boolean = true,
-    
+
     onFeedback: (liked: Boolean) -> Unit = {},
     onExportPdf: (String) -> Unit = {},
     onExportMarkdown: (String) -> Unit = {},
@@ -3836,6 +3839,7 @@ private fun ChatImageAttachmentPreview(
             .size(176.dp)
             .clip(AIRIShapes.md)
             .clickable(onClick = onPreview),
+
         shape = AIRIShapes.md,
         color = AiriTheme.surfaceVariant,
         border = BorderStroke(1.dp, AiriTheme.outline.copy(alpha = 0.65f)),
@@ -3892,26 +3896,6 @@ private fun AttachmentChip(
             AttachmentPolicy.ContentType.DOCUMENT -> "DOC"
             AttachmentPolicy.ContentType.FILE -> "FILE"
         }
-    val lineCount by produceState<Int?>(null, attachment.uri, attachment.contentType) {
-        if (attachment.isTextual && attachment.uri != null) {
-            value = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openInputStream(attachment.uri)?.bufferedReader()?.use { reader ->
-                        var count = 1
-                        var consumed = 0
-                        val buffer = CharArray(2_048)
-                        while (consumed < 20_000) {
-                            val length = reader.read(buffer, 0, minOf(buffer.size, 20_000 - consumed))
-                            if (length <= 0) break
-                            for (index in 0 until length) if (buffer[index] == '\n') count++
-                            consumed += length
-                        }
-                        count
-                    }
-                }.getOrNull()
-            }
-        }
-    }
     Box(
         modifier = Modifier
             .size(width = chipWidth, height = chipHeight)
@@ -3920,6 +3904,10 @@ private fun AttachmentChip(
             .background(AiriTheme.surfaceVariant.copy(alpha = 0.98f))
             .border(1.dp, AiriTheme.outline.copy(alpha = 0.65f), AIRIShapes.md)
             .clickable(onClick = onPreview)
+            .semantics {
+                contentDescription = "${attachment.safeDisplayName}, $typeLabel"
+                role = Role.Button
+            }
     ) {
         Box(
             modifier = Modifier
@@ -4196,7 +4184,7 @@ fun AiriChatInputBar(
     externalInputText: String? = null,
     onExternalInputConsumed: () -> Unit = {},
     onUserStartedTyping: () -> Unit = {},
-    
+
     onFocusChanged: (Boolean) -> Unit = {},
     skillSuggestions: List<ChatInputSuggestion> = emptyList(),
     knowledgeSuggestions: List<ChatInputSuggestion> = emptyList(),
@@ -5427,7 +5415,7 @@ fun AiriDrawer(
     onNewChat: () -> Unit,
     onLogout: () -> Unit
 ) {
-    
+
     val user    = remember { ServiceLocator.authService.currentUser() }
     val email   = user?.email ?: "guest@airi.ai"
     val initial = email.firstOrNull()?.uppercaseChar()?.toString() ?: "A"

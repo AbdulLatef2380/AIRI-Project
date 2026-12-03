@@ -342,7 +342,7 @@ class MemoryManager(context: Context, private val applicationScope: CoroutineSco
     }
 
     private fun deleteAttachmentFiles(metadataEntries: List<String>) {
-        val attachmentDirectory = File(appContext.filesDir, "attachments")
+        val attachmentDirectory = File(appContext.filesDir, "attachments").canonicalFile
         metadataEntries.forEach { metadata ->
             val names = runCatching {
                 val entries = JSONArray(metadata)
@@ -356,8 +356,11 @@ class MemoryManager(context: Context, private val applicationScope: CoroutineSco
                 }
             }.getOrDefault(emptyList())
             names.forEach { name ->
-                val file = File(attachmentDirectory, name)
-                if (file.name == name && file.isFile && !file.delete()) {
+                val candidate = File(attachmentDirectory, name)
+                val file = runCatching { candidate.canonicalFile }.getOrNull()
+                val safe = file != null && file.parentFile == attachmentDirectory &&
+                    file.name == name && !java.nio.file.Files.isSymbolicLink(candidate.toPath())
+                if (safe && file!!.isFile && !file.delete()) {
                     android.util.Log.w("AIRI_MEMORY", "Attachment cleanup failed")
                 }
             }

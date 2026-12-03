@@ -143,6 +143,7 @@ import com.airi.assistant.execution.accounting.TokenAccountant
 import com.airi.assistant.execution.backend.CloudBackend
 import com.airi.assistant.execution.backend.LocalLlamaBackend
 import com.airi.assistant.execution.diagnostics.ExecutionDiagnosticsState
+import com.airi.assistant.execution.prefs.AttachmentCloudConsentPreferences
 import com.airi.assistant.execution.prefs.ExecModePreferences
 import com.airi.assistant.execution.router.RuntimeRouter
 import com.airi.assistant.execution.security.SecureApiKeyStore
@@ -449,6 +450,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext        = application.applicationContext
     // Declared next to appContext so it is initialised before any init-time coroutine can use it.
     private val attachmentHistory = ChatAttachmentHistory(appContext)
+    private val attachmentCloudConsentPreferences = AttachmentCloudConsentPreferences(appContext)
     /** Conversation-scoped interactive GenUI state; cleared with this ViewModel. */
     val generativeUiStateStore = GenerativeUiStateStore()
     private val preferences       = appContext.getSharedPreferences("airi_ui_state", Context.MODE_PRIVATE)
@@ -5736,10 +5738,28 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val _attachmentDispatchInFlight = MutableStateFlow(false)
     val attachmentDispatchInFlight: StateFlow<Boolean> = _attachmentDispatchInFlight.asStateFlow()
 
-    /** One-shot confirmation is required when cloud routing is allowed and a provider is ready. */
+    /** Confirmation is required until the user explicitly allows the active provider. */
     fun requiresCloudAttachmentConsent(): Boolean =
         execModePrefs.effectiveMode != ExecutionMode.LOCAL_ONLY &&
-            _modelState.value.isCloudReady && _modelState.value.activeCloudProvider != null
+            _modelState.value.activeCloudProvider?.let { provider ->
+                _modelState.value.isCloudReady &&
+                    !attachmentCloudConsentPreferences.isAllowed(provider)
+            } == true
+
+    /** Save or revoke consent for exactly the provider shown in the dialog. */
+    fun setCloudAttachmentConsentAllowed(provider: CloudProvider?, allowed: Boolean) {
+        provider?.let { attachmentCloudConsentPreferences.setAllowed(it, allowed) }
+    }
+
+    /** Remove saved consent for one provider so its prompt is shown again. */
+    fun clearCloudAttachmentConsent(provider: CloudProvider?) {
+        provider?.let(attachmentCloudConsentPreferences::clear)
+    }
+
+    /** Remove every saved cloud attachment approval from the privacy settings action. */
+    fun clearAllCloudAttachmentConsent() {
+        attachmentCloudConsentPreferences.clearAll()
+    }
 
     fun sendMessageWithAttachments(
         input: String,
@@ -5771,6 +5791,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val cloudAllowed = execModePrefs.effectiveMode != ExecutionMode.LOCAL_ONLY
         val cloudCanReceiveAttachments = cloudAllowed && _modelState.value.isCloudReady &&
             _modelState.value.activeCloudProvider != null
+        val effectiveCloudAttachmentConsent = cloudAttachmentConsent ||
+            _modelState.value.activeCloudProvider?.let {
+                attachmentCloudConsentPreferences.isAllowed(it)
+            } == true
         // capabilities.vision is updated after serialized mmproj loading; do
         // not query JNI from the admission/UI path while llama holds its lock.
         val localVisionReady = localAllowed && _modelState.value.capabilities.vision
@@ -5807,7 +5831,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 localAllowed = localAllowed,
                 cloudAllowed = cloudAllowed,
                 cloudCanReceiveAttachments = cloudCanReceiveAttachments,
-                cloudAttachmentConsent = cloudAttachmentConsent,
+                cloudAttachmentConsent = effectiveCloudAttachmentConsent,
                 localVisionReady = localVisionReady,
                 cloudVisionReady = cloudVisionReady,
                 cloudDescriptor = cloudDescriptor,

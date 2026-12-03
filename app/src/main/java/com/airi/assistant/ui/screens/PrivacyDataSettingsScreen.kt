@@ -171,6 +171,21 @@ fun PrivacyDataSettingsScreen(
                     color    = AiriTheme.onBackground.copy(alpha = 0.06f),
                     modifier = Modifier.padding(vertical = 8.dp)
                 )
+                SettingsActionRow(
+                    label = stringResource(R.string.attachment_cloud_consent_reset),
+                    sublabel = stringResource(R.string.attachment_cloud_consent_reset_summary),
+                ) {
+                    viewModel.clearAllCloudAttachmentConsent()
+                    scope.launch {
+                        snackbarHost.showSnackbar(
+                            context.getString(R.string.attachment_cloud_consent_reset_done)
+                        )
+                    }
+                }
+                Divider(
+                    color    = AiriTheme.onBackground.copy(alpha = 0.06f),
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),

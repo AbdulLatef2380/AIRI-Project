@@ -108,6 +108,7 @@ import com.airi.assistant.ui.viewmodel.FinalAnswerUiState
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.airi.assistant.ui.viewmodel.ModelUiState
+import com.airi.assistant.execution.CloudProvider
 import com.airi.assistant.core.ServiceLocator
 import com.airi.assistant.ui.activity.TaskInfoBottomSheet
 import com.airi.assistant.ui.activity.TaskInfoMenu
@@ -416,6 +417,8 @@ fun ChatScreen(
     var pendingCloudAttachmentDispatch by remember { mutableStateOf<(() -> Unit)?>(null) }
     var cloudAttachmentNames by remember { mutableStateOf("") }
     var cloudAttachmentProvider by remember { mutableStateOf("") }
+    var cloudAttachmentProviderKey by remember { mutableStateOf<CloudProvider?>(null) }
+    var rememberCloudAttachmentConsent by remember { mutableStateOf(false) }
     val isPlanModeActive    by viewModel.isPlanModeActive.collectAsStateWithLifecycle()
     val activeSkillCount    by viewModel.activeSkillCount.collectAsStateWithLifecycle()
     var voiceInput          by remember { mutableStateOf("") }
@@ -1052,14 +1055,18 @@ fun ChatScreen(
                             }
                             if (viewModel.requiresCloudAttachmentConsent()) {
                                 cloudAttachmentNames = toSend.joinToString(limit = 5, truncated = "…") { it.safeDisplayName }
-                                cloudAttachmentProvider = modelState.activeCloudProvider?.name.orEmpty()
+                                cloudAttachmentProvider = modelState.activeCloudProvider?.displayName.orEmpty()
+                                cloudAttachmentProviderKey = modelState.activeCloudProvider
+                                rememberCloudAttachmentConsent = false
                                 pendingCloudAttachmentDispatch = dispatch
                             } else {
                                 dispatch()
                             }
                         } else if (viewModel.requiresLongTextCloudConsent(text)) {
                             cloudAttachmentNames = context.getString(R.string.attachment_cloud_long_text_label, text.length)
-                            cloudAttachmentProvider = modelState.activeCloudProvider?.name.orEmpty()
+                            cloudAttachmentProvider = modelState.activeCloudProvider?.displayName.orEmpty()
+                            cloudAttachmentProviderKey = modelState.activeCloudProvider
+                            rememberCloudAttachmentConsent = false
                             pendingCloudAttachmentDispatch = {
                                 if (viewModel.sendMessage(text, cloudAttachmentConsent = true)) {
                                     viewModel.clearCurrentComposerDraft()
@@ -1494,21 +1501,60 @@ fun ChatScreen(
                 pendingCloudAttachmentDispatch = null
                 cloudAttachmentNames = ""
                 cloudAttachmentProvider = ""
+                cloudAttachmentProviderKey = null
+                rememberCloudAttachmentConsent = false
             },
             containerColor = AiriTheme.surface,
             shape = AIRIShapes.xl,
-            title = { Text(stringResource(R.string.attachment_cloud_consent_title), color = AiriTheme.onBackground) },
-            text = {
-                Text(
-                    stringResource(R.string.attachment_cloud_consent_message, cloudAttachmentProvider, cloudAttachmentNames),
-                    color = AiriTheme.onBackground.copy(alpha = 0.8f),
+            icon = {
+                Icon(
+                    Icons.Outlined.CloudUpload,
+                    contentDescription = null,
+                    tint = CosmicAccent,
                 )
+            },
+            title = {
+                Text(
+                    stringResource(R.string.attachment_cloud_consent_title),
+                    color = AiriTheme.onBackground,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        stringResource(R.string.attachment_cloud_consent_message, cloudAttachmentProvider, cloudAttachmentNames),
+                        color = AiriTheme.onBackground.copy(alpha = 0.8f),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = rememberCloudAttachmentConsent,
+                            onCheckedChange = { rememberCloudAttachmentConsent = it },
+                            modifier = Modifier.semantics {
+                                contentDescription = stringResource(R.string.attachment_cloud_consent_remember)
+                            },
+                        )
+                        Text(
+                            text = stringResource(R.string.attachment_cloud_consent_remember),
+                            color = AiriTheme.onBackground,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    }
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
+                    if (rememberCloudAttachmentConsent) {
+                        viewModel.setCloudAttachmentConsentAllowed(cloudAttachmentProviderKey, true)
+                    }
                     pendingCloudAttachmentDispatch = null
                     cloudAttachmentNames = ""
                     cloudAttachmentProvider = ""
+                    cloudAttachmentProviderKey = null
+                    rememberCloudAttachmentConsent = false
                     dispatch()
                 }) { Text(stringResource(R.string.attachment_cloud_consent_send_once)) }
             },
@@ -1517,6 +1563,8 @@ fun ChatScreen(
                     pendingCloudAttachmentDispatch = null
                     cloudAttachmentNames = ""
                     cloudAttachmentProvider = ""
+                    cloudAttachmentProviderKey = null
+                    rememberCloudAttachmentConsent = false
                 }) { Text(stringResource(R.string.cancel)) }
             },
         )

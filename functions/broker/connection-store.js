@@ -7,7 +7,7 @@ const AUTHORIZATION_SESSIONS = 'brokerAuthorizationSessions';
 const EVENTS = 'brokerConnectionEvents';
 const RECORD_FIELDS = new Set([
   'keyHash', 'subjectUid', 'serverProjectId', 'airiUserId', 'projectId', 'providerId', 'connectionId', 'adapterVersion',
-  'authMode', 'tokenStorageMode', 'state', 'grantedScopes', 'requestedScopes', 'health',
+  'authMode', 'tokenStorageMode', 'connectionClass', 'ownerUid', 'sharingPolicy', 'state', 'grantedScopes', 'requestedScopes', 'health',
   'createdAtMs', 'updatedAtMs', 'version', 'explicitDisconnect', 'providerSubject',
   'providerTenant', 'providerResourceId',
 ]);
@@ -58,6 +58,25 @@ function metadataRecord(record) {
   }
   if (record.serverProjectId !== undefined && (typeof record.serverProjectId !== 'string' || record.serverProjectId !== record.projectId)) {
     throw new TypeError('Invalid connection project metadata');
+  }
+  if (!['PERSONAL_USER_CONNECTION', 'PROJECT_SHARED_CONNECTION'].includes(record.connectionClass || 'PERSONAL_USER_CONNECTION')) {
+    throw new TypeError('Invalid connection class');
+  }
+  if (record.ownerUid !== undefined && (typeof record.ownerUid !== 'string' || record.ownerUid.length === 0 || record.ownerUid.length > 128)) {
+    throw new TypeError('Invalid connection owner metadata');
+  }
+  if ((record.connectionClass || 'PERSONAL_USER_CONNECTION') === 'PERSONAL_USER_CONNECTION' && record.ownerUid !== undefined && record.ownerUid !== record.subjectUid) {
+    throw new TypeError('Personal connection owner must match subject');
+  }
+  if (record.connectionClass === 'PROJECT_SHARED_CONNECTION' && record.ownerUid === undefined) {
+    throw new TypeError('Shared connection owner is required');
+  }
+  if (record.sharingPolicy !== undefined && (!record.sharingPolicy || typeof record.sharingPolicy !== 'object' ||
+      Array.isArray(record.sharingPolicy) || !Array.isArray(record.sharingPolicy.roles) || !Array.isArray(record.sharingPolicy.scopes) ||
+      Object.keys(record.sharingPolicy).some((field) => !['roles', 'scopes'].includes(field)) ||
+      record.sharingPolicy.roles.some((role) => typeof role !== 'string' || !['OWNER', 'ADMIN', 'EDITOR', 'VIEWER'].includes(role)) ||
+      record.sharingPolicy.scopes.some((scope) => typeof scope !== 'string' || scope.length === 0 || scope.length > 128))) {
+    throw new TypeError('Invalid sharing policy');
   }
   for (const field of ['providerSubject', 'providerTenant', 'providerResourceId']) {
     if (record[field] !== undefined && (typeof record[field] !== 'string' || record[field].length > 256)) {
@@ -123,6 +142,25 @@ class FirestoreConnectionRepository {
     if (!validHash(keyHash)) throw new TypeError('Invalid connection key hash');
     const snapshot = await this.firestore.collection(CONNECTIONS).doc(keyHash).get();
     return snapshot.exists ? metadataRecord(snapshot.data()) : null;
+  }
+
+  async list({ subjectUid, serverProjectId, providerId, connectionId } = {}) {
+    if (![subjectUid, serverProjectId].every((value) => typeof value === 'string' && value.length > 0 && value.length <= 128)) {
+      throw new TypeError('Invalid connection list scope');
+    }
+    let query = this.firestore.collection(CONNECTIONS).where('subjectUid', '==', subjectUid);
+    const snapshot = await query.get();
+    return snapshot.docs.map((doc) => metadataRecord(doc.data())).filter((record) =>
+      record.serverProjectId === serverProjectId &&
+      (providerId === undefined || record.providerId === providerId) &&
+      (connectionId === undefined || record.connectionId === connectionId));
+  }
+
+  async listProject({ serverProjectId, providerId, connectionId } = {}) {
+    if (typeof serverProjectId !== 'string' || serverProjectId.length === 0 || serverProjectId.length > 128) throw new TypeError('Invalid project scope');
+    const snapshot = await this.firestore.collection(CONNECTIONS).where('serverProjectId', '==', serverProjectId).get();
+    return snapshot.docs.map((doc) => metadataRecord(doc.data())).filter((record) =>
+      (providerId === undefined || record.providerId === providerId) && (connectionId === undefined || record.connectionId === connectionId));
   }
 
   async beginAuthorization(record, expectedVersion, sessionId, session, event) {
@@ -205,6 +243,22 @@ class InMemoryConnectionRepository {
     await this.queue;
     const record = this.records.get(keyHash);
     return record ? clone(record) : null;
+  }
+
+  async list({ subjectUid, serverProjectId, providerId, connectionId } = {}) {
+    if (![subjectUid, serverProjectId].every((value) => typeof value === 'string' && value.length > 0 && value.length <= 128)) {
+      throw new TypeError('Invalid connection list scope');
+    }
+    return [...this.records.values()].filter((record) =>
+      record.subjectUid === subjectUid && record.serverProjectId === serverProjectId &&
+      (providerId === undefined || record.providerId === providerId) &&
+      (connectionId === undefined || record.connectionId === connectionId)).map(clone);
+  }
+
+  async listProject({ serverProjectId, providerId, connectionId } = {}) {
+    if (typeof serverProjectId !== 'string' || serverProjectId.length === 0 || serverProjectId.length > 128) throw new TypeError('Invalid project scope');
+    return [...this.records.values()].filter((record) => record.serverProjectId === serverProjectId &&
+      (providerId === undefined || record.providerId === providerId) && (connectionId === undefined || record.connectionId === connectionId)).map(clone);
   }
 
   beginAuthorization(record, expectedVersion, sessionId, session, event) {

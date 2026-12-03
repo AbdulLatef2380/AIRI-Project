@@ -37,7 +37,7 @@ function createProjectMembershipRepository(db) {
         if (member.providers !== undefined &&
             (!Array.isArray(member.providers) || member.providers.some((item) => typeof item !== 'string' || !ID.test(item)))) return null;
         const allowed = Array.isArray(member.providers) ? member.providers : [];
-        if (allowed.length && !allowed.includes(provider)) return null;
+        if (allowed.length && provider !== 'list' && !allowed.includes(provider)) return null;
         return { serverProjectId: projectId, projectId, uid, role, provider, connectionId };
       } catch (_) {
         return null;

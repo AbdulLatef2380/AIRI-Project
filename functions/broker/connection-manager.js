@@ -85,6 +85,8 @@ class ConnectionManager {
     healthChecker = null,
     refreshHandler = null,
     revokeHandler = null,
+    exchangeHandler = null,
+    accessTokenHandler = null,
     vault = null,
   } = {}) {
     if (!registry || typeof registry.get !== 'function' || typeof registry.validateScopeRequest !== 'function') {
@@ -109,6 +111,8 @@ class ConnectionManager {
     this.healthChecker = healthChecker;
     this.refreshHandler = refreshHandler;
     this.revokeHandler = revokeHandler;
+    this.exchangeHandler = exchangeHandler;
+    this.accessTokenHandler = accessTokenHandler;
     this.vault = vault;
   }
 
@@ -197,6 +201,11 @@ class ConnectionManager {
       updatedAtMs: now,
       version: existing ? existing.version + 1 : 1,
       explicitDisconnect: false,
+      connectionClass: caller && caller.connectionClass === 'PROJECT_SHARED_CONNECTION'
+        ? 'PROJECT_SHARED_CONNECTION' : 'PERSONAL_USER_CONNECTION',
+      ownerUid: ref.value.subjectUid,
+      sharingPolicy: caller && caller.connectionClass === 'PROJECT_SHARED_CONNECTION' && caller.sharingPolicy
+        ? { roles: unique(caller.sharingPolicy.roles), scopes: unique(caller.sharingPolicy.scopes) } : undefined,
     };
     const expectedVersion = existing ? existing.version : null;
     const event = { keyHash: ref.hash, version: record.version, type: 'AUTHORIZATION_STARTED', fromState: existing && existing.state, toState: record.state, atMs: now };
@@ -238,6 +247,19 @@ class ConnectionManager {
       throw new ConnectionManagerError('scope_insufficient', 'Provider did not grant the requested scopes', coverage);
     }
     const before = clone(record);
+    if (!callback.credential && (callback.authorizationCode || callback.code)) {
+      if (typeof this.exchangeHandler !== 'function') throw new ConnectionManagerError('exchange_not_configured', 'Provider exchange is not configured');
+      let exchanged;
+      try { exchanged = await this.exchangeHandler({ provider, record: safeSnapshot(record), callback }); }
+      catch (_) { throw new ConnectionManagerError('provider_exchange_failed', 'Provider exchange failed'); }
+      if (!exchanged || typeof exchanged.credential !== 'string' || exchanged.credential.length === 0) {
+        throw new ConnectionManagerError('token_response_malformed', 'Provider exchange response is invalid');
+      }
+      callback.credential = exchanged.credential;
+      callback.providerSubject = callback.providerSubject || exchanged.providerSubject;
+      callback.providerTenant = callback.providerTenant || exchanged.providerTenant;
+      callback.providerResourceId = callback.providerResourceId || exchanged.providerResourceId;
+    }
     if (record.tokenStorageMode === 'SERVER_VAULT') {
       if (typeof callback.credential !== 'string') {
         throw new ConnectionManagerError('credential_required', 'A credential is required for server vault storage');
@@ -265,6 +287,22 @@ class ConnectionManager {
     await this._assertAccess(ref.value, caller);
     const record = await this._record(ref);
     return record ? safeSnapshot(record) : null;
+  }
+
+  async list({ subjectUid, serverProjectId, providerId, connectionId, caller }) {
+    if (!this.repository || typeof this.repository.list !== 'function') {
+      throw new ConnectionManagerError('listing_not_configured', 'Connection listing is not configured');
+    }
+    const uid = subjectUid || (caller && caller.uid);
+    const project = serverProjectId || (caller && caller.serverProjectId);
+    if (!isNonEmptyString(uid) || !isNonEmptyString(project)) {
+      throw new ConnectionManagerError('invalid_connection_key', 'Connection list scope is required');
+    }
+    if (!caller || caller.uid !== uid || caller.serverProjectId !== project) {
+      throw new ConnectionManagerError('connection_forbidden', 'Caller is not authorized for this connection list');
+    }
+    const rows = await this.repository.list({ subjectUid: uid, serverProjectId: project, providerId, connectionId });
+    return freezeDeep(rows.map(safeSnapshot));
   }
 
   async healthCheck({ key, force = false, caller }) {
@@ -324,7 +362,7 @@ class ConnectionManager {
     });
   }
 
-  async refreshIfNeeded({ key, force = false, caller }) {
+  async refreshIfNeeded({ key, force = false, caller, context = {} }) {
     const ref = this._key(key);
     await this._assertAccess(ref.value, caller);
     this._provider(ref.value);
@@ -332,10 +370,15 @@ class ConnectionManager {
     if (!record) throw new ConnectionManagerError('connection_not_found', 'Connection does not exist');
     if (!force && record.state === 'HEALTHY') return freezeDeep({ ok: true, refreshed: false, state: record.state });
     if (!this.refreshHandler) return freezeDeep({ ok: false, refreshed: false, code: 'refresh_not_configured', state: record.state });
-    const result = await this.refreshHandler({ record: safeSnapshot(record) });
+    const result = await this.refreshHandler({ record: safeSnapshot(record), context });
     const before = clone(record);
     if (!result || result.ok !== true) {
-      if (result && (result.reauthRequired || result.code === 'invalid_grant')) this._transition(record, 'REAUTH_REQUIRED');
+      if (result && (result.reauthRequired || result.code === 'invalid_grant')) {
+        if (this.vault && typeof this.vault.clear === 'function') {
+          try { await this.vault.clear(ref.value); } catch (_) { /* state still fails closed */ }
+        }
+        this._transition(record, 'REAUTH_REQUIRED');
+      }
       else if (record.state === 'HEALTHY' || record.state === 'CONNECTED_UNVERIFIED') this._transition(record, 'DEGRADED');
       await this._persist(before, record, 'REFRESH_FAILED', safeCode(result && result.code));
       return freezeDeep({ ok: false, refreshed: false, code: result && result.code || 'refresh_failed', state: record.state });
@@ -347,6 +390,25 @@ class ConnectionManager {
 
   async revoke({ key, caller }) { return this._clearConnection({ key, caller, providerAction: 'revoke' }); }
   async disconnect({ key, caller }) { return this._clearConnection({ key, caller, providerAction: 'disconnect' }); }
+
+  async accessToken({ key, action = {}, caller, context = {} }) {
+    const accessHandle = await this.requireHealthy({ key, action, caller });
+    if (typeof this.accessTokenHandler !== 'function') {
+      throw new ConnectionManagerError('access_token_not_configured', 'Access token delivery is not configured');
+    }
+    const ref = this._key(key);
+    const record = await this._record(ref);
+    let result;
+    try {
+      result = await this.accessTokenHandler({ record: safeSnapshot(record), accessHandle, action, context });
+    } catch (_) {
+      throw new ConnectionManagerError('provider_unavailable', 'Access token could not be issued');
+    }
+    if (!result || typeof result !== 'object' || result.accessToken !== undefined || result.refreshToken !== undefined) {
+      throw new ConnectionManagerError('token_response_malformed', 'Access token handler returned an unsafe response');
+    }
+    return freezeDeep({ ...result, type: 'AIRI_ACCESS_TOKEN_RESULT' });
+  }
 
   async _clearConnection({ key, caller, providerAction }) {
     const ref = this._key(key);

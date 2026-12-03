@@ -39,12 +39,15 @@ function guarded(method) {
     if (!uid) throw new HttpsError('unauthenticated', 'Sign in first');
     if (!request.app) throw new HttpsError('failed-precondition', 'App Check is required');
     const data = request.data && typeof request.data === 'object' ? { ...request.data } : {};
-    const projectId = typeof data.serverProjectId === 'string' ? data.serverProjectId : data.projectId;
+    const projectId = data.serverProjectId;
     if (typeof projectId !== 'string' || !projectId) throw new HttpsError('invalid-argument', 'serverProjectId is required');
     const provider = typeof data.provider === 'string' ? data.provider : '';
     const connectionId = typeof data.connectionId === 'string' ? data.connectionId : '';
     const authz = await membership.authorize({ uid, projectId, provider, connectionId, action: actionFor(method) });
     if (!authz) throw new HttpsError('permission-denied', 'Project membership is required');
+    // The v2 wire name remains explicit. projectId is retained only as an
+    // internal migration alias for older injected core fixtures.
+    data.serverProjectId = projectId;
     data.projectId = projectId;
     return broker()[method]({ uid, projectId, authorization: authz }, data);
   };

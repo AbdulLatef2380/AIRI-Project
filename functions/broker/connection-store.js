@@ -6,7 +6,7 @@ const CONNECTIONS = 'brokerConnectionMetadata';
 const AUTHORIZATION_SESSIONS = 'brokerAuthorizationSessions';
 const EVENTS = 'brokerConnectionEvents';
 const RECORD_FIELDS = new Set([
-  'keyHash', 'airiUserId', 'projectId', 'providerId', 'connectionId', 'adapterVersion',
+  'keyHash', 'subjectUid', 'serverProjectId', 'airiUserId', 'projectId', 'providerId', 'connectionId', 'adapterVersion',
   'authMode', 'tokenStorageMode', 'state', 'grantedScopes', 'requestedScopes', 'health',
   'createdAtMs', 'updatedAtMs', 'version', 'explicitDisconnect', 'providerSubject',
   'providerTenant', 'providerResourceId',
@@ -52,6 +52,12 @@ function metadataRecord(record) {
       !Array.isArray(record.requestedScopes) || !Array.isArray(record.grantedScopes) ||
       [...record.requestedScopes, ...record.grantedScopes].some((scope) => typeof scope !== 'string' || scope.length > 128)) {
     throw new TypeError('Invalid connection metadata');
+  }
+  if (record.subjectUid !== undefined && (typeof record.subjectUid !== 'string' || record.subjectUid !== record.airiUserId)) {
+    throw new TypeError('Invalid connection subject metadata');
+  }
+  if (record.serverProjectId !== undefined && (typeof record.serverProjectId !== 'string' || record.serverProjectId !== record.projectId)) {
+    throw new TypeError('Invalid connection project metadata');
   }
   for (const field of ['providerSubject', 'providerTenant', 'providerResourceId']) {
     if (record[field] !== undefined && (typeof record[field] !== 'string' || record[field].length > 256)) {

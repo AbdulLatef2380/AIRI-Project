@@ -41,6 +41,14 @@ test('Vault hashes the complete tenant key and never uses raw identity in secret
   assert.equal(secretName('airi-prod', digest).includes('user-1'), false);
 });
 
+test('Vault v2 tenant aliases preserve identity and isolate server projects', () => {
+  assert.equal(
+    keyDigest(key),
+    keyDigest({ subjectUid: 'user-1', serverProjectId: 'project-1', providerId: 'github', connectionId: 'conn-1' }),
+  );
+  assert.notEqual(keyDigest(key), keyDigest({ ...key, serverProjectId: 'project-2' }));
+});
+
 test('Vault creates, rotates, reads latest, and clears secret versions', async () => {
   const client = fakeClient();
   const vault = new GcpSecretVault({ projectId: 'airi-prod', client });

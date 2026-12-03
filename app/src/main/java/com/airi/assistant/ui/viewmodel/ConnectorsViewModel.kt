@@ -77,6 +77,19 @@ class ConnectorsViewModel(application: Application) : AndroidViewModel(applicati
         return ConnectorAccessProfile.selectableFor(permissions)
     }
 
+    fun deleteAvailable(surfaceId: String): Boolean {
+        val meta = registry.catalogMeta().firstOrNull { it.id == surfaceId } ?: return false
+        return registry.get(meta.runtimeId)?.agentActions().orEmpty()
+            .any { (it.surfaceId ?: meta.runtimeId) == surfaceId && it.permission == com.airi.assistant.connector.ConnectorPermissionLevel.DESTRUCTIVE }
+    }
+
+    fun deleteGranted(surfaceId: String): Boolean = accessProfileStore.deleteGranted(surfaceId)
+
+    fun setDeleteGranted(surfaceId: String, granted: Boolean) {
+        if (_items.value.none { it.meta.id == surfaceId }) return
+        accessProfileStore.setDeleteGranted(surfaceId, granted)
+    }
+
     /**
      * Records the user's access ceiling. Choosing an access level is separate from
      * connection state: it never disconnects a healthy connector. A level that needs

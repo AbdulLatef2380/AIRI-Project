@@ -83,6 +83,43 @@ class ConnectorAccessProfileTest {
     }
 
     @Test
+    fun destructive_permission_is_independent_and_fail_closed_by_default() {
+        val delete = ConnectorAgentAction(
+            id = "delete",
+            description = "Delete item",
+            permission = ConnectorPermissionLevel.DESTRUCTIVE,
+            requiresConfirmation = true,
+        )
+        val store = InMemoryConnectorAccessProfileStore()
+        store.set("box", ConnectorAccessProfile.FULL_ACCESS)
+        assertEquals(ConnectorAccessDecision.NOT_GRANTED, ConnectorAccessPolicy.evaluate(store.get("box"), delete))
+        store.setDeleteGranted("box", true)
+        assertEquals(
+            ConnectorAccessDecision.CONFIRMATION_REQUIRED,
+            ConnectorAccessPolicy.evaluate(store.get("box"), delete, store.deleteGranted("box")),
+        )
+        store.setDeleteGranted("box", false)
+        assertFalse(store.deleteGranted("box"))
+    }
+
+    @Test
+    fun delete_grant_does_not_grant_admin() {
+        val admin = ConnectorAgentAction(
+            id = "admin",
+            description = "Admin action",
+            permission = ConnectorPermissionLevel.ADMIN,
+            requiresConfirmation = true,
+        )
+        val store = InMemoryConnectorAccessProfileStore()
+        store.set("github", ConnectorAccessProfile.READ_WRITE)
+        store.setDeleteGranted("github", true)
+        assertEquals(
+            ConnectorAccessDecision.NOT_GRANTED,
+            ConnectorAccessPolicy.evaluate(store.get("github"), admin, store.deleteGranted("github")),
+        )
+    }
+
+    @Test
     fun providerGrantsAreNotMisreportedAsOAuthScopes() {
         val action = ConnectorAgentAction(
             id = "get_updates",

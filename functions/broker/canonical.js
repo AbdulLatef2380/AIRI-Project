@@ -6,10 +6,11 @@
  */
 const SAFE = /^[A-Za-z0-9_.:@-]{1,128}$/;
 
-function sealInfo({ version = 2, kind, uid, projectId, provider, connectionId, operationId, fingerprint }) {
+function sealInfo({ version = 2, kind, uid, projectId, serverProjectId, provider, connectionId, operationId, fingerprint }) {
+  const tenantProjectId = serverProjectId ?? projectId;
   const fields = version === 1
     ? [kind, uid, provider, connectionId, operationId, fingerprint]
-    : [kind, uid, projectId, provider, connectionId, operationId, fingerprint];
+    : [kind, uid, tenantProjectId, provider, connectionId, operationId, fingerprint];
   for (const f of fields) {
     if (typeof f !== 'string' || !SAFE.test(f)) throw new Error('canonical_field_invalid');
   }

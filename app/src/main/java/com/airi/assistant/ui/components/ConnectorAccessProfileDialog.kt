@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,11 +50,16 @@ fun ConnectorAccessProfileDialog(
     availableProfiles: List<ConnectorAccessProfile>,
     onConfirm: (ConnectorAccessProfile) -> Unit,
     onDismiss: () -> Unit,
+    deleteAvailable: Boolean = false,
+    deleteGranted: Boolean = false,
+    onDeleteGrantedChange: (Boolean) -> Unit = {},
+    onConfirmWithDelete: ((ConnectorAccessProfile, Boolean) -> Unit)? = null,
 ) {
     val choices = availableProfiles.distinct()
     var selected by remember(currentProfile, choices) {
         mutableStateOf(currentProfile.takeIf { it in choices } ?: choices.firstOrNull() ?: ConnectorAccessProfile.NOT_CONFIGURED)
     }
+    var deleteSelected by remember(deleteGranted) { mutableStateOf(deleteGranted) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -98,6 +104,18 @@ fun ConnectorAccessProfileDialog(
                         }
                     }
                 }
+                if (deleteAvailable) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.connectors_access_profile_delete), color = AiriTheme.onSurface, style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(R.string.connectors_access_profile_delete_description), color = AiriTheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = deleteSelected, onCheckedChange = { deleteSelected = it })
+                    }
+                }
                 Text(
                     stringResource(R.string.connectors_access_profile_confirmation_note),
                     color = AiriTheme.onSurfaceVariant,
@@ -108,7 +126,10 @@ fun ConnectorAccessProfileDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(selected) },
+                onClick = {
+                    onDeleteGrantedChange(deleteSelected)
+                    onConfirmWithDelete?.invoke(selected, deleteSelected) ?: onConfirm(selected)
+                },
                 enabled = selected in choices,
                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                     containerColor = AiriTheme.onSurface.copy(alpha = 0.12f),

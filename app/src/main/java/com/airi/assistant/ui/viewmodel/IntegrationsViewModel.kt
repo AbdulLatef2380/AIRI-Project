@@ -11,6 +11,7 @@ import com.airi.assistant.connector.ConnectorAccessProfile
 import com.airi.assistant.connector.ConnectorAuthFailureReason
 import com.airi.assistant.connector.ConnectorAuthManager
 import com.airi.assistant.connector.ConnectorAuthorizationManager
+import com.airi.assistant.connector.ConnectorPermissionLevel
 import com.airi.assistant.connector.app.github.GithubAuthorizationFailure
 import com.airi.assistant.connector.oauth.OAuthCallbackFeedbackLedger
 import com.airi.assistant.connector.app.github.GithubAuthorizationResult
@@ -159,6 +160,8 @@ class IntegrationsViewModel(application: Application) : AndroidViewModel(applica
         val surfaceIds: List<String>,
         val allowedProfiles: List<ConnectorAccessProfile>,
         val currentProfile: ConnectorAccessProfile = ConnectorAccessProfile.NOT_CONFIGURED,
+        val deleteAvailable: Boolean = false,
+        val deleteGranted: Boolean = false,
     )
 
     private val _accessProfileRequest = MutableStateFlow<AccessProfileRequest?>(null)
@@ -426,6 +429,8 @@ class IntegrationsViewModel(application: Application) : AndroidViewModel(applica
                         runtimeId = result.runtimeId,
                         surfaceIds = result.surfaceIds,
                         allowedProfiles = ConnectorAccessProfile.selectableFor(permissions),
+                        deleteAvailable = ConnectorPermissionLevel.DESTRUCTIVE in permissions,
+                        deleteGranted = result.surfaceIds.all { ServiceLocator.connectorAccessProfileStore.deleteGranted(it) },
                         currentProfile = result.surfaceIds
                             .map { ServiceLocator.connectorAccessProfileStore.get(it) }
                             .distinct()
@@ -459,13 +464,17 @@ class IntegrationsViewModel(application: Application) : AndroidViewModel(applica
 
     fun chooseAccessProfile(
         profile: ConnectorAccessProfile,
+        deleteGranted: Boolean? = null,
         presentationContext: Context = getApplication<Application>(),
     ) {
         val request = _accessProfileRequest.value ?: return
         if (!ConnectorScreenIsolationPolicy.acceptsResult(request.connectorId, activeConnectorId)) return
         if (profile !in request.allowedProfiles) return
+        val effectiveDeleteGrant = profile != ConnectorAccessProfile.NOT_CONFIGURED &&
+            (deleteGranted ?: request.deleteGranted)
         request.surfaceIds.forEach { surfaceId ->
             ServiceLocator.connectorAccessProfileStore.set(surfaceId, profile)
+            ServiceLocator.connectorAccessProfileStore.setDeleteGranted(surfaceId, effectiveDeleteGrant)
         }
         _accessProfileRequest.value = null
         if (profile != ConnectorAccessProfile.NOT_CONFIGURED) beginConnectorAuthorization(request.connectorId, presentationContext)

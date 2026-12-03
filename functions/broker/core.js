@@ -60,13 +60,15 @@ function createBroker({
   }
 
   function validateDevice(req) {
-    if (typeof req.projectId !== 'string' || !PROJECT_ID.test(req.projectId)) return 'invalid_project_id';
+    const projectId = req.serverProjectId ?? req.projectId;
+    if (typeof projectId !== 'string' || !PROJECT_ID.test(projectId)) return 'invalid_project_id';
     if (typeof req.operationId !== 'string' || !UUID_V4.test(req.operationId)) return 'invalid_operation_id';
     if (typeof req.connectionId !== 'string' || !CONNECTION_ID.test(req.connectionId)) return 'invalid_connection_id';
     if (typeof req.devicePublicKey !== 'string' || !B64URL.test(req.devicePublicKey) ||
         b64urlDecode(req.devicePublicKey).length !== hpke.N_ENC) return 'invalid_device_key';
     return null;
   }
+  function tenantProjectId(req) { return req.serverProjectId ?? req.projectId; }
   const secretField = (v) => typeof v === 'string' && v.length > 0 && v.length <= MAX_SECRET_FIELD;
 
   async function callProvider(spec, url, params) {
@@ -127,16 +129,17 @@ function createBroker({
 
   /** Shared exchange/refresh pipeline: begin -> (provider) -> seal -> complete. */
   async function run(ctx, req, spec, kind, secretValue, providerUrl, providerParams) {
+    const serverProjectId = tenantProjectId(req);
     const lim = limits[kind];
-    if (!(await store.allow({ uid: ctx.uid, projectId: req.projectId, provider: spec.id, bucket: kind, limit: lim.limit, windowMs: lim.windowMs }))) {
+    if (!(await store.allow({ uid: ctx.uid, serverProjectId, projectId: serverProjectId, provider: spec.id, bucket: kind, limit: lim.limit, windowMs: lim.windowMs }))) {
       emit({ event: 'rate_limited', provider: spec.id, kind });
       return fail('rate_limited', true);
     }
     const fingerprint = sha256Hex(secretValue);
     const info = sealInfo({
-      kind, uid: ctx.uid, projectId: req.projectId, provider: spec.id, connectionId: req.connectionId, operationId: req.operationId, fingerprint,
+      kind, uid: ctx.uid, serverProjectId, projectId: serverProjectId, provider: spec.id, connectionId: req.connectionId, operationId: req.operationId, fingerprint,
     });
-    const key = { id: req.operationId, uid: ctx.uid, projectId: req.projectId, provider: spec.id, connectionId: req.connectionId, useLease: kind === 'refresh' };
+    const key = { id: req.operationId, uid: ctx.uid, serverProjectId, projectId: serverProjectId, provider: spec.id, connectionId: req.connectionId, useLease: kind === 'refresh' };
     const begun = await store.begin({ ...key, kind, fingerprint });
     switch (begun.state) {
       case 'replay': return { ok: true, operationId: req.operationId, replay: true, sealed: begun.sealed, suite: hpke.SUITE };
@@ -197,11 +200,12 @@ function createBroker({
     },
 
     async revoke(ctx, req = {}) {
-      if (typeof req.projectId !== 'string' || !PROJECT_ID.test(req.projectId)) return fail('invalid_project_id');
+      const serverProjectId = tenantProjectId(req);
+      if (typeof serverProjectId !== 'string' || !PROJECT_ID.test(serverProjectId)) return fail('invalid_project_id');
       const spec = resolveProvider(req.provider);
       if (!spec) return fail('provider_not_enabled');
       if (!secretField(req.token)) return fail('invalid_token');
-      if (!(await store.allow({ uid: ctx.uid, projectId: req.projectId, provider: spec.id, bucket: 'revoke', limit: limits.revoke.limit, windowMs: limits.revoke.windowMs }))) {
+      if (!(await store.allow({ uid: ctx.uid, serverProjectId, projectId: serverProjectId, provider: spec.id, bucket: 'revoke', limit: limits.revoke.limit, windowMs: limits.revoke.windowMs }))) {
         return fail('rate_limited', true);
       }
       if (!spec.revokeUrl) return { ok: true, revoked: false, reason: 'unsupported' };
@@ -229,9 +233,10 @@ function createBroker({
     },
 
     async ack(ctx, req = {}) {
-      if (typeof req.projectId !== 'string' || !PROJECT_ID.test(req.projectId)) return fail('invalid_project_id');
+      const serverProjectId = tenantProjectId(req);
+      if (typeof serverProjectId !== 'string' || !PROJECT_ID.test(serverProjectId)) return fail('invalid_project_id');
       if (typeof req.operationId !== 'string' || !UUID_V4.test(req.operationId)) return fail('invalid_operation_id');
-      return (await store.ack({ id: req.operationId, uid: ctx.uid, projectId: req.projectId, provider: req.provider, connectionId: req.connectionId })) === 'ok' ? { ok: true } : fail('operation_conflict');
+      return (await store.ack({ id: req.operationId, uid: ctx.uid, serverProjectId, projectId: serverProjectId, provider: req.provider, connectionId: req.connectionId })) === 'ok' ? { ok: true } : fail('operation_conflict');
     },
   };
 }

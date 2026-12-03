@@ -400,7 +400,11 @@ fun IntegrationsScreen(
             description = stringResource(R.string.connector_access_dialog_description),
             currentProfile = request.currentProfile,
             availableProfiles = request.allowedProfiles,
-            onConfirm = { profile -> vm.chooseAccessProfile(profile, context) },
+            deleteAvailable = request.deleteAvailable,
+            deleteGranted = request.deleteGranted,
+            onDeleteGrantedChange = { /* persisted atomically with the selected profile */ },
+            onConfirmWithDelete = { profile, delete -> vm.chooseAccessProfile(profile, delete, presentationContext = context) },
+            onConfirm = { profile -> vm.chooseAccessProfile(profile, presentationContext = context) },
             onDismiss = vm::cancelAccessProfileRequest,
         )
     }

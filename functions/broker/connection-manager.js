@@ -45,17 +45,25 @@ function safeCode(value) {
 }
 function validateConnectionKey(key) {
   if (!key || typeof key !== 'object') throw new ConnectionManagerError('invalid_connection_key', 'Connection key is required');
-  for (const field of ['airiUserId', 'projectId', 'providerId', 'connectionId']) {
-    if (!isNonEmptyString(key[field])) throw new ConnectionManagerError('invalid_connection_key', `${field} is required`, { field });
-    if (key[field].length > 128) throw new ConnectionManagerError('invalid_connection_key', `${field} exceeds maximum length`, { field });
+  const subjectUid = key.subjectUid ?? key.airiUserId;
+  const serverProjectId = key.serverProjectId ?? key.projectId;
+  for (const [field, value] of [['subjectUid', subjectUid], ['serverProjectId', serverProjectId], ['providerId', key.providerId], ['connectionId', key.connectionId]]) {
+    if (!isNonEmptyString(value)) throw new ConnectionManagerError('invalid_connection_key', `${field} is required`, { field });
+    if (value.length > 128) throw new ConnectionManagerError('invalid_connection_key', `${field} exceeds maximum length`, { field });
   }
   if (/\s/.test(key.connectionId) || /[\\/]/.test(key.connectionId)) {
     throw new ConnectionManagerError('invalid_connection_id', 'connectionId must be opaque and path-safe');
   }
-  return { airiUserId: key.airiUserId, projectId: key.projectId, providerId: key.providerId, connectionId: key.connectionId };
+  return {
+    subjectUid, serverProjectId,
+    // Compatibility aliases for existing repository records and injected authorizers.
+    airiUserId: subjectUid, projectId: serverProjectId,
+    providerId: key.providerId, connectionId: key.connectionId,
+  };
 }
 function canonicalKey(key) {
-  return [key.airiUserId, key.projectId, key.providerId, key.connectionId].map((part) => `${part.length}:${part}`).join('|');
+  return [key.subjectUid ?? key.airiUserId, key.serverProjectId ?? key.projectId, key.providerId, key.connectionId]
+    .map((part) => `${part.length}:${part}`).join('|');
 }
 function hashConnectionKey(key) {
   return crypto.createHash('sha256').update(canonicalKey(key)).digest('hex');
@@ -172,6 +180,8 @@ class ConnectionManager {
     const sessionId = this.idGenerator();
     const record = {
       keyHash: ref.hash,
+      subjectUid: ref.value.subjectUid,
+      serverProjectId: ref.value.serverProjectId,
       airiUserId: ref.value.airiUserId,
       projectId: ref.value.projectId,
       providerId: ref.value.providerId,

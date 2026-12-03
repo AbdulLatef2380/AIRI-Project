@@ -81,7 +81,9 @@ class ConnectorToolBridge(
             return ConnectorOutput.Failure("invalid_argument", "${failure.message} ${failure.repairHint}")
         }
         when (ConnectorAccessPolicy.evaluate(
-            accessProfiles.get(binding.action.surfaceId ?: binding.connectorId), binding.action
+            accessProfiles.get(binding.action.surfaceId ?: binding.connectorId),
+            binding.action,
+            accessProfiles.deleteGranted(binding.action.surfaceId ?: binding.connectorId),
         )) {
             ConnectorAccessDecision.ALLOWED -> Unit
             ConnectorAccessDecision.NOT_GRANTED -> return ConnectorOutput.Failure(
@@ -145,7 +147,9 @@ class ConnectorToolBridge(
                 }
                 .filter { action -> !onlyGranted ||
                     ConnectorAccessPolicy.evaluate(
-                        accessProfiles.get(action.surfaceId ?: connector.id), action
+                        accessProfiles.get(action.surfaceId ?: connector.id),
+                        action,
+                        accessProfiles.deleteGranted(action.surfaceId ?: connector.id),
                     ).let { decision ->
                         // Write tools are announced only when they can really complete after approval.
                         decision == ConnectorAccessDecision.ALLOWED ||

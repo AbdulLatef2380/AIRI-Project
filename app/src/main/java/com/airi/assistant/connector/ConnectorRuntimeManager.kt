@@ -98,7 +98,9 @@ class ConnectorRuntimeManager(
         }
         var needsNewApproval = false
         when (ConnectorAccessPolicy.evaluate(
-            accessProfiles.get(governedAction.surfaceId ?: connectorId), governedAction
+            accessProfiles.get(governedAction.surfaceId ?: connectorId),
+            governedAction,
+            accessProfiles.deleteGranted(governedAction.surfaceId ?: connectorId),
         )) {
             ConnectorAccessDecision.ALLOWED -> Unit
             ConnectorAccessDecision.NOT_GRANTED -> return ConnectorOutput.Failure(

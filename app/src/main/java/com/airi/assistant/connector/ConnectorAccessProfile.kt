@@ -35,7 +35,9 @@ object ConnectorAccessPolicy {
     fun evaluate(
         profile: ConnectorAccessProfile,
         action: ConnectorAgentAction,
+        deleteGranted: Boolean = false,
     ): ConnectorAccessDecision = when {
+        action.permission == ConnectorPermissionLevel.DESTRUCTIVE && !deleteGranted -> ConnectorAccessDecision.NOT_GRANTED
         !profile.permits(action.permission) -> ConnectorAccessDecision.NOT_GRANTED
         action.requiresConfirmation || action.permission == ConnectorPermissionLevel.DESTRUCTIVE ||
             action.permission == ConnectorPermissionLevel.ADMIN -> ConnectorAccessDecision.CONFIRMATION_REQUIRED
@@ -47,6 +49,9 @@ object ConnectorAccessPolicy {
 interface ConnectorAccessProfileStore {
     fun get(surfaceId: String): ConnectorAccessProfile
     fun set(surfaceId: String, profile: ConnectorAccessProfile)
+    /** Independent destructive-operation grant; defaults closed for old implementations. */
+    fun deleteGranted(surfaceId: String): Boolean = false
+    fun setDeleteGranted(surfaceId: String, granted: Boolean) { if (!granted) Unit else Unit }
     fun all(): Map<String, ConnectorAccessProfile>
     fun clear()
 }
@@ -54,6 +59,7 @@ interface ConnectorAccessProfileStore {
 /** Deterministic implementation for unit tests and isolated callers. */
 class InMemoryConnectorAccessProfileStore : ConnectorAccessProfileStore {
     private val profiles = LinkedHashMap<String, ConnectorAccessProfile>()
+    private val deleteGrants = LinkedHashMap<String, Boolean>()
 
     @Synchronized
     override fun get(surfaceId: String): ConnectorAccessProfile =
@@ -63,13 +69,28 @@ class InMemoryConnectorAccessProfileStore : ConnectorAccessProfileStore {
     @Synchronized
     override fun set(surfaceId: String, profile: ConnectorAccessProfile) {
         require(surfaceId.isNotBlank()) { "surfaceId must not be blank" }
-        if (profile == ConnectorAccessProfile.NOT_CONFIGURED) profiles.remove(surfaceId)
+        if (profile == ConnectorAccessProfile.NOT_CONFIGURED) {
+            profiles.remove(surfaceId)
+            deleteGrants.remove(surfaceId)
+        }
         else profiles[surfaceId] = profile
+    }
+
+    @Synchronized
+    override fun deleteGranted(surfaceId: String): Boolean = deleteGrants[surfaceId] == true
+
+    @Synchronized
+    override fun setDeleteGranted(surfaceId: String, granted: Boolean) {
+        require(surfaceId.isNotBlank()) { "surfaceId must not be blank" }
+        if (granted) deleteGrants[surfaceId] = true else deleteGrants.remove(surfaceId)
     }
 
     @Synchronized
     override fun all(): Map<String, ConnectorAccessProfile> = profiles.toMap()
 
     @Synchronized
-    override fun clear() = profiles.clear()
+    override fun clear() {
+        profiles.clear()
+        deleteGrants.clear()
+    }
 }

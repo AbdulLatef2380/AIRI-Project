@@ -24,14 +24,15 @@ function createStore(kv, { now = Date.now, leaseMs = 60_000, resultTtlMs = MAX_R
 
   return {
     /** -> {state: 'new'|'replay'|'failed_replay'|'in_progress'|'conflict'|'lease_held', ...} */
-    begin({ id, uid, projectId, provider, connectionId, kind, fingerprint, useLease }) {
+    begin({ id, uid, projectId, serverProjectId, provider, connectionId, kind, fingerprint, useLease }) {
       return kv.runTransaction(async (tx) => {
         const t = now();
-        const leaseId = hash(uid, projectId, provider, connectionId);
+        const tenant = serverProjectId || projectId;
+        const leaseId = hash(uid, tenant, provider, connectionId);
         const op = live(await tx.get(OPS, id));
         const lease = useLease ? live(await tx.get(LEASES, leaseId)) : null;
         if (op) {
-          const same = op.uid === uid && op.projectId === projectId && op.provider === provider && op.connectionId === connectionId &&
+          const same = op.uid === uid && (op.serverProjectId || op.projectId) === tenant && op.provider === provider && op.connectionId === connectionId &&
             op.kind === kind && op.fingerprint === fingerprint;
           if (!same) return { state: 'conflict' };
           if (op.status === 'COMPLETED') return { state: 'replay', sealed: op.sealed };
@@ -40,63 +41,70 @@ function createStore(kv, { now = Date.now, leaseMs = 60_000, resultTtlMs = MAX_R
           // A PENDING operation whose attempt died: take it over below.
         }
         if (useLease && lease && lease.holder !== id) return { state: 'lease_held' };
-        if (useLease) tx.set(LEASES, leaseId, withExpiry({ holder: id, uid, projectId }, t + leaseMs));
+        if (useLease) tx.set(LEASES, leaseId, withExpiry({ holder: id, uid, serverProjectId: tenant, projectId: tenant }, t + leaseMs));
         tx.set(OPS, id, withExpiry({
-          uid, projectId, provider, connectionId, kind, fingerprint, status: 'PENDING', leaseUntilMs: t + leaseMs, createdAtMs: t,
+          uid, serverProjectId: tenant, projectId: tenant, provider, connectionId, kind, fingerprint, status: 'PENDING', leaseUntilMs: t + leaseMs, createdAtMs: t,
         }, t + ttl));
         return { state: 'new' };
       });
     },
 
-    complete({ id, uid, projectId, provider, connectionId, useLease, sealed }) {
+    complete({ id, uid, projectId, serverProjectId, provider, connectionId, useLease, sealed }) {
       return kv.runTransaction(async (tx) => {
+        const tenant = serverProjectId || projectId;
         const op = live(await tx.get(OPS, id));
-        const lease = await readLease(tx, useLease, hash(uid, projectId, provider, connectionId));
-        if (!op || op.uid !== uid || op.projectId !== projectId || op.provider !== provider || op.connectionId !== connectionId || op.status !== 'PENDING') return false;
+        const leaseId = hash(uid, tenant, provider, connectionId);
+        const lease = await readLease(tx, useLease, leaseId);
+        if (!op || op.uid !== uid || (op.serverProjectId || op.projectId) !== tenant || op.provider !== provider || op.connectionId !== connectionId || op.status !== 'PENDING') return false;
         tx.set(OPS, id, withExpiry({ ...stripExpiry(op), status: 'COMPLETED', sealed }, now() + ttl));
-        dropLease(tx, lease, hash(uid, projectId, provider, connectionId), id);
+        dropLease(tx, lease, leaseId, id);
         return true;
       });
     },
 
-    fail({ id, uid, projectId, provider, connectionId, useLease, code }) {
+    fail({ id, uid, projectId, serverProjectId, provider, connectionId, useLease, code }) {
       return kv.runTransaction(async (tx) => {
+        const tenant = serverProjectId || projectId;
         const op = live(await tx.get(OPS, id));
-        const lease = await readLease(tx, useLease, hash(uid, projectId, provider, connectionId));
-        if (!op || op.uid !== uid || op.projectId !== projectId || op.provider !== provider || op.connectionId !== connectionId) return false;
+        const leaseId = hash(uid, tenant, provider, connectionId);
+        const lease = await readLease(tx, useLease, leaseId);
+        if (!op || op.uid !== uid || (op.serverProjectId || op.projectId) !== tenant || op.provider !== provider || op.connectionId !== connectionId) return false;
         tx.set(OPS, id, withExpiry({ ...stripExpiry(op), status: 'FAILED', failCode: code }, now() + ttl));
-        dropLease(tx, lease, hash(uid, projectId, provider, connectionId), id);
+        dropLease(tx, lease, leaseId, id);
         return true;
       });
     },
 
     /** Transient provider failure: the attempt left no trace, so a retry may call the provider again. */
-    release({ id, uid, projectId, provider, connectionId, useLease }) {
+    release({ id, uid, projectId, serverProjectId, provider, connectionId, useLease }) {
       return kv.runTransaction(async (tx) => {
+        const tenant = serverProjectId || projectId;
         const op = live(await tx.get(OPS, id));
-        const lease = await readLease(tx, useLease, hash(uid, projectId, provider, connectionId));
-        if (op && op.uid === uid && op.projectId === projectId && op.provider === provider && op.connectionId === connectionId) tx.delete(OPS, id);
-        dropLease(tx, lease, hash(uid, projectId, provider, connectionId), id);
+        const leaseId = hash(uid, tenant, provider, connectionId);
+        const lease = await readLease(tx, useLease, leaseId);
+        if (op && op.uid === uid && (op.serverProjectId || op.projectId) === tenant && op.provider === provider && op.connectionId === connectionId) tx.delete(OPS, id);
+        dropLease(tx, lease, leaseId, id);
         return true;
       });
     },
 
     /** Device confirms it persisted the result: the sealed copy is deleted immediately. */
-    ack({ id, uid, projectId, provider, connectionId }) {
+    ack({ id, uid, projectId, serverProjectId, provider, connectionId }) {
       return kv.runTransaction(async (tx) => {
+        const tenant = serverProjectId || projectId;
         const op = await tx.get(OPS, id);
         if (!op) return 'ok';
-        if (op.uid !== uid || op.projectId !== projectId || (provider !== undefined && op.provider !== provider) || (connectionId !== undefined && op.connectionId !== connectionId)) return 'conflict';
+        if (op.uid !== uid || (op.serverProjectId || op.projectId) !== tenant || (provider !== undefined && op.provider !== provider) || (connectionId !== undefined && op.connectionId !== connectionId)) return 'conflict';
         tx.delete(OPS, id);
         return 'ok';
       });
     },
 
     /** Fixed-window counter per (uid, provider, bucket). */
-    allow({ uid, projectId, provider, bucket, limit, windowMs }) {
+    allow({ uid, projectId, serverProjectId, provider, bucket, limit, windowMs }) {
       return kv.runTransaction(async (tx) => {
         const t = now();
-        const id = hash(uid, projectId, provider, bucket);
+        const id = hash(uid, serverProjectId || projectId, provider, bucket);
         const cur = await tx.get(RATE, id);
         const fresh = !cur || cur.windowStartMs + windowMs <= t;
         const count = fresh ? 1 : cur.count + 1;

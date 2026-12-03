@@ -170,6 +170,8 @@ fun ConnectorDetailsScreen(
     val canStartAuthorization = remember(meta.id) { ConnectorRolloutRegistry.isAuthorizationAvailable(meta.id) }
     val setupUnavailable = !active && !canStartAuthorization && state != DetailConnectionState.COMING_SOON
     val accessOptions = remember(meta.id, meta.runtimeId) { viewModel.selectableAccessProfiles(connectorId) }
+    val deleteAvailable = remember(meta.id, meta.runtimeId) { viewModel.deleteAvailable(connectorId) }
+    val deleteGranted = viewModel.deleteGranted(connectorId)
     // P1-13: connected, but the provider grant is narrower than the chosen profile. Offer
     // re-authorization; the connection is kept until the new consent succeeds.
     val needsReauthorization = remember(selectedProfile, row.state) { viewModel.needsReauthorization(connectorId) }
@@ -311,6 +313,9 @@ fun ConnectorDetailsScreen(
             description = stringResource(R.string.connectors_access_profile_description),
             currentProfile = selectedProfile,
             availableProfiles = accessOptions,
+            deleteAvailable = deleteAvailable,
+            deleteGranted = deleteGranted,
+            onDeleteGrantedChange = { granted -> viewModel.setDeleteGranted(connectorId, granted) },
             onConfirm = { profile -> viewModel.setAccessProfile(connectorId, profile); showAccessProfile = false },
             onDismiss = { showAccessProfile = false },
         )

@@ -7,11 +7,11 @@ const VALUE_LIMIT = 64 * 1024;
 
 function keyDigest(key) {
   if (!key || typeof key !== 'object') throw new TypeError('vault key is required');
-  const parts = ['airiUserId', 'projectId', 'providerId', 'connectionId'];
-  if (!parts.every((field) => typeof key[field] === 'string' && key[field].length > 0 && key[field].length <= 128)) {
+  const values = [key.subjectUid ?? key.airiUserId, key.serverProjectId ?? key.projectId, key.providerId, key.connectionId];
+  if (!values.every((value) => typeof value === 'string' && value.length > 0 && value.length <= 128)) {
     throw new TypeError('vault key is invalid');
   }
-  const canonical = parts.map((field) => `${key[field].length}:${key[field]}`).join('|');
+  const canonical = values.map((value) => `${value.length}:${value}`).join('|');
   return crypto.createHash('sha256').update(canonical, 'utf8').digest('hex');
 }
 

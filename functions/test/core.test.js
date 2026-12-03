@@ -79,6 +79,19 @@ test('idempotent retry with the same operationId returns the same sealed result 
   assert.equal(b.sealed, a.sealed);
 });
 
+test('v2 serverProjectId is the tenant boundary for idempotency', async () => {
+  const { broker, calls, kv } = setup();
+  const dev = device();
+  const req = exchangeReq(dev, { projectId: undefined, serverProjectId: 'server-project-a' });
+  const first = await broker.exchange({ uid: 'user-1' }, req);
+  assert.equal(first.ok, true);
+  const operation = [...kv._data.values()].find((value) => value.sealed);
+  assert.equal(operation.serverProjectId, 'server-project-a');
+  const conflict = await broker.exchange({ uid: 'user-1' }, { ...req, serverProjectId: 'server-project-b' });
+  assert.equal(conflict.code, 'operation_conflict');
+  assert.equal(calls.length, 1, 'a different server project is rejected before a provider retry');
+});
+
 test('server storage never holds a plaintext credential, and ack deletes the sealed copy', async () => {
   const { broker, kv } = setup();
   const dev = device(); const req = exchangeReq(dev);

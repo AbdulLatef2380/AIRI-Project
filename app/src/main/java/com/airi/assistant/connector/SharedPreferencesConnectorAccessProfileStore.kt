@@ -23,9 +23,21 @@ class SharedPreferencesConnectorAccessProfileStore(context: Context) : Connector
     override fun set(surfaceId: String, profile: ConnectorAccessProfile) {
         require(surfaceId.isNotBlank()) { "surfaceId must not be blank" }
         val editor = preferences.edit()
-        if (profile == ConnectorAccessProfile.NOT_CONFIGURED) editor.remove(key(surfaceId))
+        if (profile == ConnectorAccessProfile.NOT_CONFIGURED) editor.remove(key(surfaceId)).remove(deleteKey(surfaceId))
         else editor.putString(key(surfaceId), profile.name)
         check(editor.commit()) { "Could not persist connector access profile" }
+    }
+
+    @Synchronized
+    override fun deleteGranted(surfaceId: String): Boolean =
+        surfaceId.isNotBlank() && preferences.getBoolean(deleteKey(surfaceId), false)
+
+    @Synchronized
+    override fun setDeleteGranted(surfaceId: String, granted: Boolean) {
+        require(surfaceId.isNotBlank()) { "surfaceId must not be blank" }
+        val editor = preferences.edit()
+        if (granted) editor.putBoolean(deleteKey(surfaceId), true) else editor.remove(deleteKey(surfaceId))
+        check(editor.commit()) { "Could not persist connector delete grant" }
     }
 
     @Synchronized
@@ -44,9 +56,11 @@ class SharedPreferencesConnectorAccessProfileStore(context: Context) : Connector
     }
 
     private fun key(surfaceId: String) = KEY_PREFIX + surfaceId
+    private fun deleteKey(surfaceId: String) = DELETE_KEY_PREFIX + surfaceId
 
     private companion object {
         const val PREFERENCES_NAME = "airi_connector_access_profiles"
         const val KEY_PREFIX = "profile:"
+        const val DELETE_KEY_PREFIX = "delete:"
     }
 }

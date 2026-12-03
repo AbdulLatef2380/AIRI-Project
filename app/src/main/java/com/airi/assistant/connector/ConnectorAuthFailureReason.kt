@@ -44,6 +44,9 @@ enum class ConnectorAuthFailureReason(
                 "oauth_invalid_redirect_uri", "oauth_disabled_for_build", "oauth_broker_required",
                 "oauth_not_configured", "oauth_provider_unsupported", "github_broker_required",
                 "broker_not_configured", "authorization_unavailable", "invalid_project",
+                "server_project_required", "invalid_connection_key", "invalid_scope_request",
+                "invalid_authorization_session", "device_key_unavailable", "not_implemented",
+                "broker_response_malformed",
             )
             add(CANCELLED, "authorization_cancelled", "access_denied")
             add(SCOPE_REJECTED, "oauth_scope_rejected", "insufficient_permissions")
@@ -52,14 +55,17 @@ enum class ConnectorAuthFailureReason(
             add(
                 SESSION_EXPIRED,
                 "oauth_state_invalid", "oauth_state_missing", "invalid_state", "oauth_session_expired",
-                "project_mismatch", "session_expired", "session_revoked", "http_unauthorized", "http_forbidden",
+                "project_mismatch", "wrong_project", "wrong_user", "wrong_connection",
+                "stale_membership", "membership_stale", "reauth_required", "session_expired", "session_revoked",
+                "http_unauthorized", "http_forbidden",
             )
             add(INCOMPLETE_CALLBACK, "oauth_code_missing", "invalid_callback")
             add(EXCHANGE_FAILED, "token_exchange_failed", "oauth_broker_exchange_failed", "credential_rejected", "corrupt_session")
             add(PERMISSIONS_CHANGED, "oauth_scope_set_changed")
             add(STORAGE_UNAVAILABLE, "secure_storage_unavailable")
-            add(HEALTH_CHECK_FAILED, "health_check_failed")
-            add(TIMEOUT, "health_check_timeout")
+            add(HEALTH_CHECK_FAILED, "health_check_failed", "connection_not_healthy", "health_failed")
+            add(TIMEOUT, "health_check_timeout", "connection_health_timeout")
+            add(PERMISSIONS_CHANGED, "connection_forbidden", "membership_forbidden", "connection_revoked")
             add(ACCESS_PROFILE_REQUIRED, "access_profile_required", "credential_missing")
             add(NETWORK, "network_error")
             add(RATE_LIMITED, "rate_limited")

@@ -46,8 +46,13 @@ class ConnectorAuthorizationManager(
     private val accessProfileStore: ConnectorAccessProfileStore = InMemoryConnectorAccessProfileStore(),
     private val telegramService: TelegramService = TelegramService(secureStorage),
     private val genericPkce: GenericPkceAuthorization = GenericPkceAuthorization(authManager),
+    private val serverProjectId: () -> String? = { null },
     /** P3: Broker path (strategy D) for providers whose token exchange needs a server-held secret. */
-    private val brokerAuth: BrokerAuthorization = BrokerAuthorization.createDefault(authManager) { secureStorage },
+    private val brokerAuth: BrokerAuthorization = BrokerAuthorization.createDefault(
+        authManager,
+        { secureStorage },
+        serverProjectId,
+    ),
 ) {
     private companion object {
         // A credential submission must always resolve to a UI-visible outcome.

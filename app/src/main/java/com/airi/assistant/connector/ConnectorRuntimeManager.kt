@@ -31,6 +31,9 @@ class ConnectorRuntimeManager(
     private val operationLedger: OperationLedger? = null,
     /** P1-11: shared approval step. Null keeps the previous behaviour (write actions stay blocked). */
     private val approvalGate: ConnectorApprovalGate? = null,
+    /** Optional server gate; local-only connectors remain independent of Connection Manager. */
+    private val connectionManager: com.airi.assistant.connector.oauth.broker.ConnectionManagerClient? = null,
+    private val serverConnectionKeyFor: (String) -> com.airi.assistant.connector.oauth.broker.ConnectionKey? = { null },
 ) {
     private val TAG = "ConnectorRuntimeManager"
 
@@ -188,6 +191,25 @@ class ConnectorRuntimeManager(
         )
         return try {
             withTimeout(timeoutMs) {
+                val serverKey = serverConnectionKeyFor(connectorId)
+                if (connectionManager != null && serverKey != null) {
+                    when (val serverHealth = connectionManager.health(serverKey)) {
+                        is com.airi.assistant.connector.oauth.broker.BrokerCall.Success -> {
+                            if (serverHealth.value.state !in SERVER_HEALTHY_STATES) {
+                                return@withTimeout ConnectorOutput.Failure(
+                                    "connection_not_healthy",
+                                    "The server connection is not healthy",
+                                    retryable = serverHealth.value.state == "DEGRADED",
+                                )
+                            }
+                        }
+                        is com.airi.assistant.connector.oauth.broker.BrokerCall.Failure -> return@withTimeout ConnectorOutput.Failure(
+                            serverHealth.code,
+                            "The server connection check did not pass",
+                            retryable = serverHealth.retryable,
+                        )
+                    }
+                }
                 if (!ensureHealthy(connector, governedAction)) {
                     val actionState = connector.stateForAction(governedAction)
                     val authRequired = listOf(actionState.statusLine, actionState.errorMessage.orEmpty())
@@ -448,6 +470,7 @@ class ConnectorRuntimeManager(
     }
 
     private companion object {
+        val SERVER_HEALTHY_STATES = setOf("HEALTHY")
         const val MAX_RETRIES = 3
         const val MAX_RETRY_AFTER_MS = 60_000L
         const val MAX_OPERATION_HISTORY = 100

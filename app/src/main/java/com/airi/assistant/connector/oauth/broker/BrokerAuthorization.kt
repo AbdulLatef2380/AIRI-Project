@@ -94,7 +94,11 @@ class BrokerAuthorization(
 
     companion object {
         /** Production wiring: callable Broker + Firebase Auth/App Check + Tink HPKE + encrypted pending store. */
-        fun createDefault(authManager: ConnectorAuthManager, secureStorage: () -> com.airi.assistant.auth.SecureStorage?): BrokerAuthorization {
+        fun createDefault(
+            authManager: ConnectorAuthManager,
+            secureStorage: () -> com.airi.assistant.auth.SecureStorage?,
+            serverProjectId: () -> String? = { null },
+        ): BrokerAuthorization {
             val credentials = FirebaseBrokerCredentials()
             val service = BrokerTokenService(
                 api = CallableBrokerApi(BuildConfig.BROKER_BASE_URL, credentials),
@@ -102,6 +106,7 @@ class BrokerAuthorization(
                 pending = SecureStorageBrokerPendingStore(secureStorage),
                 vault = AuthManagerTokenVault(authManager),
                 uid = { credentials.uid() },
+                serverProjectId = serverProjectId,
             )
             return BrokerAuthorization(authManager, service)
         }

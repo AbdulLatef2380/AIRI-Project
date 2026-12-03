@@ -268,8 +268,26 @@ object ServiceLocator {
     // ── Connectors layer ─────────────────────────────────────────────────────
 
     // ── Connector ecosystem () — declared BEFORE connectorRegistry ─────
+    val serverProjectIdentityStore: com.airi.assistant.connector.oauth.broker.ServerProjectIdentityStore by lazy {
+        com.airi.assistant.connector.oauth.broker.ServerProjectIdentityStore(requireContext())
+    }
+
+    val connectionManagerClient: com.airi.assistant.connector.oauth.broker.ConnectionManagerClient by lazy {
+        val credentials = com.airi.assistant.connector.oauth.broker.FirebaseBrokerCredentials()
+        com.airi.assistant.connector.oauth.broker.ConnectionManagerClient(
+            api = com.airi.assistant.connector.oauth.broker.CallableBrokerApi(
+                com.airi.assistant.BuildConfig.BROKER_BASE_URL,
+                credentials,
+            ),
+            projectIdProvider = serverProjectIdentityStore,
+        )
+    }
+
     val connectorAuthManager: com.airi.assistant.connector.ConnectorAuthManager by lazy {
-        com.airi.assistant.connector.ConnectorAuthManager(requireContext())
+        com.airi.assistant.connector.ConnectorAuthManager(
+            requireContext(),
+            serverProjectId = serverProjectIdentityStore::currentServerProjectId,
+        )
     }
 
     /** Creates the project-scoped GitHub OAuth layer with an explicitly injected broker. */
@@ -309,6 +327,7 @@ object ServiceLocator {
                     secureStorage = secureStorage,
                     durableTaskManager = durableTaskManager,
                     secretVault = secretVault,
+                    serverProjectId = serverProjectIdentityStore::currentServerProjectId,
                 )
             }.onSuccess {
                 reg.markReady()
@@ -331,6 +350,7 @@ object ServiceLocator {
             secureStorage = secureStorage,
             googleAuthService = googleAuthService,
             accessProfileStore = connectorAccessProfileStore,
+            serverProjectId = serverProjectIdentityStore::currentServerProjectId,
         )
     }
 
@@ -345,6 +365,11 @@ object ServiceLocator {
             accessProfiles = connectorAccessProfileStore,
             operationLedger = connectorOperationLedger,
             approvalGate = com.airi.assistant.connector.DurableConnectorApprovalGate(durableTaskManager),
+            connectionManager = connectionManagerClient,
+            serverConnectionKeyFor = { connectorId ->
+                com.airi.assistant.connector.oauth.broker.BrokerProviderSpecs.get(connectorId)
+                    ?.let { com.airi.assistant.connector.oauth.broker.ConnectionKey(it.connectorId, connectorId) }
+            },
         )
     }
 

@@ -56,6 +56,7 @@ object ConnectorBootstrap {
         accessProfileStore: ConnectorAccessProfileStore? = null,
         durableTaskManager: com.airi.assistant.agent.durable.DurableTaskManager? = null,
         secretVault: SecretVault? = null,
+        serverProjectId: () -> String? = { null },
     ) {
         val storage = secureStorage ?: runCatching { ServiceLocator.secureStorage }.getOrNull()
 
@@ -106,7 +107,11 @@ object ConnectorBootstrap {
         // Dropbox user-linked OAuth 2 + PKCE public-client adapter.
         registry.register(DropboxConnector(authManager))
         // Box OAuth is confidential; the adapter uses AIRI's HTTPS broker.
-        val brokerAuthorization = com.airi.assistant.connector.oauth.broker.BrokerAuthorization.createDefault(authManager) { storage }
+        val brokerAuthorization = com.airi.assistant.connector.oauth.broker.BrokerAuthorization.createDefault(
+            authManager,
+            { storage },
+            serverProjectId,
+        )
         fun brokerHookFor(connectorId: String): (suspend (String) -> String?)? =
             com.airi.assistant.connector.oauth.broker.BrokerProviderSpecs.get(connectorId)
                 ?.takeIf { com.airi.assistant.connector.oauth.broker.BrokerAuthorization.isConfiguredForBuild(it) }

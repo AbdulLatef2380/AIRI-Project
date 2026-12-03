@@ -7,7 +7,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-class ConnectorAuthManager(context: Context) : ConnectorConnectionStateStore {
+class ConnectorAuthManager(
+    context: Context,
+    /** Null means no server project has been explicitly linked; never fall back to a local id. */
+    private val serverProjectId: () -> String? = { null },
+) : ConnectorConnectionStateStore {
     private val tag = "ConnectorAuthManager"
     // Lifecycle intent is not a secret, so keep it separately from encrypted
     // credentials. This makes an explicit disconnect survive process restart.
@@ -90,17 +94,17 @@ class ConnectorAuthManager(context: Context) : ConnectorConnectionStateStore {
 
     override fun connectedIds(): Set<String> = securePreferences?.all.orEmpty()
         .filter { (storedKey, value) ->
-            storedKey.startsWith(CONNECTION_STATE_PREFIX) && value == true
+            storedKey.startsWith(CONNECTION_STATE_PREFIX) && value == true &&
+                currentScopedPrefix()?.let(storedKey::startsWith) == true
         }
-        .keys
-        .map { it.removePrefix(CONNECTION_STATE_PREFIX) }
+        .keys.mapNotNull { it.substringAfterLast(':', "").takeIf(String::isNotBlank) }
         .filter(String::isNotBlank)
         .toSet()
 
     override fun setConnected(connectorId: String, connected: Boolean): Boolean {
         require(connectorId.isNotBlank()) { "connectorId must not be blank" }
         return updateSecurePreferences { editor ->
-            val stateKey = CONNECTION_STATE_PREFIX + connectorId
+            val stateKey = currentScopedPrefix()?.plus(connectorId) ?: return@updateSecurePreferences
             if (connected) editor.putBoolean(stateKey, true) else editor.remove(stateKey)
         }
     }
@@ -128,8 +132,14 @@ class ConnectorAuthManager(context: Context) : ConnectorConnectionStateStore {
 
     private fun key(connectorId: String, field: String): String = "auth_${connectorId}_$field"
 
+    private fun currentScopedPrefix(): String? = serverProjectId()
+        ?.trim()
+        ?.takeIf { SAFE_PROJECT_ID.matches(it) }
+        ?.let { "$CONNECTION_STATE_PREFIX$it:" }
+
     private companion object {
         const val CONNECTION_STATE_PREFIX = "connector_connected:"
+        val SAFE_PROJECT_ID = Regex("^[A-Za-z0-9._~-]{1,128}$")
     }
 
     private fun refreshAuthStates() {

@@ -120,3 +120,39 @@ test('SERVER_VAULT never places a rotated refresh token in the HPKE payload', as
   const opened = JSON.parse(hpke.open(dev.privateKey, dev.publicKey, info, Buffer.from(result.sealed, 'base64url')).toString('utf8'));
   assert.deepEqual(opened, { access_token: 'SERVER-ACCESS', expires_in: 60 });
 });
+
+test('refresh uses a distinct provider refresh endpoint when declared', async () => {
+  const provider = spec();
+  provider.tokenEndpoint = 'https://example.test/oauth/token';
+  provider.refreshEndpoint = 'https://example.test/oauth/refresh';
+  const calls = [];
+  const vault = { async get() { return Buffer.from('REFRESH'); }, async put() {}, async clear() {} };
+  const execution = createConnectionExecution({
+    vault,
+    fetchImpl: async (url) => {
+      calls.push(url);
+      return { ok: true, status: 200, text: async () => JSON.stringify({ access_token: 'AT', refresh_token: 'RT2' }) };
+    },
+    getClientId: () => 'id', getClientSecret: () => 'secret',
+  });
+  const record = { ...key, tokenStorageMode: 'SERVER_VAULT' };
+  assert.equal((await execution.refresh({ provider, record })).ok, true);
+  assert.deepEqual(calls, ['https://example.test/oauth/refresh']);
+});
+
+test('missing token endpoints fail closed before provider transport', async () => {
+  const provider = spec();
+  provider.tokenEndpoint = undefined;
+  provider.refreshEndpoint = undefined;
+  let calls = 0;
+  const vault = { async get() { return Buffer.from('REFRESH'); }, async put() {}, async clear() {} };
+  const execution = createConnectionExecution({
+    vault,
+    fetchImpl: async () => { calls += 1; throw new Error('must not be called'); },
+    getClientId: () => 'id', getClientSecret: () => 'secret',
+  });
+  await assert.rejects(execution.exchange({ provider, callback: { authorizationCode: 'code', redirectUri: 'https://example.test/callback' } }), /provider_not_configured/);
+  const result = await execution.refresh({ provider, record: { ...key, tokenStorageMode: 'SERVER_VAULT' } });
+  assert.equal(result.code, 'provider_not_configured');
+  assert.equal(calls, 0);
+});

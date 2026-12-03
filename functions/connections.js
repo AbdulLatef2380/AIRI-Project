@@ -44,7 +44,7 @@ async function authorize(keyValue, caller) {
 
 const manager = new ConnectionManager({ registry, repository, authorize, vault, healthChecker: execution.health, refreshHandler: execution.refresh, revokeHandler: execution.revoke, exchangeHandler: execution.exchange, accessTokenHandler: execution.accessToken });
 function mapError(error) {
-  if (error && error.name === 'HttpsError') throw error;
+  if (error instanceof HttpsError || (error && error.name === 'HttpsError')) throw error;
   if (error instanceof ConnectionManagerError) {
     // Keep this map exhaustive for ConnectionManagerError codes. Returning the stable
     // domain code as the message is intentional: provider text and stack details must

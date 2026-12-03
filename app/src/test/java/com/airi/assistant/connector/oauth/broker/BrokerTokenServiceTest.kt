@@ -70,11 +70,11 @@ class BrokerTokenServiceTest {
 
     private fun expired(rt: String = "RT1") = OAuthTokenSet("AT0", rt, expiresAtMs = now - 1, grantedScopes = setOf("root_readonly"))
     private fun service(api: BrokerApi, vault: OAuthTokenVault = this.vault, uid: String? = "uid-1") =
-        BrokerTokenService(api, keys, pending, vault, { uid }, { now }, ::newOp)
+        BrokerTokenService(api, keys, pending, vault, { uid }, { "server-project-1" }, { now }, ::newOp)
 
-    /** Seals what the real server would: bound to the exact (kind, uid, provider, connection, operation, fingerprint). */
+    /** Seals what the real server would: bound to the exact operation, tenant, identity and fingerprint. */
     private fun sealedFor(kind: String, op: String, secretSent: String, body: JSONObject): BrokerCall<BrokerSealedResult> {
-        val info = BrokerCanonical.sealInfo(kind, "uid-1", spec.connectorId, key, op, BrokerCanonical.fingerprint(secretSent))
+        val info = BrokerCanonical.sealInfo(kind, "uid-1", "server-project-1", spec.connectorId, key, op, BrokerCanonical.fingerprint(secretSent))
         return BrokerCall.Success(BrokerSealedResult(op, sealFor(info, body), replay = false))
     }
     private fun tokens(at: String, rt: String) = JSONObject().put("access_token", at).put("refresh_token", rt).put("expires_in", 3600).put("scope", "root_readonly")
@@ -160,10 +160,10 @@ class BrokerTokenServiceTest {
         assertEquals("RT1", vault.read(key)!!.refreshToken)
     }
 
-    @Test fun a_result_bound_to_another_user_or_operation_cannot_be_opened() {
+    @Test fun a_result_bound_to_another_user_or_server_project_cannot_be_opened() {
         vault.write(key, expired("RT1"))
         val api = ScriptedApi { op, rt ->
-            val info = BrokerCanonical.sealInfo("refresh", "someone-else", spec.connectorId, key, op, BrokerCanonical.fingerprint(rt))
+            val info = BrokerCanonical.sealInfo("refresh", "uid-1", "another-server-project", spec.connectorId, key, op, BrokerCanonical.fingerprint(rt))
             BrokerCall.Success(BrokerSealedResult(op, sealFor(info, tokens("AT-X", "RT-X")), false))
         }
         assertEquals(BrokerOutcome.NeedsReauth, runBlocking { service(api).validAccessToken(spec, key) }) // rotating token may be spent
@@ -178,7 +178,7 @@ class BrokerTokenServiceTest {
             override fun save(op: PendingBrokerOperation) = false
             override fun clear(kind: String, connectionId: String) {}
         }
-        val svc = BrokerTokenService(api, keys, noStore, vault, { "uid-1" }, { now }, ::newOp)
+        val svc = BrokerTokenService(api, keys, noStore, vault, { "uid-1" }, { "server-project-1" }, { now }, ::newOp)
         assertEquals(BrokerOutcome.StorageFailed, runBlocking { svc.validAccessToken(spec, key) })
         assertTrue(api.refreshOps.isEmpty())
     }

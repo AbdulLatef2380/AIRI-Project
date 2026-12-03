@@ -2,6 +2,8 @@ name: AIRI Fast PR Checks
 
 on:
   pull_request:
+  push:
+    branches: [ main ]
   workflow_dispatch:
 
 concurrency:
@@ -57,10 +59,19 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
+      - name: Install Functions dependencies
+        run: cd functions && npm ci
       - name: Provider evidence gate (fail closed on drift or attempted enablement)
         run: node scripts/provider_evidence_gate.js
-      - name: Broker unit tests (P3)
+      - name: Node Functions tests
         run: cd functions && npm test
+      - name: Install Firestore rules test dependencies
+        run: |
+          corepack enable
+          corepack prepare pnpm@9.15.9 --activate
+          cd remote-control-tests && pnpm install --frozen-lockfile
+      - name: Firestore Emulator rules tests
+        run: cd remote-control-tests && pnpm run test:rules
       - name: Test runtime evidence classifier
         run: python3 -m unittest scripts/test_phase7_test_matrix.py -v
       - name: Classify environment-dependent gates

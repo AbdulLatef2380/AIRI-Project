@@ -11,7 +11,7 @@ class WorkspaceMigrationCoordinatorTest {
     fun `local deletion happens only after matching server confirmation`() = runTest {
         var deleted = false
         val remote = FakeRemote(confirmationHashFromBegin = true)
-        val coordinator = WorkspaceMigrationCoordinator(remote, LocalMigrationStore { deleted = true }, batchSize = 1)
+        val coordinator = WorkspaceMigrationCoordinator(remote, LocalMigrationStore { _, _ -> deleted = true }, batchSize = 1)
         val result = coordinator.migrate("local-a", "project-a", listOf(item("file-1")), "run-1")
         assertTrue(result is MigrationResult.Completed)
         assertTrue(deleted)
@@ -22,7 +22,7 @@ class WorkspaceMigrationCoordinatorTest {
     fun `confirmation mismatch keeps local data`() = runTest {
         var deleted = false
         val remote = FakeRemote(confirmationHashFromBegin = false)
-        val result = WorkspaceMigrationCoordinator(remote, LocalMigrationStore { deleted = true })
+        val result = WorkspaceMigrationCoordinator(remote, LocalMigrationStore { _, _ -> deleted = true })
             .migrate("local-a", "project-a", listOf(item("file-1")), "run-2")
         assertTrue(result is MigrationResult.Conflict)
         assertFalse(deleted)
@@ -32,7 +32,7 @@ class WorkspaceMigrationCoordinatorTest {
     fun `resume starts from server cursor and does not resend completed batch`() = runTest {
         var deleted = false
         val remote = FakeRemote(confirmationHashFromBegin = true, initialCursor = 1)
-        val result = WorkspaceMigrationCoordinator(remote, LocalMigrationStore { deleted = true }, batchSize = 1)
+        val result = WorkspaceMigrationCoordinator(remote, LocalMigrationStore { _, _ -> deleted = true }, batchSize = 1)
             .migrate("local-a", "project-a", listOf(item("file-1"), item("task-1")), "run-3")
         assertTrue(result is MigrationResult.Completed)
         assertEquals(listOf(1), remote.pushedCursors)

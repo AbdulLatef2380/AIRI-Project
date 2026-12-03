@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, setDoc, updateDoc, deleteDoc, Timestamp, serverTimestamp } from 'firebase/firestore';
+import { doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, collection, query, where, Timestamp, serverTimestamp } from 'firebase/firestore';
 
 const rules = fs.readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
 const projectId = 'demo-airi-remote-control';
@@ -60,6 +60,10 @@ async function seed() {
       lastSeenAt: Timestamp.fromMillis(now)
     });
     await setDoc(doc(db, 'users/alice/devices/desktop-1/sessions/session-1'), activeSession);
+    await setDoc(doc(context.firestore(), 'projects/project-alice'), { ownerId: 'alice', name: 'Alice private project' });
+    await setDoc(doc(context.firestore(), 'projects/project-alice/members/alice'), { uid: 'alice', role: 'owner', permissions: ['admin'] });
+    await setDoc(doc(context.firestore(), 'projects/project-bob'), { ownerId: 'bob', name: 'Bob private project' });
+    await setDoc(doc(context.firestore(), 'projects/project-bob/members/bob'), { uid: 'bob', role: 'owner', permissions: ['admin'] });
   });
 }
 
@@ -89,6 +93,24 @@ try {
   });
   await verify('expired session command is denied', assertFails(setDoc(doc(alice, 'users/alice/devices/desktop-1/commands/command-4'), validCommand({ commandId: 'command-4', sessionId: 'expired-session' }))));
   await verify('pending controller command is denied', assertFails(setDoc(doc(alice, 'users/alice/devices/desktop-1/commands/command-5'), validCommand({ commandId: 'command-5', controllerDeviceId: 'android-2' }))));
+
+  await verify('project owner cannot read project document', assertFails(getDoc(doc(alice, 'projects/project-alice'))));
+  await verify('non-owner cannot read project document', assertFails(getDoc(doc(bob, 'projects/project-alice'))));
+  await verify('anonymous cannot read project document', assertFails(getDoc(doc(anonymous, 'projects/project-alice'))));
+  await verify('project cannot be created by client', assertFails(setDoc(doc(alice, 'projects/project-new'), { ownerId: 'alice' })));
+  await verify('project cannot be updated by client', assertFails(updateDoc(doc(alice, 'projects/project-alice'), { name: 'Changed' })));
+  await verify('project cannot be deleted by client', assertFails(deleteDoc(doc(alice, 'projects/project-alice'))));
+  await verify('member cannot read membership document', assertFails(getDoc(doc(alice, 'projects/project-alice/members/alice'))));
+  await verify('non-member cannot read membership document', assertFails(getDoc(doc(bob, 'projects/project-alice/members/alice'))));
+  await verify('owner membership cannot be created by client', assertFails(setDoc(doc(alice, 'projects/project-new/members/alice'), { uid: 'alice', role: 'owner' })));
+  await verify('membership cannot be created by client', assertFails(setDoc(doc(alice, 'projects/project-alice/members/carol'), { uid: 'carol', role: 'member' })));
+  await verify('membership role cannot be promoted', assertFails(updateDoc(doc(alice, 'projects/project-alice/members/alice'), { role: 'owner' })));
+  await verify('membership permissions cannot be escalated', assertFails(updateDoc(doc(alice, 'projects/project-alice/members/alice'), { permissions: ['admin', 'manage_members'] })));
+  await verify('membership cannot be deleted by client', assertFails(deleteDoc(doc(alice, 'projects/project-alice/members/alice'))));
+  await verify('collection query cannot enumerate projects', assertFails(getDocs(collection(alice, 'projects'))));
+  await verify('filtered collection query cannot leak projects', assertFails(getDocs(query(collection(alice, 'projects'), where('ownerId', '==', 'alice')))));
+  await verify('membership collection query cannot enumerate memberships', assertFails(getDocs(query(collection(alice, 'projects/project-alice/members')))));
+  await verify('filtered membership query cannot leak memberships', assertFails(getDocs(query(collection(alice, 'projects/project-alice/members'), where('uid', '==', 'alice')))));
 
   console.log('Firestore remote-control rules tests passed.');
 } finally {

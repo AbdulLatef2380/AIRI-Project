@@ -33,6 +33,10 @@ function pkceRequiredForRedirect(provider, redirectUri) {
 }
 
 async function requestToken({ fetchImpl, provider, getClientId, getClientSecret, grantType, params, timeoutMs }) {
+  const endpoint = grantType === 'refresh_token'
+    ? (provider.refreshEndpoint || provider.tokenEndpoint)
+    : provider.tokenEndpoint;
+  if (typeof endpoint !== 'string' || endpoint.trim() === '') return { ok: false, code: 'provider_not_configured' };
   const auth = credentials(provider, getClientId, getClientSecret);
   if (!auth) return { ok: false, code: 'client_misconfigured' };
   const body = { ...params, grant_type: grantType };
@@ -53,7 +57,7 @@ async function requestToken({ fetchImpl, provider, getClientId, getClientSecret,
     payload = new URLSearchParams(body).toString();
   }
   let response;
-  try { response = await timeoutFetch(fetchImpl, provider.tokenEndpoint, { method: 'POST', headers, body: payload }, timeoutMs || 15000); }
+  try { response = await timeoutFetch(fetchImpl, endpoint, { method: 'POST', headers, body: payload }, timeoutMs || 15000); }
   catch (_) { return { ok: false, code: 'provider_unavailable', retryable: true, ambiguous: grantType === 'refresh_token' }; }
   let text;
   try { text = await response.text(); }

@@ -29,6 +29,14 @@ data class BrokerConnectionSnapshot(
     val version: Long?,
 )
 
+/** Result of a refresh mutation; refresh never returns a snapshot or plaintext credential. */
+data class BrokerRefreshResult(
+    val ok: Boolean,
+    val refreshed: Boolean,
+    val state: String,
+    val requiresHealthCheck: Boolean,
+)
+
 sealed interface BrokerCall<out T> {
     data class Success<T>(val value: T) : BrokerCall<T>
     /** [code] is a closed AIRI/Broker code, never provider text. */
@@ -57,7 +65,7 @@ interface BrokerApi {
     suspend fun connectionCompleteAuthorization(serverProjectId: String, provider: String, connectionId: String, sessionId: String, grantedScopes: Set<String>, callback: ConnectionAuthorizationCallback = ConnectionAuthorizationCallback()): BrokerCall<BrokerConnectionSnapshot> = unsupported()
     suspend fun connectionStatus(serverProjectId: String, provider: String, connectionId: String): BrokerCall<BrokerConnectionSnapshot> = unsupported()
     suspend fun connectionHealth(serverProjectId: String, provider: String, connectionId: String, force: Boolean): BrokerCall<BrokerConnectionSnapshot> = unsupported()
-    suspend fun connectionRefresh(serverProjectId: String, provider: String, connectionId: String, force: Boolean, credential: String?): BrokerCall<BrokerConnectionSnapshot> = unsupported()
+    suspend fun connectionRefresh(serverProjectId: String, provider: String, connectionId: String, force: Boolean, credential: String?): BrokerCall<BrokerRefreshResult> = unsupported()
     suspend fun connectionAccessToken(serverProjectId: String, provider: String, connectionId: String, operationId: String, devicePublicKey: String, requiredScopes: Set<String>, credential: String? = null): BrokerCall<BrokerSealedResult> = unsupported()
     suspend fun connectionList(serverProjectId: String, provider: String? = null, connectionId: String? = null): BrokerCall<List<BrokerConnectionSnapshot>> = unsupported()
     suspend fun connectionRevoke(serverProjectId: String, provider: String, connectionId: String): BrokerCall<ConnectionMutationResult> = unsupported()
@@ -102,7 +110,11 @@ class CallableBrokerApi(
 
     override suspend fun connectionStatus(serverProjectId: String, provider: String, connectionId: String) = snapshot("connectionStatus", common(serverProjectId, provider, connectionId))
     override suspend fun connectionHealth(serverProjectId: String, provider: String, connectionId: String, force: Boolean) = snapshot("connectionHealth", common(serverProjectId, provider, connectionId).put("force", force))
-    override suspend fun connectionRefresh(serverProjectId: String, provider: String, connectionId: String, force: Boolean, credential: String?) = snapshot("connectionRefresh", common(serverProjectId, provider, connectionId).put("force", force).apply { credential?.let { put("credential", it) } })
+    override suspend fun connectionRefresh(serverProjectId: String, provider: String, connectionId: String, force: Boolean, credential: String?): BrokerCall<BrokerRefreshResult> = when (val r = call("connectionRefresh", true, common(serverProjectId, provider, connectionId).put("force", force).apply { credential?.let { put("credential", it) } })) {
+        is Raw.Fail -> r.failure
+        is Raw.Ok -> (r.value as? JSONObject)?.toRefreshResult()?.let { BrokerCall.Success(it) }
+            ?: BrokerCall.Failure("broker_response_malformed", false)
+    }
     override suspend fun connectionAccessToken(serverProjectId: String, provider: String, connectionId: String, operationId: String, devicePublicKey: String, requiredScopes: Set<String>, credential: String?) = sealed("connectionAccessToken", true, common(serverProjectId, provider, connectionId).apply { put("operationId", operationId); put("devicePublicKey", devicePublicKey); put("requiredScopes", JSONArray(requiredScopes.sorted())); credential?.let { put("credential", it) } })
     override suspend fun connectionList(serverProjectId: String, provider: String?, connectionId: String?): BrokerCall<List<BrokerConnectionSnapshot>> = when (val r = call("connectionList", false, JSONObject().apply { put("serverProjectId", serverProjectId); provider?.let { put("provider", it) }; connectionId?.let { put("connectionId", it) } })) { is Raw.Fail -> r.failure; is Raw.Ok -> (r.value as? JSONArray)?.let { BrokerCall.Success(it.toSnapshots()) } ?: BrokerCall.Failure("broker_response_malformed", false) }
     override suspend fun connectionRevoke(serverProjectId: String, provider: String, connectionId: String): BrokerCall<ConnectionMutationResult> = when (val r = call("connectionRevoke", false, common(serverProjectId, provider, connectionId))) {
@@ -149,6 +161,15 @@ private fun JSONObject.toSnapshot(): BrokerConnectionSnapshot? = runCatching {
     val state = optString("state").takeIf { it.isNotBlank() } ?: return null
     val scopes = optJSONArray("grantedScopes")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf { value -> value.isNotBlank() } }.toSet() } ?: emptySet()
     BrokerConnectionSnapshot(id, provider, state, optString("connectionClass").takeIf { it.isNotBlank() }, optString("ownerUid").takeIf { it.isNotBlank() }, scopes, if (has("version")) optLong("version") else null)
+}.getOrNull()
+private fun JSONObject.toRefreshResult(): BrokerRefreshResult? = runCatching {
+    val state = optString("state").takeIf { it.isNotBlank() } ?: return null
+    BrokerRefreshResult(
+        ok = optBoolean("ok", false),
+        refreshed = optBoolean("refreshed", false),
+        state = state,
+        requiresHealthCheck = optBoolean("requiresHealthCheck", false),
+    )
 }.getOrNull()
 private fun JSONArray.toSnapshots() = (0 until length()).mapNotNull { optJSONObject(it)?.toSnapshot() }
 private fun JSONObject.toAuthorizationSession(): ConnectionAuthorizationSession? = runCatching {

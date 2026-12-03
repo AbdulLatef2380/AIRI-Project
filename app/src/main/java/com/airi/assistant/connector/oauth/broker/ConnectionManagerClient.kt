@@ -83,13 +83,19 @@ class ConnectionManagerClient(
     suspend fun health(key: ConnectionKey, force: Boolean = false): BrokerCall<BrokerConnectionSnapshot> =
         callWithProject { project -> api.connectionHealth(project, key.provider, key.connectionId, force) }
 
-    suspend fun refresh(key: ConnectionKey, force: Boolean = false): BrokerCall<BrokerConnectionSnapshot> =
-        callWithProject { project -> api.connectionRefresh(project, key.provider, key.connectionId, force, null) }
+    suspend fun refresh(
+        key: ConnectionKey,
+        force: Boolean = false,
+        credential: String? = null,
+    ): BrokerCall<BrokerRefreshResult> = callWithProject { project ->
+        api.connectionRefresh(project, key.provider, key.connectionId, force, credential)
+    }
 
     suspend fun accessToken(
         key: ConnectionKey,
         requiredScopes: Set<String>,
         operationId: String = UUID.randomUUID().toString(),
+        credential: String? = null,
     ): BrokerCall<BrokerSealedResult> = callWithProject { project ->
         val publicKey = devicePublicKey()?.takeIf(String::isNotBlank)
             ?: return@callWithProject BrokerCall.Failure("device_key_unavailable", false)
@@ -97,7 +103,7 @@ class ConnectionManagerClient(
             return@callWithProject BrokerCall.Failure("invalid_scope_request", false)
         }
         api.connectionAccessToken(
-            project, key.provider, key.connectionId, operationId, publicKey, requiredScopes,
+            project, key.provider, key.connectionId, operationId, publicKey, requiredScopes, credential,
         )
     }
 

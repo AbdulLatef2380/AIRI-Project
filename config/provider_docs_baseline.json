@@ -1,0 +1,58 @@
+{
+  "urls": {
+    "https://developer.box.com/guides/api-calls/permissions-and-errors/expiration": {
+      "contentType": "text/html",
+      "provider": "box",
+      "sha256": "9edde2a843e960f224ac9f817265915ee394ff78b3036eacbd23b62f2112b31f",
+      "status": 200
+    },
+    "https://developer.box.com/guides/api-calls/permissions-and-errors/scopes": {
+      "contentType": "text/html",
+      "provider": "box",
+      "sha256": "5e91d853a0957277783bf0bc7140c68b89d57097f4c87e3ee3fa24234d3244f0",
+      "status": 200
+    },
+    "https://developer.box.com/guides/authentication/oauth2": {
+      "contentType": "text/html",
+      "provider": "box",
+      "sha256": "6668176be1b61bf6f0ff95ef2bcbafb1c3544004e7883603a23242ce939ca895",
+      "status": 200
+    },
+    "https://developer.box.com/guides/authentication/tokens/refresh/": {
+      "contentType": "text/html",
+      "provider": "box",
+      "sha256": "0381e335816fb013fb5a11950ca5dc191ffb578d769a351b9d6c51831f61c0a9",
+      "status": 200
+    },
+    "https://developer.box.com/reference/get-authorize": {
+      "contentType": "text/html",
+      "provider": "box",
+      "sha256": "64836a39e0bd3adf5cf0d1776394d16fd25c1e3ffb30a28a0298a5eb873ba57c",
+      "status": 200
+    },
+    "https://developer.box.com/reference/get-users-me": {
+      "contentType": "text/html",
+      "provider": "box",
+      "sha256": "358f7ca6c2fe0d5a83ed373a4553c46b396b03faf36f56b60d64eaccfbc9dbf3",
+      "status": 200
+    },
+    "https://developer.box.com/reference/post-oauth2-revoke": {
+      "contentType": "text/html",
+      "provider": "box",
+      "sha256": "c679cb4fa04020fd47392d199c51b1b617339516d3a726b689f1defcd3b12afd",
+      "status": 200
+    },
+    "https://developer.box.com/reference/post-oauth2-token": {
+      "contentType": "text/html",
+      "provider": "box",
+      "sha256": "157fc3069478dd30046d8fd7a60c5e4403f53dd988be3a593c1a92710daf4ecb",
+      "status": 200
+    },
+    "https://developer.box.com/reference/post-oauth2-token--refresh": {
+      "contentType": "text/html",
+      "provider": "box",
+      "sha256": "7f237c02bf35cc49af5b1217b692da441f42c59a4cebfc5fe7ea2c5edde434b7",
+      "status": 200
+    }
+  }
+}

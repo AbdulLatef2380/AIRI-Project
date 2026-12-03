@@ -53,4 +53,43 @@ class GeminiPayloadContractTest {
         assertFalse(ExecutionRequest(prompt = "\n\t").hasSendableContent())
         assertFalse(GeminiPayloadContract.containsNonEmptyInlineContent(ExecutionRequest(prompt = "")))
     }
+
+    @Test
+    fun malformedBase64IsNotContentEvenWhenNonEmpty() {
+        val request = ExecutionRequest(
+            prompt = "inspect",
+            inlineDataParts = listOf(
+                ExecutionRequest.InlineDataPart("application/pdf", "not-base64", attachmentId = "bad"),
+            ),
+        )
+        assertFalse(GeminiPayloadContract.containsNonEmptyInlineContent(request))
+    }
+
+    @Test
+    fun validOfficeMimeIsPreservedAsNativeInlineContent() {
+        val request = ExecutionRequest(
+            prompt = "inspect",
+            inlineDataParts = listOf(
+                ExecutionRequest.InlineDataPart(
+                    mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    base64Data = "Ynl0ZXM=",
+                    fileName = "data.xlsx",
+                    attachmentId = "xlsx-1",
+                ),
+            ),
+        )
+        assertTrue(GeminiPayloadContract.containsNonEmptyInlineContent(request))
+        assertEquals(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            GeminiPayloadContract.descriptors(request).single().mimeType,
+        )
+    }
+
+    @Test
+    fun base64MustBeCanonicalAndDecodeToBytes() {
+        assertTrue(Base64PayloadValidator.isValid("YQ=="))
+        assertFalse(Base64PayloadValidator.isValid("YQ"))
+        assertFalse(Base64PayloadValidator.isValid("YQ=!"))
+        assertFalse(Base64PayloadValidator.isValid(""))
+    }
 }

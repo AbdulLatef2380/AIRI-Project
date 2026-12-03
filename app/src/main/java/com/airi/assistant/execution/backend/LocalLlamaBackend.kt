@@ -135,6 +135,10 @@ class LocalLlamaBackend(
             onError(error)
             return
         }
+        LocalAttachmentRequestPolicy.rejectionReason(request)?.let { error ->
+            onError(error)
+            return
+        }
         if (!capabilities.canFit(request)) {
             onError("Local context budget exceeded before generation")
             return
@@ -271,6 +275,14 @@ class LocalLlamaBackend(
                 origin    = ExecOrigin.LOCAL,
                 retryable = false,
                 code      = "not_loaded"
+            )
+        }
+        LocalAttachmentRequestPolicy.rejectionReason(request)?.let { error ->
+            return ExecutionResult.Failure(
+                error = error,
+                origin = ExecOrigin.LOCAL,
+                retryable = false,
+                code = "native_attachments_not_staged",
             )
         }
         if (!capabilities.canFit(request)) {

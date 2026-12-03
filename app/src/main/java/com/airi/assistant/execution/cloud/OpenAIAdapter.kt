@@ -93,6 +93,14 @@ open class OpenAIAdapter(
         }
 
         if (provider == CloudProvider.OPENAI && OpenAIResponsesPayloadContract.requiresResponses(request)) {
+            if (!OpenAIResponsesPayloadContract.containsNonEmptyContent(request)) {
+                request.attachmentTrace?.reject("OpenAI attachment payload contained an invalid MIME type or Base64 value.")
+                return@withContext CloudProviderAdapter.AdapterResult.Failure(
+                    error = "OpenAI attachment payload is malformed or empty",
+                    errorType = CloudErrorType.INVALID_REQUEST,
+                    retryable = false,
+                )
+            }
             return@withContext streamResponses(request, apiKey, onToken, onUsage)
         }
 

@@ -12,5 +12,10 @@ internal object GeminiPayloadContract {
 
     fun containsNonEmptyInlineContent(request: ExecutionRequest): Boolean =
         descriptors(request).isNotEmpty() &&
-            descriptors(request).all { it.mimeType.isNotBlank() && it.encodedLength > 0 }
+            request.imageParts.all {
+                it.mimeType.isNotBlank() && Base64PayloadValidator.isValid(it.base64Data)
+            } &&
+            request.inlineDataParts.all {
+                it.mimeType.isNotBlank() && Base64PayloadValidator.isValid(it.base64Data)
+            }
 }

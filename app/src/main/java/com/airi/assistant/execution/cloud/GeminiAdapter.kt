@@ -64,10 +64,19 @@ class GeminiAdapter(
         // Keep credentials out of URLs: proxies, logs and diagnostics commonly
         // retain request URLs. Gemini supports x-goog-api-key authentication.
         val url  = "$BASE_URL/models/$model:streamGenerateContent?alt=sse"
-        val body = buildRequestBody(request)
         val trace = request.attachmentTrace
         val attachmentIds = (request.imageParts.map { it.attachmentId } +
             request.inlineDataParts.map { it.attachmentId }).filter { it.isNotBlank() }
+        val hasNativeParts = request.imageParts.isNotEmpty() || request.inlineDataParts.isNotEmpty()
+        if (hasNativeParts && !GeminiPayloadContract.containsNonEmptyInlineContent(request)) {
+            trace?.reject("Gemini attachment payload contained an invalid MIME type or Base64 value.")
+            return@withContext CloudProviderAdapter.AdapterResult.Failure(
+                error = "Gemini attachment payload is malformed or empty",
+                errorType = CloudErrorType.INVALID_REQUEST,
+                retryable = false,
+            )
+        }
+        val body = buildRequestBody(request)
         trace?.mark(AttachmentDeliveryStage.PROVIDER_PAYLOAD_BUILT, attachmentIds)
         attachmentIds.forEach { id ->
             val encodedLength = request.imageParts.firstOrNull { it.attachmentId == id }?.base64Data?.length

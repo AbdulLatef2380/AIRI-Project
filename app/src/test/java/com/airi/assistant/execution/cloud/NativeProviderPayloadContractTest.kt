@@ -58,6 +58,53 @@ class NativeProviderPayloadContractTest {
     }
 
     @Test
+    fun anthropicAcceptsPlainTextDocumentBlock() {
+        val text = request().copy(
+            imageParts = emptyList(),
+            inlineDataParts = listOf(
+                ExecutionRequest.InlineDataPart(
+                    mimeType = "text/plain",
+                    base64Data = "SGVsbG8=",
+                    fileName = "notes.txt",
+                    attachmentId = "text-1",
+                ),
+            ),
+        )
+        val body = AnthropicPayloadContract.buildRequestBody(text, "claude-sonnet-4-5")
+        assertTrue(AnthropicPayloadContract.containsNonEmptyContent(text))
+        assertTrue(body.contains("\"type\":\"text\""))
+        assertTrue(body.contains("\"media_type\":\"text/plain\""))
+        assertTrue(body.contains("\"data\":\"Hello\""))
+    }
+
+    @Test
+    fun allNativeContractsRejectMalformedBase64() {
+        val malformed = request().copy(
+            imageParts = listOf(ExecutionRequest.ImagePart("image/png", "%%%", "bad-image")),
+            inlineDataParts = emptyList(),
+        )
+        assertFalse(OpenAIResponsesPayloadContract.containsNonEmptyContent(malformed))
+        assertFalse(AnthropicPayloadContract.containsNonEmptyContent(malformed))
+    }
+
+    @Test
+    fun openAiResponsesUsesInputFileForNonImageImagePartWithoutDroppingMime() {
+        val documentInImageSlot = request().copy(
+            imageParts = listOf(
+                ExecutionRequest.ImagePart(
+                    "text/csv",
+                    "YSxiCg==",
+                    "csv-1",
+                ),
+            ),
+            inlineDataParts = emptyList(),
+        )
+        val body = OpenAIResponsesPayloadContract.buildRequestBody(documentInImageSlot, "gpt-4.1")
+        assertTrue(body.contains("\"type\":\"input_file\""))
+        assertTrue(body.contains("data:text/csv;base64,YSxiCg=="))
+    }
+
+    @Test
     fun nativePayloadsCarryFinalResponseSchemaSeparatelyFromToolSchemas() {
         val structured = request().copy(
             structuredOutput = ExecutionRequest.StructuredOutputSpec(

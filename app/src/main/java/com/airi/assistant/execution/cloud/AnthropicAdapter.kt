@@ -76,7 +76,8 @@ class AnthropicAdapter(
         val body    = AnthropicPayloadContract.buildRequestBody(request, model)
         val attachmentIds = AnthropicPayloadContract.attachmentIds(request)
         val trace = request.attachmentTrace
-        if (attachmentIds.isNotEmpty()) {
+        val hasNativeParts = request.imageParts.isNotEmpty() || request.inlineDataParts.isNotEmpty()
+        if (hasNativeParts) {
             if (!AnthropicPayloadContract.containsNonEmptyContent(request)) {
                 trace?.reject("Anthropic attachment payload contained unsupported or empty content.")
                 return@withContext CloudProviderAdapter.AdapterResult.Failure(

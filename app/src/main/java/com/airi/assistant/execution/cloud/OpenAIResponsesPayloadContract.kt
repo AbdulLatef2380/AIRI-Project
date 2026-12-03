@@ -20,8 +20,12 @@ internal object OpenAIResponsesPayloadContract {
 
     fun containsNonEmptyContent(request: ExecutionRequest): Boolean =
         (request.imageParts.isNotEmpty() || request.inlineDataParts.isNotEmpty()) &&
-            request.imageParts.all { it.mimeType.isNotBlank() && it.base64Data.isNotBlank() } &&
-            request.inlineDataParts.all { it.mimeType.isNotBlank() && it.base64Data.isNotBlank() }
+            request.imageParts.all {
+                it.mimeType.isNotBlank() && Base64PayloadValidator.isValid(it.base64Data)
+            } &&
+            request.inlineDataParts.all {
+                it.mimeType.isNotBlank() && Base64PayloadValidator.isValid(it.base64Data)
+            }
 
     fun buildRequestBody(request: ExecutionRequest, model: String): String = buildString {
         append("{")
@@ -45,9 +49,14 @@ internal object OpenAIResponsesPayloadContract {
         }
         request.imageParts.forEach { image ->
             if (hasContent) append(",")
-            append("{\"type\":\"input_image\",\"image_url\":")
-            append(jsonString("data:${image.mimeType.ifBlank { "image/jpeg" }};base64,${image.base64Data}"))
-            append("}")
+            if (image.mimeType.startsWith("image/", ignoreCase = true)) {
+                append("{\"type\":\"input_image\",\"image_url\":")
+                append(jsonString("data:${image.mimeType};base64,${image.base64Data}"))
+                append("}")
+            } else {
+                append("{\"type\":\"input_file\",\"filename\":\"attachment\",")
+                append("\"file_data\":${jsonString("data:${image.mimeType};base64,${image.base64Data}")}}")
+            }
             hasContent = true
         }
         request.inlineDataParts.forEach { file ->

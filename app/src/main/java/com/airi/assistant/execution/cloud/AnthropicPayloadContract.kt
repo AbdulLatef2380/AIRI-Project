@@ -5,9 +5,10 @@ import com.airi.assistant.execution.ExecutionRequest
 /**
  * Anthropic Messages content-block contract.
  *
- * Native binary support is deliberately limited to image blocks and PDF
- * document blocks. Office files continue through AIRI's bounded text
- * extraction path until a provider-native Office route is implemented.
+ * Native support follows Anthropic's documented Messages blocks: image MIME
+ * types use image blocks, while PDF and plain text use document blocks. Office
+ * files remain on AIRI's bounded extraction path because Anthropic does not
+ * document DOCX/XLSX as base64 document sources.
  */
 internal object AnthropicPayloadContract {
     fun attachmentIds(request: ExecutionRequest): List<String> =
@@ -17,9 +18,13 @@ internal object AnthropicPayloadContract {
 
     fun containsNonEmptyContent(request: ExecutionRequest): Boolean =
         (request.imageParts.isNotEmpty() || request.inlineDataParts.isNotEmpty()) &&
-            request.imageParts.all { it.mimeType.isNotBlank() && it.base64Data.isNotBlank() } &&
+            request.imageParts.all {
+                it.mimeType.lowercase() in SUPPORTED_IMAGE_MIME_TYPES &&
+                    Base64PayloadValidator.isValid(it.base64Data)
+            } &&
             request.inlineDataParts.all {
-                it.mimeType.equals("application/pdf", ignoreCase = true) && it.base64Data.isNotBlank()
+                it.mimeType.lowercase() in SUPPORTED_DOCUMENT_MIME_TYPES &&
+                    Base64PayloadValidator.isValid(it.base64Data)
             }
 
     fun buildRequestBody(request: ExecutionRequest, model: String): String = buildString {
@@ -61,15 +66,21 @@ internal object AnthropicPayloadContract {
         request.imageParts.forEach { image ->
             if (hasContent) append(",")
             append("{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":")
-            append(jsonString(image.mimeType.ifBlank { "image/jpeg" }))
+            append(jsonString(image.mimeType))
             append(",\"data\":${jsonString(image.base64Data)}}}")
             hasContent = true
         }
         request.inlineDataParts.forEach { file ->
             if (hasContent) append(",")
-            append("{\"type\":\"document\",\"source\":{\"type\":\"base64\",\"media_type\":")
-            append(jsonString(file.mimeType))
-            append(",\"data\":${jsonString(file.base64Data)}}}")
+            if (file.mimeType.equals("text/plain", ignoreCase = true)) {
+                append("{\"type\":\"document\",\"source\":{\"type\":\"text\",\"media_type\":\"text/plain\",\"data\":")
+                append(jsonString(String(Base64PayloadValidator.decode(file.base64Data)!!, Charsets.UTF_8)))
+                append("}}")
+            } else {
+                append("{\"type\":\"document\",\"source\":{\"type\":\"base64\",\"media_type\":")
+                append(jsonString(file.mimeType))
+                append(",\"data\":${jsonString(file.base64Data)}}}")
+            }
             hasContent = true
         }
         append("]}")
@@ -93,4 +104,9 @@ internal object AnthropicPayloadContract {
     private fun jsonString(value: String): String =
         "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")
             .replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r")}\""
+
+    private val SUPPORTED_IMAGE_MIME_TYPES = setOf(
+        "image/jpeg", "image/png", "image/gif", "image/webp",
+    )
+    private val SUPPORTED_DOCUMENT_MIME_TYPES = setOf("application/pdf", "text/plain")
 }

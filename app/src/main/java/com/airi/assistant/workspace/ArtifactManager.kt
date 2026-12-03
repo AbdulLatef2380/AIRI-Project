@@ -317,8 +317,9 @@ class ArtifactManager(
         runCatching { File(artifact.filePath).readText(Charsets.UTF_8) }.getOrNull()
     }
 
-    fun listVersions(id: String): List<ArtifactRevision> {
+    fun listVersions(id: String, projectId: String? = null): List<ArtifactRevision> {
         val artifact = artifacts[id] ?: return emptyList()
+        if (projectId != null && artifact.projectId != projectId) return emptyList()
         val directory = historyDirectory(artifact)
         val archived = directory.listFiles()
             ?.mapNotNull { file ->
@@ -331,14 +332,40 @@ class ArtifactManager(
         return (archived + current).distinctBy { it.version }.sortedByDescending { it.version }
     }
 
-    suspend fun restoreVersion(id: String, version: Int): Artifact? = withContext(Dispatchers.IO) {
+    suspend fun restoreVersion(id: String, version: Int, projectId: String? = null): Artifact? = withContext(Dispatchers.IO) {
         val artifact = artifacts[id] ?: return@withContext null
+        if (projectId != null && artifact.projectId != projectId) return@withContext null
         if (version == artifact.version) return@withContext artifact
         val snapshot = historyFile(artifact, version)
-        if (!snapshot.exists()) return@withContext null
-        val restoredContent = runCatching { snapshot.readText(Charsets.UTF_8) }.getOrNull()
+        val historyRoot = historyDirectory(artifact).canonicalFile
+        val safeSnapshot = runCatching { snapshot.canonicalFile }.getOrNull()
             ?: return@withContext null
-        updateArtifact(id, restoredContent)
+        if (!snapshot.isFile || java.nio.file.Files.isSymbolicLink(snapshot.toPath()) ||
+            safeSnapshot.parentFile != historyRoot ||
+            !safeSnapshot.path.startsWith(historyRoot.path + File.separator)
+        ) return@withContext null
+        val binaryTypes = setOf(
+            ArtifactType.ODT, ArtifactType.ODS, ArtifactType.ODP, ArtifactType.EPUB,
+            ArtifactType.DOCX, ArtifactType.XLSX, ArtifactType.PDF, ArtifactType.IMAGE,
+            ArtifactType.AUDIO, ArtifactType.VIDEO, ArtifactType.ARCHIVE,
+        )
+        if (artifact.type in binaryTypes) {
+            val bytes = runCatching { snapshot.readBytes() }.getOrNull()
+                ?: return@withContext null
+            val restored = updateBinaryArtifact(id, bytes) ?: return@withContext null
+            if (restored.sizeBytes != bytes.size.toLong() || restored.contentHash != sha256(bytes)) {
+                return@withContext null
+            }
+            restored
+        } else {
+            val restoredContent = runCatching { snapshot.readText(Charsets.UTF_8) }.getOrNull()
+                ?: return@withContext null
+            val restored = updateArtifact(id, restoredContent) ?: return@withContext null
+            if (restored.sizeBytes != restoredContent.toByteArray(Charsets.UTF_8).size.toLong() ||
+                restored.contentHash != sha256(restoredContent)
+            ) return@withContext null
+            restored
+        }
     }
 
     // ── Delete ────────────────────────────────────────────────────────────────

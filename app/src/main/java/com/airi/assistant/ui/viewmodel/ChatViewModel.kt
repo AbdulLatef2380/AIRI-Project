@@ -5915,10 +5915,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 check(!java.nio.file.Files.isSymbolicLink(destFile.toPath()) &&
                     !java.nio.file.Files.isSymbolicLink(tempFile.toPath())
                 ) { "Attachment path must not be a symbolic link" }
-                if (destFile.exists() && destFile.length() == 0L) destFile.delete()
-                if (!destFile.exists()) {
-                    tempFile.delete()
-                    when {
+                // A destination name is not proof that its bytes belong to this
+                // source URI/bitmap. Always replace it atomically; otherwise a
+                // changed source could reuse stale bytes with new metadata.
+                if (destFile.exists()) destFile.delete()
+                tempFile.delete()
+                when {
                         att.uri != null -> appContext.contentResolver.openInputStream(att.uri)?.use { input ->
                             tempFile.outputStream().use { out ->
                                 copyAttachmentBounded(input, out, maxBytes, tooLargeFailure)
@@ -5932,14 +5934,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             }
                         }
                     }
-                    if ((att.uri != null || att.bitmap != null) && tempFile.exists()) {
+                if ((att.uri != null || att.bitmap != null) && tempFile.exists()) {
                         AttachmentDispatchPolicy.sizeFailure(tempFile.length(), att.contentType)?.let {
                             throw AttachmentSizeLimitException(it)
                         }
                         check(tempFile.length() > 0L) { "Attachment is empty" }
                         check(tempFile.renameTo(destFile)) { "Attachment could not be committed" }
                         newlyStagedFiles.add(destFile)
-                    }
                 }
                 if (!destFile.exists() || destFile.length() == 0L) {
                     tempFile.delete()
@@ -6545,7 +6546,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
             val (rgb888, w, h) = rgbBundle
             if (localVisionAttachmentId != null) {
-                val localImageBytes = imageUri?.path?.let(::File)?.takeIf { it.isFile }?.length() ?: 0L
+                // rgb888 is the actual local vision payload. Content URIs and
+                // camera captures do not have a reliable filesystem path.
+                val localImageBytes = rgb888.size.toLong()
                 attachmentTrace?.markLocalVisionContent(localVisionAttachmentId, localImageBytes)
                 if (localImageBytes <= 0L) {
                     _lastExecutionError.value = ExecutionErrorProjection(

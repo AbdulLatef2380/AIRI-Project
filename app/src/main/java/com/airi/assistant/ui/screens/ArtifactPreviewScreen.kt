@@ -110,7 +110,7 @@ fun ArtifactPreviewScreen(
                 // Binary artifacts must not be decoded as UTF-8.
                 ""
             }
-            revisions = artifactManager.listVersions(artifactId)
+            revisions = artifactManager.listVersions(artifactId, activeProjectId)
             loadFailed = artifactContent == null ||
                 (!isTextPreviewType(loadedArtifact.type) && artifactManager.downloadUriForProject(artifactId, activeProjectId) == null)
         }
@@ -170,7 +170,11 @@ fun ArtifactPreviewScreen(
                                         onClick = {
                                             showVersions = false
                                             scope.launch {
-                                                val restored = artifactManager.restoreVersion(artifactId, revision.version)
+                                                val restored = artifactManager.restoreVersion(
+                                                    artifactId,
+                                                    revision.version,
+                                                    activeProjectId,
+                                                )
                                                 if (restored != null) {
                                                     artifact = restored
                                                     artifactType = restored.type.name
@@ -179,7 +183,7 @@ fun ArtifactPreviewScreen(
                                                     } else {
                                                         ""
                                                     }
-                                                    revisions = artifactManager.listVersions(artifactId)
+                                                    revisions = artifactManager.listVersions(artifactId, activeProjectId)
                                                 }
                                             }
                                         }

@@ -77,7 +77,10 @@ internal fun AiriCameraCaptureDialog(
         controller.setLensFacing(lensFacing)
         controller.setFlashEnabled(flashEnabled)
         controller.bind(surfaceView.holder)
-        onDispose { controller.unbind() }
+        onDispose {
+            controller.unbind()
+            controller.dispose()
+        }
     }
     BackHandler(onBack = onDismiss)
 
@@ -195,6 +198,14 @@ private class AiriCameraController(
         surfaceCallback?.let { callback -> holder?.removeCallback(callback) }
         surfaceCallback = null
         closeCamera()
+        // Do not stop the HandlerThread here. A surface can be destroyed and
+        // recreated while the dialog/controller remains composed; stopping it
+        // made the next bind post work to a dead looper. Final thread shutdown
+        // belongs to dispose(), which is tied to the controller lifetime.
+    }
+
+    fun dispose() {
+        unbind()
         thread.quitSafely()
     }
 

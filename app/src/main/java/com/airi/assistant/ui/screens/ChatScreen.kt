@@ -143,6 +143,7 @@ import com.airi.assistant.ui.trace.InlineExecutionTrace
 import com.airi.assistant.ui.components.ThinkingAnimation
 import com.airi.assistant.ui.components.AgentFileCards
 import com.airi.assistant.ui.components.ArtifactReferenceCards
+import com.airi.assistant.ui.components.UnifiedAttachmentCollection
 import com.airi.assistant.agent.loop.tool.AgentFileCard
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.draw.drawWithContent
@@ -2874,47 +2875,19 @@ fun UserBubble(
             val expansionDescription = stringResource(
                 if (isExpanded) R.string.show_less else R.string.show_more
             )
-            val fileAttachments = attachments.filterNot { it.isVisualImage }
-            if (imageAttachments.isNotEmpty()) {
+            if (attachments.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 6.dp),
                     horizontalArrangement = ChatPresentationPolicy.userBubbleArrangement(),
                 ) {
-                    LazyRow(
+                    UnifiedAttachmentCollection(
+                        attachments = attachments,
                         modifier = Modifier.widthIn(max = bubbleMaxWidth),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(imageAttachments, key = { it.uid }) { attachment ->
-                            ChatImageAttachmentPreview(
-                                attachment = attachment,
-                                onPreview = { previewAttachment = attachment },
-                            )
-                        }
-                    }
-                }
-            }
-            if (fileAttachments.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 4.dp),
-                    horizontalArrangement = ChatPresentationPolicy.userBubbleArrangement(),
-                ) {
-                    LazyRow(
-                        modifier = Modifier.widthIn(max = bubbleMaxWidth),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        items(fileAttachments, key = { it.uid }) { attachment ->
-                            AttachmentChip(
-                                attachment = attachment,
-                                isRemovalEnabled = false,
-                                onRemove = {},
-                                onPreview = { previewAttachment = attachment },
-                            )
-                        }
-                    }
+                        compact = false,
+                        onOpen = { previewAttachment = it },
+                    )
                 }
             }
             Row(
@@ -4636,21 +4609,14 @@ fun AiriChatInputBar(
                 )
             }
             if (attachments.isNotEmpty()) {
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    items(attachments, key = { it.uid }) { attachment ->
-                        AttachmentChip(
-                            attachment = attachment,
-                            isRemovalEnabled = !isDispatchingAttachment,
-                            onRemove   = { onRemoveAttachment(attachment.uid) },
-                            onPreview  = { previewAttachment = attachment },
-                        )
-                    }
-                }
+                UnifiedAttachmentCollection(
+                    attachments = attachments,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    compact = true,
+                    removable = !isDispatchingAttachment,
+                    onRemove = { onRemoveAttachment(it.uid) },
+                    onOpen = { previewAttachment = it },
+                )
             }
             val selectedSkillIds = com.airi.assistant.ui.composer.ComposerDirectivePolicy.leadingSkillIds(text)
             if (activeSuggestions.isNotEmpty() && !isGenerating) {

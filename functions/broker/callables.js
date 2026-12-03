@@ -32,7 +32,7 @@ function broker() {
 }
 const secretList = Object.values(SECRETS);
 const baseOptions = { enforceAppCheck: true, secrets: secretList, timeoutSeconds: 30, memory: '256MiB', maxInstances: 20 };
-function actionFor(method) { return method === 'brokerRevoke' ? 'write' : 'read'; }
+function actionFor(method) { return ['brokerRevoke', 'brokerAck'].includes(method) ? 'delete' : 'read'; }
 function guarded(method) {
   return async (request) => {
     const uid = request.auth && request.auth.uid;

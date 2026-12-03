@@ -59,6 +59,18 @@ test('cross-project and provider policy checks deny access', async () => {
   });
 });
 
+test('delete is independent from write and requires an explicit grant', async () => {
+  const repository = createProjectMembershipRepository(fakeDb({ project: { state: 'ACTIVE' }, members: { 'user-a': activeMember } }));
+  assert.equal(await repository.authorize({ ...request, action: 'delete' }), null);
+  const granted = createProjectMembershipRepository(fakeDb({
+    project: { state: 'ACTIVE' },
+    members: { 'user-a': { ...activeMember, permissions: ['read', 'write', 'delete'] } },
+  }));
+  assert.deepEqual(await granted.authorize({ ...request, action: 'delete' }), {
+    serverProjectId: 'project-a', projectId: 'project-a', uid: 'user-a', role: 'EDITOR', provider: 'box', connectionId: 'box',
+  });
+});
+
 test('malformed membership data fails closed without leaking database errors', async () => {
   const repository = createProjectMembershipRepository(fakeDb({ project: { state: 'ACTIVE' }, members: { 'user-a': { uid: 'user-a', state: 'ACTIVE', role: 'EDITOR', providers: 'box' } } }));
   assert.equal(await repository.authorize(request), null);

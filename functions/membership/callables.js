@@ -42,7 +42,7 @@ function managed(handler) {
 
 exports.createProject = managed(async (request) => repo.createProject({ uid: authUid(request), name: data(request).name }));
 exports.inviteProjectMember = managed(async (request) => repo.inviteMember({
-  actorUid: authUid(request), projectId: data(request).serverProjectId, targetUid: data(request).targetUid, role: data(request).role,
+  actorUid: authUid(request), projectId: data(request).serverProjectId, targetUid: data(request).targetUid, role: data(request).role, permissions: data(request).permissions,
 }));
 exports.acceptProjectInvite = managed(async (request) => repo.acceptInvite({ uid: authUid(request), projectId: data(request).serverProjectId }));
 exports.removeProjectMember = managed(async (request) => repo.removeMember({
@@ -50,6 +50,9 @@ exports.removeProjectMember = managed(async (request) => repo.removeMember({
 }));
 exports.updateProjectMemberRole = managed(async (request) => repo.updateMemberRole({
   actorUid: authUid(request), projectId: data(request).serverProjectId, targetUid: data(request).targetUid, role: data(request).role,
+}));
+exports.updateProjectMemberPermissions = managed(async (request) => repo.updateMemberPermissions({
+  actorUid: authUid(request), projectId: data(request).serverProjectId, targetUid: data(request).targetUid, permissions: data(request).permissions,
 }));
 exports.transferProjectOwnership = managed(async (request) => repo.transferOwnership({
   actorUid: authUid(request), projectId: data(request).serverProjectId, targetUid: data(request).targetUid,

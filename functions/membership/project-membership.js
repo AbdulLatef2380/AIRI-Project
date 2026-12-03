@@ -1,6 +1,7 @@
 'use strict';
 
 const ID = /^[A-Za-z0-9_.:-]{1,128}$/;
+const PERMISSIONS = new Set(['read', 'write', 'delete']);
 
 /**
  * Single server-side membership source for broker authorization.
@@ -28,11 +29,15 @@ function createProjectMembershipRepository(db) {
         if (member.uid !== uid) return null;
         const role = typeof member.role === 'string' ? member.role : '';
         if (!['OWNER', 'ADMIN', 'EDITOR', 'VIEWER'].includes(role)) return null;
+        const permissions = member.permissions === undefined
+          ? ['read', ...(['OWNER', 'ADMIN', 'EDITOR'].includes(role) ? ['write'] : [])]
+          : member.permissions;
+        if (!Array.isArray(permissions) || permissions.some((permission) => typeof permission !== 'string' || !PERMISSIONS.has(permission))) return null;
+        if (!permissions.includes(action)) return null;
         if (member.providers !== undefined &&
             (!Array.isArray(member.providers) || member.providers.some((item) => typeof item !== 'string' || !ID.test(item)))) return null;
         const allowed = Array.isArray(member.providers) ? member.providers : [];
         if (allowed.length && !allowed.includes(provider)) return null;
-        if (action !== 'read' && !['OWNER', 'ADMIN', 'EDITOR'].includes(role)) return null;
         return { serverProjectId: projectId, projectId, uid, role, provider, connectionId };
       } catch (_) {
         return null;

@@ -5,9 +5,20 @@ const ID = /^[A-Za-z0-9_.:-]{1,128}$/;
 const ROLES = new Set(['OWNER', 'ADMIN', 'EDITOR', 'VIEWER']);
 const INVITABLE_ROLES = new Set(['ADMIN', 'EDITOR', 'VIEWER']);
 const STATES = new Set(['ACTIVE', 'SUSPENDED', 'DELETED']);
+const PERMISSIONS = new Set(['read', 'write', 'delete']);
 
 function invalid(value) { return typeof value !== 'string' || !value || !ID.test(value); }
 function cleanName(value) { return typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 120 ? value.trim() : null; }
+function cleanPermissions(value, role, { ownerDefault = false } = {}) {
+  if (value === undefined) {
+    const defaults = ['read'];
+    if (['OWNER', 'ADMIN', 'EDITOR'].includes(role)) defaults.push('write');
+    if (ownerDefault && role === 'OWNER') defaults.push('delete');
+    return defaults;
+  }
+  if (!Array.isArray(value) || value.some((permission) => !PERMISSIONS.has(permission))) throw new Error('invalid_argument');
+  return [...new Set(value)];
+}
 
 function createProjectManagementRepository(db, options = {}) {
   if (!db || typeof db.collection !== 'function' || typeof db.runTransaction !== 'function') {
@@ -42,13 +53,14 @@ function createProjectManagementRepository(db, options = {}) {
         if (existing.exists) throw new Error('already_exists');
         const timestamp = now();
         tx.create(ref, { serverProjectId: projectId, state: 'ACTIVE', name: cleanName(name), ownerUid: uid, createdAt: timestamp, updatedAt: timestamp });
-        tx.create(memberRef(projectId, uid), { uid, role: 'OWNER', state: 'ACTIVE', providers: [], createdAt: timestamp, updatedAt: timestamp });
+        tx.create(memberRef(projectId, uid), { uid, role: 'OWNER', state: 'ACTIVE', permissions: cleanPermissions(undefined, 'OWNER', { ownerDefault: true }), providers: [], createdAt: timestamp, updatedAt: timestamp });
       });
       return { serverProjectId: projectId };
     },
 
-    async inviteMember({ actorUid, projectId, targetUid, role }) {
+    async inviteMember({ actorUid, projectId, targetUid, role, permissions }) {
       if (invalid(targetUid) || !INVITABLE_ROLES.has(role)) throw new Error('invalid_argument');
+      const memberPermissions = cleanPermissions(permissions, role);
       const ref = inviteRef(projectId, targetUid);
       await db.runTransaction(async (tx) => {
         const { member } = await actor(tx, projectId, actorUid);
@@ -57,9 +69,9 @@ function createProjectManagementRepository(db, options = {}) {
         if (memberSnap.exists && (memberSnap.data() || {}).state === 'ACTIVE') throw new Error('already_member');
         if (inviteSnap.exists && (inviteSnap.data() || {}).state === 'PENDING') throw new Error('invite_exists');
         const timestamp = now();
-        tx.set(ref, { projectId, targetUid, role, state: 'PENDING', invitedBy: actorUid, createdAt: timestamp, updatedAt: timestamp });
+        tx.set(ref, { projectId, targetUid, role, permissions: memberPermissions, state: 'PENDING', invitedBy: actorUid, createdAt: timestamp, updatedAt: timestamp });
       });
-      return { state: 'PENDING', targetUid, role };
+      return { state: 'PENDING', targetUid, role, permissions: memberPermissions };
     },
 
     async acceptInvite({ uid, projectId }) {
@@ -73,7 +85,7 @@ function createProjectManagementRepository(db, options = {}) {
         const existing = await tx.get(memberRef(projectId, uid));
         if (existing.exists && (existing.data() || {}).state === 'ACTIVE') throw new Error('already_member');
         const timestamp = now();
-        tx.set(memberRef(projectId, uid), { uid, role: invite.role, state: 'ACTIVE', providers: [], createdAt: timestamp, updatedAt: timestamp });
+        tx.set(memberRef(projectId, uid), { uid, role: invite.role, permissions: cleanPermissions(invite.permissions, invite.role), state: 'ACTIVE', providers: [], createdAt: timestamp, updatedAt: timestamp });
         tx.update(ref, { state: 'ACCEPTED', acceptedAt: timestamp, updatedAt: timestamp });
       });
       return { state: 'ACTIVE' };
@@ -102,9 +114,25 @@ function createProjectManagementRepository(db, options = {}) {
         const ref = memberRef(projectId, targetUid);
         const snap = await tx.get(ref);
         if (!snap.exists || (snap.data() || {}).state !== 'ACTIVE') throw new Error('not_found');
-        tx.update(ref, { role, updatedAt: now() });
+        const current = snap.data() || {};
+        tx.update(ref, { role, permissions: cleanPermissions(current.permissions, role), updatedAt: now() });
       });
       return { role };
+    },
+
+    async updateMemberPermissions({ actorUid, projectId, targetUid, permissions }) {
+      const memberPermissions = cleanPermissions(permissions, 'EDITOR');
+      await db.runTransaction(async (tx) => {
+        const { member } = await actor(tx, projectId, actorUid);
+        if (member.role !== 'OWNER') throw new Error('permission_denied');
+        const ref = memberRef(projectId, targetUid);
+        const snap = await tx.get(ref);
+        if (!snap.exists || (snap.data() || {}).state !== 'ACTIVE') throw new Error('not_found');
+        const target = snap.data() || {};
+        if (target.role === 'OWNER' && targetUid !== actorUid) throw new Error('permission_denied');
+        tx.update(ref, { permissions: memberPermissions, updatedAt: now() });
+      });
+      return { permissions: memberPermissions };
     },
 
     async transferOwnership({ actorUid, projectId, targetUid }) {
@@ -115,8 +143,8 @@ function createProjectManagementRepository(db, options = {}) {
         const targetRef = memberRef(projectId, targetUid);
         const targetSnap = await tx.get(targetRef);
         if (!targetSnap.exists || (targetSnap.data() || {}).state !== 'ACTIVE') throw new Error('not_found');
-        tx.update(memberRef(projectId, actorUid), { role: 'ADMIN', updatedAt: now() });
-        tx.update(targetRef, { role: 'OWNER', updatedAt: now() });
+        tx.update(memberRef(projectId, actorUid), { role: 'ADMIN', permissions: cleanPermissions(undefined, 'ADMIN'), updatedAt: now() });
+        tx.update(targetRef, { role: 'OWNER', permissions: cleanPermissions(undefined, 'OWNER', { ownerDefault: true }), updatedAt: now() });
         tx.update(projectRef(projectId), { ownerUid: targetUid, updatedAt: now() });
       });
       return { ownerUid: targetUid };

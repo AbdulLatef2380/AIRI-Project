@@ -14,15 +14,20 @@ function keyDigest({ subjectUid, serverProjectId, connectionId }) {
 function metadata(input) {
   if (!input || typeof input !== 'object' || !/^[a-f0-9]{64}$/.test(input.keyHash)) throw new TypeError('Invalid GitHub App metadata');
   if (![input.subjectUid, input.serverProjectId, input.connectionId].every((value) => typeof value === 'string' && value.length > 0 && value.length <= 128)) throw new TypeError('Invalid GitHub App identity');
+  if (keyDigest(input) !== input.keyHash) throw new TypeError('GitHub App tenant key mismatch');
   if (!Number.isInteger(input.installationId) || input.installationId < 1) throw new TypeError('Invalid GitHub installation');
   if (!Array.isArray(input.repositories) || input.repositories.length === 0 || input.repositories.length > 500 || input.repositories.some((repo) => typeof repo !== 'string' || !REPOSITORY.test(repo))) throw new TypeError('Invalid GitHub repository allow-list');
   if (!STATES.has(input.state)) throw new TypeError('Invalid GitHub App state');
   if (!Number.isInteger(input.version) || input.version < 1 || !Number.isFinite(input.createdAtMs) || !Number.isFinite(input.updatedAtMs)) throw new TypeError('Invalid GitHub App version metadata');
+  if (!Number.isInteger(input.accountId) || input.accountId < 1 || typeof input.accountLogin !== 'string' || input.accountLogin.length === 0 || input.accountLogin.length > 128) throw new TypeError('Invalid GitHub account metadata');
+  if (!input.permissions || input.permissions.contents !== 'read' || input.permissions.metadata !== 'read' || Object.keys(input.permissions).some((key) => !['contents', 'metadata'].includes(key))) throw new TypeError('Invalid GitHub App permissions');
+  if (input.lastTokenExpiresAtMs !== undefined && !Number.isFinite(input.lastTokenExpiresAtMs)) throw new TypeError('Invalid GitHub token expiry metadata');
   return clone({
     keyHash: input.keyHash, subjectUid: input.subjectUid, serverProjectId: input.serverProjectId, providerId: 'github_app', connectionId: input.connectionId,
     installationId: input.installationId, accountId: input.accountId, accountLogin: input.accountLogin,
     repositories: [...new Set(input.repositories)].sort(), permissions: { contents: 'read', metadata: 'read' },
     state: input.state, version: input.version, createdAtMs: input.createdAtMs, updatedAtMs: input.updatedAtMs,
+    ...(input.lastTokenExpiresAtMs === undefined ? {} : { lastTokenExpiresAtMs: input.lastTokenExpiresAtMs }),
   });
 }
 

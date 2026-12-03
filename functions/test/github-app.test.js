@@ -88,7 +88,7 @@ test('sealed installation token contains no plaintext token and is device/projec
 test('metadata store isolates the GitHub App tenant key and preserves terminal removal', async () => {
   const store = new InMemoryGithubAppStore(() => 1000);
   const hash = keyDigest(key);
-  const base = { keyHash: hash, ...key, installationId: 7, accountId: 1, accountLogin: 'acme', repositories: ['acme/repo'], state: 'ACTIVE', version: 1, createdAtMs: 1000, updatedAtMs: 1000 };
+  const base = { keyHash: hash, ...key, installationId: 7, accountId: 1, accountLogin: 'acme', repositories: ['acme/repo'], permissions: { contents: 'read', metadata: 'read' }, state: 'ACTIVE', version: 1, createdAtMs: 1000, updatedAtMs: 1000, lastTokenExpiresAtMs: 3600000 };
   await store.upsert(base);
   await store.transitionByInstallation(7, 'REMOVED');
   assert.equal((await store.get(key)).state, 'REMOVED');
@@ -112,4 +112,24 @@ test('remote installation removal uses the authenticated-app DELETE endpoint and
   assert.equal(request.url, 'https://api.github.com/app/installations/7');
   assert.equal(request.init.method, 'DELETE');
   assert.match(request.init.headers.Authorization, /^Bearer /);
+});
+
+test('metadata rejects a forged tenant hash and invalid account or permissions', async () => {
+  const store = new InMemoryGithubAppStore();
+  const base = { keyHash: keyDigest(key), ...key, installationId: 7, accountId: 1, accountLogin: 'acme', repositories: ['acme/repo'], permissions: { contents: 'read', metadata: 'read' }, state: 'ACTIVE', version: 1, createdAtMs: 1000, updatedAtMs: 1000 };
+  await assert.rejects(store.upsert({ ...base, keyHash: keyDigest({ ...key, connectionId: 'other' }) }), /tenant key mismatch/);
+  await assert.rejects(store.upsert({ ...base, accountId: 0 }), /account metadata/);
+  await assert.rejects(store.upsert({ ...base, permissions: { contents: 'write', metadata: 'read' } }), /permissions/);
+});
+
+test('ambiguous repository removal cannot reopen a terminal installation', async () => {
+  const store = new InMemoryGithubAppStore(() => 1000);
+  const hash = keyDigest(key);
+  await store.upsert({ keyHash: hash, ...key, installationId: 7, accountId: 1, accountLogin: 'acme', repositories: ['acme/repo'], permissions: { contents: 'read', metadata: 'read' }, state: 'ACTIVE', version: 1, createdAtMs: 1000, updatedAtMs: 1000 });
+  await store.transitionByInstallation(7, 'AMBIGUOUS');
+  assert.equal((await store.get(key)).state, 'AMBIGUOUS');
+  await store.transitionByInstallation(7, 'REMOVED');
+  assert.equal((await store.get(key)).state, 'REMOVED');
+  await store.transitionByInstallation(7, 'ACTIVE');
+  assert.equal((await store.get(key)).state, 'REMOVED');
 });

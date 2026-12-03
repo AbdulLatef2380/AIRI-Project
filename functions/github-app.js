@@ -52,13 +52,29 @@ function client() {
   if (typeof privateKey !== 'string' || privateKey.length === 0) throw new HttpsError('failed-precondition', 'GitHub App is not configured');
   return new GithubAppClient({ appId: GITHUB_APP_ID.value(), privateKey });
 }
+function publicStatus(record) {
+  if (!record) return null;
+  return {
+    providerId: 'github_app',
+    connectionId: record.connectionId,
+    state: record.state,
+    accountId: record.accountId,
+    accountLogin: record.accountLogin,
+    repositories: [...record.repositories],
+    permissions: { ...record.permissions },
+    version: record.version,
+    createdAtMs: record.createdAtMs,
+    updatedAtMs: record.updatedAtMs,
+    ...(record.lastTokenExpiresAtMs === undefined ? {} : { lastTokenExpiresAtMs: record.lastTokenExpiresAtMs }),
+  };
+}
 function mapError(error) {
   if (error instanceof HttpsError) throw error;
   if (error instanceof GithubAppError) {
     const code = {
       invalid_argument: 'invalid-argument', invalid_installation: 'invalid-argument', invalid_repository: 'invalid-argument', invalid_repository_selection: 'invalid-argument', invalid_permissions: 'invalid-argument',
       app_misconfigured: 'failed-precondition', device_binding_required: 'failed-precondition', installation_unavailable: 'failed-precondition', repository_not_installed: 'failed-precondition', repository_allow_list_violation: 'failed-precondition',
-      github_permission_denied: 'permission-denied', github_unavailable: 'unavailable', github_response_malformed: 'failed-precondition', github_request_rejected: 'failed-precondition',
+      github_permission_denied: 'permission-denied', github_unavailable: 'unavailable', github_response_malformed: 'failed-precondition', github_request_rejected: 'failed-precondition', ambiguous_operation: 'aborted', github_metadata_conflict: 'aborted',
     }[error.code] || 'failed-precondition';
     throw new HttpsError(code, error.code);
   }
@@ -75,16 +91,30 @@ exports.githubAppConnect = managed(async (request) => {
   const uid = uidOf(request); const data = input(request); const connectionKey = key(data, uid);
   await authorize(uid, connectionKey.serverProjectId, 'write');
   const chosen = selection({ installationId: data.installationId, repositories: data.repositories, permissions: data.permissions });
-  const result = await client().createInstallationToken(chosen);
+  const operationId = value(data.operationId, 'operationId');
+  const devicePublicKey = value(data.devicePublicKey, 'devicePublicKey', 4096);
+  const github = client();
+  const result = await github.createInstallationToken(chosen);
   const now = Date.now();
   const existing = await store.get(connectionKey);
-  const record = await store.upsert({
-    keyHash: keyDigest(connectionKey), ...connectionKey, installationId: chosen.installationId,
-    accountId: result.installation.accountId, accountLogin: result.installation.accountLogin,
-    repositories: chosen.repositories, state: 'ACTIVE', version: existing ? existing.version + 1 : 1,
-    createdAtMs: existing ? existing.createdAtMs : now, updatedAtMs: now,
-  });
-  return sealInstallationToken({ token: result.token, expiresAtMs: result.expiresAtMs, subjectUid: uid, serverProjectId: connectionKey.serverProjectId, connectionId: connectionKey.connectionId, repository: chosen.repositories.join(','), operationId: value(data.operationId, 'operationId'), devicePublicKey: value(data.devicePublicKey, 'devicePublicKey', 4096) });
+  try {
+    await store.upsert({
+      keyHash: keyDigest(connectionKey), ...connectionKey, installationId: chosen.installationId,
+      accountId: result.installation.accountId, accountLogin: result.installation.accountLogin,
+      repositories: chosen.repositories, permissions: chosen.permissions, state: 'ACTIVE', version: existing ? existing.version + 1 : 1,
+      createdAtMs: existing ? existing.createdAtMs : now, updatedAtMs: now,
+      lastTokenExpiresAtMs: result.expiresAtMs,
+    });
+  } catch (error) {
+    await github.revokeInstallationToken(result.token).catch(() => { throw new GithubAppError('ambiguous_operation', 'GitHub operation could not be reconciled'); });
+    throw error;
+  }
+  try {
+    return sealInstallationToken({ token: result.token, expiresAtMs: result.expiresAtMs, subjectUid: uid, serverProjectId: connectionKey.serverProjectId, connectionId: connectionKey.connectionId, repository: chosen.repositories.join(','), operationId, devicePublicKey });
+  } catch (error) {
+    await github.revokeInstallationToken(result.token).catch(() => { throw new GithubAppError('ambiguous_operation', 'GitHub operation could not be reconciled'); });
+    throw error;
+  }
 });
 
 exports.githubAppRefresh = managed(async (request) => {
@@ -93,14 +123,24 @@ exports.githubAppRefresh = managed(async (request) => {
   const existing = await store.get(connectionKey);
   if (!existing || existing.state !== 'ACTIVE') throw new HttpsError('failed-precondition', 'GitHub App connection is not active');
   const chosen = selection({ installationId: existing.installationId, repositories: existing.repositories, permissions: existing.permissions });
-  const result = await client().createInstallationToken(chosen);
-  return sealInstallationToken({ token: result.token, expiresAtMs: result.expiresAtMs, subjectUid: uid, serverProjectId: connectionKey.serverProjectId, connectionId: connectionKey.connectionId, repository: chosen.repositories.join(','), operationId: value(data.operationId, 'operationId'), devicePublicKey: value(data.devicePublicKey, 'devicePublicKey', 4096) });
+  const operationId = value(data.operationId, 'operationId');
+  const devicePublicKey = value(data.devicePublicKey, 'devicePublicKey', 4096);
+  const github = client();
+  const result = await github.createInstallationToken(chosen);
+  try {
+    await github.health(result.token);
+    await store.upsert({ ...existing, state: 'ACTIVE', version: existing.version + 1, updatedAtMs: Date.now(), lastTokenExpiresAtMs: result.expiresAtMs });
+    return sealInstallationToken({ token: result.token, expiresAtMs: result.expiresAtMs, subjectUid: uid, serverProjectId: connectionKey.serverProjectId, connectionId: connectionKey.connectionId, repository: chosen.repositories.join(','), operationId, devicePublicKey });
+  } catch (error) {
+    await github.revokeInstallationToken(result.token).catch(() => { throw new GithubAppError('ambiguous_operation', 'GitHub operation could not be reconciled'); });
+    throw error;
+  }
 });
 
 exports.githubAppStatus = managed(async (request) => {
   const uid = uidOf(request); const data = input(request); const connectionKey = key(data, uid);
   await authorize(uid, connectionKey.serverProjectId, 'read');
-  return store.get(connectionKey);
+  return publicStatus(await store.get(connectionKey));
 });
 
 exports.githubAppRevoke = managed(async (request) => {
@@ -127,8 +167,13 @@ exports.githubAppRemoveInstallation = managed(async (request) => {
   if (linked.some((row) => row.state === 'ACTIVE' && row.keyHash !== existing.keyHash)) {
     throw new HttpsError('failed-precondition', 'GitHub installation is shared by another active connection');
   }
-  await client().removeInstallation(existing.installationId);
-  await store.transitionByInstallation(existing.installationId, 'REMOVED');
+  const github = client();
+  await github.removeInstallation(existing.installationId);
+  try {
+    await store.transitionByInstallation(existing.installationId, 'REMOVED');
+  } catch (_) {
+    throw new GithubAppError('ambiguous_operation', 'GitHub installation removal requires reconciliation');
+  }
   return { ok: true, state: 'REMOVED' };
 });
 

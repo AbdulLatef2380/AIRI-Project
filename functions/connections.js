@@ -46,7 +46,37 @@ const manager = new ConnectionManager({ registry, repository, authorize, vault, 
 function mapError(error) {
   if (error && error.name === 'HttpsError') throw error;
   if (error instanceof ConnectionManagerError) {
-    const code = { connection_forbidden: 'permission-denied', provider_not_enabled: 'failed-precondition', provider_not_registered: 'not-found', invalid_scope_request: 'invalid-argument', invalid_storage_mode: 'invalid-argument', invalid_connection_key: 'invalid-argument', invalid_connection_id: 'invalid-argument', connection_not_found: 'not-found', connection_busy: 'aborted', connection_conflict: 'aborted', authorization_session_invalid: 'failed-precondition', connection_not_authorizing: 'failed-precondition', storage_mode_unavailable: 'failed-precondition', scope_insufficient: 'failed-precondition', credential_required: 'invalid-argument', access_token_not_configured: 'failed-precondition', provider_unavailable: 'unavailable', listing_not_configured: 'failed-precondition', exchange_not_configured: 'failed-precondition', provider_exchange_failed: 'failed-precondition', token_response_malformed: 'failed-precondition' }[error.code] || 'failed-precondition';
+    // Keep this map exhaustive for ConnectionManagerError codes. Returning the stable
+    // domain code as the message is intentional: provider text and stack details must
+    // never cross the callable boundary.
+    const code = {
+      connection_forbidden: 'permission-denied',
+      provider_not_enabled: 'failed-precondition',
+      provider_not_registered: 'not-found',
+      invalid_scope_request: 'invalid-argument',
+      invalid_storage_mode: 'invalid-argument',
+      invalid_connection_key: 'invalid-argument',
+      invalid_connection_id: 'invalid-argument',
+      invalid_credential: 'invalid-argument',
+      invalid_state_transition: 'failed-precondition',
+      connection_not_found: 'not-found',
+      connection_busy: 'aborted',
+      connection_conflict: 'aborted',
+      authorization_session_invalid: 'failed-precondition',
+      connection_not_authorizing: 'failed-precondition',
+      connection_not_healthy: 'failed-precondition',
+      storage_mode_unavailable: 'failed-precondition',
+      scope_insufficient: 'failed-precondition',
+      credential_required: 'invalid-argument',
+      health_checker_not_configured: 'failed-precondition',
+      access_token_not_configured: 'failed-precondition',
+      provider_unavailable: 'unavailable',
+      listing_not_configured: 'failed-precondition',
+      exchange_not_configured: 'failed-precondition',
+      provider_exchange_failed: 'failed-precondition',
+      token_response_malformed: 'failed-precondition',
+      vault_write_failed: 'failed-precondition',
+    }[error.code] || 'failed-precondition';
     throw new HttpsError(code, error.code);
   }
   console.error('connection_manager_callable_failed', { code: error && error.code }); throw new HttpsError('internal', 'internal');

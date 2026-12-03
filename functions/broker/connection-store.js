@@ -5,6 +5,9 @@ const crypto = require('node:crypto');
 const CONNECTIONS = 'brokerConnectionMetadata';
 const AUTHORIZATION_SESSIONS = 'brokerAuthorizationSessions';
 const EVENTS = 'brokerConnectionEvents';
+// Lifecycle events are operational audit metadata, not an immutable ledger. Keep them long
+// enough for incident review, then let Firestore TTL remove them.
+const EVENT_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const RECORD_FIELDS = new Set([
   'keyHash', 'subjectUid', 'serverProjectId', 'airiUserId', 'projectId', 'providerId', 'connectionId', 'adapterVersion',
   'authMode', 'tokenStorageMode', 'connectionClass', 'ownerUid', 'sharingPolicy', 'state', 'grantedScopes', 'requestedScopes', 'health',
@@ -122,6 +125,10 @@ function metadataEvent({ keyHash, version, type, fromState, toState, atMs, safeC
   };
 }
 
+function eventDocument(event) {
+  return { ...event, expiresAt: new Date(event.atMs + EVENT_TTL_MS) };
+}
+
 function validSessionId(sessionId) {
   return typeof sessionId === 'string' && sessionId.length > 0 && sessionId.length <= 128 && /^[A-Za-z0-9_-]+$/.test(sessionId);
 }
@@ -186,7 +193,7 @@ class FirestoreConnectionRepository {
         expiresAtMs: session.expiresAtMs,
         expiresAt: new Date(session.expiresAtMs),
       });
-      tx.set(eventRef, safeEvent);
+      tx.set(eventRef, eventDocument(safeEvent));
       return true;
     });
   }
@@ -201,7 +208,7 @@ class FirestoreConnectionRepository {
       const [current, existingEvent] = await Promise.all([tx.get(recordRef), tx.get(eventRef)]);
       if (!current.exists || current.data().version !== expectedVersion || existingEvent.exists) return false;
       tx.set(recordRef, safeRecord);
-      tx.set(eventRef, safeEvent);
+      tx.set(eventRef, eventDocument(safeEvent));
       return true;
     });
   }
@@ -311,4 +318,5 @@ module.exports = {
   RepositoryConflictError,
   COLLECTIONS: Object.freeze({ CONNECTIONS, AUTHORIZATION_SESSIONS, EVENTS }),
   metadataRecord,
+  EVENT_TTL_MS,
 };

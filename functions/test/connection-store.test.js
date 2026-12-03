@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {
   FirestoreConnectionRepository,
   COLLECTIONS,
+  EVENT_TTL_MS,
 } = require('../broker/connection-store');
 
 class FakeFirestore {
@@ -142,4 +143,17 @@ test('expired or malformed/raw-error fields cannot enter Firestore metadata docu
   assert.ok(collections.includes(COLLECTIONS.CONNECTIONS));
   assert.ok(collections.includes(COLLECTIONS.AUTHORIZATION_SESSIONS));
   assert.ok(collections.includes(COLLECTIONS.EVENTS));
+});
+
+test('lifecycle events carry a Firestore TTL deadline without changing their safe payload', async () => {
+  const firestore = new FakeFirestore();
+  const repository = new FirestoreConnectionRepository(firestore);
+  await repository.beginAuthorization(record(hashA), null, 'ttl-session', {
+    keyHash: hashA, providerId: 'example', expiresAtMs: 60_100,
+  }, event(hashA, 1, undefined, 'AUTHORIZING'));
+  const eventDoc = [...firestore.data.entries()].find(([path]) => path.startsWith(`${COLLECTIONS.EVENTS}/`))?.[1];
+  assert.ok(eventDoc);
+  assert.equal(eventDoc.expiresAt.getTime(), 100 + EVENT_TTL_MS);
+  assert.equal(eventDoc.accessToken, undefined);
+  assert.equal(eventDoc.rawError, undefined);
 });

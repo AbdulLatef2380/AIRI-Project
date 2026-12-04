@@ -257,6 +257,8 @@ data class ChatMessage(
     val attachmentEvidence: List<com.airi.assistant.execution.AttachmentDeliveryEvidence> = emptyList(),
     /** Imported manifest descriptors shown as missing unless the private local file is present. */
     val attachmentManifestItems: List<com.airi.assistant.ui.components.AttachmentPresentationItem> = emptyList(),
+    /** Ephemeral typed request projection for this user turn; never persisted or used as authority. */
+    val taskUnderstanding: com.airi.assistant.agent.request.StructuredTaskUnderstanding? = null,
 ) {
     val outputPresentation: AssistantOutputPresentation
         get() = AssistantOutputPresentation(
@@ -3596,6 +3598,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 generationId = generationId,
             ) ?: return@launch
             val requestPlan = capabilityPreparation.requestPlan
+            _messages.update { current ->
+                bindRequestPlanUnderstanding(current, userMessage.id, requestPlan)
+            }
             val activeTools = capabilityPreparation.activeTools
             val runtimeInventory = capabilityPreparation.runtimeInventory
             val platformSnapshotBlock = capabilityPreparation.platformSnapshotBlock

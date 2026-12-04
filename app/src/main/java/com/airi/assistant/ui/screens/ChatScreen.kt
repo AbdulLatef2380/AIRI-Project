@@ -166,6 +166,7 @@ private fun ChatMessage.toResponseTurnEvidence(): ResponseTurnMessageEvidence = 
     id = id,
     isUser = isUser,
     text = text,
+    taskUnderstanding = taskUnderstanding,
     hasAttachments = attachments.isNotEmpty() || attachmentManifestItems.isNotEmpty() || fileCards.isNotEmpty(),
     hasToolOutputs = toolOutputs.isNotEmpty(),
     hasRemoteSources = execOrigin != com.airi.assistant.execution.ExecOrigin.NONE || !executionSource.isNullOrBlank(),

@@ -6,9 +6,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.airi.assistant.memory.entity.ChatMessage
 import com.airi.assistant.memory.entity.ChatMessagePartsCodec
 import com.airi.assistant.memory.entity.GenUiMessagePart
+import com.airi.assistant.memory.entity.FinalMessagePart
+import com.airi.assistant.memory.repository.MemoryManager
+import com.airi.assistant.ui.generative.GenerativeUiCompiler
+import com.airi.assistant.ui.generative.GenerativeUiMessageProjectionPolicy
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -126,6 +131,74 @@ class MemoryDaoInsertIdTest {
         val genUiPart = restored.filterIsInstance<GenUiMessagePart>().single()
         assertEquals(messageId.toString(), genUiPart.sourceMessageId)
         assertEquals(0, dao.updateChatMessageParts(Long.MAX_VALUE, partsJson))
+    }
+
+    @Test
+    fun memoryManagerAtomicallyPersistsAndRestoresMessagePartsWithVerifiedGenUiIdentity() = runBlocking {
+        val sessionId = "memory-manager-genui-e2e"
+        val taskId = "task-e2e"
+        val runId = "run-e2e"
+        val source = """```airi-ui
+{"version":1,"blocks":[{"type":"stat","id":"result","value":"42"}]}
+```"""
+        val compiled = requireNotNull(GenerativeUiCompiler.compile(source))
+        val manager = MemoryManager(
+            context = ApplicationProvider.getApplicationContext(),
+            databaseOverride = database,
+        )
+
+        val stored = manager.recordChatMessage(
+            sessionId = sessionId,
+            role = "assistant",
+            content = "answer",
+            taskId = taskId,
+            taskRunId = runId,
+            partsJsonForMessageId = { messageId ->
+                ChatMessagePartsCodec.encode(
+                    listOf(
+                        GenUiMessagePart(
+                            id = "genui",
+                            order = 0,
+                            schemaVersion = compiled.document.version,
+                            sourceMessageId = messageId.toString(),
+                            sourceTaskId = taskId,
+                            sourceRunId = runId,
+                        ),
+                        FinalMessagePart(id = "final", order = 1, text = "answer"),
+                    ),
+                )
+            },
+        )
+
+        val restored = manager.getRecentMessages(sessionId, limit = 10).single()
+        val parts = ChatMessagePartsCodec.decode(restored.partsJson!!)
+        val marker = parts.filterIsInstance<GenUiMessagePart>().single()
+
+        assertTrue(stored.id > 0L)
+        assertEquals(stored.id, restored.id)
+        assertEquals(taskId, restored.taskId)
+        assertEquals(runId, restored.taskRunId)
+        assertEquals(stored.id.toString(), marker.sourceMessageId)
+        assertEquals(taskId, marker.sourceTaskId)
+        assertEquals(runId, marker.sourceRunId)
+        assertTrue(
+            GenerativeUiMessageProjectionPolicy.mayPresent(
+                parts = parts,
+                compiled = compiled,
+                messageId = restored.id.toString(),
+                taskId = taskId,
+                runId = runId,
+            ),
+        )
+        assertFalse(
+            GenerativeUiMessageProjectionPolicy.mayPresent(
+                parts = parts,
+                compiled = compiled,
+                messageId = "stale-message-id",
+                taskId = taskId,
+                runId = runId,
+            ),
+        )
     }
 
     @Test

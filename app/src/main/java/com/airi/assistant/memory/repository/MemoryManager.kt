@@ -27,7 +27,11 @@ import org.json.JSONArray
 
 // AP-18: applicationScope injected from ServiceLocator so summarization tasks survive
 // screen rotation without relying on a ViewModel lifecycle.
-class MemoryManager(context: Context, private val applicationScope: CoroutineScope? = null) : RagMemorySource {
+class MemoryManager(
+    context: Context,
+    private val applicationScope: CoroutineScope? = null,
+    databaseOverride: AiriDatabase? = null,
+) : RagMemorySource {
     data class SessionMessagePage(
         val messages: List<ChatMessage>,
         val totalCount: Int,
@@ -66,7 +70,7 @@ class MemoryManager(context: Context, private val applicationScope: CoroutineSco
     )
 
     private val appContext = context.applicationContext
-    private val db = AiriDatabase.getDatabase(appContext)
+    private val db = databaseOverride ?: AiriDatabase.getDatabase(appContext)
     private val dao = db.memoryDao()
     private val syncDao = db.memorySyncDao()
     private val sessionDao = db.sessionDao()

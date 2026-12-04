@@ -7,6 +7,8 @@ data class ResponseTurnMessageEvidence(
     val id: Long,
     val isUser: Boolean,
     val text: String,
+    /** Exact request-planner projection when available; absent for restored legacy messages. */
+    val taskUnderstanding: StructuredTaskUnderstanding? = null,
     val hasAttachments: Boolean = false,
     val hasToolOutputs: Boolean = false,
     val hasRemoteSources: Boolean = false,
@@ -68,7 +70,9 @@ object CurrentTurnContextResolver {
         val turn = messages.subList(start, endExclusive)
         return AssistantConversationContext(
             latestUserText = turn.lastOrNull { it.isUser }?.text.orEmpty(),
-            taskUnderstanding = turn.lastOrNull { it.isUser }?.text?.let(StructuredTaskUnderstanding::understand),
+            taskUnderstanding = turn.lastOrNull { it.isUser }?.let { userMessage ->
+                userMessage.taskUnderstanding ?: StructuredTaskUnderstanding.understand(userMessage.text)
+            },
             messageCount = messageCount,
             totalChars = totalChars,
             hasAttachments = turn.any { it.hasAttachments },

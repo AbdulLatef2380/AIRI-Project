@@ -42,7 +42,11 @@ class GenerativeUiLayoutDecisionTest {
         assertEquals(GenerativeUiLayoutMode.INLINE, noEvidence.mode)
         val verified = GenerativeUiLayoutDecisionPolicy.decide(
             composition(ResponseLane.WORKSPACE),
-            ResponseEvidence(workspaceState = com.airi.assistant.ui.text.ResponseDeliveryState.COMPLETED),
+            ResponseEvidence(
+                artifacts = listOf(
+                    com.airi.assistant.ui.text.ResponseArtifactEvidence("artifact-1", "project-1", "run-1", verified = true),
+                ),
+            ),
             compiled("cards"), correlation,
         )
         assertEquals(GenerativeUiLayoutMode.WORKSPACE, verified.mode)

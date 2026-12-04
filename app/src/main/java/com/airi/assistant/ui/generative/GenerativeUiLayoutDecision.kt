@@ -53,9 +53,9 @@ object GenerativeUiLayoutDecisionPolicy {
         val can = { capability: GenerativeUiLayoutCapability ->
             knownSpecs.all { capability in it.layoutCapabilities }
         }
-        val verifiedWorkspaceEvidence = evidence.hasVerifiedArtifacts ||
-            evidence.workspaceState == ResponseDeliveryState.COMPLETED ||
-            evidence.artifacts.any { it.verified && it.runId == correlation.runId }
+        val verifiedWorkspaceEvidence = evidence.artifacts.any {
+            it.verified && it.state == ResponseDeliveryState.COMPLETED && it.runId == correlation.runId
+        }
         if (composition.lane == ResponseLane.WORKSPACE && verifiedWorkspaceEvidence && can(GenerativeUiLayoutCapability.WORKSPACE)) {
             return GenerativeUiLayoutDecision(GenerativeUiLayoutMode.WORKSPACE, "verified-workspace-evidence", true)
         }

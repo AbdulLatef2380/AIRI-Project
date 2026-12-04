@@ -324,17 +324,18 @@ fun UnifiedAttachmentItemCard(
         modifier.sizeIn(minWidth = 112.dp, maxWidth = AttachmentPresentationTokens.messageMediaMaxWidth)
             .heightIn(min = AttachmentPresentationTokens.messageMediaMinHeight, max = AttachmentPresentationTokens.messageMediaMaxHeight)
     }
+    val semanticsDescription = stringResource(
+        R.string.attachment_content_description,
+        item.displayName,
+        typeLabel,
+        item.statusMessage?.let { ", $it" }.orEmpty(),
+    )
     Surface(
         modifier = cardModifier
             .clip(RoundedCornerShape(AttachmentPresentationTokens.cardRadius))
             .clickable(enabled = item.capabilities.open, onClick = onOpen)
             .semantics {
-                contentDescription = stringResource(
-                    R.string.attachment_content_description,
-                    item.displayName,
-                    typeLabel,
-                    item.statusMessage?.let { ", $it" }.orEmpty(),
-                )
+                contentDescription = semanticsDescription
                 role = if (item.capabilities.open) Role.Button else Role.Image
             },
         shape = RoundedCornerShape(AttachmentPresentationTokens.cardRadius),

@@ -58,6 +58,8 @@ import com.airi.assistant.core.ServiceLocator
 import com.airi.assistant.core.ExecutionStatusBus
 import com.airi.assistant.core.ExecutionTraceKind
 import com.airi.assistant.core.ExecutionTraceGateway
+import com.airi.assistant.core.ExecutionGovernanceAudit
+import com.airi.assistant.core.GovernanceAuditType
 import com.airi.assistant.ui.activity.AgentActivityBus
 // AgentService import removed — no longer used in sendMessage after agent-first migration
 import com.airi.core.attachments.AttachmentPolicy
@@ -313,6 +315,10 @@ data class AgentState(
         val actionDisplayName: String,
         val actionDescription: String,
         val isDestructive:     Boolean = true,
+        /** Execution that owns this gate; the chat card must never approve another run. */
+        val executionId:       String = "",
+        /** Stable identity shared by requested/waiting/decision trace events. */
+        val approvalId:        String = java.util.UUID.randomUUID().toString(),
         /** Start of the approval window; the run screen draws its countdown from this. */
         val requestedAtMs:     Long = System.currentTimeMillis()
     )
@@ -1784,6 +1790,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
         pendingConfirmation?.complete(approved)
         pendingConfirmation = null
+        request?.let {
+            emitAccessibilityApprovalAudit(
+                type = if (approved) GovernanceAuditType.APPROVAL_APPROVED else GovernanceAuditType.APPROVAL_REJECTED,
+                decision = if (approved) "APPROVED" else "REJECTED",
+                reasonCode = if (approved) "user_approved" else "user_rejected",
+                request = it,
+            )
+        }
         _agentState.update { it.copy(confirmationRequest = null) }
     }
 
@@ -1808,14 +1822,28 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
         val deferred = kotlinx.coroutines.CompletableDeferred<Boolean>()
         pendingConfirmation = deferred
+        val request = AgentState.ConfirmationRequest(
+            actionDisplayName = actionDisplayName,
+            actionDescription = actionDescription,
+            executionId = executionId,
+        )
         _agentState.update {
             it.copy(
-                confirmationRequest = AgentState.ConfirmationRequest(
-                    actionDisplayName = actionDisplayName,
-                    actionDescription = actionDescription
-                )
+                confirmationRequest = request
             )
         }
+        emitAccessibilityApprovalAudit(
+            type = GovernanceAuditType.APPROVAL_REQUESTED,
+            decision = "REQUESTED",
+            reasonCode = "explicit_consent_required",
+            request = request,
+        )
+        emitAccessibilityApprovalAudit(
+            type = GovernanceAuditType.APPROVAL_WAITING,
+            decision = "WAITING",
+            reasonCode = "awaiting_user",
+            request = request,
+        )
         // Part 5 §1: the gate waits only 30 s, so when the app is not visible the person is told now.
         val gateExecutionId = _agentState.value.executionId
         com.airi.assistant.ui.run.AgentRunNotifier.notifyApprovalNeeded(
@@ -1825,12 +1853,42 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             appInForeground = com.airi.assistant.ui.run.AppForegroundTracker.isForeground,
         )
         return try {
-            kotlinx.coroutines.withTimeoutOrNull(30_000L) { deferred.await() } ?: false
+            val decision = kotlinx.coroutines.withTimeoutOrNull(30_000L) { deferred.await() }
+            if (decision == null) {
+                emitAccessibilityApprovalAudit(
+                    type = GovernanceAuditType.APPROVAL_EXPIRED,
+                    decision = "EXPIRED",
+                    reasonCode = "approval_timeout",
+                    request = request,
+                )
+            }
+            decision ?: false
         } finally {
             pendingConfirmation = null
             _agentState.update { it.copy(confirmationRequest = null) }
             com.airi.assistant.ui.run.AgentRunNotifier.cancelApproval(appContext, gateExecutionId)
         }
+    }
+
+    private fun emitAccessibilityApprovalAudit(
+        type: GovernanceAuditType,
+        decision: String,
+        reasonCode: String,
+        request: AgentState.ConfirmationRequest,
+    ) {
+        com.airi.assistant.core.ExecutionTraceGateway.emitGovernance(
+            ExecutionGovernanceAudit(
+                type = type,
+                decision = decision,
+                actorId = if (type == GovernanceAuditType.APPROVAL_REQUESTED || type == GovernanceAuditType.APPROVAL_WAITING) "agent" else "user",
+                reasonCode = reasonCode,
+                actionId = request.approvalId,
+                executionId = request.executionId.takeIf { it.isNotBlank() },
+                sessionId = _agentState.value.sessionId.takeIf { it.isNotBlank() },
+                approvalId = request.approvalId,
+                expiresAtMs = request.requestedAtMs + 30_000L,
+            )
+        )
     }
 
     /**

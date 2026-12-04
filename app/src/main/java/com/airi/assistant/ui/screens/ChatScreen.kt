@@ -1287,6 +1287,12 @@ fun ChatScreen(
                 },
                 inlineTraceWorking = agentState.isWorking &&
                     agentState.sessionId == currentSessionId,
+                inlineApprovalRequest = agentState.confirmationRequest?.takeIf {
+                    it.executionId.isBlank() || it.executionId == agentState.executionId
+                },
+                onApproval = { approved, rememberForRun ->
+                    viewModel.confirmAccessibilityAction(approved, rememberForRun)
+                },
                 finalAnswerVerification = agentState.finalAnswerVerification.takeIf { generationBelongsToCurrentSession || !agentState.isWorking },
                 sessionLoadState = sessionLoadState,
                 onRetrySession = { id -> id?.let(viewModel::loadSession) },
@@ -1559,86 +1565,6 @@ fun ChatScreen(
             },
         )
     }
-    // Shown when AndroidAgent requests confirmation for a destructive action
-    // (send message, post content, share, delete).
-    // Suspends the agent until the user responds. Times out after 30 s → cancel.
-    agentState.confirmationRequest?.let { req ->
-        AlertDialog(
-            onDismissRequest = { viewModel.confirmAccessibilityAction(false) },
-            containerColor   = AiriTheme.surface,
-            shape            = AIRIShapes.xl,
-            icon = {
-                Icon(
-                    Icons.Outlined.Warning,
-                    contentDescription = null,
-                    tint     = AiriTheme.onSurfaceVariant,
-                    modifier = Modifier.size(28.dp)
-                )
-            },
-            title = {
-                Text(
-                    stringResource(R.string.chat_confirm_action_title),
-                    color      = AiriTheme.onBackground,
-                    fontWeight = FontWeight.Bold,
-                    fontSize   = 18.sp
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        stringResource(R.string.chat_airi_about_to_execute),
-                        color    = AiriTheme.onBackground.copy(0.7f),
-                        fontSize = 14.sp
-                    )
-                    Surface(
-                        shape = AIRIShapes.sm,
-                        color = AiriTheme.surfaceVariant
-                    ) {
-                        Text(
-                            req.actionDisplayName,
-                            color      = Color(0xFFFFB300),
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize   = 16.sp,
-                            modifier   = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                        )
-                    }
-                    Text(
-                        req.actionDescription,
-                        color    = AiriTheme.onBackground.copy(0.55f),
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp
-                    )
-                    Text(
-                        stringResource(R.string.chat_action_device_warning),
-                        color    = Color(0xFFFF6B6B).copy(0.8f),
-                        fontSize = 12.sp
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = { viewModel.confirmAccessibilityAction(true) },
-                    colors  = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFFFB300),
-                        contentColor   = Color.Black
-                    ),
-                    shape = AIRIShapes.md
-                ) {
-                    Text(stringResource(R.string.confirm), fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                OutlinedButton(
-                    onClick = { viewModel.confirmAccessibilityAction(false) },
-                    border  = BorderStroke(1.dp, AiriTheme.outline.copy(0.7f)),
-                    shape   = AIRIShapes.md
-                ) {
-                    Text(stringResource(R.string.cancel), color = AiriTheme.onBackground.copy(0.8f))
-                }
-            }
-        )
-    }
-
     modelState.loadError?.let { error ->
         ModelErrorDialog(
             error = error,
@@ -2307,6 +2233,8 @@ fun ChatMessageList(
     inlineTraceEntries: () -> List<ExecutionTraceEvent> = { emptyList() },
     inlineActivityEvents: () -> List<com.airi.assistant.ui.activity.ActivityEvent> = { emptyList() },
     inlineTraceWorking: Boolean = false,
+    inlineApprovalRequest: AgentState.ConfirmationRequest? = null,
+    onApproval: (approved: Boolean, rememberForRun: Boolean) -> Unit = { _, _ -> },
     sessionLoadState: com.airi.assistant.ui.viewmodel.SessionLoadState = com.airi.assistant.ui.viewmodel.SessionLoadState.NotStarted,
     onRetrySession: (String?) -> Unit = {},
     onLoadOlderMessages: () -> Unit = {},
@@ -2437,11 +2365,11 @@ fun ChatMessageList(
         }
     }
 
-    if (messages.isEmpty() && streamingText.isEmpty() && !isGenerating && executionError == null && sessionLoadState is com.airi.assistant.ui.viewmodel.SessionLoadState.Loading) {
+    if (messages.isEmpty() && streamingText.isEmpty() && !isGenerating && executionError == null && inlineApprovalRequest == null && sessionLoadState is com.airi.assistant.ui.viewmodel.SessionLoadState.Loading) {
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = CosmicAccent)
         }
-    } else if (messages.isEmpty() && streamingText.isEmpty() && !isGenerating && executionError == null && sessionLoadState is com.airi.assistant.ui.viewmodel.SessionLoadState.Failed) {
+    } else if (messages.isEmpty() && streamingText.isEmpty() && !isGenerating && executionError == null && inlineApprovalRequest == null && sessionLoadState is com.airi.assistant.ui.viewmodel.SessionLoadState.Failed) {
         val failure = sessionLoadState as com.airi.assistant.ui.viewmodel.SessionLoadState.Failed
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
             Column(
@@ -2468,7 +2396,7 @@ fun ChatMessageList(
                 }
             }
         }
-    } else if (messages.isEmpty() && streamingText.isEmpty() && !isGenerating && executionError == null && !generationStoppedNotice) {
+    } else if (messages.isEmpty() && streamingText.isEmpty() && !isGenerating && executionError == null && inlineApprovalRequest == null && !generationStoppedNotice) {
         // Premium empty state — cosmic orb + greeting + suggestion chips
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
             Column(
@@ -2539,6 +2467,14 @@ fun ChatMessageList(
                 contentPadding      = PaddingValues(horizontal = 12.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                inlineApprovalRequest?.let { request ->
+                    item(key = "inline-approval-${request.executionId}-${request.requestedAtMs}", contentType = "inline-approval") {
+                        InlineApprovalCard(
+                            request = request,
+                            onApproval = onApproval,
+                        )
+                    }
+                }
                 if (generationStoppedNotice) {
                     item(key = "generation-stopped", contentType = "generation-stopped") {
                         GenerationStoppedBubble()
@@ -2676,6 +2612,111 @@ fun ChatMessageList(
                 onClick  = { scope.launch { listState.scrollToItem(0) } },
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)
             )
+        }
+    }
+}
+
+/**
+ * AIRI's approval surface stays in the conversation, next to the live run trace.
+ * It is deliberately a presentation layer: the ViewModel remains the only authority
+ * that can resolve the suspended confirmation gate.
+ */
+@Composable
+private fun InlineApprovalCard(
+    request: AgentState.ConfirmationRequest,
+    onApproval: (approved: Boolean, rememberForRun: Boolean) -> Unit,
+) {
+    val approvalWindowMs = 30_000L
+    var remainingMs by remember(request.requestedAtMs) {
+        mutableStateOf((request.requestedAtMs + approvalWindowMs - System.currentTimeMillis()).coerceAtLeast(0L))
+    }
+    var submitted by remember(request.requestedAtMs) { mutableStateOf(false) }
+
+    LaunchedEffect(request.requestedAtMs) {
+        while (!submitted && remainingMs > 0L) {
+            kotlinx.coroutines.delay(250L)
+            remainingMs = (request.requestedAtMs + approvalWindowMs - System.currentTimeMillis()).coerceAtLeast(0L)
+        }
+        if (!submitted && remainingMs == 0L) {
+            submitted = true
+            onApproval(false, false)
+        }
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
+        shape = AIRIShapes.xl,
+        color = AiriTheme.surface,
+        border = BorderStroke(1.dp, if (request.isDestructive) Color(0xFFFF6B6B).copy(alpha = 0.45f) else CosmicAccent.copy(alpha = 0.45f)),
+        tonalElevation = 2.dp,
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(
+                    imageVector = if (request.isDestructive) Icons.Outlined.Warning else Icons.Outlined.Lock,
+                    contentDescription = null,
+                    tint = if (request.isDestructive) Color(0xFFFFB300) else CosmicAccent,
+                    modifier = Modifier.size(22.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.run_approval_title),
+                        color = AiriTheme.onBackground,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                    )
+                    Text(
+                        text = request.actionDisplayName,
+                        color = if (request.isDestructive) Color(0xFFFFB300) else CosmicAccent,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.run_approval_countdown, (remainingMs / 1000L).toInt().coerceAtLeast(0)),
+                    color = AiriTheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                )
+            }
+            Text(
+                text = request.actionDescription,
+                color = AiriTheme.onBackground.copy(alpha = 0.72f),
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+            )
+            if (request.isDestructive) {
+                Text(
+                    text = stringResource(R.string.run_approval_irreversible),
+                    color = Color(0xFFFF6B6B).copy(alpha = 0.9f),
+                    fontSize = 12.sp,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = { if (!submitted) { submitted = true; onApproval(false, false) } },
+                    enabled = !submitted,
+                    modifier = Modifier.weight(1f),
+                    shape = AIRIShapes.md,
+                    border = BorderStroke(1.dp, AiriTheme.outline.copy(alpha = 0.7f)),
+                ) { Text(stringResource(R.string.run_approval_deny)) }
+                Button(
+                    onClick = { if (!submitted) { submitted = true; onApproval(true, false) } },
+                    enabled = !submitted,
+                    modifier = Modifier.weight(1f),
+                    shape = AIRIShapes.md,
+                    colors = ButtonDefaults.buttonColors(containerColor = CosmicAccent, contentColor = Color.Black),
+                ) { Text(stringResource(R.string.run_approval_allow_once), fontWeight = FontWeight.Bold) }
+            }
+            if (!request.isDestructive) {
+                TextButton(
+                    onClick = { if (!submitted) { submitted = true; onApproval(true, true) } },
+                    enabled = !submitted,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.run_approval_allow_run)) }
+            }
         }
     }
 }

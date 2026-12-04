@@ -86,6 +86,7 @@ object AssistantResponsePresentationPolicy {
                 totalChars = context.totalChars,
                 sessionAgeHours = context.sessionAgeHours,
                 isStreaming = isStreaming,
+                taskUnderstanding = context.taskUnderstanding,
                 evidence = ResponseEvidence(
                     hasAttachments = context.hasAttachments,
                     hasToolResults = context.hasToolOutputs,

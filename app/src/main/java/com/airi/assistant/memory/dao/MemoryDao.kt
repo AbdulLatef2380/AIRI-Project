@@ -16,6 +16,9 @@ interface MemoryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMessage(message: ChatMessage): Long
 
+    @Query("UPDATE episodic_memory SET partsJson = :partsJson WHERE id = :messageId AND isMemory = 0")
+    suspend fun updateChatMessageParts(messageId: Long, partsJson: String): Int
+
     /**
      * Returns only explicitly stored long-term memories. Ordinary conversation
      * rows stay in the chat-history projection and must never appear in the

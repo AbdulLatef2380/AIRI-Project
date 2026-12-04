@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.text
 
+import com.airi.assistant.agent.request.StructuredTaskUnderstanding
+
 /** Minimal, non-sensitive evidence projection used by the presentation layer. */
 data class ResponseTurnMessageEvidence(
     val id: Long,
@@ -18,6 +20,8 @@ data class ResponseTurnMessageEvidence(
 /** History metrics are deliberately separate from evidence belonging to the selected turn. */
 data class AssistantConversationContext(
     val latestUserText: String = "",
+    /** Ephemeral typed request projection; it carries no execution authority or durable state. */
+    val taskUnderstanding: StructuredTaskUnderstanding? = null,
     val messageCount: Int = 0,
     val totalChars: Int = 0,
     val hasAttachments: Boolean = false,
@@ -64,6 +68,7 @@ object CurrentTurnContextResolver {
         val turn = messages.subList(start, endExclusive)
         return AssistantConversationContext(
             latestUserText = turn.lastOrNull { it.isUser }?.text.orEmpty(),
+            taskUnderstanding = turn.lastOrNull { it.isUser }?.text?.let(StructuredTaskUnderstanding::understand),
             messageCount = messageCount,
             totalChars = totalChars,
             hasAttachments = turn.any { it.hasAttachments },

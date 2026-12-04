@@ -37,6 +37,7 @@ import com.airi.assistant.ui.generative.GenerativeUiAction
 import com.airi.assistant.ui.generative.GenerativeUiCompiler
 import com.airi.assistant.ui.generative.GenerativeUiRenderer
 import com.airi.assistant.ui.generative.GenerativeUiStateStore
+import com.airi.assistant.ui.generative.GenerativeUiMessageProjectionPolicy
 import com.airi.assistant.memory.entity.ChatMessagePart
 import com.airi.assistant.memory.entity.ChatMessagePartsCodec
 import com.airi.assistant.ui.components.UnifiedAttachmentItemCollection
@@ -145,12 +146,22 @@ fun ContentAwareMessageRenderer(
         generativeUiTaskId,
         generativeUiRunId,
         generativeUiEnabled,
+        messageParts,
     ) {
         if (!generativeUiEnabled || !presentation.composition.allowGenerativeUi || suppressInteractiveUi ||
             generativeUiTaskId.isNullOrBlank() || generativeUiRunId.isNullOrBlank() ||
             generativeUiExecutionId.isNullOrBlank() || resolvedMessageId.toLongOrNull() == null
         ) null
-        else GenerativeUiCompiler.compile(rendererText)
+        else GenerativeUiCompiler.compile(rendererText)?.let { compiled ->
+            if (GenerativeUiMessageProjectionPolicy.mayPresent(
+                    parts = messageParts,
+                    compiled = compiled,
+                    messageId = resolvedMessageId,
+                    taskId = generativeUiTaskId!!,
+                    runId = generativeUiRunId!!,
+                )
+            ) compiled else null
+        }
     }
     Column(modifier = modifier.fillMaxWidth()) {
         if (compiledUi != null) {

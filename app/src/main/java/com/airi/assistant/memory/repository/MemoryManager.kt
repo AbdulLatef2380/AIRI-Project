@@ -182,6 +182,7 @@ class MemoryManager(context: Context, private val applicationScope: CoroutineSco
         taskId: String? = null,
         taskRunId: String? = null,
         partsJson: String? = null,
+        partsJsonForMessageId: ((Long) -> String)? = null,
     ): ChatMessage {
         require(sessionId.isNotBlank()) { "Session id must not be blank" }
         val safePartsJson = partsJson?.takeIf { runCatching { ChatMessagePartsCodec.decode(it) }.isSuccess }
@@ -206,13 +207,23 @@ class MemoryManager(context: Context, private val applicationScope: CoroutineSco
         // A transient ViewModel draft becomes durable in the same Room
         // transaction as its first message, so process death cannot leave an
         // empty chat_sessions row behind.
-        val messageId = db.withTransaction {
+        val (messageId, persistedPartsJson) = db.withTransaction {
             if (sessionDao.getSession(sessionId) == null) {
                 sessionDao.insertSession(ChatSession(id = sessionId, title = "New Chat"))
             }
-            dao.insertMessage(draft)
+            val insertedId = dao.insertMessage(draft)
+            val resolvedPartsJson = partsJsonForMessageId?.invoke(insertedId) ?: safePartsJson
+            // Validate before committing the row. A failed factory or invalid projection
+            // rolls back the whole insert instead of persisting a dangling source id.
+            ChatMessagePartsCodec.decode(resolvedPartsJson)
+            if (partsJsonForMessageId != null) {
+                check(dao.updateChatMessageParts(insertedId, resolvedPartsJson) == 1) {
+                    "Could not persist chat message parts"
+                }
+            }
+            insertedId to resolvedPartsJson
         }
-        val stored = draft.copy(id = messageId)
+        val stored = draft.copy(id = messageId, partsJson = persistedPartsJson)
         sessionDao.touchSession(sessionId)
 
         val decision = MemoryAdmissionPolicy.decide(role, content)

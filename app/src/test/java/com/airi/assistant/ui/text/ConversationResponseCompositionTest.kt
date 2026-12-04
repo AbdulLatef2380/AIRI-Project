@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.text
 
+import com.airi.assistant.agent.request.StructuredTaskUnderstanding
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -200,4 +201,35 @@ class ConversationResponseCompositionTest {
         assertFalse(laneFor("ما أسباب الركود الاقتصادي") == ResponseLane.CODE)
         assertFalse(laneFor("هذه رسالة مشفرة") == ResponseLane.CODE)
     }
+    @Test
+    fun typedTaskUnderstandingCanSelectCodeLaneWithoutReparsingAnswerWording() {
+        val plan = ConversationResponseCompositionPlanner.plan(
+            ResponseRequestProfile(
+                userText = "",
+                answerText = "سأراجع النتيجة وأوضحها.",
+                taskUnderstanding = StructuredTaskUnderstanding.understand("write a Python program"),
+            ),
+        )
+        assertEquals(ResponseLane.CODE, plan.lane)
+    }
+
+    @Test
+    fun generativeUiBlockMustBeRegisteredAndCompatibleWithCompositionLane() {
+        val unsupported = ConversationResponseCompositionPlanner.plan(
+            ResponseRequestProfile(
+                userText = "أنشئ كوداً",
+                answerText = uiAnswer("""{"version":1,"blocks":[{"type":"route","id":"r","stops":[{"id":"a","label":"Start","location":"A"},{"id":"b","label":"End","location":"B"}]}]}"""),
+            ),
+        )
+        assertFalse(unsupported.allowGenerativeUi)
+
+        val compatible = ConversationResponseCompositionPlanner.plan(
+            ResponseRequestProfile(
+                userText = "قارن بين الخيارين",
+                answerText = uiAnswer("""{"version":1,"blocks":[{"type":"table","id":"t","headers":["A","B"],"rows":[["1","2"]]}]}"""),
+            ),
+        )
+        assertTrue(compatible.allowGenerativeUi)
+    }
+
 }

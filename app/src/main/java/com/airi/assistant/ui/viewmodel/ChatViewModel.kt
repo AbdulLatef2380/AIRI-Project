@@ -174,6 +174,7 @@ import com.airi.assistant.memory.entity.TraceMessagePart
 import com.airi.assistant.memory.entity.ToolMessagePart
 import com.airi.assistant.memory.entity.ArtifactMessagePart
 import com.airi.assistant.memory.entity.FinalMessagePart
+import com.airi.assistant.memory.entity.GenUiMessagePart
 
 private const val MAX_TOOL_OUTPUT_TRACE_CHARS = 4_000
 /** Minimum gap between two published streaming snapshots (audit 5.1). */
@@ -3642,7 +3643,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             var lastPersistedAssistantMessageId: Long? = null
             var completionMetadata = com.airi.assistant.execution.CompletionMetadata()
 
-            fun assistantMessageParts(messageKey: String, content: String): List<ChatMessagePart> {
+            fun assistantMessageParts(
+                messageKey: String,
+                content: String,
+                sourceTaskId: String? = activeDurableTaskId,
+                sourceTaskRunId: String? = sourceTaskId?.let { ServiceLocator.durableTaskManager.getTask(it)?.currentRunId },
+                precompiledUi: com.airi.assistant.ui.generative.GenerativeUiCompileResult? = null,
+            ): List<ChatMessagePart> {
                 val parts = mutableListOf<ChatMessagePart>()
                 var order = 0
                 if (traceExecutionId.isNotBlank()) {
@@ -3672,6 +3679,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         displayName = card.fileName,
                         mediaType = card.downloadMimeType,
                     )
+                }
+                val taskId = sourceTaskId?.takeIf { it.isNotBlank() }
+                val taskRunId = sourceTaskRunId?.takeIf { it.isNotBlank() }
+                if (messageKey.toLongOrNull() != null &&
+                    traceExecutionId.isNotBlank() &&
+                    taskId != null &&
+                    taskRunId != null
+                ) {
+                    val uiCompilation = precompiledUi
+                        ?: com.airi.assistant.ui.generative.GenerativeUiCompiler.compileDetailed(content)
+                    if (uiCompilation is com.airi.assistant.ui.generative.GenerativeUiCompileResult.Accepted) {
+                        parts += GenUiMessagePart(
+                            id = "$messageKey:genui",
+                            order = order++,
+                            schemaVersion = uiCompilation.value.document.version,
+                            sourceMessageId = messageKey,
+                            sourceTaskId = taskId,
+                            sourceRunId = taskRunId,
+                        )
+                    }
                 }
                 parts += FinalMessagePart(
                     id = "$messageKey:final",
@@ -3716,8 +3743,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
             // Shared by the partial-response and the final-response branches. Only answers
             // that really carried an airi-ui candidate leave a projection event.
-            fun recordUiProjection(content: String, messageId: Long) {
-                val uiCompilation = com.airi.assistant.ui.generative.GenerativeUiCompiler.compileDetailed(content)
+            fun recordUiProjection(
+                content: String,
+                messageId: Long,
+                uiCompilation: com.airi.assistant.ui.generative.GenerativeUiCompileResult =
+                    com.airi.assistant.ui.generative.GenerativeUiCompiler.compileDetailed(content),
+            ) {
                 if (uiCompilation !is com.airi.assistant.ui.generative.GenerativeUiCompileResult.Rejected ||
                     uiCompilation.reason != com.airi.assistant.ui.generative.GenerativeUiRejectReason.NO_FENCE
                 ) {
@@ -3789,16 +3820,31 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 val safeContent = ReasoningStreamParser.extractAnswer(content).ifBlank { content }.trim()
                 if (safeContent.isBlank()) return false
                 return try {
-                    val parts = assistantMessageParts("pending-${java.util.UUID.randomUUID()}", safeContent)
+                    val messageTaskId = activeDurableTaskId
+                    val messageTaskRunId = messageTaskId?.let { ServiceLocator.durableTaskManager.getTask(it)?.currentRunId }
+                    val uiCompilation = com.airi.assistant.ui.generative.GenerativeUiCompiler.compileDetailed(safeContent)
+                    val parts = assistantMessageParts(
+                        "pending-${java.util.UUID.randomUUID()}", safeContent, messageTaskId, messageTaskRunId, uiCompilation,
+                    )
                     val saved = memoryManager.recordChatMessage(
                         sessionId = sessionId,
                         role = "assistant",
                         content = safeContent,
                         partsJson = ChatMessagePartsCodec.encode(parts),
-                        projectId = activeProjectId
+                        projectId = activeProjectId,
+                        taskId = messageTaskId,
+                        taskRunId = messageTaskRunId,
+                        partsJsonForMessageId = { savedId ->
+                            ChatMessagePartsCodec.encode(
+                                assistantMessageParts(
+                                    savedId.toString(), safeContent, messageTaskId, messageTaskRunId, uiCompilation,
+                                ),
+                            )
+                        },
                     )
+                    val persistedParts = ChatMessagePartsCodec.decodeOrLegacy(saved.partsJson, safeContent, "assistant-${saved.id}")
                     lastPersistedAssistantMessageId = saved.id
-                    recordUiProjection(safeContent, saved.id)
+                    recordUiProjection(safeContent, saved.id, uiCompilation)
                     persistExecutionTrace(
                         messageId = saved.id,
                         sessionId = sessionId,
@@ -3819,7 +3865,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         firstVisibleTokenLatencyMs = firstVisibleTokenLatencyMs,
                     )
                     if (SessionGenerationPolicy.mayPublishToVisibleSession(sessionId, _currentSessionId.value)) {
-                        publishAssistantMessage(assistantChatMessage(saved.id, safeContent, messageParts = parts))
+                        publishAssistantMessage(assistantChatMessage(saved.id, safeContent, messageParts = persistedParts))
                     }
                     true
                 } catch (cancelled: CancellationException) {
@@ -4139,20 +4185,38 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 AnalyticsService.responseGenerated(elapsedMs, tps, _modelState.value.selectedModelName, false)
 
                 if (normalizedAnswer.isNotBlank()) {
+                    val messageTaskId = activeDurableTaskId
+                    val messageTaskRunId = messageTaskId?.let { ServiceLocator.durableTaskManager.getTask(it)?.currentRunId }
+                    val uiCompilation = com.airi.assistant.ui.generative.GenerativeUiCompiler.compileDetailed(normalizedAnswer)
                     val assistantParts = assistantMessageParts(
                         "pending-${java.util.UUID.randomUUID()}",
                         normalizedAnswer,
+                        messageTaskId,
+                        messageTaskRunId,
+                        uiCompilation,
                     )
                     val assistantMsg = memoryManager.recordChatMessage(
                         sessionId = sessionId,
                         role = "assistant",
                         content = normalizedAnswer,
                         projectId = activeProjectId,
-                        taskId = activeDurableTaskId,
-                        taskRunId = activeDurableTaskId?.let { ServiceLocator.durableTaskManager.getTask(it)?.currentRunId },
+                        taskId = messageTaskId,
+                        taskRunId = messageTaskRunId,
                         partsJson = ChatMessagePartsCodec.encode(assistantParts),
+                        partsJsonForMessageId = { savedId ->
+                            ChatMessagePartsCodec.encode(
+                                assistantMessageParts(
+                                    savedId.toString(), normalizedAnswer, messageTaskId, messageTaskRunId, uiCompilation,
+                                ),
+                            )
+                        },
                     )
-                    recordUiProjection(normalizedAnswer, assistantMsg.id)
+                    val persistedAssistantParts = ChatMessagePartsCodec.decodeOrLegacy(
+                        assistantMsg.partsJson,
+                        normalizedAnswer,
+                        "assistant-${assistantMsg.id}",
+                    )
+                    recordUiProjection(normalizedAnswer, assistantMsg.id, uiCompilation)
                     persistExecutionTrace(
                         messageId = assistantMsg.id,
                         sessionId = sessionId,
@@ -4178,7 +4242,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 id = assistantMsg.id,
                                 text = normalizedAnswer,
                                 continuationHops = loopResult.completionMetadata.continuationHops,
-                                messageParts = assistantParts,
+                                messageParts = persistedAssistantParts,
                             ),
                         )
                     }

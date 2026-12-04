@@ -1,0 +1,104 @@
+package com.airi.assistant.ui.generative
+
+import com.airi.assistant.ui.text.ResponseLane
+import kotlin.reflect.KClass
+
+/** Stable wire identifiers shared by the compiler, provider schema, prompt and native renderer. */
+enum class GenerativeUiComponentId(val wireId: String) {
+    STAT("stat"),
+    BAR_CHART("bar_chart"),
+    LINE_CHART("line_chart"),
+    PIE_CHART("pie_chart"),
+    IMAGE("image"),
+    CARDS("cards"),
+    TABS("tabs"),
+    TIMELINE("timeline"),
+    DIAGRAM("diagram"),
+    FORM("form"),
+    ACTIONS("actions"),
+    ROUTE("route"),
+    TABLE("table"),
+    CHECKLIST("checklist"),
+    RATING("rating"),
+
+    companion object {
+        fun fromWireId(value: String): GenerativeUiComponentId? =
+            entries.firstOrNull { it.wireId == value }
+    }
+}
+
+enum class GenerativeUiInteractionPolicy { NONE, LOCAL_STATE, REVIEWED_ACTION }
+enum class GenerativeUiStatePolicy { NONE, EPHEMERAL_ONLY, PERSISTENCE_CANDIDATE }
+enum class GenerativeUiLayoutCapability { INLINE, EXPANDED, WORKSPACE }
+enum class GenerativeUiFallback { PLAIN_TEXT }
+
+data class GenerativeUiComponentSpec(
+    val id: GenerativeUiComponentId,
+    val blockClass: KClass<out GenerativeUiBlock>,
+    val schemaVersion: Int,
+    val supportedLanes: Set<ResponseLane>,
+    val interactionPolicy: GenerativeUiInteractionPolicy,
+    val statePolicy: GenerativeUiStatePolicy,
+    val layoutCapabilities: Set<GenerativeUiLayoutCapability>,
+    /** Human-readable summary only; executable limits remain enforced in GenerativeUiCompiler. */
+    val dataConstraints: String,
+    val fallback: GenerativeUiFallback = GenerativeUiFallback.PLAIN_TEXT,
+)
+
+/**
+ * Closed, Kotlin-owned catalog. It describes existing components; model output cannot
+ * register new renderers or change action/state policy. The compiler remains authoritative
+ * for detailed field validation and payload limits.
+ */
+object GenerativeUiComponentCatalog {
+    private val inline = setOf(GenerativeUiLayoutCapability.INLINE)
+    private val inlineExpanded = setOf(GenerativeUiLayoutCapability.INLINE, GenerativeUiLayoutCapability.EXPANDED)
+
+    val specs: List<GenerativeUiComponentSpec> = listOf(
+        spec(GenerativeUiComponentId.STAT, GenerativeUiBlock.Stat::class, setOf(ResponseLane.DATA, ResponseLane.EVALUATION, ResponseLane.CONVERSATION, ResponseLane.CODE), GenerativeUiInteractionPolicy.NONE, GenerativeUiStatePolicy.NONE, inline, "bounded label/value/supporting text"),
+        spec(GenerativeUiComponentId.BAR_CHART, GenerativeUiBlock.BarChart::class, setOf(ResponseLane.DATA), GenerativeUiInteractionPolicy.LOCAL_STATE, GenerativeUiStatePolicy.EPHEMERAL_ONLY, inlineExpanded, "equal bounded labels and finite values"),
+        spec(GenerativeUiComponentId.LINE_CHART, GenerativeUiBlock.LineChart::class, setOf(ResponseLane.DATA), GenerativeUiInteractionPolicy.LOCAL_STATE, GenerativeUiStatePolicy.EPHEMERAL_ONLY, inlineExpanded, "equal bounded labels and finite values"),
+        spec(GenerativeUiComponentId.PIE_CHART, GenerativeUiBlock.PieChart::class, setOf(ResponseLane.DATA), GenerativeUiInteractionPolicy.NONE, GenerativeUiStatePolicy.NONE, inline, "equal bounded labels and non-negative values"),
+        spec(GenerativeUiComponentId.IMAGE, GenerativeUiBlock.Image::class, setOf(ResponseLane.MEDIA, ResponseLane.ARTIFACT), GenerativeUiInteractionPolicy.NONE, GenerativeUiStatePolicy.NONE, inlineExpanded, "alt text and public HTTPS source only"),
+        spec(GenerativeUiComponentId.CARDS, GenerativeUiBlock.Cards::class, setOf(ResponseLane.CONVERSATION, ResponseLane.WORKSPACE), GenerativeUiInteractionPolicy.REVIEWED_ACTION, GenerativeUiStatePolicy.NONE, inlineExpanded, "bounded card items and optional action ids"),
+        spec(GenerativeUiComponentId.TABS, GenerativeUiBlock.Tabs::class, setOf(ResponseLane.DOCUMENT, ResponseLane.WORKSPACE), GenerativeUiInteractionPolicy.LOCAL_STATE, GenerativeUiStatePolicy.EPHEMERAL_ONLY, inlineExpanded, "bounded tab items"),
+        spec(GenerativeUiComponentId.TIMELINE, GenerativeUiBlock.Timeline::class, setOf(ResponseLane.WORKSPACE, ResponseLane.EXPLANATION), GenerativeUiInteractionPolicy.NONE, GenerativeUiStatePolicy.NONE, inlineExpanded, "bounded descriptive items; status is not execution evidence"),
+        spec(GenerativeUiComponentId.DIAGRAM, GenerativeUiBlock.Diagram::class, setOf(ResponseLane.DATA, ResponseLane.WORKSPACE), GenerativeUiInteractionPolicy.LOCAL_STATE, GenerativeUiStatePolicy.EPHEMERAL_ONLY, inlineExpanded, "bounded nodes/edges; references validated"),
+        spec(GenerativeUiComponentId.FORM, GenerativeUiBlock.Form::class, setOf(ResponseLane.CONVERSATION, ResponseLane.WORKSPACE), GenerativeUiInteractionPolicy.REVIEWED_ACTION, GenerativeUiStatePolicy.PERSISTENCE_CANDIDATE, inlineExpanded, "bounded fields and values; submit remains staged"),
+        spec(GenerativeUiComponentId.ACTIONS, GenerativeUiBlock.Actions::class, setOf(ResponseLane.CONVERSATION, ResponseLane.WORKSPACE), GenerativeUiInteractionPolicy.REVIEWED_ACTION, GenerativeUiStatePolicy.EPHEMERAL_ONLY, inline, "bounded options; external work uses normal dispatch"),
+        spec(GenerativeUiComponentId.ROUTE, GenerativeUiBlock.Route::class, setOf(ResponseLane.MAP, ResponseLane.CONVERSATION), GenerativeUiInteractionPolicy.NONE, GenerativeUiStatePolicy.NONE, inlineExpanded, "bounded ordered stops; not a geographic map"),
+        spec(GenerativeUiComponentId.TABLE, GenerativeUiBlock.Table::class, setOf(ResponseLane.COMPARISON, ResponseLane.DATA), GenerativeUiInteractionPolicy.NONE, GenerativeUiStatePolicy.NONE, inlineExpanded, "bounded rows and equal-width columns"),
+        spec(GenerativeUiComponentId.CHECKLIST, GenerativeUiBlock.Checklist::class, setOf(ResponseLane.WORKSPACE, ResponseLane.CONVERSATION), GenerativeUiInteractionPolicy.LOCAL_STATE, GenerativeUiStatePolicy.PERSISTENCE_CANDIDATE, inlineExpanded, "bounded local checklist; checked state is not task completion"),
+        spec(GenerativeUiComponentId.RATING, GenerativeUiBlock.Rating::class, setOf(ResponseLane.EVALUATION), GenerativeUiInteractionPolicy.REVIEWED_ACTION, GenerativeUiStatePolicy.EPHEMERAL_ONLY, inline, "bounded integer scale; optional response action"),
+    )
+
+    private val byWireId = specs.associateBy { it.id.wireId }
+    private val byBlockClass = specs.associateBy { it.blockClass }
+
+    init {
+        require(specs.map { it.id }.distinct().size == specs.size) { "GenUI component IDs must be unique" }
+        require(specs.map { it.blockClass }.distinct().size == specs.size) { "GenUI block classes must be unique" }
+        require(specs.all { it.schemaVersion == 1 && it.supportedLanes.isNotEmpty() && it.layoutCapabilities.isNotEmpty() }) {
+            "Each GenUI component needs a supported schema, lane and layout"
+        }
+    }
+
+    val wireIds: List<String> get() = GenerativeUiComponentId.entries.map { it.wireId }
+
+    fun find(wireId: String): GenerativeUiComponentSpec? = byWireId[wireId]
+
+    fun find(id: GenerativeUiComponentId): GenerativeUiComponentSpec =
+        requireNotNull(find(id.wireId)) { "Missing GenUI component spec for ${id.wireId}" }
+
+    fun find(block: GenerativeUiBlock): GenerativeUiComponentSpec? = byBlockClass[block::class]
+
+    private fun spec(
+        id: GenerativeUiComponentId,
+        blockClass: KClass<out GenerativeUiBlock>,
+        lanes: Set<ResponseLane>,
+        interaction: GenerativeUiInteractionPolicy,
+        state: GenerativeUiStatePolicy,
+        layouts: Set<GenerativeUiLayoutCapability>,
+        constraints: String,
+    ) = GenerativeUiComponentSpec(id, blockClass, 1, lanes, interaction, state, layouts, constraints)
+}

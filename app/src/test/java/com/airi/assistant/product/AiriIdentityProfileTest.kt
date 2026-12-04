@@ -4,6 +4,7 @@ import com.airi.assistant.execution.Capability
 import com.airi.assistant.execution.CapabilityConfidence
 import com.airi.assistant.execution.CapabilityStatus
 import com.airi.assistant.execution.ModelCapabilityDescriptor
+import com.airi.assistant.ui.generative.GenerativeUiComponentCatalog
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -60,6 +61,9 @@ class AiriIdentityProfileTest {
         assertTrue(cloud.contains("supportingText"))
         assertTrue(cloud.contains("submitLabel"))
         assertTrue(cloud.contains("unique short ids"))
+        GenerativeUiComponentCatalog.wireIds.forEach { componentId ->
+            assertTrue("prompt contract missing $componentId", cloud.contains(componentId))
+        }
     }
 
     @Test

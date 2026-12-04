@@ -4,6 +4,8 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.airi.assistant.memory.entity.ChatMessage
+import com.airi.assistant.memory.entity.ChatMessagePartsCodec
+import com.airi.assistant.memory.entity.GenUiMessagePart
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -106,6 +108,24 @@ class MemoryDaoInsertIdTest {
         assertTrue(firstId > 0L)
         assertTrue(secondId > firstId)
         assertEquals(setOf(firstId, secondId), storedIds)
+    }
+
+    @Test
+    fun chatMessagePartsCanBeBoundToTheGeneratedMessageId() = runBlocking {
+        val dao = database.memoryDao()
+        val messageId = dao.insertMessage(
+            ChatMessage(sessionId = "parts-id-test", role = "assistant", content = "answer")
+        )
+        val partsJson = """{"schemaVersion":1,"parts":[{"id":"genui","order":0,"type":"genui","schemaVersion":1,"sourceMessageId":"$messageId","sourceTaskId":"task-1","sourceRunId":"run-1"},{"id":"final","order":1,"type":"final","text":"answer","verified":false}]}"""
+
+        val updated = dao.updateChatMessageParts(messageId, partsJson)
+
+        assertEquals(1, updated)
+        assertEquals(partsJson, dao.getMessageById(messageId)?.partsJson)
+        val restored = ChatMessagePartsCodec.decode(dao.getMessageById(messageId)!!.partsJson!!)
+        val genUiPart = restored.filterIsInstance<GenUiMessagePart>().single()
+        assertEquals(messageId.toString(), genUiPart.sourceMessageId)
+        assertEquals(0, dao.updateChatMessageParts(Long.MAX_VALUE, partsJson))
     }
 
     @Test

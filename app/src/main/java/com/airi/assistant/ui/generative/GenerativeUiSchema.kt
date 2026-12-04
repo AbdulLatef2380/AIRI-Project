@@ -626,9 +626,11 @@ object GenerativeUiCompiler {
         ensure(json.opt("id") is String) { "block id must be text" }
         val id = safeId(json.getString("id"))
         val type = json.getString("type").lowercase()
+        val componentId = GenerativeUiComponentId.fromWireId(type)
+            ?: reject(GenerativeUiRejectReason.UNKNOWN_BLOCK, "unsupported ui block")
         val title = optionalText(json, "title")
-        return when (type) {
-            "stat" -> {
+        return when (componentId) {
+            GenerativeUiComponentId.STAT -> {
                 requireOnlyKeys(json, setOf("type", "id", "title", "value", "supportingText"))
                 GenerativeUiBlock.Stat(
                     id = id,
@@ -637,21 +639,21 @@ object GenerativeUiCompiler {
                     supportingText = optionalText(json, "supportingText"),
                 )
             }
-            "bar_chart" -> {
+            GenerativeUiComponentId.BAR_CHART -> {
                 requireOnlyKeys(json, setOf("type", "id", "title", "labels", "values", "unit"))
                 val labels = json.optJSONArray("labels").boundedStrings()
                 val values = json.optJSONArray("values").boundedNumbers()
                 ensure(labels.size == values.size) { "chart labels/values mismatch" }
                 GenerativeUiBlock.BarChart(id, title, labels, values, optionalText(json, "unit"))
             }
-            "line_chart" -> {
+            GenerativeUiComponentId.LINE_CHART -> {
                 requireOnlyKeys(json, setOf("type", "id", "title", "labels", "values", "unit"))
                 val labels = json.optJSONArray("labels").boundedStrings()
                 val values = json.optJSONArray("values").boundedNumbers()
                 ensure(labels.size == values.size) { "chart labels/values mismatch" }
                 GenerativeUiBlock.LineChart(id, title, labels, values, optionalText(json, "unit"))
             }
-            "pie_chart" -> {
+            GenerativeUiComponentId.PIE_CHART -> {
                 requireOnlyKeys(json, setOf("type", "id", "title", "labels", "values"))
                 val labels = json.optJSONArray("labels").boundedStrings()
                 val values = json.optJSONArray("values").boundedNumbers()
@@ -661,7 +663,7 @@ object GenerativeUiCompiler {
                 ensure(values.sumOf { it.toDouble() } > 0.0) { "pie needs a positive total" }
                 GenerativeUiBlock.PieChart(id, title, labels, values)
             }
-            "image" -> {
+            GenerativeUiComponentId.IMAGE -> {
                 requireOnlyKeys(json, setOf("type", "id", "title", "alt", "source"))
                 val source = requiredUrl(json, "source")
                 val uri = runCatching { java.net.URI(source) }.getOrNull()
@@ -670,7 +672,7 @@ object GenerativeUiCompiler {
                 }
                 GenerativeUiBlock.Image(id, title, requiredText(json, "alt"), source)
             }
-            "cards" -> {
+            GenerativeUiComponentId.CARDS -> {
                 requireOnlyKeys(json, setOf("type", "id", "title", "items"))
                 val itemsJson = json.optJSONArray("items") ?: JSONArray()
                 ensure(itemsJson.length() in 1..GenerativeUiLimits.MAX_ITEMS, GenerativeUiRejectReason.LIMIT_EXCEEDED) { "invalid card count" }
@@ -683,7 +685,7 @@ object GenerativeUiCompiler {
                 }
                 GenerativeUiBlock.Cards(id, title, items)
             }
-            "tabs" -> {
+            GenerativeUiComponentId.TABS -> {
                 requireOnlyKeys(json, setOf("type", "id", "title", "items"))
                 val itemsJson = json.optJSONArray("items") ?: JSONArray()
                 ensure(itemsJson.length() in 1..GenerativeUiLimits.MAX_ITEMS, GenerativeUiRejectReason.LIMIT_EXCEEDED) { "invalid tab count" }
@@ -696,7 +698,7 @@ object GenerativeUiCompiler {
                 }
                 GenerativeUiBlock.Tabs(id, title, items)
             }
-            "timeline" -> {
+            GenerativeUiComponentId.TIMELINE -> {
                 requireOnlyKeys(json, setOf("type", "id", "title", "items"))
                 val itemsJson = json.optJSONArray("items") ?: JSONArray()
                 ensure(itemsJson.length() in 1..GenerativeUiLimits.MAX_ITEMS, GenerativeUiRejectReason.LIMIT_EXCEEDED) { "invalid timeline count" }
@@ -709,7 +711,7 @@ object GenerativeUiCompiler {
                 }
                 GenerativeUiBlock.Timeline(id, title, items)
             }
-            "diagram" -> {
+            GenerativeUiComponentId.DIAGRAM -> {
                 requireOnlyKeys(json, setOf("type", "id", "title", "nodes", "edges"))
                 val nodesJson = json.optJSONArray("nodes") ?: JSONArray()
                 ensure(nodesJson.length() in 1..GenerativeUiLimits.MAX_ITEMS, GenerativeUiRejectReason.LIMIT_EXCEEDED) { "invalid diagram nodes" }
@@ -735,7 +737,7 @@ object GenerativeUiCompiler {
                 }
                 GenerativeUiBlock.Diagram(id, title, nodes, edges)
             }
-            "form" -> {
+            GenerativeUiComponentId.FORM -> {
                 requireOnlyKeys(json, setOf("type", "id", "title", "fields", "submitLabel", "actionId"))
                 val fieldsJson = json.optJSONArray("fields") ?: JSONArray()
                 ensure(
@@ -778,7 +780,7 @@ object GenerativeUiCompiler {
                 }
                 GenerativeUiBlock.Form(id, title, fields, optionalText(json, "submitLabel") ?: "Submit", safeId(optionalText(json, "actionId") ?: id))
             }
-            "actions" -> {
+            GenerativeUiComponentId.ACTIONS -> {
                 requireOnlyKeys(json, setOf("type", "id", "title", "options"))
                 val optionsJson = json.optJSONArray("options") ?: JSONArray()
                 ensure(optionsJson.length() in 1..GenerativeUiLimits.MAX_ACTION_OPTIONS, GenerativeUiRejectReason.LIMIT_EXCEEDED) { "invalid action count" }
@@ -796,7 +798,7 @@ object GenerativeUiCompiler {
                 }
                 GenerativeUiBlock.Actions(id, title, options)
             }
-            "route" -> {
+            GenerativeUiComponentId.ROUTE -> {
                 requireOnlyKeys(json, setOf("type", "id", "title", "stops"))
                 val stopsJson = json.optJSONArray("stops") ?: JSONArray()
                 ensure(
@@ -827,7 +829,7 @@ object GenerativeUiCompiler {
                 }
                 GenerativeUiBlock.Route(id, title, stops)
             }
-            "table" -> {
+            GenerativeUiComponentId.TABLE -> {
                 requireOnlyKeys(json, setOf("type", "id", "title", "headers", "rows"))
                 val headers = json.optJSONArray("headers").boundedStrings()
                 ensure(
@@ -847,7 +849,7 @@ object GenerativeUiCompiler {
                 }
                 GenerativeUiBlock.Table(id, title, headers, rows)
             }
-            "checklist" -> {
+            GenerativeUiComponentId.CHECKLIST -> {
                 requireOnlyKeys(json, setOf("type", "id", "title", "items"))
                 val itemsJson = json.optJSONArray("items") ?: JSONArray()
                 ensure(itemsJson.length() in 1..GenerativeUiLimits.MAX_CHECKLIST_ITEMS, GenerativeUiRejectReason.LIMIT_EXCEEDED) { "invalid checklist items" }
@@ -865,7 +867,7 @@ object GenerativeUiCompiler {
                 }
                 GenerativeUiBlock.Checklist(id, title, items)
             }
-            "rating" -> {
+            GenerativeUiComponentId.RATING -> {
                 requireOnlyKeys(json, setOf("type", "id", "title", "label", "maximum", "initialValue", "actionId"))
                 // optInt would silently coerce "5", 4.9 or true; the contract asks for integers.
                 val maximum = strictOptionalInt(json, "maximum") ?: 5

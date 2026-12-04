@@ -1,0 +1,65 @@
+package com.airi.assistant.ui.generative
+
+import com.airi.assistant.memory.entity.FinalMessagePart
+import com.airi.assistant.memory.entity.GenUiMessagePart
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GenerativeUiMessageProjectionPolicyTest {
+    private val compiled = requireNotNull(
+        GenerativeUiCompiler.compile(
+            "```airi-ui\n{\"version\":1,\"blocks\":[{\"type\":\"stat\",\"id\":\"s\",\"value\":\"1\"}]}\n```",
+        ),
+    )
+
+    private fun part(
+        schemaVersion: Int = 1,
+        messageId: String = "42",
+        taskId: String = "task-1",
+        runId: String = "run-1",
+        id: String = "genui",
+    ) = GenUiMessagePart(
+        id = id,
+        order = 0,
+        schemaVersion = schemaVersion,
+        sourceMessageId = messageId,
+        sourceTaskId = taskId,
+        sourceRunId = runId,
+    )
+
+    @Test
+    fun acceptsOnlyAnExactMessageTaskRunAndSchemaMatch() {
+        assertTrue(GenerativeUiMessageProjectionPolicy.mayPresent(listOf(part()), compiled, "42", "task-1", "run-1"))
+        assertFalse(GenerativeUiMessageProjectionPolicy.mayPresent(listOf(part(messageId = "43")), compiled, "42", "task-1", "run-1"))
+        assertFalse(GenerativeUiMessageProjectionPolicy.mayPresent(listOf(part(taskId = "other")), compiled, "42", "task-1", "run-1"))
+        assertFalse(GenerativeUiMessageProjectionPolicy.mayPresent(listOf(part(runId = "other")), compiled, "42", "task-1", "run-1"))
+        assertFalse(GenerativeUiMessageProjectionPolicy.mayPresent(listOf(part(schemaVersion = 2)), compiled, "42", "task-1", "run-1"))
+    }
+
+    @Test
+    fun duplicateTypedProjectionsAreRejected() {
+        assertFalse(
+            GenerativeUiMessageProjectionPolicy.mayPresent(
+                listOf(part(), part(id = "genui-duplicate").copy(order = 1)),
+                compiled,
+                "42",
+                "task-1",
+                "run-1",
+            ),
+        )
+    }
+
+    @Test
+    fun markerlessLegacyMessageKeepsTextParsingCompatibility() {
+        assertTrue(
+            GenerativeUiMessageProjectionPolicy.mayPresent(
+                listOf(FinalMessagePart("final", 0, "legacy")),
+                compiled,
+                "42",
+                "task-1",
+                "run-1",
+            ),
+        )
+    }
+}

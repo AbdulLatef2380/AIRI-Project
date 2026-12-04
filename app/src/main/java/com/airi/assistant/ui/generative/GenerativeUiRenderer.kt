@@ -150,7 +150,9 @@ fun GenerativeUiRenderer(
             document.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
             document.description?.let { Text(it, color = AiriTheme.onSurfaceVariant, fontSize = 13.sp) }
             document.blocks.forEach { block ->
-                when (block) {
+                // The closed catalog is also checked at the final rendering boundary.
+                // A future/unknown block cannot silently become an arbitrary Compose node.
+                if (GenerativeUiComponentCatalog.find(block) != null) when (block) {
                     is GenerativeUiBlock.Stat -> StatBlock(block)
                     is GenerativeUiBlock.BarChart -> BarChartBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id), effectiveStateStore)
                     is GenerativeUiBlock.LineChart -> LineChartBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id), effectiveStateStore)

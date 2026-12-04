@@ -25,7 +25,7 @@ object GenerativeUiStructuredOutput {
                 "type":"object",
                 "required":["type","id"],
                 "properties":{
-                  "type":{"type":"string","enum":["stat","line_chart","bar_chart","pie_chart","image","cards","tabs","timeline","diagram","route","table","checklist","form","actions","rating"]},
+                  "type":{"type":"string","enum":[${GenerativeUiComponentCatalog.wireIds.joinToString(",") { "\"$it\"" }}]},
                   "id":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,${GenerativeUiLimits.MAX_ID_CHARS}}$"}
                 }
               }

@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.text
 
+import com.airi.assistant.agent.request.StructuredTaskUnderstanding
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -50,5 +51,21 @@ class CurrentTurnContextResolverTest {
         assertEquals(listOf(3L, 4L), context.currentTurnMessageIds)
         assertEquals(4, context.messageCount)
         assertFalse(context.hasImages)
+    }
+
+    @Test
+    fun taskUnderstandingIsBoundToTheSelectedTurn() {
+        val context = CurrentTurnContextResolver.resolve(
+            listOf(
+                ResponseTurnMessageEvidence(1, true, "write a Python program"),
+                ResponseTurnMessageEvidence(2, false, "old code answer"),
+                ResponseTurnMessageEvidence(3, true, "ما الوقت الآن؟"),
+                ResponseTurnMessageEvidence(4, false, "الساعة 10:30"),
+            ),
+            assistantMessageId = 4,
+        )
+
+        assertEquals("ما الوقت الآن؟", context.latestUserText)
+        assertEquals(StructuredTaskUnderstanding.TaskType.QUESTION, context.taskUnderstanding?.taskType)
     }
 }

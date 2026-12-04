@@ -1,7 +1,9 @@
 package com.airi.assistant.ui.text
 
+import com.airi.assistant.agent.request.StructuredTaskUnderstanding
 import com.airi.assistant.ui.generative.GenerativeUiCompileResult
 import com.airi.assistant.ui.generative.GenerativeUiCompiler
+import com.airi.assistant.ui.generative.GenerativeUiComponentCatalog
 
 /** AIRI's bounded, provider-independent presentation contract. */
 enum class ResponseLane {
@@ -71,6 +73,7 @@ data class ResponseRequestProfile(
     val totalChars: Int = 0,
     val sessionAgeHours: Int? = null,
     val isStreaming: Boolean = false,
+    val taskUnderstanding: StructuredTaskUnderstanding? = null,
     val evidence: ResponseEvidence = ResponseEvidence(),
 )
 
@@ -100,7 +103,17 @@ object ConversationResponseCompositionPlanner {
         val hasComparison = containsAny(combined, "compare", "comparison", "versus", " vs ", "مقارنة", "قارن", "مقابل", "الفرق بين", "أيهما")
         val hasDocument = containsAny(combined, "document", "report", "pdf", "docx", "markdown", "ملف", "مستند", "وثيقة", "تقرير")
         val hasNativeGenerativeUi = profile.answerText.contains("```airi-ui", ignoreCase = true)
-        val hasCode = fencedCode(visibleAnswer) ||
+        val typedTaskType = profile.taskUnderstanding?.taskType
+        val taskUnderstanding = profile.taskUnderstanding
+        val typedCodeTask = typedTaskType in setOf(
+            StructuredTaskUnderstanding.TaskType.CODE_GENERATION,
+            StructuredTaskUnderstanding.TaskType.CODE_ANALYSIS,
+            StructuredTaskUnderstanding.TaskType.CODE_EXECUTION,
+        ) || "programming_language" in taskUnderstanding?.entities.orEmpty() ||
+            taskUnderstanding?.requiredCapabilities?.contains(
+                com.airi.assistant.ai.CapabilityIntentDetector.Capability.CODE_TASK,
+            ) == true
+        val hasCode = typedCodeTask || fencedCode(visibleAnswer) ||
             containsAnyWholeTerm(request, "code", "program", "script") ||
             arabicCodeTerm.containsMatchIn(request)
         val hasEvaluation = containsAny(combined, "evaluate", "evaluation", "review", "rating", "score", "pros", "cons", "تقييم", "مراجعة", "إيجابيات", "سلبيات", "المخاطر")
@@ -142,7 +155,11 @@ object ConversationResponseCompositionPlanner {
             // A partial/unclosed fence still fails compilation and remains text;
             // a complete validated document may appear during streaming.
             allowGenerativeUi = hasNativeGenerativeUi &&
-                GenerativeUiCompiler.compileDetailed(profile.answerText) is GenerativeUiCompileResult.Accepted,
+                (GenerativeUiCompiler.compileDetailed(profile.answerText) as? GenerativeUiCompileResult.Accepted)
+                    ?.value?.document?.blocks?.all { block ->
+                        val spec = GenerativeUiComponentCatalog.find(block)
+                        spec != null && (lane in spec.supportedLanes || ResponseLane.CONVERSATION in spec.supportedLanes)
+                    } == true,
             isLongRunning = longRunning,
         )
     }

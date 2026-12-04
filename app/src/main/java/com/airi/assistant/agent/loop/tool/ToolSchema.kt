@@ -217,12 +217,11 @@ object BuiltinTools {
 
     val GENERATE_PRESENTATION = ToolSchema(
         name = "generate_presentation",
-        description = "Create and register a verified ODP presentation. Use Markdown-style headings and slide separators (---) to define slides.",
+        description = "Create and register a verified ODP presentation from the user's request. Use Markdown-style headings and slide separators (---) to define slides.",
         parameters = mapOf("filename" to ARTIFACT_NAME, "content" to ARTIFACT_CONTENT),
         category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true,
         sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
-        actionClass = ToolSchema.ActionClass.APPROVAL_REQUIRED,
     )
     val GENERATE_DOCUMENT = ToolSchema(
         name = "generate_document", description = "Create and register a verified document or text artifact (DOCX, ODF, EPUB, Markdown, CSV, JSON, HTML, or TXT).",
@@ -251,7 +250,7 @@ object BuiltinTools {
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
     )
     val GENERATE_IMAGE_FROM_PROMPT = ToolSchema(
-        name = "generate_image_from_prompt", description = "Generate a polished contemporary image from a user-approved prompt, preserve the requested subject/style, and save it as a verified AIRI image artifact.",
+        name = "generate_image_from_prompt", description = "Generate a polished contemporary image from the user's prompt, preserve the requested subject/style, and save it as a verified AIRI image artifact.",
         parameters = mapOf(
             "prompt" to ToolSchema.Param("string", "Image description sent to the configured image provider", minLength = 1, maxLength = 4_000),
             "filename" to ARTIFACT_NAME,
@@ -265,7 +264,7 @@ object BuiltinTools {
     )
     val GENERATE_MUSIC_FROM_PROMPT = ToolSchema(
         name = "generate_music_from_prompt",
-        description = "Create original music from a prompt using the active provider's supported music API. Describe genre, mood, instruments, intended use, and optional lyric direction. This may incur provider charges and requires explicit user approval; it does not imitate a named artist.",
+        description = "Create original music from a prompt using the active provider's supported music API. Describe genre, mood, instruments, intended use, and optional lyric direction. It does not imitate a named artist.",
         parameters = mapOf(
             "prompt" to ToolSchema.Param("string", "Original music brief: genre, mood, instruments, tempo, use case, and optional lyric theme", minLength = 1, maxLength = 4_000),
             "filename" to ARTIFACT_NAME,
@@ -273,7 +272,6 @@ object BuiltinTools {
         category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true,
         sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
-        actionClass = ToolSchema.ActionClass.APPROVAL_REQUIRED,
     )
     val PROCESS_VIDEO = ToolSchema(
         name = "process_video", description = "Remux a supplied video URI and save a verified AIRI video artifact. This does not generate video from a prompt.",
@@ -282,7 +280,7 @@ object BuiltinTools {
     )
     val GENERATE_VIDEO_FROM_PROMPT = ToolSchema(
         name = "generate_video_from_prompt",
-        description = "Create an original video clip or promotional concept from a prompt using the active provider's supported video API. For ads include brand, audience, product benefit, visual direction, and call to action. This may incur provider charges and requires explicit user approval.",
+        description = "Create an original video clip or promotional concept from a prompt using the active provider's supported video API. For ads include brand, audience, product benefit, visual direction, and call to action.",
         parameters = mapOf(
             "prompt" to ToolSchema.Param("string", "Video or ad brief (brand, audience, key message, visual style, and CTA for promotions)", minLength = 1, maxLength = 4_000),
             "filename" to ARTIFACT_NAME,
@@ -292,7 +290,6 @@ object BuiltinTools {
         category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true,
         sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
-        actionClass = ToolSchema.ActionClass.APPROVAL_REQUIRED,
     )
     val COMPRESS_FILES = ToolSchema(
         name = "compress_files", description = "Package project-owned AIRI artifacts into a verified ZIP artifact.",

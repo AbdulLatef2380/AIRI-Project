@@ -94,14 +94,14 @@ class ToolResultContractTest {
     }
 
     @Test
-    fun approvalDenialForAnArtifactIsTerminalForThisExecution() {
+    fun artifactPermissionFailureIsTerminalForThisExecution() {
         val result = ToolDispatcher.ToolResult.Error(
-            message = "Artifact creation was not approved, so it did not run.",
+            message = "This artifact operation requires a task-owned context.",
             code = ToolErrorCodes.PERMISSION_DENIED,
         )
 
         assertTrue(ArtifactToolFailurePolicy.shouldStopExecution("generate_image_from_prompt", result))
-        assertTrue(result.message.contains("approved"))
+        assertTrue(result.message.contains("task-owned context"))
     }
 
 }

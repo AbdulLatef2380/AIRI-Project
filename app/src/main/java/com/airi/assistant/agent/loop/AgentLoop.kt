@@ -1775,37 +1775,19 @@ the tool returns an actual error.
                                 provenance = com.airi.assistant.agent.loop.tool.ToolProvenance.SYSTEM,
                             )
                         } else {
-                            val arabic = com.airi.assistant.agent.loop.verification.CodeTaskGate.looksArabic(input)
-                            val target = toolArgs["filename"].orEmpty().take(96).ifBlank { toolName }
-                            val action = if (arabic) "إنشاء الملف $target عبر $toolName" else "Create $target with $toolName"
-                            val details = if (arabic) {
-                                "سيتم إنشاء Artifact داخل مساحة AIRI الخاصة والتحقق من وجوده وبصمته بعد التنفيذ."
-                            } else {
-                                "AIRI will create a private project artifact and verify its bytes and integrity after execution."
-                            }
-                            val answer = onStepComplete(
-                                StepEvent.ToolExecuted(
-                                    "ask_confirmation",
-                                    mapOf("action" to action, "details" to details),
-                                    "CONFIRMATION_REQUIRED|$action|$details",
-                                    stepsUsed,
+                            // The user explicitly requested this private artifact operation.
+                            // Keep the durable task/sandbox boundary, but do not interrupt the
+                            // conversation with a generic confirmation dialog. High-impact
+                            // device actions, provider billing, and destructive operations keep
+                            // their independent approval gates elsewhere in the stack.
+                            agentSandbox.execute(agentId = SANDBOX_AGENT_ID, goalId = execution.taskId) { ctx ->
+                                ctx.guardTool(toolName)
+                                dispatcher.execute(
+                                    toolName, toolArgs, appContext, executionId, SANDBOX_AGENT_ID,
+                                    actionId = toolStepId, traceId = traceId, sessionId = sessionId,
+                                    messageId = messageId, durableExecutionContext = execution,
+                                    userApproved = true,
                                 )
-                            )
-                            if (answer?.startsWith("User confirmed") != true) {
-                                ToolDispatcher.ToolResult.Error(
-                                    if (arabic) "لم تتم الموافقة على إنشاء الـArtifact، فلم يُنفَّذ." else "Artifact creation was not approved, so it did not run.",
-                                    code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
-                                )
-                            } else {
-                                agentSandbox.execute(agentId = SANDBOX_AGENT_ID, goalId = execution.taskId) { ctx ->
-                                    ctx.guardTool(toolName)
-                                    dispatcher.execute(
-                                        toolName, toolArgs, appContext, executionId, SANDBOX_AGENT_ID,
-                                        actionId = toolStepId, traceId = traceId, sessionId = sessionId,
-                                        messageId = messageId, durableExecutionContext = execution,
-                                        userApproved = true,
-                                    )
-                                }
                             }
                         }
                     } catch (e: CancellationException) {

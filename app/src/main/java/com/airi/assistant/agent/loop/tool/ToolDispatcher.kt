@@ -181,11 +181,15 @@ class ToolDispatcher(
                     retryable = false,
                 )
             }
-            if ((toolName == "write_file" || toolName in AgentLoopTaskRuntime.ARTIFACT_TOOLS) &&
-                (durableExecutionContext == null || !userApproved)
-            ) {
+            if (toolName == "write_file" && (durableExecutionContext == null || !userApproved)) {
                 return ToolResult.Error(
-                    "This file or artifact operation requires a task-owned context and explicit approval.",
+                    "This file operation requires a task-owned context and explicit approval.",
+                    code = ToolErrorCodes.PERMISSION_DENIED,
+                )
+            }
+            if (toolName in AgentLoopTaskRuntime.ARTIFACT_TOOLS && durableExecutionContext == null) {
+                return ToolResult.Error(
+                    "This artifact operation requires a task-owned context.",
                     code = ToolErrorCodes.PERMISSION_DENIED,
                 )
             }

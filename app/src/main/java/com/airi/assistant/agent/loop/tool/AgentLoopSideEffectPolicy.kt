@@ -57,12 +57,17 @@ internal object AgentLoopSideEffectPolicy {
      * produced replies like "requires a task-owned approval session"; the guidance makes the
      * model say in the user's language what was not done and how to proceed (report ب-3 / د-5).
      */
-    fun blockedMessage(toolName: String): String = technicalBlockedMessage(toolName) +
-        " Tell the user, in their own language and in plain words, that this action was not performed " +
-        "because it needs their explicit approval, and ask whether they want it done. Do not retry it yourself " +
-        "and do not quote this technical text."
+    fun blockedMessage(toolName: String): String {
+        val guidance = if (toolName in AgentLoopTaskRuntime.ARTIFACT_TOOLS) {
+            "Tell the user, in their own language and in plain words, that this artifact was not created because the task-owned execution context is unavailable. Do not ask for a second approval and do not retry it yourself."
+        } else {
+            "Tell the user, in their own language and in plain words, that this action was not performed because it needs their explicit approval, and ask whether they want it done. Do not retry it yourself."
+        }
+        return technicalBlockedMessage(toolName) + " " + guidance + " Do not quote this technical text."
+    }
 
     private fun technicalBlockedMessage(toolName: String): String = when (toolName) {
+        in AgentLoopTaskRuntime.ARTIFACT_TOOLS -> "Artifact creation requires a task-owned execution context before it can run."
         "calendar_create" -> "Calendar creation requires a task-owned approval session before it can run."
         "create_note" -> "Creating a note requires a task-owned approval session before it can run."
         "set_alarm" -> "Setting an alarm requires a task-owned approval session before it can run."

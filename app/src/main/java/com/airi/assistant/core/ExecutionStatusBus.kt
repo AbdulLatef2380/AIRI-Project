@@ -145,7 +145,7 @@ object ExecutionStatusBus {
                     isWorking             = true,
                     currentAction         = "Planning",
                     totalSteps            = totalNodes,
-                    activeGoalDescription = "Task details omitted (${goalDescription.length} chars)",
+                    activeGoalDescription = PrivacyGuard.redactForTrace(goalDescription, 1_000),
                     executionId           = executionId,
                     sessionId             = sessionId,
                     nodesTotal            = totalNodes,
@@ -1042,10 +1042,18 @@ object ExecutionStatusBus {
 
     private fun sanitizeAgentState(state: AgentState): AgentState = state.copy(
         currentAction = state.currentAction.takeIf { it in SAFE_STATUS_LABELS } ?: "Progress updated",
-        activeGoalDescription = state.activeGoalDescription.takeIf { it.isBlank() }
-            ?: "Task details omitted",
-        activeNodeAction = state.activeNodeAction.takeIf { it.isBlank() } ?: "Action details omitted",
-        recoveryReason = state.recoveryReason.takeIf { it.isBlank() } ?: "Recovery details omitted",
+        activeGoalDescription = state.activeGoalDescription
+            .takeIf { it.isNotBlank() }
+            ?.let { PrivacyGuard.redactForTrace(it, 1_000) }
+            ?: "No task details",
+        activeNodeAction = state.activeNodeAction
+            .takeIf { it.isNotBlank() }
+            ?.let { PrivacyGuard.redactForTrace(it, 240) }
+            ?: "No active action",
+        recoveryReason = state.recoveryReason
+            .takeIf { it.isNotBlank() }
+            ?.let { PrivacyGuard.redactForTrace(it, 240) }
+            ?: "No recovery details",
         confirmationRequest = state.confirmationRequest?.copy(
             actionDisplayName = "Approval required",
             actionDescription = "Approval details omitted",

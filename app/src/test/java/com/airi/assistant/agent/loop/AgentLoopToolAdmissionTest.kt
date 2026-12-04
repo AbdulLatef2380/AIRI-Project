@@ -58,4 +58,21 @@ class AgentLoopToolAdmissionTest {
     fun noRegisteredArtifactIsSilentlyMarkedAsIntentionallyBlocked() {
         assertTrue(AgentLoopToolAdmission.INTENTIONALLY_BLOCKED_WITHOUT_TYPED_ROUTE.isEmpty())
     }
+
+    @Test
+    fun userRequestedArtifactsDoNotCarryASecondApprovalGate() {
+        val artifacts = listOf(
+            BuiltinTools.GENERATE_PRESENTATION,
+            BuiltinTools.GENERATE_DOCUMENT,
+            BuiltinTools.GENERATE_IMAGE_FROM_PROMPT,
+            BuiltinTools.GENERATE_MUSIC_FROM_PROMPT,
+            BuiltinTools.GENERATE_VIDEO_FROM_PROMPT,
+        )
+
+        assertTrue(artifacts.all { it.actionClass != com.airi.assistant.agent.loop.tool.ToolSchema.ActionClass.APPROVAL_REQUIRED })
+        assertEquals(
+            com.airi.assistant.agent.loop.tool.ToolSchema.ActionClass.HIGH_IMPACT,
+            BuiltinTools.CALENDAR_CREATE.actionClass,
+        )
+    }
 }

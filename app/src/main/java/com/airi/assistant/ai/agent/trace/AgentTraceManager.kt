@@ -80,7 +80,7 @@ class AgentTraceManager internal constructor() {
         activeBuilders[traceId] = ActiveTrace(
             base = AgentTrace(
                 id = traceId,
-                originalInput = "User request omitted (${originalInput.length} chars)",
+                originalInput = PrivacyGuard.redactForTrace(originalInput, INPUT_CHARS),
                 executionId = executionId,
                 sessionId = sessionId,
                 messageId = messageId,
@@ -117,7 +117,7 @@ class AgentTraceManager internal constructor() {
         publish(
             builder.base.copy(
                 steps = steps,
-                finalResult = "Assistant response omitted (${finalResult.length} chars)",
+                finalResult = PrivacyGuard.redactForTrace(finalResult, RESULT_CHARS),
                 success = success,
                 executionId = executionId.ifBlank { builder.base.executionId },
                 sessionId = sessionId.ifBlank { builder.base.sessionId },
@@ -275,8 +275,8 @@ class AgentTraceManager internal constructor() {
     /** Final privacy boundary shared by live bridges, final records, and durable stores. */
     private fun redactTrace(trace: AgentTrace): AgentTrace = trace.copy(
         id = safeIdentifier(trace.id) ?: "unknown",
-        originalInput = "User request omitted (${trace.originalInput.length} chars)",
-        finalResult = "Assistant response omitted (${trace.finalResult.length} chars)",
+        originalInput = PrivacyGuard.redactForTrace(trace.originalInput, INPUT_CHARS),
+        finalResult = PrivacyGuard.redactForTrace(trace.finalResult, RESULT_CHARS),
         traceId = safeIdentifier(trace.traceId) ?: "unknown",
         executionId = safeIdentifier(trace.executionId) ?: "unknown",
         sessionId = safeIdentifier(trace.sessionId) ?: "unknown",

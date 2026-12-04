@@ -373,7 +373,7 @@ class ExecutionStatusBusTest {
         assertFalse(serialized.contains(prompt))
         assertFalse(serialized.contains(argument))
         assertTrue(serialized.contains("[OMITTED]"))
-        assertTrue(serialized.contains("Task details omitted"))
+        assertTrue(serialized.contains("[EMAIL_REDACTED]"))
         ExecutionStatusBus.reset()
     }
 

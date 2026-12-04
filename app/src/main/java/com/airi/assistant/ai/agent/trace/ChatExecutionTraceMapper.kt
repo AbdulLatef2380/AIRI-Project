@@ -152,9 +152,9 @@ object ChatExecutionTraceMapper {
         return AgentTrace(
             id = safeIdentifier(traceId?.takeIf { it.isNotBlank() } ?: executionId),
             traceId = safeIdentifier(traceId?.takeIf { it.isNotBlank() } ?: executionId),
-            originalInput = "User request omitted (${userInput.length} chars)",
+            originalInput = PrivacyGuard.redactForTrace(userInput, AgentTraceManager.INPUT_CHARS),
             steps = steps,
-            finalResult = "Assistant response omitted (${answerText.length} chars)",
+            finalResult = PrivacyGuard.redactForTrace(answerText, AgentTraceManager.RESULT_CHARS),
             success = success,
             timestamp = ordered.first().timestampMs,
             executionId = safeIdentifier(executionId),

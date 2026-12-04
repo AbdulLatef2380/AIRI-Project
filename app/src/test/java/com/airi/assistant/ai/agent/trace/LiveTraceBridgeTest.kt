@@ -69,7 +69,7 @@ class LiveTraceBridgeTest {
         b.handle(listOf(planning, toolDone))
         val shown = manager.traces.value.single()
         assertTrue(shown.inProgress)
-        assertTrue(shown.originalInput.startsWith("User request omitted"))
+        assertEquals("do the thing", shown.originalInput)
     }
 
     @Test

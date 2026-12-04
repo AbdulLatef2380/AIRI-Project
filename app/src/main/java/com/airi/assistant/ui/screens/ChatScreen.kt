@@ -2375,8 +2375,12 @@ fun ChatMessageList(
         }
     }
 
+    // During a send, the isGenerating effect below owns the initial scroll. Running
+    // another scroll for the same message insertion causes a second measure pass and
+    // makes the post-send jump look like a freeze. Keep this effect for history/session
+    // changes only.
     LaunchedEffect(messages.size) {
-        if (isPinnedToBottom && (messages.isNotEmpty() || streamingText.isNotEmpty())) {
+        if (!isGenerating && isPinnedToBottom && (messages.isNotEmpty() || streamingText.isNotEmpty())) {
             listState.scrollToItem(0)
         }
         lastScrolledStreamLen = 0

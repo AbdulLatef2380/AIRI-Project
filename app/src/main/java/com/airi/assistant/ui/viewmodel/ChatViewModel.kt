@@ -1998,8 +1998,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val sessionId = preferences.getString(KEY_SESSION_ID, null)
                 ?.takeIf { saved -> sessions.any { it.id == saved } }
                 ?: sessions.firstOrNull()?.id
-                ?: memoryManager.ensureDefaultSession().id
-            loadSession(sessionId)
+            if (sessionId != null) loadSession(sessionId) else createTransientSession()
         }
     }
 
@@ -2041,12 +2040,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             stopGenerationOwnedByOtherSession(targetSessionId = null)
             val hadMessages = _messages.value.isNotEmpty()
             val generationRunning = activeGenerationId != 0L
-            val session = memoryManager.createSession()
             rejectSummary()
             _smartReplies.value = emptyList()
             pendingGenerativeUiActions.clear()
-            _currentSessionId.value = session.id
-            preferences.edit().putString(KEY_SESSION_ID, session.id).apply()
+            createTransientSession()
             _messages.value = emptyList()
             clearStreamingText()
             if (generationRunning) {
@@ -2072,6 +2069,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
     }
 
+    /**
+     * Starts a new conversation without writing an empty row to Room. The id is
+     * stable for this in-memory draft so attachments and generation ownership
+     * remain scoped before the first turn is saved.
+     */
+    private fun createTransientSession() {
+        _currentSessionId.value = java.util.UUID.randomUUID().toString()
+        preferences.edit().remove(KEY_SESSION_ID).apply()
+        _sessionLoadState.value = SessionLoadState.Empty
+    }
+
     suspend fun clearCurrentSessionForPrivacy(): Result<Unit> {
         val sessionId = _currentSessionId.value
         if (sessionId.isBlank()) {
@@ -2089,9 +2097,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             removeComposerDraft(sessionId)
             generativeUiStateStore.removeMessages(_messages.value.map { it.id.toString() })
             pendingGenerativeUiActions.clear()
-            val replacement = memoryManager.createSession()
-            _currentSessionId.value = replacement.id
-            preferences.edit().putString(KEY_SESSION_ID, replacement.id).apply()
+            createTransientSession()
             _messages.value = emptyList()
             streamAccumulator.setLength(0)
             clearStreamingText()
@@ -2515,8 +2521,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { memoryManager.setSessionArchived(sessionId, true) }
             refreshSessions()
             if (_currentSessionId.value == sessionId) {
-                val next = _sessions.value.firstOrNull()?.id ?: memoryManager.createSession().id
-                loadSession(next)
+                val next = _sessions.value.firstOrNull()?.id
+                if (next != null) loadSession(next) else createTransientSession()
             }
         }
     }
@@ -3159,8 +3165,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         activeGenerationSessionId = generationSessionId
         _isCancelled.set(false)
         cancellationRequested.set(false)
-        val generationJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
+        // A lazy child of viewModelScope otherwise inherits Main. Persistence, durable-task
+        // setup, and first-prompt preparation are not frame work and caused the post-tap stall.
+        val generationJob = viewModelScope.launch(Dispatchers.Default, start = CoroutineStart.LAZY) {
             if (!isCurrentGeneration(generationId)) return@launch
+            val generationDispatchAt = SystemClock.elapsedRealtime()
+            Log.i("AIRI_SEND_TRACE", "generation_start elapsed_ms=0 thread=${Thread.currentThread().name}")
             _agentState.value = AgentState(
                 isWorking = true,
                 currentAction = appContext.getString(R.string.generating),
@@ -3223,6 +3233,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val durablePersistenceAvailable = durableManager.persistenceAvailable
             val chatTaskId = resumableProviderTask?.id ?: java.util.UUID.randomUUID().toString()
             val chatRunId = java.util.UUID.randomUUID().toString()
+            val persistStartedAt = SystemClock.elapsedRealtime()
             val userMessage = memoryManager.recordChatMessage(
                 sessionId = sessionId,
                 role = "user",
@@ -3231,6 +3242,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 projectId = activeProjectId,
                 taskId = chatTaskId.takeIf { durablePersistenceAvailable },
                 taskRunId = chatRunId.takeIf { durablePersistenceAvailable },
+            )
+            Log.i(
+                "AIRI_SEND_TRACE",
+                "user_persisted elapsed_ms=${SystemClock.elapsedRealtime() - generationDispatchAt} " +
+                    "persist_ms=${SystemClock.elapsedRealtime() - persistStartedAt} thread=${Thread.currentThread().name}",
             )
             // Every accepted chat generation owns one durable task. Tool-specific
             // runtimes may create child tasks, but the chat task remains the
@@ -3276,10 +3292,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }.getOrDefault(false)
             }
             activeDurableTaskId = chatTaskId.takeIf { durableTaskStarted }
-            // Re-check after every accepted user turn: the first turn may be
-            // only a greeting, so title generation can legitimately happen on
-            // the second or third turn.
-            autoTitleAfterFirstUserMessage(sessionId, trimmedInput)
             if (stagedForSession && pendingAttachmentSessionId == sessionId) {
                 pendingAttachmentSessionId = null
                 pendingImageUriForNextSend = null
@@ -3287,7 +3299,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
             // Acceptance means the user message (and staged attachment metadata) is durable.
             // Provider/model delivery is recorded separately by AttachmentDeliveryTrace.
-            onAccepted()
+            // The callback mutates Compose state, so marshal it back to Main after the
+            // generation owner was moved to a worker dispatcher.
+            withContext(Dispatchers.Main.immediate) { onAccepted() }
             subscriptionManager.recordMessage()
             AnalyticsService.messageSent()
             if (RetentionManager.getTotalMessages() == 0) {
@@ -3312,6 +3326,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         partsJson = userMessage.partsJson,
                     )
                 }
+                Log.i(
+                    "AIRI_SEND_TRACE",
+                    "user_state_published elapsed_ms=${SystemClock.elapsedRealtime() - generationDispatchAt} " +
+                        "thread=${Thread.currentThread().name}",
+                )
             }
 
             // ── Soft limit: free users get a short delay only. The token factors are
@@ -3381,6 +3400,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                 }
+                autoTitleAfterFirstUserMessage(sessionId, trimmedInput)
                 _smartReplies.value = SmartReplyPlanner.plan(
                     userInput = trimmedInput,
                     response = fastHit,
@@ -4089,6 +4109,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             ),
                         )
                     }
+                    autoTitleAfterFirstUserMessage(sessionId, trimmedInput)
                     // Record inference outcome for adaptive intelligence
                     runCatching {
                         val isCloud = _lastExecOrigin.value == ExecOrigin.CLOUD
@@ -5881,7 +5902,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         _attachmentDispatchInFlight.value = true
-        viewModelScope.launch {
+        // Attachment staging/decoding and durable persistence must not occupy the UI frame.
+        viewModelScope.launch(Dispatchers.Default) {
             val newlyStagedFiles = java.util.Collections.synchronizedList(mutableListOf<File>())
             val keepStagedFiles = java.util.concurrent.atomic.AtomicBoolean(false)
             val imageDispatchPending = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -6604,10 +6626,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 attachmentJson = attachmentJson,
                 projectId = activeProjectId
             )
-            autoTitleAfterFirstUserMessage(
-                sessionId,
-                trimmedInput.ifBlank { "تحليل صورة" },
-            )
             acceptedUserMessageId = userMsg.id
             if (pendingAttachmentSessionId == sessionId) {
                 pendingAttachmentSessionId = null
@@ -6629,7 +6647,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
             subscriptionManager.recordMessage()
             AnalyticsService.messageSent()
-            onAccepted()
+            // The caller updates Compose state in this callback.
+            withContext(Dispatchers.Main.immediate) { onAccepted() }
 
             // Token cap: vision prefill is expensive, no point asking for
             // 1k tokens — clip to 256.
@@ -6697,6 +6716,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 )
                             }
                         }
+                        autoTitleAfterFirstUserMessage(sessionId, trimmedInput.ifBlank { "تحليل صورة" })
                         finishGeneration(generationId)
                         refreshSessions()
                         refreshPowerLevel()
@@ -7467,11 +7487,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun currentSessionOrCreate(): String {
         val current = _currentSessionId.value
         if (current.isNotBlank()) return current
-        val session = memoryManager.createSession()
-        _currentSessionId.value = session.id
-        preferences.edit().putString(KEY_SESSION_ID, session.id).apply()
-        refreshSessions()
-        return session.id
+        createTransientSession()
+        return _currentSessionId.value
     }
 
     private suspend fun refreshSessions() {

@@ -58,6 +58,7 @@ interface SessionDao {
             (SELECT m.content FROM episodic_memory m WHERE m.sessionId = s.id AND m.isMemory = 0 ORDER BY m.timestamp DESC LIMIT 1) AS lastMessage,
             (SELECT COUNT(*) FROM episodic_memory m WHERE m.sessionId = s.id AND m.isMemory = 0) AS messageCount
         FROM chat_sessions s
+        WHERE (SELECT COUNT(*) FROM episodic_memory m WHERE m.sessionId = s.id AND m.isMemory = 0) > 0
         ORDER BY s.isPinned DESC, s.updatedAt DESC
     """)
     suspend fun getAllSessions(): List<ChatSessionSummary>

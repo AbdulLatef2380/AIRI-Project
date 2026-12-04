@@ -183,6 +183,7 @@ class MemoryManager(context: Context, private val applicationScope: CoroutineSco
         taskRunId: String? = null,
         partsJson: String? = null,
     ): ChatMessage {
+        require(sessionId.isNotBlank()) { "Session id must not be blank" }
         val safePartsJson = partsJson?.takeIf { runCatching { ChatMessagePartsCodec.decode(it) }.isSuccess }
             ?: ChatMessagePartsCodec.encode(
                 listOf(TextMessagePart(id = "text-${UUID.randomUUID()}", order = 0, text = content))
@@ -202,7 +203,15 @@ class MemoryManager(context: Context, private val applicationScope: CoroutineSco
             provenance = "Conversation context",
             memoryScope = if (projectId.isBlank()) MemoryScope.SESSION.name else MemoryScope.PROJECT.name
         )
-        val messageId = dao.insertMessage(draft)
+        // A transient ViewModel draft becomes durable in the same Room
+        // transaction as its first message, so process death cannot leave an
+        // empty chat_sessions row behind.
+        val messageId = db.withTransaction {
+            if (sessionDao.getSession(sessionId) == null) {
+                sessionDao.insertSession(ChatSession(id = sessionId, title = "New Chat"))
+            }
+            dao.insertMessage(draft)
+        }
         val stored = draft.copy(id = messageId)
         sessionDao.touchSession(sessionId)
 
@@ -391,7 +400,9 @@ class MemoryManager(context: Context, private val applicationScope: CoroutineSco
     suspend fun getAllSessions(): List<ChatSessionSummary> {
         val archived = appContext.getSharedPreferences("airi_archived_sessions", Context.MODE_PRIVATE)
             .getStringSet("ids", emptySet()).orEmpty()
-        return sessionDao.getAllSessions().filterNot { it.id in archived }
+        return sessionDao.getAllSessions()
+            .filter { com.airi.assistant.memory.SessionHistoryPolicy.isVisible(it.messageCount) }
+            .filterNot { it.id in archived }
     }
 
     suspend fun renameSession(sessionId: String, title: String) {

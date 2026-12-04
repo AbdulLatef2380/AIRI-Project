@@ -79,6 +79,7 @@ object GenerativeUiExecutionGraphProjector {
         return project(taskId, runId, executionId, GenerativeUiExecutionGraphSource.EXECUTION_TRACE, plan, statuses)
     }
 
+    @JvmName("fromExecutionTraceTaskPlan")
     fun fromExecutionTrace(
         taskId: String,
         runId: String,

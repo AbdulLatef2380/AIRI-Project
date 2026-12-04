@@ -82,6 +82,7 @@ fun GenerativeUiRenderer(
     sourceTaskId: String? = null,
     sourceRunId: String? = null,
     stateStore: GenerativeUiStateStore? = null,
+    layoutDecision: GenerativeUiLayoutDecision? = null,
 ) {
     val effectiveStateStore = stateStore ?: remember { GenerativeUiStateStore() }
     val actionVersion by effectiveStateStore.actionVersion.collectAsState()
@@ -141,8 +142,8 @@ fun GenerativeUiRenderer(
             ) {
             Column(
                 modifier = Modifier
-                    .widthIn(max = 840.dp)
-                    .padding(12.dp)
+                    .widthIn(max = if (layoutDecision?.mode == GenerativeUiLayoutMode.WORKSPACE) 1200.dp else 840.dp)
+                    .padding(if (layoutDecision?.mode == GenerativeUiLayoutMode.INLINE) 8.dp else 12.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {

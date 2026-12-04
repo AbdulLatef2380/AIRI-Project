@@ -19,7 +19,7 @@ enum class GenerativeUiComponentId(val wireId: String) {
     ROUTE("route"),
     TABLE("table"),
     CHECKLIST("checklist"),
-    RATING("rating"),
+    RATING("rating");
 
     companion object {
         fun fromWireId(value: String): GenerativeUiComponentId? =
@@ -53,6 +53,7 @@ data class GenerativeUiComponentSpec(
 object GenerativeUiComponentCatalog {
     private val inline = setOf(GenerativeUiLayoutCapability.INLINE)
     private val inlineExpanded = setOf(GenerativeUiLayoutCapability.INLINE, GenerativeUiLayoutCapability.EXPANDED)
+    private val inlineExpandedWorkspace = inlineExpanded + GenerativeUiLayoutCapability.WORKSPACE
 
     val specs: List<GenerativeUiComponentSpec> = listOf(
         spec(GenerativeUiComponentId.STAT, GenerativeUiBlock.Stat::class, setOf(ResponseLane.DATA, ResponseLane.EVALUATION, ResponseLane.CONVERSATION, ResponseLane.CODE), GenerativeUiInteractionPolicy.NONE, GenerativeUiStatePolicy.NONE, inline, "bounded label/value/supporting text"),
@@ -60,15 +61,15 @@ object GenerativeUiComponentCatalog {
         spec(GenerativeUiComponentId.LINE_CHART, GenerativeUiBlock.LineChart::class, setOf(ResponseLane.DATA), GenerativeUiInteractionPolicy.LOCAL_STATE, GenerativeUiStatePolicy.EPHEMERAL_ONLY, inlineExpanded, "equal bounded labels and finite values"),
         spec(GenerativeUiComponentId.PIE_CHART, GenerativeUiBlock.PieChart::class, setOf(ResponseLane.DATA), GenerativeUiInteractionPolicy.NONE, GenerativeUiStatePolicy.NONE, inline, "equal bounded labels and non-negative values"),
         spec(GenerativeUiComponentId.IMAGE, GenerativeUiBlock.Image::class, setOf(ResponseLane.MEDIA, ResponseLane.ARTIFACT), GenerativeUiInteractionPolicy.NONE, GenerativeUiStatePolicy.NONE, inlineExpanded, "alt text and public HTTPS source only"),
-        spec(GenerativeUiComponentId.CARDS, GenerativeUiBlock.Cards::class, setOf(ResponseLane.CONVERSATION, ResponseLane.WORKSPACE), GenerativeUiInteractionPolicy.REVIEWED_ACTION, GenerativeUiStatePolicy.NONE, inlineExpanded, "bounded card items and optional action ids"),
-        spec(GenerativeUiComponentId.TABS, GenerativeUiBlock.Tabs::class, setOf(ResponseLane.DOCUMENT, ResponseLane.WORKSPACE), GenerativeUiInteractionPolicy.LOCAL_STATE, GenerativeUiStatePolicy.EPHEMERAL_ONLY, inlineExpanded, "bounded tab items"),
-        spec(GenerativeUiComponentId.TIMELINE, GenerativeUiBlock.Timeline::class, setOf(ResponseLane.WORKSPACE, ResponseLane.EXPLANATION), GenerativeUiInteractionPolicy.NONE, GenerativeUiStatePolicy.NONE, inlineExpanded, "bounded descriptive items; status is not execution evidence"),
-        spec(GenerativeUiComponentId.DIAGRAM, GenerativeUiBlock.Diagram::class, setOf(ResponseLane.DATA, ResponseLane.WORKSPACE), GenerativeUiInteractionPolicy.LOCAL_STATE, GenerativeUiStatePolicy.EPHEMERAL_ONLY, inlineExpanded, "bounded nodes/edges; references validated"),
-        spec(GenerativeUiComponentId.FORM, GenerativeUiBlock.Form::class, setOf(ResponseLane.CONVERSATION, ResponseLane.WORKSPACE), GenerativeUiInteractionPolicy.REVIEWED_ACTION, GenerativeUiStatePolicy.PERSISTENCE_CANDIDATE, inlineExpanded, "bounded fields and values; submit remains staged"),
+        spec(GenerativeUiComponentId.CARDS, GenerativeUiBlock.Cards::class, setOf(ResponseLane.CONVERSATION, ResponseLane.WORKSPACE), GenerativeUiInteractionPolicy.REVIEWED_ACTION, GenerativeUiStatePolicy.NONE, inlineExpandedWorkspace, "bounded card items and optional action ids"),
+        spec(GenerativeUiComponentId.TABS, GenerativeUiBlock.Tabs::class, setOf(ResponseLane.DOCUMENT, ResponseLane.WORKSPACE), GenerativeUiInteractionPolicy.LOCAL_STATE, GenerativeUiStatePolicy.EPHEMERAL_ONLY, inlineExpandedWorkspace, "bounded tab items"),
+        spec(GenerativeUiComponentId.TIMELINE, GenerativeUiBlock.Timeline::class, setOf(ResponseLane.WORKSPACE, ResponseLane.EXPLANATION), GenerativeUiInteractionPolicy.NONE, GenerativeUiStatePolicy.NONE, inlineExpandedWorkspace, "bounded descriptive items; status is not execution evidence"),
+        spec(GenerativeUiComponentId.DIAGRAM, GenerativeUiBlock.Diagram::class, setOf(ResponseLane.DATA, ResponseLane.WORKSPACE), GenerativeUiInteractionPolicy.LOCAL_STATE, GenerativeUiStatePolicy.EPHEMERAL_ONLY, inlineExpandedWorkspace, "bounded nodes/edges; references validated"),
+        spec(GenerativeUiComponentId.FORM, GenerativeUiBlock.Form::class, setOf(ResponseLane.CONVERSATION, ResponseLane.WORKSPACE), GenerativeUiInteractionPolicy.REVIEWED_ACTION, GenerativeUiStatePolicy.PERSISTENCE_CANDIDATE, inlineExpandedWorkspace, "bounded fields and values; submit remains staged"),
         spec(GenerativeUiComponentId.ACTIONS, GenerativeUiBlock.Actions::class, setOf(ResponseLane.CONVERSATION, ResponseLane.WORKSPACE), GenerativeUiInteractionPolicy.REVIEWED_ACTION, GenerativeUiStatePolicy.EPHEMERAL_ONLY, inline, "bounded options; external work uses normal dispatch"),
         spec(GenerativeUiComponentId.ROUTE, GenerativeUiBlock.Route::class, setOf(ResponseLane.MAP, ResponseLane.CONVERSATION), GenerativeUiInteractionPolicy.NONE, GenerativeUiStatePolicy.NONE, inlineExpanded, "bounded ordered stops; not a geographic map"),
         spec(GenerativeUiComponentId.TABLE, GenerativeUiBlock.Table::class, setOf(ResponseLane.COMPARISON, ResponseLane.DATA), GenerativeUiInteractionPolicy.NONE, GenerativeUiStatePolicy.NONE, inlineExpanded, "bounded rows and equal-width columns"),
-        spec(GenerativeUiComponentId.CHECKLIST, GenerativeUiBlock.Checklist::class, setOf(ResponseLane.WORKSPACE, ResponseLane.CONVERSATION), GenerativeUiInteractionPolicy.LOCAL_STATE, GenerativeUiStatePolicy.PERSISTENCE_CANDIDATE, inlineExpanded, "bounded local checklist; checked state is not task completion"),
+        spec(GenerativeUiComponentId.CHECKLIST, GenerativeUiBlock.Checklist::class, setOf(ResponseLane.WORKSPACE, ResponseLane.CONVERSATION), GenerativeUiInteractionPolicy.LOCAL_STATE, GenerativeUiStatePolicy.PERSISTENCE_CANDIDATE, inlineExpandedWorkspace, "bounded local checklist; checked state is not task completion"),
         spec(GenerativeUiComponentId.RATING, GenerativeUiBlock.Rating::class, setOf(ResponseLane.EVALUATION), GenerativeUiInteractionPolicy.REVIEWED_ACTION, GenerativeUiStatePolicy.EPHEMERAL_ONLY, inline, "bounded integer scale; optional response action"),
     )
 

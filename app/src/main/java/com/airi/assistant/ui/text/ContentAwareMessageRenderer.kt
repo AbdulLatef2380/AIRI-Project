@@ -38,6 +38,9 @@ import com.airi.assistant.ui.generative.GenerativeUiCompiler
 import com.airi.assistant.ui.generative.GenerativeUiRenderer
 import com.airi.assistant.ui.generative.GenerativeUiStateStore
 import com.airi.assistant.ui.generative.GenerativeUiMessageProjectionPolicy
+import com.airi.assistant.ui.generative.GenerativeUiCorrelation
+import com.airi.assistant.ui.generative.GenerativeUiLayoutDecision
+import com.airi.assistant.ui.generative.GenerativeUiLayoutDecisionPolicy
 import com.airi.assistant.memory.entity.ChatMessagePart
 import com.airi.assistant.memory.entity.ChatMessagePartsCodec
 import com.airi.assistant.ui.components.UnifiedAttachmentItemCollection
@@ -159,8 +162,59 @@ fun ContentAwareMessageRenderer(
                     messageId = resolvedMessageId,
                     taskId = generativeUiTaskId!!,
                     runId = generativeUiRunId!!,
+                    executionId = generativeUiExecutionId,
                 )
-            ) compiled else null
+            ) {
+                val evidence = ResponseEvidence(
+                    hasAttachments = conversationContext.hasAttachments,
+                    hasToolResults = conversationContext.hasToolOutputs,
+                    hasRemoteSources = conversationContext.hasRemoteSources,
+                    hasSkillsOrConnectors = conversationContext.hasSkillsOrConnectors,
+                    hasFiles = conversationContext.hasFiles,
+                    hasImages = conversationContext.hasImages,
+                    hasAudio = conversationContext.hasAudio,
+                    hasVideo = conversationContext.hasVideo,
+                    hasPresentation = conversationContext.hasPresentation,
+                    hasWebsite = conversationContext.hasWebsite,
+                    hasApplication = conversationContext.hasApplication,
+                    hasGame = conversationContext.hasGame,
+                )
+                val decision = GenerativeUiLayoutDecisionPolicy.decide(
+                    composition = presentation.composition,
+                    evidence = evidence,
+                    compiled = compiled,
+                    correlation = GenerativeUiCorrelation(
+                        resolvedMessageId,
+                        generativeUiExecutionId!!,
+                        generativeUiTaskId!!,
+                        generativeUiRunId!!,
+                    ),
+                )
+                if (decision.accepted) compiled else null
+            } else null
+        }
+    }
+    val layoutDecision = remember(compiledUi, presentation.composition, conversationContext) {
+        compiledUi?.let {
+            GenerativeUiLayoutDecisionPolicy.decide(
+                presentation.composition,
+                ResponseEvidence(
+                    hasAttachments = conversationContext.hasAttachments,
+                    hasToolResults = conversationContext.hasToolOutputs,
+                    hasRemoteSources = conversationContext.hasRemoteSources,
+                    hasSkillsOrConnectors = conversationContext.hasSkillsOrConnectors,
+                    hasFiles = conversationContext.hasFiles,
+                    hasImages = conversationContext.hasImages,
+                    hasAudio = conversationContext.hasAudio,
+                    hasVideo = conversationContext.hasVideo,
+                    hasPresentation = conversationContext.hasPresentation,
+                    hasWebsite = conversationContext.hasWebsite,
+                    hasApplication = conversationContext.hasApplication,
+                    hasGame = conversationContext.hasGame,
+                ),
+                it,
+                GenerativeUiCorrelation(resolvedMessageId, generativeUiExecutionId!!, generativeUiTaskId!!, generativeUiRunId!!),
+            )
         }
     }
     Column(modifier = modifier.fillMaxWidth()) {
@@ -177,6 +231,7 @@ fun ContentAwareMessageRenderer(
                 sourceTaskId = generativeUiTaskId,
                 sourceRunId = generativeUiRunId,
                 stateStore = generativeUiStateStore,
+                layoutDecision = layoutDecision,
             )
         } else {
             plan.units.forEach { unit ->

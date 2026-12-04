@@ -16,6 +16,7 @@ object GenerativeUiMessageProjectionPolicy {
         messageId: String,
         taskId: String,
         runId: String,
+        executionId: String? = null,
     ): Boolean {
         val projections = parts.filterIsInstance<GenUiMessagePart>()
         if (projections.isEmpty()) return true
@@ -24,6 +25,7 @@ object GenerativeUiMessageProjectionPolicy {
         return projection.schemaVersion == compiled.document.version &&
             projection.sourceMessageId == messageId &&
             projection.sourceTaskId == taskId &&
-            projection.sourceRunId == runId
+            projection.sourceRunId == runId &&
+            (executionId.isNullOrBlank() || projection.sourceExecutionId == executionId)
     }
 }

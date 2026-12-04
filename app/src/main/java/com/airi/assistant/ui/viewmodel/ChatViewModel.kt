@@ -3702,6 +3702,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             sourceMessageId = messageKey,
                             sourceTaskId = taskId,
                             sourceRunId = taskRunId,
+                            sourceExecutionId = traceExecutionId,
                         )
                     }
                 }

@@ -62,4 +62,19 @@ class GenerativeUiMessageProjectionPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun executionCorrelationRejectsAProjectionFromAnotherRun() {
+        val owned = part().copy(sourceExecutionId = "exec-1")
+        assertTrue(
+            GenerativeUiMessageProjectionPolicy.mayPresent(
+                listOf(owned), compiled, "42", "task-1", "run-1", executionId = "exec-1",
+            ),
+        )
+        assertFalse(
+            GenerativeUiMessageProjectionPolicy.mayPresent(
+                listOf(owned), compiled, "42", "task-1", "run-1", executionId = "exec-2",
+            ),
+        )
+    }
 }

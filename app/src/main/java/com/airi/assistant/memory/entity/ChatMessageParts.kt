@@ -62,6 +62,7 @@ data class GenUiMessagePart(
     val sourceTaskId: String,
     val sourceRunId: String,
     val documentReference: String? = null,
+    val sourceExecutionId: String? = null,
 ) : ChatMessagePart
 
 data class ErrorMessagePart(
@@ -178,6 +179,7 @@ object ChatMessagePartsCodec {
                 addProperty("sourceTaskId", sourceTaskId)
                 addProperty("sourceRunId", sourceRunId)
                 addNullable("documentReference", documentReference)
+                addNullable("sourceExecutionId", sourceExecutionId)
             }
             is ErrorMessagePart -> {
                 addProperty("type", TYPE_ERROR)
@@ -216,6 +218,7 @@ object ChatMessagePartsCodec {
             TYPE_GENUI -> GenUiMessagePart(
                 id, order, requiredInt("schemaVersion"), requiredString("sourceMessageId"),
                 requiredString("sourceTaskId"), requiredString("sourceRunId"), optionalString("documentReference"),
+                optionalString("sourceExecutionId"),
             )
             TYPE_ERROR -> ErrorMessagePart(
                 id, order, requiredString("code"), requiredString("safeMessage"),

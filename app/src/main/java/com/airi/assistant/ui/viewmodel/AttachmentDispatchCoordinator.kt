@@ -69,6 +69,10 @@ internal class AttachmentDispatchCoordinator {
             visionReady = visionReady,
         )?.let { return Decision.Rejected(it) }
 
+        request.attachments.firstNotNullOfOrNull { attachment ->
+            attachment.sizeBytes?.let { AttachmentDispatchPolicy.sizeFailure(it, attachment.contentType) }
+        }?.let { return Decision.Rejected(it) }
+
         val visualImageCount = request.attachments.count { it.isVisualImage }
         val imageRoute = AttachmentDispatchPolicy.imageRoute(
             imageCount = visualImageCount,
@@ -117,10 +121,8 @@ internal class AttachmentDispatchCoordinator {
                     attachment.safeDisplayName,
                 )
             ) && request.candidateDescriptors.any { descriptor ->
-                ModelCapabilityEngine.check(
+                ModelCapabilityEngine.checkPromptText(
                     descriptor = descriptor,
-                    requirement = AttachmentRequirement.TEXT,
-                    mimeType = "text/plain",
                     sizeBytes = attachment.sizeBytes,
                 ).decision == CompatibilityDecision.ALLOW
             }

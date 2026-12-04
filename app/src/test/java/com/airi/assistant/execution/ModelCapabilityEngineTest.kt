@@ -107,6 +107,43 @@ class ModelCapabilityEngineTest {
         assertEquals(CapabilityStatus.UNKNOWN, kimi.status(Capability.IMAGE_UNDERSTANDING))
     }
 
+    @Test fun extractedPromptTextDoesNotRequireNativeMimeTransport() {
+        val gemini = ModelCapabilityEngine.fromCloud(CloudProvider.GEMINI, "gemini-2.5-flash")
+        val anthropic = ModelCapabilityEngine.fromCloud(CloudProvider.ANTHROPIC, "claude-sonnet-4-5")
+
+        listOf(gemini, anthropic).forEach { descriptor ->
+            // This remains a native MIME check and must not be weakened.
+            assertEquals(
+                CompatibilityDecision.BLOCK,
+                ModelCapabilityEngine.check(descriptor, AttachmentRequirement.TEXT, "text/plain", 100).decision,
+            )
+            // Extracted text is prompt content, so only text capability/readiness/size apply.
+            assertEquals(CompatibilityDecision.ALLOW, ModelCapabilityEngine.checkPromptText(descriptor, 100).decision)
+        }
+    }
+
+    @Test fun promptTextStillHonorsSizeAndModelReadiness() {
+        val descriptor = ModelCapabilityEngine.fromCloud(CloudProvider.GEMINI, "gemini-2.5-flash")
+        val sizeLimited = descriptor.copy(limits = CapabilityLimit(maxFileSizeBytes = 8L))
+        assertEquals(
+            CompatibilityDecision.BLOCK,
+            ModelCapabilityEngine.checkPromptText(sizeLimited, 9L).decision,
+        )
+        val unavailable = descriptor.copy(
+            readiness = ModelReadiness(availability = ModelAvailability.UNAVAILABLE, reason = "not ready"),
+        )
+        assertEquals(
+            CompatibilityDecision.BLOCK,
+            ModelCapabilityEngine.checkPromptText(unavailable, 1L).decision,
+        )
+    }
+
+    @Test fun unavailableLocalMetadataOnlyEnablesTextWhenAContextIsActuallyLoaded() {
+        assertTrue(ModelCapabilities.hasTextRuntime(ModelCapabilities.UNKNOWN_DESC, contextTokens = 4096))
+        assertFalse(ModelCapabilities.hasTextRuntime(ModelCapabilities.UNKNOWN_DESC, contextTokens = 0))
+        assertTrue(ModelCapabilities.hasTextRuntime("llama model", contextTokens = 0))
+    }
+
     @Test fun geminiAdvertisesOnlyImplementedPdfImageAndSupportedVideoRoutes() {
         val local = ModelCapabilityEngine.fromLocal(local("llama-3.1-8b"), textCaps, mmprojLoaded = false)
         val cloud = ModelCapabilityEngine.fromCloud(CloudProvider.GEMINI, "gemini-2.5-flash")

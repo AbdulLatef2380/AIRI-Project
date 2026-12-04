@@ -10,11 +10,11 @@ import android.util.Log
  * understood the image" — if [vision] is false, the chat path appends a
  * plain-text marker instead of pretending to do multimodal inference.
  *
- * The detection is intentionally conservative: a capability is FALSE
- * unless the loaded artifact is one we know supports it end-to-end. This
- * means a brand-new vision-capable architecture would be reported as
- * "vision=false" until we add it to [VISION_TAGS]; that is the right
- * default — false negatives are acceptable, false positives are not.
+ * Non-text capabilities remain conservative: a brand-new vision-capable
+ * architecture is reported as "vision=false" until it is wired end-to-end.
+ * Text is different: a successfully initialized llama.cpp context is direct
+ * runtime evidence that this loaded chat model can receive prompt text, even
+ * when the optional descriptive metadata is unavailable.
  *
  * Emits AIRI MODEL_CAPABILITIES_DETECTED on every population so the
  * decision can be audited from logcat.
@@ -75,17 +75,19 @@ data class ModelCapabilities(
         )
 
         /**
-         * Build a capability profile from whatever the native bridge
-         * reports about the live llama_model + the on-disk filename.
-         * Returns a "text-only" baseline if the bridge is not loaded.
+         * Build a capability profile from the live llama_model/context and
+         * on-disk filename. Missing description metadata alone must not mark a
+         * successfully initialized text-generation context as unable to read
+         * ordinary prompt text. A missing context still fails closed.
          */
         fun detect(modelInfo: ModelInfo): ModelCapabilities {
             val nativeDesc = runCatching { LlamaNative.getModelDescription() }
                 .getOrDefault(UNKNOWN_DESC)
+            val contextTokens = runCatching { LlamaNative.getNCtx() }.getOrDefault(0)
             val haystack = (nativeDesc + "|" + modelInfo.fileName + "|" + modelInfo.name)
                 .lowercase()
 
-            val text       = nativeDesc != UNKNOWN_DESC
+            val text       = hasTextRuntime(nativeDesc, contextTokens)
             // Vision is TRUE iff (a) the architecture is on the wired list AND
             // (b) the native bridge confirms an mmproj has been loaded into
             // g_mtmd_ctx via airi_load_mmproj. Without (b) we have a vision
@@ -107,10 +109,13 @@ data class ModelCapabilities(
             )
             Log.i(
                 "AIRI",
-                "MODEL_CAPABILITIES_DETECTED file=${modelInfo.fileName} desc=\"$nativeDesc\" ${caps.summary()}"
+                "MODEL_CAPABILITIES_DETECTED file=${modelInfo.fileName} desc=\"$nativeDesc\" context=$contextTokens ${caps.summary()}"
             )
             return caps
         }
+
+        internal fun hasTextRuntime(nativeDescription: String, contextTokens: Int): Boolean =
+            contextTokens > 0 || nativeDescription.isNotBlank() && nativeDescription != UNKNOWN_DESC
 
         fun textOnlyFallback(): ModelCapabilities = ModelCapabilities(
             text = false, vision = false, embeddings = false,

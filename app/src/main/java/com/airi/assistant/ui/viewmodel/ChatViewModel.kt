@@ -3023,7 +3023,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         mimeType = "text/plain",
                         sizeBytes = LongTextAttachmentPolicy.utf8SizeBytes(trimmedInput)
                     )
-                )
+                ),
+                onRejected = { failure ->
+                    // sendMessageInternal is not called from the composer's
+                    // attachment callback, so project this asynchronous or
+                    // preflight rejection through ChatScreen's snackbar flow.
+                    ComposerTextFileStore.discardIfOwned(appContext, fileUri)
+                    _generationNotice.tryEmit(
+                        AttachmentDispatchFailurePresentation.messageResource(failure)
+                    )
+                },
             )
             return true
         }

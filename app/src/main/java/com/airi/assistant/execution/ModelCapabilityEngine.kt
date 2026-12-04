@@ -592,6 +592,22 @@ object ModelCapabilityEngine {
         return AttachmentCompatibility(decision, status, capability, reason, descriptor)
     }
 
+    /**
+     * Check text that AIRI has already extracted and will place in the prompt.
+     * It is text input, not a provider-native file upload, so native MIME
+     * allowlists must not reject it. Readiness, text capability, and size
+     * limits are still enforced by the same compatibility engine.
+     */
+    fun checkPromptText(
+        descriptor: ModelCapabilityDescriptor,
+        sizeBytes: Long?,
+    ): AttachmentCompatibility = check(
+        descriptor = descriptor,
+        requirement = AttachmentRequirement.TEXT,
+        mimeType = null,
+        sizeBytes = sizeBytes,
+    )
+
     private fun matchingProfile(providerId: String, modelId: String): ModelCapabilityProfile? {
         val userMatch = synchronized(profileLock) {
             userProfiles.values.firstOrNull { it.matches(providerId, modelId) }

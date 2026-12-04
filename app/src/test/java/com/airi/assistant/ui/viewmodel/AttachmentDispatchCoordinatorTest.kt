@@ -1,7 +1,17 @@
 package com.airi.assistant.ui.viewmodel
 
+import com.airi.assistant.ai.ModelCapabilities
+import com.airi.assistant.ai.ModelInfo
+import com.airi.assistant.ai.ModelSource
 import com.airi.assistant.domain.ChatAttachment
+import com.airi.assistant.execution.CloudProvider
+import com.airi.assistant.execution.ModelAvailability
+import com.airi.assistant.execution.ModelCapabilityDescriptor
+import com.airi.assistant.execution.ModelCapabilityEngine
+import com.airi.assistant.execution.ModelReadiness
+import com.airi.core.attachments.AttachmentPolicy
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AttachmentDispatchCoordinatorTest {
@@ -18,6 +28,7 @@ class AttachmentDispatchCoordinatorTest {
         generationInProgress: Boolean = false,
         cloudCanReceiveAttachments: Boolean = false,
         cloudAttachmentConsent: Boolean = false,
+        candidateDescriptors: List<ModelCapabilityDescriptor> = emptyList(),
         sessionId: String = "session-a",
     ) = AttachmentDispatchCoordinator.Request(
         attachments = listOf(attachment),
@@ -31,9 +42,17 @@ class AttachmentDispatchCoordinatorTest {
         cloudVisionReady = false,
         cloudDescriptor = null,
         cloudProvider = null,
-        candidateDescriptors = emptyList(),
+        candidateDescriptors = candidateDescriptors,
         sessionId = sessionId,
     )
+
+    private fun localTextDescriptor(capabilities: ModelCapabilities = ModelCapabilities(true, false, false, false, "loaded")) =
+        ModelCapabilityEngine.fromLocal(
+            model = ModelInfo("local-chat", "local-chat.gguf", 1L, "Q4", "/models/local-chat.gguf", ModelSource.LOCAL_FILE),
+            capabilities = capabilities,
+            mmprojLoaded = false,
+            modelAvailable = true,
+        )
 
     @Test
     fun rejectsWhileModelIsLoadingBeforeCapabilityAdmission() {
@@ -69,6 +88,81 @@ class AttachmentDispatchCoordinatorTest {
         val decision = coordinator.admit(request(sessionId = ""))
         assertEquals(
             AttachmentDispatchFailure.CAPABILITY_UNKNOWN,
+            (decision as AttachmentDispatchCoordinator.Decision.Rejected).failure,
+        )
+    }
+
+    @Test
+    fun acceptsTxtViaPromptExtractionForGeminiAndAnthropicWithoutNativeTextMime() {
+        val descriptors = listOf(
+            ModelCapabilityEngine.fromCloud(CloudProvider.GEMINI, "gemini-2.5-flash"),
+            ModelCapabilityEngine.fromCloud(CloudProvider.ANTHROPIC, "claude-sonnet-4-5"),
+        )
+
+        descriptors.forEach { descriptor ->
+            val decision = coordinator.admit(request(candidateDescriptors = listOf(descriptor)))
+            assertTrue("${descriptor.providerId} should accept extracted text", decision is AttachmentDispatchCoordinator.Decision.Accepted)
+        }
+    }
+
+    @Test
+    fun acceptsLocalTextWhenDescriptionIsUnavailableButLoadedContextProvesTextRuntime() {
+        val textIsReady = ModelCapabilities.hasTextRuntime(ModelCapabilities.UNKNOWN_DESC, contextTokens = 4096)
+        val descriptor = localTextDescriptor(
+            ModelCapabilities(
+                text = textIsReady,
+                vision = false,
+                embeddings = false,
+                toolCalling = false,
+                rawDescription = ModelCapabilities.UNKNOWN_DESC,
+            )
+        )
+
+        assertTrue(textIsReady)
+        assertTrue(coordinator.admit(request(candidateDescriptors = listOf(descriptor))) is AttachmentDispatchCoordinator.Decision.Accepted)
+    }
+
+    @Test
+    fun rejectsTextWhenCandidateModelIsUnavailable() {
+        val descriptor = ModelCapabilityEngine.fromCloud(CloudProvider.ANTHROPIC, "claude-sonnet-4-5")
+            .copy(readiness = ModelReadiness(availability = ModelAvailability.UNAVAILABLE, reason = "offline"))
+        val decision = coordinator.admit(request(candidateDescriptors = listOf(descriptor)))
+        assertEquals(
+            AttachmentDispatchFailure.CAPABILITY_UNAVAILABLE,
+            (decision as AttachmentDispatchCoordinator.Decision.Rejected).failure,
+        )
+    }
+
+    @Test
+    fun rejectsTextAboveAttachmentPolicyLimitBeforeStaging() {
+        val attachment = ChatAttachment(
+            kind = ChatAttachment.Kind.FILE,
+            displayName = "large.txt",
+            mimeType = "text/plain",
+            sizeBytes = AttachmentPolicy.MAX_TEXT_ATTACHMENT_BYTES + 1L,
+        )
+        val decision = coordinator.admit(
+            request(attachment = attachment, candidateDescriptors = listOf(localTextDescriptor()))
+        )
+        assertEquals(
+            AttachmentDispatchFailure.TEXT_ATTACHMENT_TOO_LARGE,
+            (decision as AttachmentDispatchCoordinator.Decision.Rejected).failure,
+        )
+    }
+
+    @Test
+    fun textOnlyModelDoesNotConvertBinaryImageToPromptText() {
+        val image = ChatAttachment(
+            kind = ChatAttachment.Kind.IMAGE,
+            displayName = "photo.jpg",
+            mimeType = "image/jpeg",
+            sizeBytes = 128L,
+        )
+        val decision = coordinator.admit(
+            request(attachment = image, candidateDescriptors = listOf(localTextDescriptor()))
+        )
+        assertEquals(
+            AttachmentDispatchFailure.VISION_UNAVAILABLE,
             (decision as AttachmentDispatchCoordinator.Decision.Rejected).failure,
         )
     }

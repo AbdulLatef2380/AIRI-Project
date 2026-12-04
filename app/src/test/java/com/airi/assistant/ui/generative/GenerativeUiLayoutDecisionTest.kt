@@ -13,9 +13,11 @@ import org.junit.Test
 class GenerativeUiLayoutDecisionTest {
     private val correlation = GenerativeUiCorrelation("42", "exec-1", "task-1", "run-1")
     private fun compiled(type: String = "stat"): CompiledGenerativeUi {
-        val payload = if (type == "cards")
-            "{\"type\":\"cards\",\"id\":\"x\",\"items\":[{\"id\":\"i\",\"title\":\"T\",\"body\":\"B\"}]}"
-        else "{\"type\":\"$type\",\"id\":\"x\",\"value\":\"1\"}"
+        val payload = when (type) {
+            "cards" -> "{\"type\":\"cards\",\"id\":\"x\",\"items\":[{\"id\":\"i\",\"title\":\"T\",\"body\":\"B\"}]}"
+            "bar_chart" -> "{\"type\":\"bar_chart\",\"id\":\"x\",\"labels\":[\"A\"],\"values\":[1]}"
+            else -> "{\"type\":\"$type\",\"id\":\"x\",\"value\":\"1\"}"
+        }
         return requireNotNull(GenerativeUiCompiler.compile(
         "```airi-ui\n{\"version\":1,\"blocks\":[$payload]}\n```",
     ))
@@ -33,7 +35,7 @@ class GenerativeUiLayoutDecisionTest {
     @Test fun expandedNeedsTypedDensityOrStructuredLane() {
         val result = GenerativeUiLayoutDecisionPolicy.decide(composition(ResponseLane.CONVERSATION), ResponseEvidence(), compiled(), correlation)
         assertEquals(GenerativeUiLayoutMode.INLINE, result.mode)
-        val expanded = GenerativeUiLayoutDecisionPolicy.decide(composition(ResponseLane.DATA), ResponseEvidence(), compiled("stat"), correlation)
+        val expanded = GenerativeUiLayoutDecisionPolicy.decide(composition(ResponseLane.DATA), ResponseEvidence(), compiled("bar_chart"), correlation)
         assertEquals(GenerativeUiLayoutMode.EXPANDED, expanded.mode)
     }
 

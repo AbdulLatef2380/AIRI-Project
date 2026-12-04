@@ -158,7 +158,7 @@ object ConversationResponseCompositionPlanner {
                 (GenerativeUiCompiler.compileDetailed(profile.answerText) as? GenerativeUiCompileResult.Accepted)
                     ?.value?.document?.blocks?.all { block ->
                         val spec = GenerativeUiComponentCatalog.find(block)
-                        spec != null && (lane in spec.supportedLanes || ResponseLane.CONVERSATION in spec.supportedLanes)
+                        spec != null && lane in spec.supportedLanes
                     } == true,
             isLongRunning = longRunning,
         )

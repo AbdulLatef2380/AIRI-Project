@@ -47,7 +47,7 @@ object GenerativeUiLayoutDecisionPolicy {
             return GenerativeUiLayoutDecision.fallback("component-not-supported-by-lane")
         }
         val knownSpecs = specs.filterNotNull()
-        if (knownSpecs.any { composition.lane !in it.supportedLanes && ResponseLane.CONVERSATION !in it.supportedLanes }) {
+        if (knownSpecs.any { composition.lane !in it.supportedLanes }) {
             return GenerativeUiLayoutDecision.fallback("component-not-supported-by-lane")
         }
         val can = { capability: GenerativeUiLayoutCapability ->

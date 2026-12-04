@@ -129,6 +129,9 @@ class GenerativeUiStateStore(context: Context? = null, ownerScopeId: String = "d
             .associate { it.key.take(MAX_KEY_CHARS) to it.value.coerceIn(0, 10) },
     )
 
+    private fun actionKey(messageId: String?, actionId: String): String =
+        stateNamespace + messagePrefix(messageId) + "action:" + actionId
+
     companion object {
         /**
          * The single source of state keys. Every stateful block of every message
@@ -153,8 +156,6 @@ class GenerativeUiStateStore(context: Context? = null, ownerScopeId: String = "d
         private const val MAX_PERSISTED_KEYS = 256
         private const val MAX_ITEMS_INDEX = 1_000
 
-        private fun actionKey(messageId: String?, actionId: String): String =
-            messagePrefix(messageId) + "action:" + actionId
     }
 
     /** Durable allowlist excludes free-form form values, ratings and action payloads. */

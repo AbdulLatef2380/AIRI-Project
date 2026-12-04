@@ -108,7 +108,6 @@ internal class ModelController(
         com.airi.assistant.domain.verification.VerificationTracker.recordCheck(
             "MEMORY", true, "model=${model.name} requiredMb=${model.ramRequiredMb}"
         )
-        ModelManager.unload()
         val loadStart = System.currentTimeMillis()
         modelState.value = modelState.value.copy(
             selectedModelId   = model.id,   selectedModelName = model.name,
@@ -127,6 +126,7 @@ internal class ModelController(
         // before JNI sees them. This also makes model loading deterministic
         // after process recreation and avoids mmap crashes from revoked paths.
         viewModelScope.launch(Dispatchers.IO) {
+            ModelManager.unload()
             val nativeModel = materializeForNative(model, file)
             if (nativeModel == null) {
                 withContext(Dispatchers.Main) {
@@ -148,7 +148,9 @@ internal class ModelController(
                 }
                 return@launch
             }
-            withContext(Dispatchers.Main) {
+            // ModelManager.load enters the native loader and may mmap a large
+            // GGUF; do not run that blocking operation on the UI dispatcher.
+            withContext(Dispatchers.IO) {
                 ModelManager.load(nativeModel, onProgress = { percent ->
                     if (ModelLoadRequestPolicy.shouldApply(requestId, loadRequestSequence.get())) {
                         modelState.value = modelState.value.copy(loadProgress = percent)

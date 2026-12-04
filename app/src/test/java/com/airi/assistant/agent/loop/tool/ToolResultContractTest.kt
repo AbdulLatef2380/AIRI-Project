@@ -80,4 +80,28 @@ class ToolResultContractTest {
         )
         assertEquals(5, codes.size)
     }
+
+    @Test
+    fun imageProviderFailureIsTerminalAndNotRetryable() {
+        val result = ToolDispatcher.ToolResult.Error(
+            message = "Image provider returned HTTP 503",
+            code = ToolErrorCodes.IMAGE_GENERATION_FAILED,
+            retryable = false,
+        )
+
+        assertTrue(ArtifactToolFailurePolicy.shouldStopExecution("generate_image_from_prompt", result))
+        assertTrue(!result.retryable)
+    }
+
+    @Test
+    fun approvalDenialForAnArtifactIsTerminalForThisExecution() {
+        val result = ToolDispatcher.ToolResult.Error(
+            message = "Artifact creation was not approved, so it did not run.",
+            code = ToolErrorCodes.PERMISSION_DENIED,
+        )
+
+        assertTrue(ArtifactToolFailurePolicy.shouldStopExecution("generate_image_from_prompt", result))
+        assertTrue(result.message.contains("approved"))
+    }
+
 }

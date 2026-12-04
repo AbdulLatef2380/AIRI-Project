@@ -50,23 +50,23 @@ class ReminderPlanningSkill(private val context: Context) : AiriSkill {
             .coerceIn(0, 100)
     }
 
-    override suspend fun execute(params: Map<String, Any>): SkillResult = withContext(Dispatchers.Main) {
+    override suspend fun execute(params: Map<String, Any>): SkillResult {
         val input = params["input"] as? String ?: ""
-        if (input.isBlank()) return@withContext failure("Reminder text is required.")
+        if (input.isBlank()) return failure("Reminder text is required.")
         val lower = input.lowercase()
         val message = (params["message"] as? String).orEmpty().ifBlank { input.take(120) }
         val confirmed = (params["confirmed"] as? String)?.toBooleanStrictOrNull()
             ?: (params["confirmed"] as? Boolean ?: false)
         val duration = alarms.parseDuration(input)
         if (duration != null && (lower.contains("timer") || lower.contains("مؤقت"))) {
-            if (!confirmed) return@withContext preview("timer", "${duration}s", message)
-            val result = alarms.setTimerViaIntent(duration, message)
-            return@withContext SkillResult(result.success, result.message, result.message.takeIf { !result.success }, skillId, metadata = mapOf("scheduled" to result.success.toString(), "type" to "timer"))
+            if (!confirmed) return preview("timer", "${duration}s", message)
+            val result = withContext(Dispatchers.Main) { alarms.setTimerViaIntent(duration, message) }
+            return SkillResult(result.success, result.message, result.message.takeIf { !result.success }, skillId, metadata = mapOf("scheduled" to result.success.toString(), "type" to "timer"))
         }
         val time = alarms.parseTime(input)
-            ?: return@withContext failure("Could not parse a time. Use examples such as 7:30pm or 19:30.")
-        if (!confirmed) return@withContext preview("alarm", "%02d:%02d".format(time.first, time.second), message)
-        val result = alarms.setAlarmViaIntent(time.first, time.second, message)
+            ?: return failure("Could not parse a time. Use examples such as 7:30pm or 19:30.")
+        if (!confirmed) return preview("alarm", "%02d:%02d".format(time.first, time.second), message)
+        val result = withContext(Dispatchers.Main) { alarms.setAlarmViaIntent(time.first, time.second, message) }
         SkillResult(result.success, result.message, result.message.takeIf { !result.success }, skillId, metadata = mapOf("scheduled" to result.success.toString(), "type" to "alarm", "time" to "%02d:%02d".format(time.first, time.second)))
     }
 

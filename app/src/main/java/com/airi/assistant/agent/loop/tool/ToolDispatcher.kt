@@ -686,7 +686,16 @@ class ToolDispatcher(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    return ToolResult.Error(error.message ?: "Artifact generation failed", code = ToolErrorCodes.EXECUTION_FAILED)
+                    val code = if (toolName == "generate_image_from_prompt") {
+                        ToolErrorCodes.IMAGE_GENERATION_FAILED
+                    } else {
+                        ToolErrorCodes.EXECUTION_FAILED
+                    }
+                    return ToolResult.Error(
+                        error.message ?: "Artifact generation failed",
+                        code = code,
+                        retryable = false,
+                    )
                 }
                 val structured = when (result) {
                             is GeneratedArtifactService.GeneratedArtifactLink -> result.structured()

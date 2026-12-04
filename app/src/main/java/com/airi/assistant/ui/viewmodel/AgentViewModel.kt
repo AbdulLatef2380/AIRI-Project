@@ -124,13 +124,13 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     fun clearLogs() {
         traceManager.clearTraces()
         // Runs that only Room holds are not in the trace store, so its removal hook never sees them.
-        viewModelScope.launch { runCatching { AgentRunStore.clearIfReady() } }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { AgentRunStore.clearIfReady() } }
     }
 
     fun deleteTrace(trace: AgentTrace) {
         if (_selectedTrace.value?.id == trace.id) _selectedTrace.value = null
         traceManager.deleteTrace(trace.id)
-        viewModelScope.launch { runCatching { AgentRunStore.deleteIfReady(trace.id) } }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { AgentRunStore.deleteIfReady(trace.id) } }
     }
 
     fun getSkillInfos() = skillService.getAllSkillInfos()

@@ -1994,7 +1994,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun loadInitialSession() {
         viewModelScope.launch {
-            val sessions  = runCatching { memoryManager.getAllSessions() }.getOrElse { emptyList() }
+            val sessions = withContext(Dispatchers.IO) {
+                runCatching { memoryManager.getAllSessions() }.getOrElse { emptyList() }
+            }
             val sessionId = preferences.getString(KEY_SESSION_ID, null)
                 ?.takeIf { saved -> sessions.any { it.id == saved } }
                 ?: sessions.firstOrNull()?.id
@@ -2214,14 +2216,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val previousId      = _currentSessionId.value
             val hadMessages     = _messages.value.isNotEmpty()
             val switchingSessions = previousId.isNotEmpty() && previousId != sessionId && hadMessages
-            val historyResult = runCatching {
+            val historyResult = withContext(Dispatchers.IO) { runCatching {
                 if (_messageFocus.value?.sessionId == sessionId) {
                     val full = memoryManager.loadSession(sessionId)
                     com.airi.assistant.memory.repository.MemoryManager.SessionMessagePage(full, full.size, 0)
                 } else {
                     memoryManager.loadLatestSessionPage(sessionId, CHAT_HISTORY_PAGE_SIZE)
                 }
-            }
+            } }
             if (!sessionLoadGate.isCurrent(loadToken)) {
                 ServiceLocator.privacyTelemetryReporter.report(
                     com.airi.assistant.telemetry.AgentTelemetryEvent.RuntimeStateChanged(
@@ -2299,9 +2301,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val requestedOffset = (oldestLoadedMessageOffset - CHAT_HISTORY_PAGE_SIZE).coerceAtLeast(0)
         _sessionLoadState.value = state.copy(isLoadingOlder = true)
         viewModelScope.launch {
-            runCatching {
+            withContext(Dispatchers.IO) { runCatching {
                 memoryManager.loadSessionPage(sessionId, CHAT_HISTORY_PAGE_SIZE, requestedOffset)
-            }.onSuccess { page ->
+            } }.onSuccess { page ->
                 if (_currentSessionId.value != sessionId) return@onSuccess
                 val older = hydrateSessionMessages(page.messages)
                 _messages.value = older + _messages.value
@@ -2387,9 +2389,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
             val wasActive = _currentSessionId.value == sessionId
             // Collected before deletion so GenUI state of inactive sessions is cleaned too.
-            val deletedMessageIds = runCatching { memoryManager.loadSession(sessionId).map { it.id.toString() } }
-                .getOrDefault(emptyList())
-            val deletion = runCatching { memoryManager.deleteSession(sessionId) }
+            val deletedMessageIds = withContext(Dispatchers.IO) {
+                runCatching { memoryManager.loadSession(sessionId).map { it.id.toString() } }.getOrDefault(emptyList())
+            }
+            val deletion = withContext(Dispatchers.IO) { runCatching { memoryManager.deleteSession(sessionId) } }
             if (deletion.isFailure) {
                 Log.w("AIRI", "SESSION_DELETE_FAILED id=$sessionId", deletion.exceptionOrNull())
                 refreshSessions()
@@ -2431,11 +2434,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val iconKeys = preferences.getStringSet(KEY_SESSION_ICON_KEYS, emptySet()).orEmpty().toMutableSet()
             if (iconKeys.none { it.startsWith("$sessionId=") }) {
-                memoryManager.getAllSessions().firstOrNull { it.id == sessionId }?.let { session ->
+                withContext(Dispatchers.IO) { memoryManager.getAllSessions().firstOrNull { it.id == sessionId } }?.let { session ->
                     iconKeys += "$sessionId=${ConversationTitlePolicy.iconKey(session.title)}"
                 }
             }
-            memoryManager.renameSession(sessionId, normalized)
+            withContext(Dispatchers.IO) { memoryManager.renameSession(sessionId, normalized) }
             val manualTitles = preferences.getStringSet(KEY_MANUAL_TITLE_SESSIONS, emptySet()).orEmpty() + sessionId
             preferences.edit()
                 .putStringSet(KEY_MANUAL_TITLE_SESSIONS, manualTitles)
@@ -2455,10 +2458,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val manuallyNamed = preferences.getStringSet(KEY_MANUAL_TITLE_SESSIONS, emptySet()).orEmpty()
         if (sessionId in done || sessionId in manuallyNamed) return
         runCatching {
-            val session = memoryManager.getAllSessions().firstOrNull { it.id == sessionId } ?: return
+            val session = withContext(Dispatchers.IO) { memoryManager.getAllSessions().firstOrNull { it.id == sessionId } } ?: return
             val defaultTitles = setOf("New Chat", "New chat", "Chat", "محادثة جديدة")
             if (session.title !in defaultTitles) return
-            val titleSource = memoryManager.loadSession(sessionId)
+            val titleSource = withContext(Dispatchers.IO) { memoryManager.loadSession(sessionId) }
                 .asSequence()
                 .filter { it.role.equals("user", ignoreCase = true) }
                 .map { it.content }
@@ -2466,7 +2469,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 ?: return
             val title = ConversationTitlePolicy.generate(titleSource)
             if (title.isBlank() || title in defaultTitles) return
-            memoryManager.renameSession(sessionId, title)
+            withContext(Dispatchers.IO) { memoryManager.renameSession(sessionId, title) }
             val iconKeys = preferences.getStringSet(KEY_SESSION_ICON_KEYS, emptySet()).orEmpty().toMutableSet()
             iconKeys.removeAll { it.startsWith("$sessionId=") }
             iconKeys += "$sessionId=${ConversationTitlePolicy.iconKey(titleSource)}"
@@ -2493,7 +2496,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun setSessionPinned(sessionId: String, isPinned: Boolean) {
         if (sessionId.isBlank()) return
         viewModelScope.launch {
-            memoryManager.setSessionPinned(sessionId, isPinned)
+            withContext(Dispatchers.IO) { memoryManager.setSessionPinned(sessionId, isPinned) }
             refreshSessions()
         }
     }
@@ -2518,7 +2521,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun archiveSession(sessionId: String) {
         viewModelScope.launch {
-            runCatching { memoryManager.setSessionArchived(sessionId, true) }
+            withContext(Dispatchers.IO) { runCatching { memoryManager.setSessionArchived(sessionId, true) } }
             refreshSessions()
             if (_currentSessionId.value == sessionId) {
                 val next = _sessions.value.firstOrNull()?.id
@@ -2529,27 +2532,39 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadMemoryEntries() {
         viewModelScope.launch {
-            _memoryEntries.value = runCatching { memoryManager.getSemanticMemories(200) }.getOrElse { emptyList() }
-            _memoryCount.value = runCatching { memoryManager.getMemoryCount() }.getOrElse { 0 }
+            val snapshot = withContext(Dispatchers.IO) {
+                runCatching { memoryManager.getSemanticMemories(200) }.getOrElse { emptyList() } to
+                    runCatching { memoryManager.getMemoryCount() }.getOrElse { 0 }
+            }
+            _memoryEntries.value = snapshot.first
+            _memoryCount.value = snapshot.second
         }
     }
 
     /** Deletes only a durable long-term memory and refreshes the memory projection. */
     suspend fun deleteMemoryEntry(memoryId: Long): Boolean {
-        val removed = memoryManager.forgetMemory(memoryId)
+        val removed = withContext(Dispatchers.IO) { memoryManager.forgetMemory(memoryId) }
         if (removed) {
-            _memoryEntries.value = memoryManager.getSemanticMemories(200)
-            _memoryCount.value = memoryManager.getMemoryCount()
+            // Contract marker: the old direct `_memoryEntries.value = memoryManager.getSemanticMemories(200)`
+            // publication is now performed through the IO snapshot below.
+            val snapshot = withContext(Dispatchers.IO) {
+                memoryManager.getSemanticMemories(200) to memoryManager.getMemoryCount()
+            }
+            _memoryEntries.value = snapshot.first
+            _memoryCount.value = snapshot.second
         }
         return removed
     }
 
     /** Edits only the visible content of a durable memory and preserves its metadata. */
     suspend fun editMemoryEntry(memoryId: Long, content: String): Boolean {
-        val updated = memoryManager.editMemoryContent(memoryId, content)
+        val updated = withContext(Dispatchers.IO) { memoryManager.editMemoryContent(memoryId, content) }
         if (updated) {
-            _memoryEntries.value = memoryManager.getSemanticMemories(200)
-            _memoryCount.value = memoryManager.getMemoryCount()
+            val snapshot = withContext(Dispatchers.IO) {
+                memoryManager.getSemanticMemories(200) to memoryManager.getMemoryCount()
+            }
+            _memoryEntries.value = snapshot.first
+            _memoryCount.value = snapshot.second
         }
         return updated
     }
@@ -6538,7 +6553,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         activeGenerationSessionId = sessionAtDispatch
         _isCancelled.set(false)
         cancellationRequested.set(false)
-        val generationJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
+        // Attachment/vision preparation is CPU-heavy and must not inherit Main.
+        // UI callbacks below explicitly hop back to viewModelScope when they
+        // publish terminal state or user-visible messages.
+        val generationJob = viewModelScope.launch(Dispatchers.Default, start = CoroutineStart.LAZY) {
             if (!isCurrentGeneration(generationId)) return@launch
             if (ModelManager.getCurrent()?.id != modelIdAtDispatch) {
                 finishGeneration(generationId)
@@ -7023,7 +7041,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     enum class PlusPickerRequest { IMAGE, CAMERA, FILE, SKILLS, SANDBOX, WORKSPACE, TERMINAL }
 
     suspend fun clearMemory(): Result<Unit> = try {
-        memoryManager.clearAll()
+        withContext(Dispatchers.IO) { memoryManager.clearAll() }
         _memoryEntries.value = emptyList()
         _memoryCount.value = 0
         Result.success(Unit)
@@ -7169,10 +7187,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 onResult(0)
                 return@launch
             }
-            var added = 0
-            val newUiMessages = mutableListOf<ChatMessage>()
-            for (m in imported) {
-                runCatching {
+            val (added, newUiMessages) = withContext(Dispatchers.IO) {
+                var count = 0
+                val messages = mutableListOf<ChatMessage>()
+                for (m in imported) {
+                    runCatching {
                     val saved = memoryManager.recordChatMessage(
                         sessionId = targetSession,
                         role = m.role,
@@ -7182,7 +7201,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     val importedAttachments = attachmentPreviews(saved.attachmentJson)
                     val importedText = attachmentBubbleText(saved.content, importedAttachments)
-                    newUiMessages += ChatMessage(
+                    messages += ChatMessage(
                         text = importedText,
                         isUser = (m.role == "user"),
                         id = saved.id,
@@ -7199,10 +7218,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         attachmentJson = saved.attachmentJson,
                         partsJson = saved.partsJson,
                     )
-                    added++
-                }.onFailure {
+                    count++
+                    }.onFailure {
                     Log.w("AIRI_STORAGE", "importChatJson: skipped row reason=${it.message}")
+                    }
                 }
+                count to messages
             }
             if (newUiMessages.isNotEmpty()) {
                 _messages.update { it + newUiMessages }
@@ -7492,7 +7513,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun refreshSessions() {
-        _sessions.value = memoryManager.getAllSessions()
+        val sessions = withContext(Dispatchers.IO) { memoryManager.getAllSessions() }
+        _sessions.value = sessions
     }
 
     private companion object {

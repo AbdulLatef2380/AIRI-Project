@@ -374,6 +374,10 @@ the tool returns an actual error.
         var stepsUsed    = 0
         var modelCalls = 0
         var repairAttempts = 0
+        // Artifact failures are terminal for this request. Continuing to the model
+        // after a failed provider call can repeat the same external request and
+        // surface the approval dialog again. A new user request is required.
+        var terminalToolFailure = false
         val maxRepairAttempts = 2
         val executionId   = requestedExecutionId?.takeIf(String::isNotBlank) ?: UUID.randomUUID().toString()
         val traceId = "trace-$executionId"
@@ -2059,6 +2063,15 @@ the tool returns an actual error.
                     )
                     LoggingService.info(TAG, "AIRI SELF_HEALING_QUEUED tool=$toolName step=$stepsUsed attempt=$repairAttempts/$maxRepairAttempts")
                 }
+                if (com.airi.assistant.agent.loop.tool.ArtifactToolFailurePolicy.shouldStopExecution(toolName, toolResult)) {
+                    terminalToolFailure = true
+                    stepsUsed = maxDecisionCycles
+                    LoggingService.warn(
+                        TAG,
+                        "AIRI ARTIFACT_FAILURE_TERMINAL tool=$toolName code=${(toolResult as ToolDispatcher.ToolResult.Error).code}; no automatic retry",
+                    )
+                    break
+                }
             }
 
             // If the last allowed decision produced tool results rather than a
@@ -2106,10 +2119,27 @@ the tool returns an actual error.
                 )?.let { throw BudgetPauseException(it) }
                 if (synthesisResponse.isNotBlank()) {
                     history.add(ConversationTurn.Assistant(synthesisResponse))
-                    runtimeTrace?.continuation(executionId, sessionId, continued = false, terminalState = "SUCCESS")
-                    terminal.publish(TerminalStatus.SUCCESS)
+                    val terminalState = if (terminalToolFailure) "FAILURE" else "SUCCESS"
+                    runtimeTrace?.continuation(executionId, sessionId, continued = false, terminalState = terminalState)
+                    terminal.publish(if (terminalToolFailure) TerminalStatus.FAILURE else TerminalStatus.SUCCESS)
                     return@withTimeout LoopResult(
-                        synthesisResponse, stepsUsed, toolsInvoked, completionMetadata = completionMetadata,
+                        synthesisResponse,
+                        stepsUsed,
+                        toolsInvoked,
+                        terminalState = if (terminalToolFailure) TerminalState.FAILURE else TerminalState.SUCCESS,
+                        failureMessage = if (terminalToolFailure) "Artifact generation failed; no automatic retry was performed." else null,
+                        completionMetadata = completionMetadata,
+                    )
+                }
+                if (terminalToolFailure) {
+                    terminal.publish(TerminalStatus.FAILURE, "Artifact generation failed")
+                    return@withTimeout LoopResult(
+                        finalAnswer = "",
+                        stepsUsed = stepsUsed,
+                        toolsInvoked = toolsInvoked,
+                        terminalState = TerminalState.FAILURE,
+                        failureMessage = "Artifact generation failed; no automatic retry was performed.",
+                        completionMetadata = completionMetadata,
                     )
                 }
             }

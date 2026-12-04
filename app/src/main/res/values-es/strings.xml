@@ -3098,4 +3098,16 @@
     <string name="trace_cost_partial">%1$s (parcial)</string>
     <string name="trace_cost_unavailable">No disponible</string>
     <string name="err_message_dispatch_failed">No se pudo iniciar el mensaje de forma segura. Tus datos se conservaron; inténtalo de nuevo.</string>
+    <string name="internet_permission">Internet permission</string>
+    <string name="internet_permission_desc">Allow AIRI to reach cloud providers</string>
+    <string name="offline_fallback">Offline fallback</string>
+    <string name="offline_fallback_desc">Use the local model when cloud is unavailable</string>
+    <string name="preferred_provider_badge">Preferred</string>
+    <string name="provider_google_gemini">Google Gemini</string>
+    <string name="provider_openai">OpenAI</string>
+    <string name="provider_anthropic_claude">Anthropic Claude</string>
+    <string name="provider_openrouter">OpenRouter</string>
+    <string name="provider_moonshot_kimi">Moonshot Kimi</string>
+    <string name="provider_custom_endpoint">Custom endpoint</string>
+    <string name="provider_brave_search">Brave Search</string>
 </resources>

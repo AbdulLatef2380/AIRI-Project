@@ -25,11 +25,16 @@ jobs:
       - name: Verify Phase 3 contracts
         run: |
           python3 tools/verify_phase3_runtime_contracts.py --output phase3-runtime-contracts.json
+      - name: Verify performance dispatcher contracts
+        run: |
+          python3 tools/verify_performance_dispatchers.py | tee performance-dispatcher-contracts.txt
       - name: Upload contract evidence
         uses: actions/upload-artifact@v4
         with:
           name: AIRI-Phase3-runtime-contracts
-          path: phase3-runtime-contracts.json
+          path: |
+            phase3-runtime-contracts.json
+            performance-dispatcher-contracts.txt
 
   startup-profile:
     name: Android startup profile and macrobenchmark

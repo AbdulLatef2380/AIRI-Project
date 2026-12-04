@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import com.airi.assistant.agent.sandbox.OsSandboxCapability
 import com.airi.assistant.agent.sandbox.SandboxExecutor
 import kotlinx.coroutines.CompletableDeferred
@@ -22,7 +24,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 class IsolatedTerminalClient(context: Context) {
     private val appContext = context.applicationContext
 
-    suspend fun probe(): OsSandboxCapability = withContext(Dispatchers.Main) {
+    suspend fun probe(): OsSandboxCapability = withContext(Dispatchers.IO) {
         val marker = File(appContext.filesDir, ".isolated-terminal-probe-${UUID.randomUUID()}")
         marker.writeText("private-marker")
         try {
@@ -62,7 +64,7 @@ class IsolatedTerminalClient(context: Context) {
         limits: IsolatedProcessLimits = IsolatedProcessLimits(),
         allowExpanded: Boolean = false,
     ): SandboxExecutor.ExecutionResult =
-        withContext(Dispatchers.Main) {
+        withContext(Dispatchers.IO) {
             val requestId = safeRequestId(request.executionId)
             val deferred = CompletableDeferred<IsolatedResult>()
             val serviceResult = withService { service, unbind ->
@@ -118,12 +120,14 @@ class IsolatedTerminalClient(context: Context) {
                 private fun unbindOnce() {
                     if (unbound) return
                     unbound = true
-                    runCatching { appContext.unbindService(this) }
+                    Handler(Looper.getMainLooper()).post {
+                        runCatching { appContext.unbindService(this) }
+                    }
                 }
 
                 override fun onServiceConnected(name: ComponentName, binder: IBinder) {
                     val service = ISandboxTerminalService.Stub.asInterface(binder)
-                    activeJob = kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
+                    activeJob = kotlinx.coroutines.CoroutineScope(Dispatchers.Default).launch {
                         runCatching { block(service, ::unbindOnce) }
                             .onSuccess { value -> if (continuation.isActive) continuation.resume(value) }
                             .onFailure { error -> if (continuation.isActive) continuation.resumeWith(Result.failure(error)) }
@@ -145,7 +149,10 @@ class IsolatedTerminalClient(context: Context) {
                     if (continuation.isActive) continuation.resume(null)
                 }
             }
-            if (!appContext.bindService(intent, connection, Context.BIND_AUTO_CREATE)) {
+            val bound = withContext(Dispatchers.Main.immediate) {
+                appContext.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+            }
+            if (!bound) {
                 continuation.resume(null)
                 return@suspendCancellableCoroutine
             }
@@ -154,7 +161,11 @@ class IsolatedTerminalClient(context: Context) {
             // both before and after ServiceConnection.onServiceConnected.
             continuation.invokeOnCancellation {
                 activeJob?.cancel()
-                connection?.let { runCatching { appContext.unbindService(it) } }
+                connection?.let { c ->
+                    Handler(Looper.getMainLooper()).post {
+                        runCatching { appContext.unbindService(c) }
+                    }
+                }
             }
         }
 

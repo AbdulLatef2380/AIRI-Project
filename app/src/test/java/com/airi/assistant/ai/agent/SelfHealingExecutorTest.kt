@@ -33,6 +33,20 @@ class SelfHealingExecutorTest {
     }
 
     @Test
+    fun imagePromptRemainsAvailableToRuntimeEvenWhenTraceMayRedactIt() {
+        val prompt = "أنشئ صورة لميسي في ملعب كرة القدم بأسلوب سينمائي"
+        val result = SelfHealingExecutor.recoverFromToolError(
+            failedToolName = "generate_image_from_prompt",
+            errorMessage = "Image provider returned HTTP 503",
+            originalInput = prompt,
+            errorCode = ToolErrorCodes.IMAGE_GENERATION_FAILED,
+            sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
+        )
+
+        assertTrue(result.correctedPromptOrInput.startsWith(prompt))
+    }
+
+    @Test
     fun doesNotRetryUnknownWriteOutcomeWithoutIdempotencyKey() {
         assertEquals(
             SelfHealingExecutor.Decision.STOP_AND_EXPLAIN,

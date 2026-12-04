@@ -219,6 +219,7 @@ class ConversationResponseCompositionTest {
             ResponseRequestProfile(
                 userText = "أنشئ كوداً",
                 answerText = uiAnswer("""{"version":1,"blocks":[{"type":"route","id":"r","stops":[{"id":"a","label":"Start","location":"A"},{"id":"b","label":"End","location":"B"}]}]}"""),
+                taskUnderstanding = StructuredTaskUnderstanding.understand("write code"),
             ),
         )
         assertFalse(unsupported.allowGenerativeUi)

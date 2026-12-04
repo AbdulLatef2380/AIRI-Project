@@ -149,24 +149,27 @@ class IsolatedTerminalClient(context: Context) {
                     if (continuation.isActive) continuation.resume(null)
                 }
             }
-            val bound = withContext(Dispatchers.Main.immediate) {
-                appContext.bindService(intent, connection, Context.BIND_AUTO_CREATE)
-            }
-            if (!bound) {
-                continuation.resume(null)
-                return@suspendCancellableCoroutine
+            val mainHandler = Handler(Looper.getMainLooper())
+            val bindRunnable = Runnable {
+                if (!continuation.isActive) return@Runnable
+                val bound = runCatching {
+                    appContext.bindService(intent, connection!!, Context.BIND_AUTO_CREATE)
+                }.getOrDefault(false)
+                if (!bound && continuation.isActive) continuation.resume(null)
             }
             // A continuation accepts only one cancellation handler. Keep the
             // job reference mutable so the single handler covers cancellation
             // both before and after ServiceConnection.onServiceConnected.
             continuation.invokeOnCancellation {
                 activeJob?.cancel()
+                mainHandler.removeCallbacks(bindRunnable)
                 connection?.let { c ->
-                    Handler(Looper.getMainLooper()).post {
+                    mainHandler.post {
                         runCatching { appContext.unbindService(c) }
                     }
                 }
             }
+            mainHandler.post(bindRunnable)
         }
 
     private fun safeRequestId(value: String): String =

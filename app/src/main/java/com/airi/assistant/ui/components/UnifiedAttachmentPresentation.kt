@@ -416,7 +416,7 @@ fun UnifiedAttachmentItemCard(
                 }
                 if (item.capabilities.open || item.capabilities.download || item.capabilities.share) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, bottom = 2.dp),
+                        modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         if (item.capabilities.open) AttachmentAction(Icons.Outlined.FolderOpen, "Open", onOpen)

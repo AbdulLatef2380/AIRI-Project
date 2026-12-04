@@ -1493,6 +1493,7 @@ fun ChatScreen(
         GenerationSettingsDialog(viewModel = viewModel, onDismiss = { showGenSettings = false })
     }
     pendingCloudAttachmentDispatch?.let { dispatch ->
+        val rememberConsentDescription = stringResource(R.string.attachment_cloud_consent_remember)
         AlertDialog(
             onDismissRequest = {
                 pendingCloudAttachmentDispatch = null
@@ -1531,7 +1532,7 @@ fun ChatScreen(
                             checked = rememberCloudAttachmentConsent,
                             onCheckedChange = { rememberCloudAttachmentConsent = it },
                             modifier = Modifier.semantics {
-                                contentDescription = stringResource(R.string.attachment_cloud_consent_remember)
+                                contentDescription = rememberConsentDescription
                             },
                         )
                         Text(

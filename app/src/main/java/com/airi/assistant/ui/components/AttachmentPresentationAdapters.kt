@@ -93,10 +93,10 @@ fun attachmentManifestPresentationItems(json: String?): List<AttachmentPresentat
     if (json.isNullOrBlank()) return emptyList()
     return runCatching {
         JsonParser.parseString(json).asJsonArray.mapIndexedNotNull { index, element ->
-            val entry = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            val entry = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapIndexedNotNull null
             val fileName = entry.get("file_name")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
             if (fileName.isBlank() || fileName == "." || fileName == ".." || '/' in fileName || '\\' in fileName) {
-                return@mapNotNull null
+                return@mapIndexedNotNull null
             }
             val mime = entry.get("mime_type")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
             val kindName = entry.get("kind")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()

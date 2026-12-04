@@ -2113,7 +2113,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             _messages.value = emptyList()
             clearStreamingText()
             if (generationRunning) {
-                deferredLlamaHistory = DeferredLlamaHistory(session.id, emptyList())
+                deferredLlamaHistory = DeferredLlamaHistory(_currentSessionId.value, emptyList())
             } else {
                 streamAccumulator.setLength(0)
                 runScopedAllowances.clear()

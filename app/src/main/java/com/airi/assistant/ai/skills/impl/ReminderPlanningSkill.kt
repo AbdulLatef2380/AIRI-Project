@@ -67,7 +67,7 @@ class ReminderPlanningSkill(private val context: Context) : AiriSkill {
             ?: return failure("Could not parse a time. Use examples such as 7:30pm or 19:30.")
         if (!confirmed) return preview("alarm", "%02d:%02d".format(time.first, time.second), message)
         val result = withContext(Dispatchers.Main) { alarms.setAlarmViaIntent(time.first, time.second, message) }
-        SkillResult(result.success, result.message, result.message.takeIf { !result.success }, skillId, metadata = mapOf("scheduled" to result.success.toString(), "type" to "alarm", "time" to "%02d:%02d".format(time.first, time.second)))
+        return SkillResult(result.success, result.message, result.message.takeIf { !result.success }, skillId, metadata = mapOf("scheduled" to result.success.toString(), "type" to "alarm", "time" to "%02d:%02d".format(time.first, time.second)))
     }
 
     private fun preview(type: String, value: String, message: String) = SkillResult(

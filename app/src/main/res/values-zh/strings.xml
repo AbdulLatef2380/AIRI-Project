@@ -3093,4 +3093,17 @@
     <string name="provider_moonshot_kimi">Moonshot Kimi</string>
     <string name="provider_custom_endpoint">Custom endpoint</string>
     <string name="provider_brave_search">Brave Search</string>
+    <string name="attachment_video_preview">视频预览：%1$s</string>
+    <string name="attachment_play_video">播放视频</string>
+    <string name="attachment_loading_audio">正在加载音频</string>
+    <string name="attachment_pause_audio">暂停音频</string>
+    <string name="attachment_play_audio">播放音频</string>
+    <string name="attachment_audio_unavailable">音频不可用</string>
+    <string name="attachment_open">打开</string>
+    <string name="attachment_save">保存</string>
+    <string name="attachment_share">分享</string>
+    <string name="attachment_remove">移除 %1$s</string>
+    <string name="attachment_video_unavailable">视频不可用</string>
+    <string name="attachment_close">关闭</string>
+    <string name="attachment_content_description">%1$s，%2$s%3$s</string>
 </resources>

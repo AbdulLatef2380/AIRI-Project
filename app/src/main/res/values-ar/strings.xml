@@ -3368,4 +3368,17 @@
     <string name="trace_cost_partial">%1$s (جزئية)</string>
     <string name="trace_cost_unavailable">غير متاحة</string>
     <string name="err_message_dispatch_failed">تعذر بدء الرسالة بأمان. تم الاحتفاظ ببيانات الدردشة؛ أعد المحاولة.</string>
+    <string name="attachment_video_preview">معاينة الفيديو: %1$s</string>
+    <string name="attachment_play_video">تشغيل الفيديو</string>
+    <string name="attachment_loading_audio">جارٍ تحميل الصوت</string>
+    <string name="attachment_pause_audio">إيقاف الصوت مؤقتاً</string>
+    <string name="attachment_play_audio">تشغيل الصوت</string>
+    <string name="attachment_audio_unavailable">الصوت غير متاح</string>
+    <string name="attachment_open">فتح</string>
+    <string name="attachment_save">حفظ</string>
+    <string name="attachment_share">مشاركة</string>
+    <string name="attachment_remove">إزالة %1$s</string>
+    <string name="attachment_video_unavailable">الفيديو غير متاح</string>
+    <string name="attachment_close">إغلاق</string>
+    <string name="attachment_content_description">%1$s، %2$s%3$s</string>
 </resources>

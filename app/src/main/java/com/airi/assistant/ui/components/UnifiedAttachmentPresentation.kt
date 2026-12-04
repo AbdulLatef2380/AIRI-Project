@@ -70,11 +70,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.airi.assistant.R
 import com.airi.assistant.domain.ChatAttachment
 import com.airi.assistant.ui.theme.AiriTheme
 import com.airi.core.attachments.AttachmentPolicy
@@ -327,7 +329,12 @@ fun UnifiedAttachmentItemCard(
             .clip(RoundedCornerShape(AttachmentPresentationTokens.cardRadius))
             .clickable(enabled = item.capabilities.open, onClick = onOpen)
             .semantics {
-                contentDescription = "${item.displayName}, $typeLabel${item.statusMessage?.let { ", $it" }.orEmpty()}"
+                contentDescription = stringResource(
+                    R.string.attachment_content_description,
+                    item.displayName,
+                    typeLabel,
+                    item.statusMessage?.let { ", $it" }.orEmpty(),
+                )
                 role = if (item.capabilities.open) Role.Button else Role.Image
             },
         shape = RoundedCornerShape(AttachmentPresentationTokens.cardRadius),
@@ -374,7 +381,7 @@ fun UnifiedAttachmentItemCard(
                     } else if (isVideo && videoPoster != null) {
                         Image(
                             bitmap = videoPoster!!.asImageBitmap(),
-                            contentDescription = "Video preview: ${item.displayName}",
+                            contentDescription = stringResource(R.string.attachment_video_preview, item.displayName),
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Fit,
                         )
@@ -384,16 +391,16 @@ fun UnifiedAttachmentItemCard(
                     if (isVideo && item.capabilities.play && hasVideoSource) {
                         MediaActionButton(
                             icon = Icons.Outlined.PlayArrow,
-                            label = "Play video",
+                            label = stringResource(R.string.attachment_play_video),
                             onClick = { showVideoPlayer = true; onPlay() },
                         )
                     } else if (isAudio && item.capabilities.play) {
                         MediaActionButton(
                             icon = if (audioPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                             label = when {
-                                audioLoading -> "Loading audio"
-                                audioPlaying -> "Pause audio"
-                                else -> "Play audio"
+                                audioLoading -> stringResource(R.string.attachment_loading_audio)
+                                audioPlaying -> stringResource(R.string.attachment_pause_audio)
+                                else -> stringResource(R.string.attachment_play_audio)
                             },
                             onClick = {
                                 toggleAudio()
@@ -402,7 +409,7 @@ fun UnifiedAttachmentItemCard(
                         )
                     }
                     if (item.status == AttachmentPresentationStatus.LOADING || audioLoading) Text("…", color = AiriTheme.onSurface, fontWeight = FontWeight.Bold)
-                    if (audioError) Text("Audio unavailable", color = AiriTheme.error, fontSize = 10.sp, modifier = Modifier.padding(top = 42.dp))
+                    if (audioError) Text(stringResource(R.string.attachment_audio_unavailable), color = AiriTheme.error, fontSize = 10.sp, modifier = Modifier.padding(top = 42.dp))
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
@@ -419,15 +426,15 @@ fun UnifiedAttachmentItemCard(
                         modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        if (item.capabilities.open) AttachmentAction(Icons.Outlined.FolderOpen, "Open", onOpen)
-                        if (item.capabilities.download) AttachmentAction(Icons.Outlined.FileDownload, "Save", onDownload)
-                        if (item.capabilities.share) AttachmentAction(Icons.Outlined.Share, "Share", onShare)
+                        if (item.capabilities.open) AttachmentAction(Icons.Outlined.FolderOpen, stringResource(R.string.attachment_open), onOpen)
+                        if (item.capabilities.download) AttachmentAction(Icons.Outlined.FileDownload, stringResource(R.string.attachment_save), onDownload)
+                        if (item.capabilities.share) AttachmentAction(Icons.Outlined.Share, stringResource(R.string.attachment_share), onShare)
                     }
                 }
             }
             if (removable) {
                 IconButton(onClick = onRemove, modifier = Modifier.size(AttachmentPresentationTokens.minTouchTarget).align(Alignment.TopStart)) {
-                    Icon(Icons.Outlined.Close, "Remove ${item.displayName}", tint = AiriTheme.onSurfaceVariant)
+                    Icon(Icons.Outlined.Close, stringResource(R.string.attachment_remove, item.displayName), tint = AiriTheme.onSurfaceVariant)
                 }
             }
         }
@@ -471,14 +478,14 @@ fun UnifiedAttachmentItemCard(
                         ),
                     )
                     if (videoPlaybackError) {
-                        Text("Video unavailable", color = AiriTheme.error, modifier = Modifier.padding(top = 6.dp))
+                        Text(stringResource(R.string.attachment_video_unavailable), color = AiriTheme.error, modifier = Modifier.padding(top = 6.dp))
                     }
                     TextButton(onClick = {
                         activeVideoView?.runCatching { stopPlayback() }
                         activeVideoView = null
                         showVideoPlayer = false
                     }, modifier = Modifier.align(Alignment.End)) {
-                        Text("Close", color = AiriTheme.onSurfaceVariant)
+                        Text(stringResource(R.string.attachment_close), color = AiriTheme.onSurfaceVariant)
                     }
                 }
             }

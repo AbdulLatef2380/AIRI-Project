@@ -3110,4 +3110,17 @@
     <string name="provider_moonshot_kimi">Moonshot Kimi</string>
     <string name="provider_custom_endpoint">Custom endpoint</string>
     <string name="provider_brave_search">Brave Search</string>
+    <string name="attachment_video_preview">Vista previa del vídeo: %1$s</string>
+    <string name="attachment_play_video">Reproducir vídeo</string>
+    <string name="attachment_loading_audio">Cargando audio</string>
+    <string name="attachment_pause_audio">Pausar audio</string>
+    <string name="attachment_play_audio">Reproducir audio</string>
+    <string name="attachment_audio_unavailable">Audio no disponible</string>
+    <string name="attachment_open">Abrir</string>
+    <string name="attachment_save">Guardar</string>
+    <string name="attachment_share">Compartir</string>
+    <string name="attachment_remove">Eliminar %1$s</string>
+    <string name="attachment_video_unavailable">Vídeo no disponible</string>
+    <string name="attachment_close">Cerrar</string>
+    <string name="attachment_content_description">%1$s, %2$s%3$s</string>
 </resources>

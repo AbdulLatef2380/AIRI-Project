@@ -3433,4 +3433,17 @@
     <string name="trace_cost_estimated">≈ %1$s</string>
     <string name="trace_cost_partial">%1$s (partial)</string>
     <string name="trace_cost_unavailable">Not available</string>
+    <string name="attachment_video_preview">Video preview: %1$s</string>
+    <string name="attachment_play_video">Play video</string>
+    <string name="attachment_loading_audio">Loading audio</string>
+    <string name="attachment_pause_audio">Pause audio</string>
+    <string name="attachment_play_audio">Play audio</string>
+    <string name="attachment_audio_unavailable">Audio unavailable</string>
+    <string name="attachment_open">Open</string>
+    <string name="attachment_save">Save</string>
+    <string name="attachment_share">Share</string>
+    <string name="attachment_remove">Remove %1$s</string>
+    <string name="attachment_video_unavailable">Video unavailable</string>
+    <string name="attachment_close">Close</string>
+    <string name="attachment_content_description">%1$s, %2$s%3$s</string>
 </resources>

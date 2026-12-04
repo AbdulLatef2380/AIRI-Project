@@ -116,11 +116,11 @@ class NodeTinkHpkeInteropTest {
     private fun findRepositoryRoot(): Path {
         val candidates = mutableListOf<Path>()
         System.getenv("GITHUB_WORKSPACE")?.takeIf { it.isNotBlank() }?.let {
-            candidates += Paths.get(it).toAbsolutePath().normalize()
+            candidates.add(Paths.get(it).toAbsolutePath().normalize())
         }
         var current: Path? = Paths.get(System.getProperty("user.dir")).toAbsolutePath().normalize()
         while (current != null) {
-            candidates += current
+            candidates.add(current)
             current = current.parent
         }
         return candidates.firstOrNull { Files.isRegularFile(it.resolve("functions/broker/hpke.js")) }

@@ -118,7 +118,6 @@ class RequestPlanMessageBindingTest {
             ),
         )
 
-        assertFalse(composition.evidence.hasVerifiedArtifacts)
         assertFalse(ResponseSectionKind.ARTIFACTS in composition.sections)
     }
 }

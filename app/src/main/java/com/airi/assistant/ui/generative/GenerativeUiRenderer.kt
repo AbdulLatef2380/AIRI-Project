@@ -50,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -70,6 +71,7 @@ import com.airi.assistant.ui.theme.AIRIShapes
 import com.airi.assistant.ui.theme.AiriTheme
 import com.airi.assistant.ui.components.UnifiedAttachmentItemCard
 import com.airi.assistant.ui.components.genUiMediaAttachmentPresentation
+import com.airi.assistant.workspace.ArtifactManager
 
 @Composable
 fun GenerativeUiRenderer(
@@ -83,6 +85,9 @@ fun GenerativeUiRenderer(
     sourceRunId: String? = null,
     stateStore: GenerativeUiStateStore? = null,
     layoutDecision: GenerativeUiLayoutDecision? = null,
+    artifactProjectId: String = "",
+    artifactManager: ArtifactManager? = null,
+    onOpenArtifact: (String) -> Unit = {},
 ) {
     val effectiveStateStore = stateStore ?: remember { GenerativeUiStateStore() }
     val actionVersion by effectiveStateStore.actionVersion.collectAsState()
@@ -155,20 +160,22 @@ fun GenerativeUiRenderer(
                 // A future/unknown block cannot silently become an arbitrary Compose node.
                 if (GenerativeUiComponentCatalog.find(block) != null) when (block) {
                     is GenerativeUiBlock.Stat -> StatBlock(block)
-                    is GenerativeUiBlock.BarChart -> BarChartBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id), effectiveStateStore)
-                    is GenerativeUiBlock.LineChart -> LineChartBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id), effectiveStateStore)
+                    is GenerativeUiBlock.BarChart -> BarChartBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id, document.version), effectiveStateStore)
+                    is GenerativeUiBlock.LineChart -> LineChartBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id, document.version), effectiveStateStore)
                     is GenerativeUiBlock.PieChart -> PieChartBlock(block)
                     is GenerativeUiBlock.Image -> ImageBlock(block)
                     is GenerativeUiBlock.Cards -> CardsBlock(block, requestAction, sourceExecutionId, sourceMessageId, sourceTaskId, sourceRunId, document.version, effectiveStateStore)
-                    is GenerativeUiBlock.Tabs -> TabsBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id), effectiveStateStore)
+                    is GenerativeUiBlock.Tabs -> TabsBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id, document.version), effectiveStateStore)
                     is GenerativeUiBlock.Timeline -> TimelineBlock(block)
-                    is GenerativeUiBlock.Diagram -> DiagramBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id), effectiveStateStore)
-                    is GenerativeUiBlock.Form -> FormBlock(block, requestAction, sourceExecutionId, sourceMessageId, sourceTaskId, sourceRunId, document.version, GenerativeUiStateStore.key(sourceMessageId, block.id), effectiveStateStore)
+                    is GenerativeUiBlock.Diagram -> DiagramBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id, document.version), effectiveStateStore)
+                    is GenerativeUiBlock.Form -> FormBlock(block, requestAction, sourceExecutionId, sourceMessageId, sourceTaskId, sourceRunId, document.version, GenerativeUiStateStore.key(sourceMessageId, block.id, document.version), effectiveStateStore)
                     is GenerativeUiBlock.Actions -> ActionsBlock(block, requestAction, onLocalAction, sourceExecutionId, sourceMessageId, sourceTaskId, sourceRunId, document.version, effectiveStateStore)
                     is GenerativeUiBlock.Route -> RouteBlock(block)
                     is GenerativeUiBlock.Table -> TableBlock(block)
-                    is GenerativeUiBlock.Checklist -> ChecklistBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id), effectiveStateStore)
-                    is GenerativeUiBlock.Rating -> RatingBlock(block, requestAction, sourceExecutionId, sourceMessageId, sourceTaskId, sourceRunId, document.version, GenerativeUiStateStore.key(sourceMessageId, block.id), effectiveStateStore)
+                    is GenerativeUiBlock.Checklist -> ChecklistBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id, document.version), effectiveStateStore)
+                    is GenerativeUiBlock.Rating -> RatingBlock(block, requestAction, sourceExecutionId, sourceMessageId, sourceTaskId, sourceRunId, document.version, GenerativeUiStateStore.key(sourceMessageId, block.id, document.version), effectiveStateStore)
+                    is GenerativeUiBlock.DiffViewer -> ArtifactDiffBlock(block, artifactManager, artifactProjectId, onOpenArtifact)
+                    is GenerativeUiBlock.DataWorkspace -> ArtifactDataBlock(block, artifactManager, artifactProjectId, onOpenArtifact)
                 }
             }
             }
@@ -769,3 +776,62 @@ private fun RatingBlock(
 }
 
 private fun formatNumber(value: Float): String = GenerativeUiNumberFormat.display(value)
+
+
+@Composable
+private fun ArtifactDiffBlock(
+    block: GenerativeUiBlock.DiffViewer,
+    manager: ArtifactManager?,
+    projectId: String,
+    onOpenArtifact: (String) -> Unit,
+) {
+    val result by produceState<GenUiArtifactWorkspaceResult?>(null, manager, projectId, block.beforeArtifactId, block.afterArtifactId) {
+        value = manager?.let { GenUiArtifactWorkspace.diff(it, projectId, block.beforeArtifactId, block.afterArtifactId) }
+            ?: GenUiArtifactWorkspaceResult.Unavailable
+    }
+    Card(colors = CardDefaults.cardColors(containerColor = AiriTheme.surface.copy(alpha = 0.72f)), shape = AIRIShapes.md) {
+        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            when (val loaded = result) {
+                null -> androidx.compose.material3.CircularProgressIndicator()
+                GenUiArtifactWorkspaceResult.Unavailable -> Text(stringResource(R.string.artifact_load_failed), color = AiriTheme.onSurfaceVariant)
+                is GenUiArtifactWorkspaceResult.Diff -> {
+                    Text(block.title ?: "${loaded.beforeName} → ${loaded.afterName}", color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold)
+                    TextButton(onClick = { onOpenArtifact(block.afterArtifactId) }) { Text(stringResource(R.string.artifact_open)) }
+                    Column(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                        loaded.rows.forEach { row ->
+                            Text("${row.marker} ${row.text}", color = when (row.marker) { "+" -> AiriTheme.primary; "−" -> AiriTheme.error; else -> AiriTheme.onSurfaceVariant }, fontSize = 12.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, maxLines = 2)
+                        }
+                    }
+                }
+                is GenUiArtifactWorkspaceResult.Data -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtifactDataBlock(
+    block: GenerativeUiBlock.DataWorkspace,
+    manager: ArtifactManager?,
+    projectId: String,
+    onOpenArtifact: (String) -> Unit,
+) {
+    val result by produceState<GenUiArtifactWorkspaceResult?>(null, manager, projectId, block.artifactId, block.format) {
+        value = manager?.let { GenUiArtifactWorkspace.data(it, projectId, block.artifactId, block.format) }
+            ?: GenUiArtifactWorkspaceResult.Unavailable
+    }
+    Card(colors = CardDefaults.cardColors(containerColor = AiriTheme.surface.copy(alpha = 0.72f)), shape = AIRIShapes.md) {
+        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            when (val loaded = result) {
+                null -> androidx.compose.material3.CircularProgressIndicator()
+                GenUiArtifactWorkspaceResult.Unavailable -> Text(stringResource(R.string.artifact_load_failed), color = AiriTheme.onSurfaceVariant)
+                is GenUiArtifactWorkspaceResult.Data -> {
+                    Text(block.title ?: loaded.name, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold)
+                    TextButton(onClick = { onOpenArtifact(block.artifactId) }) { Text(stringResource(R.string.artifact_open)) }
+                    TableBlock(GenerativeUiBlock.Table(block.id, null, loaded.headers, loaded.rows))
+                }
+                is GenUiArtifactWorkspaceResult.Diff -> Unit
+            }
+        }
+    }
+}

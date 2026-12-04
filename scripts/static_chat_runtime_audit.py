@@ -23,6 +23,7 @@ FILES = {
     "anthropic": ROOT / "app/src/main/java/com/airi/assistant/execution/cloud/AnthropicAdapter.kt",
     "anthropic_payload": ROOT / "app/src/main/java/com/airi/assistant/execution/cloud/AnthropicPayloadContract.kt",
     "chat": ROOT / "app/src/main/java/com/airi/assistant/ui/screens/ChatScreen.kt",
+    "attachment_failure_presentation": ROOT / "app/src/main/java/com/airi/assistant/ui/viewmodel/AttachmentDispatchFailurePresentation.kt",
     "strings": ROOT / "app/src/main/res/values/strings.xml",
     "permission_policy": ROOT / "app/src/main/java/com/airi/assistant/security/ToolPermissionPolicy.kt",
     "permission_registry": ROOT / "app/src/main/java/com/airi/assistant/security/ScopedPermissionRegistry.kt",
@@ -48,7 +49,11 @@ check("simple capability-free turns bypass tool protocol", "if (!capabilityInten
 check("agent loop registers execution ownership", "ExecutionStatusBus.onGraphStarted(" in text["loop"])
 check("single-pass success completes status", "ExecutionStatusBus.onGraphCompleted(true, executionId)" in text["loop"])
 check("single-pass failure completes status", "ExecutionStatusBus.onGraphCompleted(false, executionId)" in text["loop"])
-check("unsupported attachment has translated message", "attachment_unsupported_content" in text["strings"] and "UNSUPPORTED_CONTENT" in text["chat"])
+check(
+    "unsupported attachment has translated message",
+    "AttachmentDispatchFailure.UNSUPPORTED_CONTENT -> R.string.attachment_unsupported_content" in text["attachment_failure_presentation"]
+    and 'name="attachment_unsupported_content"' in text["strings"],
+)
 check("attachment is cleared only after acceptance", "viewModel.clearCurrentComposerDraft()" in text["chat"] and "onRejected = { failure" in text["chat"])
 check(
     "agent loop still receives full tools for non-simple turns",

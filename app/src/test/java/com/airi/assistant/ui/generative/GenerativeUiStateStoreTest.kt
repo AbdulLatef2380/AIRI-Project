@@ -34,6 +34,13 @@ class GenerativeUiStateStoreTest {
     }
 
     @Test
+    fun schemaVersionIsPartOfStateIdentity() {
+        val store = GenerativeUiStateStore()
+        store.update(GenerativeUiStateStore.key("m", "block", 1)) { it.copy(selectedIndex = 2) }
+        assertEquals(-1, store.state(GenerativeUiStateStore.key("m", "block", 2)).selectedIndex)
+    }
+
+    @Test
     fun ratingSelectionIsScopedByMessageAndBlock() {
         val store = GenerativeUiStateStore()
         store.update(GenerativeUiStateStore.key("message-1", "rating")) { it.copy(ratingValues = mapOf("rating" to 4)) }

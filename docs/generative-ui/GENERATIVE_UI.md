@@ -12,7 +12,7 @@ The model emits at most one fenced block:
 ```
 ```
 
-The compiler accepts only nine block types:
+The compiler accepts only the closed component catalog (17 block types):
 
 - `stat`: one value with optional supporting text.
 - `bar_chart`: equal-length labels and numeric values.
@@ -22,17 +22,19 @@ The compiler accepts only nine block types:
 - `form`: bounded text fields and a descriptive action ID.
 - `actions`: bounded quick-action buttons whose prompts return through the normal agent dispatch path.
 - `table`: a bounded comparison/data table with equal-width rows and no executable cells.
-- `checklist`: a bounded stateful checklist whose state is local to the rendered response.
+- `checklist`: a bounded stateful checklist; only allowlisted selections may be restored across process recreation.
+- `diff_viewer`: a passive text diff over two artifact IDs. Both sources must resolve inside the active project and pass file, size, and SHA-256 verification. The renderer shows inert text only; it cannot apply patches or execute content.
+- `data_workspace`: a read-only bounded table backed by one verified CSV, TSV, or JSON artifact. The model supplies an artifact ID and format, never the file contents or a path.
 
-The Android renderer owns layout, color, typography, scrolling, and accessibility semantics. The model cannot provide executable code, HTML, CSS, JavaScript, arbitrary URLs, or arbitrary layout instructions. Block and nested IDs must be unique, chart values must be finite, route coordinates must be paired, and all table rows must match the header width. Invalid schemas are discarded and the original message is rendered through the existing Markdown path.
+The Android renderer owns layout, color, typography, scrolling, and accessibility semantics. The model cannot provide executable code, HTML, CSS, JavaScript, arbitrary URLs, or arbitrary layout instructions. Block and nested IDs must be unique, chart values must be finite, route coordinates must be paired, and all table rows must match the header width. Artifact reads require project ownership and a file directly inside the expected private session directory. Passive text reads are capped at 256 KiB and must match the recorded size and SHA-256; binary preview URIs are exposed only after the binary's size, canonical path and SHA-256 have been verified, including after version restore. Non-text data is never decoded as UTF-8. Invalid schemas are discarded and the original message is rendered through the existing Markdown path. Artifact-backed blocks expose an explicit action to open the original artifact preview; absent or stale sources show the existing unavailable fallback.
 
 ## Limits
 
-All limits live in `GenerativeUiLimits` and are used by both the parser and the model-facing prompt contract, so they cannot drift apart: at most 8 blocks; at most 30 entries per `labels`/`values`/`nodes`/`edges`; text is truncated at 240 characters; tables have 2-6 columns and 1-20 rows; routes have 2-20 stops; forms have 1-8 fields; actions have 1-8 options; checklists have 1-20 items; ids match `[A-Za-z0-9_-]+` (max 48). Every id in a document must be unique across block ids, nested ids and a form's `actionId`; a collision is rejected with `DUPLICATE_ID`. Each rejection carries a typed `GenerativeUiRejectReason`; the reason is never derived from error text, and raw model text is never copied into it.
+All model-document limits live in `GenerativeUiLimits`: at most 8 blocks; at most 30 chart/diagram entries; text is truncated at 240 characters; tables have 2-6 columns and 1-20 rows; routes have 2-20 stops; forms have 1-8 fields; actions have 1-8 options; checklists have 1-20 items; ids match `[A-Za-z0-9_-]+` (max 48). Artifact reads for passive data surfaces have a separate hard 256 KiB limit, with at most 200 data rows, 12 columns and 500 characters per cell; diff comparison is capped at 300 lines per source. Every id in a document must be unique across block ids, nested ids and a form's `actionId`; a collision is rejected with `DUPLICATE_ID`. Each rejection carries a typed `GenerativeUiRejectReason`; raw model text is never copied into it.
 
 ## Rendering lifecycle
 
-model response → bounded compiler (`GenerativeUiCompiler`, small LRU cache) → native Compose renderer. During streaming, a complete valid document may be projected immediately; an unclosed fence or partial JSON remains plain text until the closing fence arrives. No speculative control is shown. Interactive block state (selected bar, selected node, form values, checked items) lives in `GenerativeUiStateStore`, keyed `<messageId>:<blockId>` for every block, bounded to 256 keys with least-recently-used eviction, and removed when its message or conversation is deleted.
+model response → bounded compiler (`GenerativeUiCompiler`, small LRU cache) → native Compose renderer. During streaming, a complete valid document may be projected immediately; an unclosed fence or partial JSON remains plain text until the closing fence arrives. No speculative control is shown. Interactive state is keyed by message, block and schema version. The optional Android-backed store persists only checklist booleans and numeric selection indices in app-private preferences, scoped to the authenticated account, capped at 256 persisted keys per account and expired after seven days. Free-form form values, submission flags, ratings and action payloads are deliberately excluded. Removing messages removes their persisted entries; clearing one store removes entries only in its account namespace.
 
 ## Actions
 
@@ -71,4 +73,4 @@ OpenAI's official description of Intelligent UI says responses may combine text,
 
 ## Validation
 
-`GenerativeUiCompilerTest` covers valid chart/form compilation, rejection of unknown or executable block types, schema version rejection, and plain-text fallback. `GenerativeUiSchemaHardeningTest` covers typed rejection reasons, `actionId` collisions, the parse cache and fence stripping; `GenerativeUiStateStoreTest` covers key isolation, action lifecycle state, removal and LRU eviction; `RenderUiToolTest` covers canonical rendering and compiler rejection; `PendingGenerativeUiActionGateTest` covers the staged-action lifecycle; `RuntimeTraceActivityMapperTest` covers accepted/rejected projection events. Device validation remains part of the Android CI matrix; local sandbox compilation may still require the configured Android SDK.
+`GenerativeUiCompilerTest` covers valid chart/form compilation, rejection of unknown or executable block types, schema version rejection, and plain-text fallback. `GenerativeUiSchemaHardeningTest` covers typed rejection reasons, `actionId` collisions, the parse cache and fence stripping; `GenerativeUiStateStoreTest` covers key isolation, action lifecycle state, removal and LRU eviction; Android instrumentation tests cover process recreation, secret omission, account isolation, account-scoped clearing, verified data/diff reads, ownership and tamper rejection. `RenderUiToolTest` covers canonical rendering and compiler rejection; `PendingGenerativeUiActionGateTest` covers the staged-action lifecycle; `RuntimeTraceActivityMapperTest` covers accepted/rejected projection events. Device validation remains part of the Android CI matrix; local sandbox compilation may still require the configured Android SDK.

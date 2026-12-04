@@ -50,6 +50,7 @@ fun ArtifactManager.Artifact.toAttachmentPresentationItem(): AttachmentPresentat
         ),
         subtitle = "v$version",
     )
+}
 
 /** Tool/connector output projection with explicit capabilities; no fake Android URI is created. */
 fun toolOutputAttachmentPresentation(

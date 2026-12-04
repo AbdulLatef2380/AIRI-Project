@@ -121,6 +121,20 @@ sealed interface GenerativeUiBlock {
         val initialValue: Int,
         val actionId: String?,
     ) : GenerativeUiBlock
+
+    data class DiffViewer(
+        override val id: String,
+        override val title: String?,
+        val beforeArtifactId: String,
+        val afterArtifactId: String,
+    ) : GenerativeUiBlock
+
+    data class DataWorkspace(
+        override val id: String,
+        override val title: String?,
+        val artifactId: String,
+        val format: String,
+    ) : GenerativeUiBlock
 }
 
 data class DiagramNode(val id: String, val label: String, val description: String?)
@@ -875,6 +889,19 @@ object GenerativeUiCompiler {
                 ensure(maximum in GenerativeUiLimits.MIN_RATING_MAXIMUM..GenerativeUiLimits.MAX_RATING_MAXIMUM, GenerativeUiRejectReason.LIMIT_EXCEEDED) { "invalid rating maximum" }
                 ensure(initialValue in 0..maximum, GenerativeUiRejectReason.INVALID_SCHEMA) { "invalid rating initial value" }
                 GenerativeUiBlock.Rating(id, title, requiredText(json, "label"), maximum, initialValue, optionalText(json, "actionId")?.let(::safeId))
+            }
+            GenerativeUiComponentId.DIFF_VIEWER -> {
+                requireOnlyKeys(json, setOf("type", "id", "title", "beforeArtifactId", "afterArtifactId"))
+                val before = requiredId(json, "beforeArtifactId")
+                val after = requiredId(json, "afterArtifactId")
+                ensure(before != after) { "diff must reference two distinct artifacts" }
+                GenerativeUiBlock.DiffViewer(id, title, before, after)
+            }
+            GenerativeUiComponentId.DATA_WORKSPACE -> {
+                requireOnlyKeys(json, setOf("type", "id", "title", "artifactId", "format"))
+                val format = requiredText(json, "format").lowercase()
+                ensure(format in setOf("csv", "tsv", "json")) { "unsupported data workspace format" }
+                GenerativeUiBlock.DataWorkspace(id, title, requiredId(json, "artifactId"), format)
             }
             else -> reject(GenerativeUiRejectReason.UNKNOWN_BLOCK, "unsupported ui block")
         }

@@ -45,6 +45,7 @@ import com.airi.assistant.memory.entity.ChatMessagePart
 import com.airi.assistant.memory.entity.ChatMessagePartsCodec
 import com.airi.assistant.ui.components.UnifiedAttachmentItemCollection
 import com.airi.assistant.ui.components.toAttachmentPresentationItem
+import com.airi.assistant.workspace.ArtifactManager
 
 /** Routes assistant content to shared presentation primitives across all providers. */
 @Composable
@@ -64,6 +65,9 @@ fun ContentAwareMessageRenderer(
     generativeUiTaskId: String? = null,
     generativeUiRunId: String? = null,
     generativeUiStateStore: GenerativeUiStateStore? = null,
+    artifactProjectId: String = "",
+    artifactManager: ArtifactManager? = null,
+    onOpenArtifact: (String) -> Unit = {},
     /** Component default stays enabled for isolated previews/tests; ChatScreen supplies rollout. */
     generativeUiEnabled: Boolean = true,
     suppressInteractiveUi: Boolean = false,
@@ -95,6 +99,9 @@ fun ContentAwareMessageRenderer(
                     generativeUiTaskId = generativeUiTaskId,
                     generativeUiRunId = generativeUiRunId,
                     generativeUiStateStore = generativeUiStateStore,
+                    artifactProjectId = artifactProjectId,
+                    artifactManager = artifactManager,
+                    onOpenArtifact = onOpenArtifact,
                     generativeUiEnabled = generativeUiEnabled,
                     suppressInteractiveUi = true,
                 )
@@ -116,6 +123,9 @@ fun ContentAwareMessageRenderer(
                     generativeUiTaskId = generativeUiTaskId,
                     generativeUiRunId = generativeUiRunId,
                     generativeUiStateStore = generativeUiStateStore,
+                    artifactProjectId = artifactProjectId,
+                    artifactManager = artifactManager,
+                    onOpenArtifact = onOpenArtifact,
                     generativeUiEnabled = generativeUiEnabled,
                     suppressInteractiveUi = suppressInteractiveUi,
                 )
@@ -232,6 +242,9 @@ fun ContentAwareMessageRenderer(
                 sourceRunId = generativeUiRunId,
                 stateStore = generativeUiStateStore,
                 layoutDecision = layoutDecision,
+                artifactProjectId = artifactProjectId,
+                artifactManager = artifactManager,
+                onOpenArtifact = onOpenArtifact,
             )
         } else {
             plan.units.forEach { unit ->

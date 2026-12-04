@@ -31,6 +31,11 @@ import com.airi.assistant.ui.theme.AiriTheme
 import com.airi.assistant.core.ServiceLocator
 import com.airi.assistant.ui.theme.AIRIShapes
 import com.airi.assistant.R
+import com.airi.assistant.ui.components.AttachmentPresentationCapabilities
+import com.airi.assistant.ui.components.AttachmentPresentationItem
+import com.airi.assistant.ui.components.AttachmentPresentationKind
+import com.airi.assistant.ui.components.UnifiedAttachmentItemCard
+import com.airi.assistant.workspace.ArtifactManager
 import kotlinx.coroutines.launch
 
 /**
@@ -105,10 +110,10 @@ fun ArtifactPreviewScreen(
             artifact = loadedArtifact
             artifactType = loadedArtifact.type.name
             artifactContent = if (isTextPreviewType(loadedArtifact.type)) {
-                artifactManager.readContentForProject(artifactId, activeProjectId)
+                artifactManager.readVerifiedTextForProject(artifactId, activeProjectId)?.text
             } else {
-                // Binary artifacts must not be decoded as UTF-8.
-                ""
+                // Do not decode binary media; require integrity verification before exposing its URI.
+                if (loadedArtifact.sizeBytes <= ArtifactManager.MAX_BINARY_ARTIFACT_BYTES && artifactManager.verifyArtifact(artifactId)) "" else null
             }
             revisions = artifactManager.listVersions(artifactId, activeProjectId)
             loadFailed = artifactContent == null ||
@@ -179,9 +184,9 @@ fun ArtifactPreviewScreen(
                                                     artifact = restored
                                                     artifactType = restored.type.name
                                                     artifactContent = if (isTextPreviewType(restored.type)) {
-                                                        artifactManager.readContentForProject(artifactId, activeProjectId)
+                                                        artifactManager.readVerifiedTextForProject(artifactId, activeProjectId)?.text
                                                     } else {
-                                                        ""
+                                                        if (artifactManager.verifyArtifact(artifactId)) "" else null
                                                     }
                                                     revisions = artifactManager.listVersions(artifactId, activeProjectId)
                                                 }
@@ -206,6 +211,45 @@ fun ArtifactPreviewScreen(
                 "HTML", "CODE_HTML", "WEBSITE" -> HtmlArtifactView(html = artifactContent.orEmpty())
                 "MARKDOWN", "PRESENTATION", "REPORT" -> MarkdownArtifactView(markdown = artifactContent.orEmpty())
                 "CODE", "CODE_KOTLIN", "CODE_PYTHON", "CODE_JS", "SHELL_SCRIPT", "TEXT", "JSON" -> CodeArtifactView(code = artifactContent.orEmpty())
+                "IMAGE" -> {
+                    val source = artifact?.let { artifactManager.downloadUriForProject(it.id, activeProjectId) }
+                    if (source == null) {
+                        Text(stringResource(R.string.artifact_load_failed), color = AiriTheme.onBackground)
+                    } else {
+                        UnifiedAttachmentItemCard(
+                            item = AttachmentPresentationItem(
+                                id = "artifact:${artifact?.id.orEmpty()}",
+                                displayName = artifact?.name.orEmpty(),
+                                mimeType = artifact?.let(::artifactMimeType).orEmpty(),
+                                sizeBytes = artifact?.sizeBytes,
+                                kind = AttachmentPresentationKind.IMAGE,
+                                previewData = source,
+                                capabilities = AttachmentPresentationCapabilities(open = true, share = true),
+                            ),
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        )
+                    }
+                }
+                "AUDIO", "VIDEO" -> {
+                    val source = artifact?.let { artifactManager.downloadUriForProject(it.id, activeProjectId) }
+                    val isVideo = artifactType.equals("VIDEO", ignoreCase = true)
+                    if (source == null || (artifact?.sizeBytes ?: Long.MAX_VALUE) > ArtifactManager.MAX_BINARY_ARTIFACT_BYTES) {
+                        Text(stringResource(R.string.artifact_load_failed), color = AiriTheme.onBackground)
+                    } else {
+                        UnifiedAttachmentItemCard(
+                            item = AttachmentPresentationItem(
+                                id = "artifact:${artifact?.id.orEmpty()}",
+                                displayName = artifact?.name.orEmpty(),
+                                mimeType = artifact?.let(::artifactMimeType).orEmpty(),
+                                sizeBytes = artifact?.sizeBytes,
+                                kind = if (isVideo) AttachmentPresentationKind.VIDEO else AttachmentPresentationKind.AUDIO,
+                                previewData = source,
+                                capabilities = AttachmentPresentationCapabilities(open = true, play = true, share = true),
+                            ),
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        )
+                    }
+                }
                 else -> UnsupportedArtifactView(
                     type = artifactType,
                     uri = artifact?.let { artifactManager.downloadUriForProject(it.id, activeProjectId) },

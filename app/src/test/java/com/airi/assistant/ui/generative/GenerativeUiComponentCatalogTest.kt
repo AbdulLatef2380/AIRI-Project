@@ -49,6 +49,8 @@ class GenerativeUiComponentCatalogTest {
             """{"type":"table","id":"tb","headers":["A","B"],"rows":[["1","2"]]}""",
             """{"type":"checklist","id":"cl","items":[{"id":"chi","label":"X"}]}""",
             """{"type":"rating","id":"ra","label":"Rate"}""",
+            """{"type":"diff_viewer","id":"diff","beforeArtifactId":"a1","afterArtifactId":"a2"}""",
+            """{"type":"data_workspace","id":"data","artifactId":"a1","format":"csv"}""",
         )
         val compiledIds = examples.map { example ->
             val document = GenerativeUiCompiler.compile(

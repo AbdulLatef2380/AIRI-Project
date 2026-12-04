@@ -60,7 +60,7 @@ object GenerativeUiRepairPolicy {
             GenerativeUiRejectReason.BAD_JSON -> "the block was not valid JSON; use double-quoted keys and strings and no trailing commas"
             GenerativeUiRejectReason.BAD_VERSION -> "`version` must be the number 1"
             GenerativeUiRejectReason.UNKNOWN_KEY -> "an object contained a key that is not part of the contract; remove it"
-            GenerativeUiRejectReason.UNKNOWN_BLOCK -> "a block `type` is not supported; use only stat, bar_chart, line_chart, pie_chart, diagram, route, table, checklist, form, actions, cards, tabs, timeline, rating or image"
+            GenerativeUiRejectReason.UNKNOWN_BLOCK -> "a block `type` is not supported; use only stat, bar_chart, line_chart, pie_chart, diagram, route, table, checklist, form, actions, cards, tabs, timeline, rating, image, diff_viewer or data_workspace"
             GenerativeUiRejectReason.BAD_ID -> "an id must match [A-Za-z0-9_-]+ and be at most ${l.MAX_ID_CHARS} characters"
             GenerativeUiRejectReason.DUPLICATE_ID -> "every id in the document must be unique, including nested ids and a form's actionId"
             GenerativeUiRejectReason.LIMIT_EXCEEDED -> "a size limit was exceeded; stay within ${l.MAX_BLOCKS} blocks, ${l.MAX_ITEMS} list entries, " +

@@ -2566,6 +2566,7 @@ fun ChatMessageList(
                                 messageParts    = msg.messageParts,
                                 fileCards       = msg.fileCards,
                                 artifactReferences = artifactReferences,
+                                artifactProjectId = currentSessionId,
                                 agentTag        = msg.agentTag,
                                 isProPlan       = isProPlan,
                                 traceId         = msg.traceId,
@@ -3309,6 +3310,7 @@ fun AiBubble(
     messageParts: List<com.airi.assistant.memory.entity.ChatMessagePart> = emptyList(),
     fileCards: List<AgentFileCard> = emptyList(),
     artifactReferences: List<com.airi.assistant.workspace.ArtifactManager.Artifact> = emptyList(),
+    artifactProjectId: String = "",
     unresolvedArtifactReferenceCount: Int = 0,
     agentTag: String? = null,
     isProPlan: Boolean = false,
@@ -3500,6 +3502,9 @@ fun AiBubble(
                                     generativeUiRunId = generativeUiRunId,
                                     generativeUiStateStore = generativeUiStateStore,
                                     generativeUiEnabled = generativeUiEnabled,
+                                    artifactProjectId = artifactProjectId,
+                                    artifactManager = ServiceLocator.artifactManager,
+                                    onOpenArtifact = onPreviewArtifact,
                                 )
                             }
                             Column(modifier = Modifier.fillMaxWidth()) {

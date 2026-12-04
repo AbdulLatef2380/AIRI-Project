@@ -293,8 +293,19 @@ class ArtifactManager(
     /** Verifies the physical file and its recorded size/hash before success is reported. */
     suspend fun verifyArtifact(id: String): Boolean = withContext(Dispatchers.IO) {
         val artifact = artifacts[id] ?: return@withContext false
-        val file = File(artifact.filePath)
-        file.isFile && file.length() == artifact.sizeBytes && sha256(file.readBytes()) == artifact.contentHash
+        if (artifact.sizeBytes !in 0..MAX_BINARY_ARTIFACT_BYTES || artifact.contentHash.isBlank()) return@withContext false
+        val originalFile = File(artifact.filePath)
+        if (java.nio.file.Files.isSymbolicLink(originalFile.toPath())) return@withContext false
+        val file = runCatching { originalFile.canonicalFile }.getOrNull() ?: return@withContext false
+        val root = File(context.filesDir, "workspace/artifacts").canonicalFile
+        val sessionRoot = runCatching { File(root, artifact.sessionId).canonicalFile }.getOrNull()
+            ?: return@withContext false
+        if (!file.isFile || file.parentFile?.canonicalFile != sessionRoot ||
+            !file.path.startsWith(root.path + File.separator) || file.length() != artifact.sizeBytes
+        ) return@withContext false
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return@withContext false
+        bytes.size.toLong() == artifact.sizeBytes && bytes.size.toLong() <= MAX_BINARY_ARTIFACT_BYTES &&
+            sha256(bytes) == artifact.contentHash
     }
 
     fun forSession(sessionId: String): List<Artifact> =
@@ -311,6 +322,39 @@ class ArtifactManager(
         val artifact = getArtifactForProject(id, projectId) ?: return@withContext null
         runCatching { File(artifact.filePath).readText(Charsets.UTF_8) }.getOrNull()
     }
+
+    /** Passive GenUI reader: project ownership, bounded size, canonical path and digest are mandatory. */
+    suspend fun readVerifiedTextForProject(
+        id: String,
+        projectId: String,
+        maxBytes: Int = MAX_GENUI_TEXT_PREVIEW_BYTES,
+    ): VerifiedTextArtifact? = withContext(Dispatchers.IO) {
+        if (projectId.isBlank() || maxBytes !in 1..MAX_GENUI_TEXT_PREVIEW_BYTES) return@withContext null
+        val artifact = getArtifactForProject(id, projectId) ?: return@withContext null
+        if (artifact.type in BINARY_ARTIFACT_TYPES || artifact.sizeBytes !in 0..maxBytes.toLong() ||
+            artifact.contentHash.isBlank() || artifact.taskId != null && (artifact.runId.isNullOrBlank() || artifact.stepId.isNullOrBlank())
+        ) return@withContext null
+        val root = File(context.filesDir, "workspace/artifacts").canonicalFile
+        val originalFile = File(artifact.filePath)
+        if (java.nio.file.Files.isSymbolicLink(originalFile.toPath())) return@withContext null
+        val file = runCatching { originalFile.canonicalFile }.getOrNull() ?: return@withContext null
+        val expectedSessionRoot = runCatching { File(root, artifact.sessionId).canonicalFile }.getOrNull()
+            ?: return@withContext null
+        if (!file.isFile || file.parentFile?.canonicalFile != expectedSessionRoot ||
+            !file.path.startsWith(root.path + File.separator) || file.length() != artifact.sizeBytes
+        ) return@withContext null
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return@withContext null
+        if (bytes.size > maxBytes || bytes.size.toLong() != artifact.sizeBytes || sha256(bytes) != artifact.contentHash) return@withContext null
+        val text = runCatching {
+            Charsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+        }.getOrNull() ?: return@withContext null
+        VerifiedTextArtifact(artifact, text)
+    }
+
+    data class VerifiedTextArtifact(val artifact: Artifact, val text: String)
 
     suspend fun readContent(id: String): String? = withContext(Dispatchers.IO) {
         val artifact = artifacts[id] ?: return@withContext null
@@ -579,6 +623,12 @@ class ArtifactManager(
     companion object {
         const val MAX_ARTIFACT_NAME_CHARS = 80
         const val MAX_BINARY_ARTIFACT_BYTES = 25L * 1024L * 1024L
+        const val MAX_GENUI_TEXT_PREVIEW_BYTES = 256 * 1024
+        private val BINARY_ARTIFACT_TYPES = setOf(
+            ArtifactType.ODT, ArtifactType.ODS, ArtifactType.ODP, ArtifactType.EPUB,
+            ArtifactType.DOCX, ArtifactType.XLSX, ArtifactType.PDF, ArtifactType.IMAGE,
+            ArtifactType.AUDIO, ArtifactType.VIDEO, ArtifactType.ARCHIVE, ArtifactType.UNKNOWN,
+        )
         val VERSION_PATTERN = Regex("version-(\\d+)\\.[A-Za-z0-9]+")
 
         private fun mimeTypeForExtension(extension: String): String = when (extension.lowercase().removePrefix(".")) {

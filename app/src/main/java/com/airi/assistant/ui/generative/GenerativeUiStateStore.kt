@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.generative
 
+import android.content.Context
+import org.json.JSONObject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -10,7 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
  * retain compiled documents or action payloads, and it can therefore be owned by
  * ChatViewModel without retaining provider responses or secrets.
  */
-class GenerativeUiStateStore {
+class GenerativeUiStateStore(context: Context? = null, ownerScopeId: String = "default") {
     enum class ActionPhase { STAGED, RUNNING, SUCCEEDED, FAILED }
 
     data class State(
@@ -26,16 +28,26 @@ class GenerativeUiStateStore {
     // the user is still filling in is never displaced by older, idle state.
     private val states = LinkedHashMap<String, State>(16, 0.75f, true)
     private val actions = LinkedHashMap<String, ActionPhase>(16, 0.75f, true)
+    private val preferences = context?.applicationContext?.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+    private val stateNamespace = "scope:${ownerScopeId.filter { it.isLetterOrDigit() || it in "-_" }.take(96).ifBlank { "anonymous" }}:"
     private val _actionVersion = MutableStateFlow(0)
     val actionVersion: StateFlow<Int> = _actionVersion
 
     @Synchronized
-    fun state(key: String): State = states[key].orEmptyState()
+    fun state(key: String): State {
+        val scopedKey = stateNamespace + key
+        states[scopedKey]?.let { return it }
+        val restored = restoreSafeState(scopedKey) ?: return State()
+        states[scopedKey] = restored
+        return restored
+    }
 
     @Synchronized
     fun update(key: String, transform: (State) -> State): State {
-        val next = transform(states[key].orEmptyState()).bounded()
-        states[key] = next
+        val scopedKey = stateNamespace + key
+        val next = transform(states[scopedKey].orEmptyState()).bounded()
+        states[scopedKey] = next
+        persistSafeState(scopedKey, next)
         while (states.size > MAX_KEYS) {
             val eldest = states.keys.iterator()
             eldest.next()
@@ -62,9 +74,14 @@ class GenerativeUiStateStore {
     /** Drops all state owned by one assistant message (used when it is deleted). */
     @Synchronized
     fun removeMessage(messageId: String) {
-        val prefix = messagePrefix(messageId)
+        val prefix = stateNamespace + messagePrefix(messageId)
         states.keys.removeAll { it.startsWith(prefix) }
         actions.keys.removeAll { it.startsWith(prefix) }
+        preferences?.let { prefs ->
+            val editor = prefs.edit()
+            prefs.all.keys.filter { it.startsWith(prefix) }.forEach(editor::remove)
+            editor.apply()
+        }
         _actionVersion.value = _actionVersion.value + 1
     }
 
@@ -72,9 +89,14 @@ class GenerativeUiStateStore {
     @Synchronized
     fun removeMessages(messageIds: Collection<String>) {
         if (messageIds.isEmpty()) return
-        val prefixes = messageIds.map { messagePrefix(it) }
+        val prefixes = messageIds.map { stateNamespace + messagePrefix(it) }
         states.keys.removeAll { key -> prefixes.any { key.startsWith(it) } }
         actions.keys.removeAll { key -> prefixes.any { key.startsWith(it) } }
+        preferences?.let { prefs ->
+            val editor = prefs.edit()
+            prefs.all.keys.filter { key -> prefixes.any(key::startsWith) }.forEach(editor::remove)
+            editor.apply()
+        }
         _actionVersion.value = _actionVersion.value + 1
     }
 
@@ -82,6 +104,11 @@ class GenerativeUiStateStore {
     fun clear() {
         states.clear()
         actions.clear()
+        preferences?.let { prefs ->
+            val editor = prefs.edit()
+            prefs.all.keys.filter { it.startsWith(stateNamespace) }.forEach(editor::remove)
+            editor.apply()
+        }
         _actionVersion.value = _actionVersion.value + 1
     }
 
@@ -107,7 +134,8 @@ class GenerativeUiStateStore {
          * The single source of state keys. Every stateful block of every message
          * must use it, so two messages that reuse a block id never share state.
          */
-        fun key(messageId: String?, blockId: String): String = messagePrefix(messageId) + blockId
+        fun key(messageId: String?, blockId: String, schemaVersion: Int = 1): String =
+            messagePrefix(messageId) + "schema-v${schemaVersion.coerceAtLeast(1)}:" + blockId
 
         private fun messagePrefix(messageId: String?): String =
             (messageId?.takeIf { it.isNotBlank() } ?: UNSCOPED) + ":"
@@ -120,8 +148,62 @@ class GenerativeUiStateStore {
         private const val MAX_RATING_VALUES = 32
         private const val MAX_KEY_CHARS = 96
         private const val MAX_VALUE_CHARS = 500
+        private const val PREFERENCES_NAME = "genui_safe_state_v1"
+        private const val ENTRY_TTL_MS = 7L * 24L * 60L * 60L * 1000L
+        private const val MAX_PERSISTED_KEYS = 256
+        private const val MAX_ITEMS_INDEX = 1_000
 
         private fun actionKey(messageId: String?, actionId: String): String =
             messagePrefix(messageId) + "action:" + actionId
+    }
+
+    /** Durable allowlist excludes free-form form values, ratings and action payloads. */
+    private fun persistSafeState(key: String, state: State) {
+        val prefs = preferences ?: return
+        val safe = JSONObject().put("savedAt", System.currentTimeMillis())
+        val checked = JSONObject()
+        state.checkedItems.entries.take(MAX_CHECKED_ITEMS).forEach { (id, value) ->
+            if (id.length <= MAX_KEY_CHARS) checked.put(id, value)
+        }
+        safe.put("checkedItems", checked)
+        safe.put("selectedIndex", state.selectedIndex.coerceIn(-1, MAX_ITEMS_INDEX))
+        val now = System.currentTimeMillis()
+        val editor = prefs.edit().putString(key, safe.toString())
+        val keys = prefs.all.keys.filter { it.startsWith(stateNamespace) }
+        keys.forEach { persistedKey ->
+            val age = runCatching {
+                JSONObject(prefs.getString(persistedKey, null).orEmpty()).optLong("savedAt", 0L)
+            }.getOrDefault(0L)
+            if (age <= 0L || now - age > ENTRY_TTL_MS) editor.remove(persistedKey)
+        }
+        val retained = keys.filter { it != key }.takeLast(MAX_PERSISTED_KEYS - 1)
+        keys.filter { it != key && it !in retained }.forEach(editor::remove)
+        editor.apply()
+    }
+
+    private fun restoreSafeState(key: String): State? {
+        val prefs = preferences ?: return null
+        val raw = prefs.getString(key, null) ?: return null
+        val json = runCatching { JSONObject(raw) }.getOrNull() ?: run {
+            prefs.edit().remove(key).apply()
+            return null
+        }
+        val savedAt = json.optLong("savedAt", 0L)
+        if (savedAt <= 0L || System.currentTimeMillis() - savedAt > ENTRY_TTL_MS) {
+            prefs.edit().remove(key).apply()
+            return null
+        }
+        val checkedJson = json.optJSONObject("checkedItems") ?: JSONObject()
+        val checked = buildMap {
+            val keys = checkedJson.keys()
+            while (keys.hasNext() && size < MAX_CHECKED_ITEMS) {
+                val id = keys.next()
+                if (id.length <= MAX_KEY_CHARS && checkedJson.opt(id) is Boolean) put(id, checkedJson.getBoolean(id))
+            }
+        }
+        return State(
+            selectedIndex = json.optInt("selectedIndex", -1).coerceIn(-1, MAX_ITEMS_INDEX),
+            checkedItems = checked,
+        )
     }
 }

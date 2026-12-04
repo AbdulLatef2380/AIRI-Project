@@ -469,7 +469,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val attachmentHistory = ChatAttachmentHistory(appContext)
     private val attachmentCloudConsentPreferences = AttachmentCloudConsentPreferences(appContext)
     /** Conversation-scoped interactive GenUI state; cleared with this ViewModel. */
-    val generativeUiStateStore = GenerativeUiStateStore()
+    val generativeUiStateStore = GenerativeUiStateStore(
+        appContext,
+        ownerScopeId = ServiceLocator.authService.currentUserId ?: "anonymous-local",
+    )
     private val preferences       = appContext.getSharedPreferences("airi_ui_state", Context.MODE_PRIVATE)
     private val perfPrefs         = appContext.getSharedPreferences("airi_perf_stats", Context.MODE_PRIVATE)
     private val llamaManager      = LlamaManager(appContext)

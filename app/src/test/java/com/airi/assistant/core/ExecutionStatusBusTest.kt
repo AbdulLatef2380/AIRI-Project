@@ -203,6 +203,39 @@ class ExecutionStatusBusTest {
     }
 
     @Test
+    fun concurrentCompletionAndTimeoutPublishExactlyOneGraphTerminal() {
+        repeat(25) { attempt ->
+            val executionId = "concurrent-terminal-$attempt"
+            ExecutionStatusBus.reset()
+            ExecutionStatusBus.onGraphStarted("Concurrent terminal", 1, executionId)
+            val gate = CountDownLatch(1)
+            val executor = Executors.newFixedThreadPool(2)
+            executor.submit {
+                gate.await()
+                ExecutionStatusBus.onGraphCompleted(success = true, executionId = executionId)
+            }
+            executor.submit {
+                gate.await()
+                ExecutionStatusBus.onGraphTimedOut(executionId, "deadline")
+            }
+            gate.countDown()
+            executor.shutdown()
+            assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS))
+
+            val terminalKinds = ExecutionStatusBus.traceSnapshot(executionId).count {
+                it.kind in setOf(
+                    ExecutionTraceKind.COMPLETED,
+                    ExecutionTraceKind.FAILED,
+                    ExecutionTraceKind.TIMED_OUT,
+                    ExecutionTraceKind.CANCELLED,
+                )
+            }
+            assertEquals(1, terminalKinds)
+        }
+        ExecutionStatusBus.reset()
+    }
+
+    @Test
     fun cancellationBetweenRequestAndStartRejectsTheLateStart() {
         val executionId = "request-cancel-gate-test"
         ExecutionStatusBus.reset()

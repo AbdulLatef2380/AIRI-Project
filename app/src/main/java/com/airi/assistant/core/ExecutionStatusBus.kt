@@ -616,7 +616,9 @@ object ExecutionStatusBus {
         var blockedByApproval = false
         var terminalTraceAccepted = false
         statusUpdate { current ->
-            if (!belongsToActiveExecution(current, executionId)) return@statusUpdate current
+            if (!belongsToActiveExecution(current, executionId) || executionId in terminalExecutions) {
+                return@statusUpdate current
+            }
             if (current.waitingForApproval) {
                 blockedByApproval = true
                 return@statusUpdate current
@@ -675,7 +677,8 @@ object ExecutionStatusBus {
         var statusAccepted = false
         statusUpdate { current ->
             if (!acceptsEvent(current.executionId, executionId) ||
-                current.executionStage in TERMINAL_STAGES
+                current.executionStage in TERMINAL_STAGES ||
+                executionId in terminalExecutions
             ) return@statusUpdate current
             statusAccepted = true
             current.copy(
@@ -866,7 +869,8 @@ object ExecutionStatusBus {
         var statusAccepted = false
         statusUpdate { current ->
             if (!acceptsEvent(current.executionId, executionId) ||
-                current.executionStage in TERMINAL_STAGES
+                current.executionStage in TERMINAL_STAGES ||
+                executionId in terminalExecutions
             ) return@statusUpdate current
             statusAccepted = true
             current.copy(

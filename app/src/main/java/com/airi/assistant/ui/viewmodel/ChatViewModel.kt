@@ -2204,16 +2204,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         runCatching {
             val currentEvents = ExecutionStatusBus.traceSnapshot(executionId)
+            val terminalKinds = setOf(
+                ExecutionTraceKind.COMPLETED,
+                ExecutionTraceKind.FAILED,
+                ExecutionTraceKind.TIMED_OUT,
+                ExecutionTraceKind.CANCELLED,
+                ExecutionTraceKind.APPROVAL_CANCELLED,
+                ExecutionTraceKind.APPROVAL_TIMEOUT,
+            )
             val events = (if (terminalKind != null &&
-                currentEvents.lastOrNull { event ->
-                    event.kind in setOf(
-                        ExecutionTraceKind.COMPLETED,
-                        ExecutionTraceKind.FAILED,
-                        ExecutionTraceKind.CANCELLED,
-                        ExecutionTraceKind.APPROVAL_CANCELLED,
-                        ExecutionTraceKind.APPROVAL_TIMEOUT,
-                    )
-                }?.kind != terminalKind
+                currentEvents.none { event -> event.kind in terminalKinds }
             ) {
                 currentEvents + ExecutionTraceEvent(
                     executionId = executionId,
@@ -4342,7 +4342,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         partialResponseSaved = partialSaved
                     )
                     persistExecutionOutcome(
-                        kind = ExecutionTraceKind.FAILED,
+                        kind = ExecutionTraceKind.TIMED_OUT,
                         summary = "Agent execution timed out",
                         answer = partial,
                     )
@@ -4444,6 +4444,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     it.kind in setOf(
                         ExecutionTraceKind.COMPLETED,
                         ExecutionTraceKind.FAILED,
+                        ExecutionTraceKind.TIMED_OUT,
                         ExecutionTraceKind.CANCELLED,
                         ExecutionTraceKind.APPROVAL_CANCELLED,
                         ExecutionTraceKind.APPROVAL_TIMEOUT,
@@ -4461,6 +4462,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         .lastOrNull { event -> event.kind in setOf(
                             ExecutionTraceKind.COMPLETED,
                             ExecutionTraceKind.FAILED,
+                            ExecutionTraceKind.TIMED_OUT,
                             ExecutionTraceKind.CANCELLED,
                             ExecutionTraceKind.APPROVAL_CANCELLED,
                             ExecutionTraceKind.APPROVAL_TIMEOUT,
@@ -4494,6 +4496,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         .lastOrNull { event -> event.kind in setOf(
                             ExecutionTraceKind.COMPLETED,
                             ExecutionTraceKind.FAILED,
+                            ExecutionTraceKind.TIMED_OUT,
                             ExecutionTraceKind.CANCELLED,
                             ExecutionTraceKind.APPROVAL_CANCELLED,
                             ExecutionTraceKind.APPROVAL_TIMEOUT,

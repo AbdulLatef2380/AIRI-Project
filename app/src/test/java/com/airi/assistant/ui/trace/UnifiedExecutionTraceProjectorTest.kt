@@ -867,6 +867,32 @@ class UnifiedExecutionTraceProjectorTest {
     }
 
     @Test
+    fun `structured trace fields are redacted and durations are normalized`() {
+        val result = project(
+            "run-safe-fields",
+            listOf(
+                trace(
+                    "run-safe-fields", 1, 1_000, ExecutionTraceKind.TOOL_COMPLETED,
+                    "Tool completed: read_file", "tool-1",
+                    detail = "provider response SECRET_TOKEN stack trace /private/file.kt:9",
+                    outputSummary = "provider response SECRET_TOKEN stack trace /private/file.kt:9",
+                    provenance = "https://user:password@example.test/private",
+                ).copy(
+                    inputParams = mapOf("path" to "/private/secret.txt"),
+                    durationMs = -9L,
+                ),
+            ),
+            emptyList(),
+        )
+
+        val event = result.single()
+        assertFalse(event.outputSummary.orEmpty().contains("SECRET_TOKEN"))
+        assertFalse(event.provenance.orEmpty().contains("password"))
+        assertFalse(event.inputParams.values.any { it.contains("/private/secret.txt") })
+        assertEquals(0L, event.durationMs)
+    }
+
+    @Test
     fun `projection exposes one synthetic execution root while retaining canonical children`() {
         val projection = UnifiedExecutionTraceProjector.projectProjection(
             executionId = "run-root",

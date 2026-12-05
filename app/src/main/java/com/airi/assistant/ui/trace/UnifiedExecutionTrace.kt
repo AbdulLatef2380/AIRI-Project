@@ -1,6 +1,7 @@
 package com.airi.assistant.ui.trace
 
 import com.airi.assistant.core.ExecutionTraceEvent
+import com.airi.assistant.core.ExecutionTraceBuffer
 import com.airi.assistant.core.ExecutionTraceKind
 import com.airi.assistant.core.ExecutionTraceStatus
 import com.airi.assistant.execution.privacy.PrivacyGuard
@@ -417,11 +418,11 @@ internal object UnifiedExecutionTraceProjector {
                         machineTag = if (key.family == ActionFamily.STEP) "agent_step" else source.machineTag,
                         phase = phaseForStructured(source.kind),
                         parentId = parentId,
-                        inputParams = first.inputParams.ifEmpty { source.inputParams },
-                        outputSummary = source.outputSummary,
-                        provenance = source.provenance,
-                        durationMs = source.durationMs,
-                        errorCode = source.errorCode,
+                        inputParams = safeInputParams(first.inputParams.ifEmpty { source.inputParams }),
+                        outputSummary = source.outputSummary?.let(::safeTraceText),
+                        provenance = source.provenance?.let(::safeTraceText),
+                        durationMs = source.durationMs?.coerceAtLeast(0L),
+                        errorCode = source.errorCode?.let(::normalizeErrorCode),
                         taskId = source.taskId,
                         runId = source.runId,
                         stepId = source.stepId,
@@ -498,11 +499,11 @@ internal object UnifiedExecutionTraceProjector {
                 category = eventCategory,
                 machineTag = machineTag,
                 phase = phaseForStructured(kind),
-                outputSummary = outputSummary,
-                provenance = provenance,
-                inputParams = inputParams,
-                durationMs = durationMs,
-                errorCode = errorCode,
+                outputSummary = outputSummary?.let(::safeTraceText),
+                provenance = provenance?.let(::safeTraceText),
+                inputParams = safeInputParams(inputParams),
+                durationMs = durationMs?.coerceAtLeast(0L),
+                errorCode = errorCode?.let(::normalizeErrorCode),
                 taskId = taskId,
                 runId = runId,
                 stepId = stepId,
@@ -540,7 +541,8 @@ internal object UnifiedExecutionTraceProjector {
                 },
                 // File activity details can contain extracted attachment text;
                 // the user-facing evidence is the localized file count/title.
-                detailLog = detail?.takeIf { category != UnifiedTraceCategory.FILE && it.isNotBlank() },
+                detailLog = detail?.takeIf { category != UnifiedTraceCategory.FILE && it.isNotBlank() }
+                    ?.let(::safeTraceText),
                 category = category,
                 machineTag = machineTag,
                 phase = metadata.phase,
@@ -735,6 +737,13 @@ internal object UnifiedExecutionTraceProjector {
 
     private fun safeTraceText(value: String): String =
         PrivacyGuard.redactForTrace(CommandRedactor.redact(value), maximumChars = 1_000)
+
+    private fun safeInputParams(values: Map<String, String>): Map<String, String> =
+        values.entries
+            .take(ExecutionTraceBuffer.MAX_INPUT_FIELDS)
+            .associate { entry ->
+                safeTraceText(entry.key) to safeTraceText(entry.value)
+            }
 
     private fun normalizeErrorCode(value: String): String = value.trim().lowercase().take(64)
 

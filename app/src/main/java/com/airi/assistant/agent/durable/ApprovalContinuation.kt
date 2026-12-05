@@ -28,6 +28,10 @@ data class ApprovalContinuation(
     val calendarCreate: ResumableCalendarCreate? = null,
     /** Present only for one approved device/accessibility action. */
     val deviceAction: ResumableDeviceAction? = null,
+    /** Present only for terminal execution gated after external content. */
+    val terminalAction: ResumableTerminalAction? = null,
+    /** Present only for file writes gated after external content. */
+    val fileWrite: ResumableFileWrite? = null,
     val createdAtMs: Long = System.currentTimeMillis(),
     val expiresAtMs: Long,
     val status: ApprovalContinuationStatus = ApprovalContinuationStatus.PENDING,
@@ -39,10 +43,12 @@ data class ApprovalContinuation(
 
     /** Exactly one typed invocation is required; hybrid descriptors fail closed. */
     fun isSafeToPersist(): Boolean = when {
-        invocation != null && projectFileWrite == null && calendarCreate == null && deviceAction == null -> invocation.isSafeToPersist()
-        invocation == null && projectFileWrite != null && calendarCreate == null && deviceAction == null -> projectFileWrite.isSafeToPersist()
-        invocation == null && projectFileWrite == null && calendarCreate != null && deviceAction == null -> calendarCreate.isSafeToPersist()
-        invocation == null && projectFileWrite == null && calendarCreate == null && deviceAction != null -> deviceAction.isSafeToPersist()
+        invocation != null && projectFileWrite == null && calendarCreate == null && deviceAction == null && terminalAction == null && fileWrite == null -> invocation.isSafeToPersist()
+        invocation == null && projectFileWrite != null && calendarCreate == null && deviceAction == null && terminalAction == null && fileWrite == null -> projectFileWrite.isSafeToPersist()
+        invocation == null && projectFileWrite == null && calendarCreate != null && deviceAction == null && terminalAction == null && fileWrite == null -> calendarCreate.isSafeToPersist()
+        invocation == null && projectFileWrite == null && calendarCreate == null && deviceAction != null && terminalAction == null && fileWrite == null -> deviceAction.isSafeToPersist()
+        invocation == null && projectFileWrite == null && calendarCreate == null && deviceAction == null && terminalAction != null && fileWrite == null -> terminalAction.isSafeToPersist()
+        invocation == null && projectFileWrite == null && calendarCreate == null && deviceAction == null && terminalAction == null && fileWrite != null -> fileWrite.isSafeToPersist()
         else -> false
     }
 
@@ -181,6 +187,39 @@ data class ResumableDeviceAction(
     private companion object {
         val SAFE_TOKEN = Regex("^[A-Za-z0-9._:-]{1,128}$")
         val SAFE_PACKAGE = Regex("^[A-Za-z0-9._-]{1,255}$")
+        val SHA256 = Regex("^[a-f0-9]{64}$")
+    }
+}
+
+/** Hash-only description of a terminal command; the raw command stays in SecurePrefs. */
+data class ResumableTerminalAction(
+    val toolName: String,
+    val commandHash: String,
+    val idempotencyKey: String,
+) {
+    fun isSafeToPersist(): Boolean =
+        toolName == "terminal_execute" && commandHash.matches(SHA256) && idempotencyKey.matches(SAFE_TOKEN)
+
+    private companion object {
+        val SAFE_TOKEN = Regex("^[A-Za-z0-9._:-]{1,128}$")
+        val SHA256 = Regex("^[a-f0-9]{64}$")
+    }
+}
+
+/** Hash-only description of a file write; filename/content stay in SecurePrefs. */
+data class ResumableFileWrite(
+    val toolName: String,
+    val filenameHash: String,
+    val contentHash: String,
+    val overwrite: Boolean,
+    val idempotencyKey: String,
+) {
+    fun isSafeToPersist(): Boolean =
+        toolName == "write_file" && filenameHash.matches(SHA256) &&
+            contentHash.matches(SHA256) && idempotencyKey.matches(SAFE_TOKEN)
+
+    private companion object {
+        val SAFE_TOKEN = Regex("^[A-Za-z0-9._:-]{1,128}$")
         val SHA256 = Regex("^[a-f0-9]{64}$")
     }
 }

@@ -704,6 +704,14 @@ object ServiceLocator {
         )
     }
 
+    /** One-shot encrypted payload runtime for terminal/file actions gated after external content. */
+    val externalContentApprovalContinuationRuntime: com.airi.assistant.agent.loop.ExternalContentApprovalContinuationRuntime by lazy {
+        com.airi.assistant.agent.loop.ExternalContentApprovalContinuationRuntime(
+            context = requireContext(),
+            durableTaskManager = durableTaskManager,
+        )
+    }
+
     // ── Credit / Consumption Metering ────────────────────────────────────────
 
     val creditMeteringEngine: CreditMeteringEngine by lazy {

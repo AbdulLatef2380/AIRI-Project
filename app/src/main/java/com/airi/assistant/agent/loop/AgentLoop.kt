@@ -1521,6 +1521,8 @@ the tool returns an actual error.
                             taskId = durableExecutionContext?.taskId.orEmpty(),
                             runId = durableExecutionContext?.runId.orEmpty(),
                             stepId = durableExecutionContext?.stepId.orEmpty().ifBlank { stepId },
+                            toolName = toolName,
+                            arguments = toolArgs.toMap(),
                             kind = when (toolName) {
                                 "terminal_execute" -> com.airi.assistant.agent.loop.tool.ApprovalKind.TERMINAL
                                 "write_file" -> com.airi.assistant.agent.loop.tool.ApprovalKind.PROJECT_FILE_WRITE

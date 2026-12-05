@@ -928,6 +928,13 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
                 it.deviceAction != null
         }
 
+    /** Approved terminal/file continuations eligible for process-recovery resume. */
+    fun approvedExternalContentApprovalIds(nowMs: Long = System.currentTimeMillis()): List<String> =
+        approvedContinuationApprovalIds(nowMs) {
+            it.invocation == null && it.projectFileWrite == null && it.calendarCreate == null &&
+                it.deviceAction == null && (it.terminalAction != null || it.fileWrite != null)
+        }
+
     /** Read-only preflight used to select the typed runtime before an atomic claim. */
     fun continuationForApproval(approvalId: String): ApprovalContinuation? =
         taskCache.values.firstNotNullOfOrNull { task ->
@@ -1106,6 +1113,35 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
             device.targetFingerprint == targetFingerprint &&
             device.argumentsHash == argumentsHash &&
             device.idempotencyKey == idempotencyKey
+    }
+
+    /** Authorizes a claimed terminal/file continuation immediately before dispatch. */
+    fun isClaimedExternalContentContinuation(
+        continuationId: String,
+        taskId: String,
+        missionId: String,
+        projectId: String?,
+        runId: String,
+        stepId: String,
+        toolName: String,
+        filenameHash: String,
+        contentHash: String?,
+        overwrite: Boolean?,
+        idempotencyKey: String,
+    ): Boolean {
+        val task = taskCache[taskId] ?: return false
+        val continuation = task.approvalContinuations.firstOrNull { it.id == continuationId } ?: return false
+        val terminal = continuation.terminalAction
+        val file = continuation.fileWrite
+        val coordinates = continuation.status == ApprovalContinuationStatus.CLAIMED &&
+            continuation.taskId == taskId && continuation.missionId == missionId && continuation.projectId == projectId &&
+            continuation.runId == runId && continuation.stepId == stepId
+        return continuation.invocation == null && continuation.projectFileWrite == null && continuation.calendarCreate == null &&
+            continuation.deviceAction == null && coordinates &&
+            ((terminal != null && file == null && toolName == terminal.toolName && filenameHash == terminal.commandHash &&
+                contentHash == null && overwrite == null && idempotencyKey == terminal.idempotencyKey) ||
+                (file != null && terminal == null && toolName == file.toolName && filenameHash == file.filenameHash &&
+                    contentHash == file.contentHash && overwrite == file.overwrite && idempotencyKey == file.idempotencyKey))
     }
 
     /**

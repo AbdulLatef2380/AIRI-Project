@@ -369,6 +369,11 @@ class AIRIApplication : Application() {
                             "Device approval recovery checked=${recoveredDeviceActions.size} completed=$completed deferred_or_failed=${recoveredDeviceActions.size - completed}",
                         )
                     }
+                    val recoveredExternalContent = ServiceLocator.externalContentApprovalContinuationRuntime
+                        .resumeApprovedAfterRecovery()
+                    if (recoveredExternalContent.isNotEmpty()) {
+                        LoggingService.info(TAG, "Recovered ${recoveredExternalContent.size} approved external-content continuation(s)")
+                    }
 
                     // Cloud sync is user-preference-gated and network I/O
                     val prefs = ServiceLocator.userProfileRepository.current

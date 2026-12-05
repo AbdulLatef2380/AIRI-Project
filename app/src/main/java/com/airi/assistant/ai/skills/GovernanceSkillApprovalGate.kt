@@ -4,6 +4,7 @@ import com.airi.assistant.agent.durable.ApprovalGrantScope
 import com.airi.assistant.security.PermissionGovernanceLayer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.delay
 import java.util.concurrent.ConcurrentHashMap
 
 /** Immutable, user-facing request bound to the exact invocation being paused. */
@@ -55,7 +56,28 @@ class GovernanceSkillApprovalGate(
         val waiter = Waiting(action, CompletableDeferred())
         waiting[approvalId] = waiter
         return try {
-            withTimeoutOrNull(timeoutMs) { waiter.completion.await() } == true
+            withTimeoutOrNull(timeoutMs) {
+                if (!request.taskId.isNullOrBlank()) {
+                    // Durable task state is authoritative and survives UI/process recreation.
+                    // The in-memory deferred is only a wake-up optimization.
+                    while (true) {
+                        when (governance.durableApprovalStatus(approvalId)) {
+                            com.airi.assistant.agent.durable.TaskApprovalStatus.APPROVED -> return@withTimeoutOrNull true
+                            com.airi.assistant.agent.durable.TaskApprovalStatus.DENIED,
+                            com.airi.assistant.agent.durable.TaskApprovalStatus.DECLINED,
+                            com.airi.assistant.agent.durable.TaskApprovalStatus.EXPIRED,
+                            com.airi.assistant.agent.durable.TaskApprovalStatus.REVOKED -> return@withTimeoutOrNull false
+                            else -> {
+                                if (waiter.completion.isCompleted) return@withTimeoutOrNull waiter.completion.await()
+                                delay(100)
+                            }
+                        }
+                    }
+                } else {
+                    // No durable context: retain the existing live-only path and fail closed on timeout.
+                    waiter.completion.await()
+                }
+            } == true
         } finally {
             waiting.remove(approvalId, waiter)
             if (governance.pendingApprovals.value.any { it.id == approvalId }) {

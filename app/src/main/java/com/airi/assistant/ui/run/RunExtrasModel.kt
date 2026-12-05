@@ -131,7 +131,14 @@ private fun runLevelItems(trace: AgentTrace): List<ModelRunItem> {
 
 const val APPROVAL_TIMEOUT_MS = 30_000L
 
-enum class ApprovalChoice { ALLOW_ONCE, ALLOW_THIS_RUN, DENY }
+enum class ApprovalChoice { ALLOW_ONCE, ALLOW_THIS_RUN, DENY, ALTERNATIVE }
+
+/** A user decision emitted by every approval surface; it carries no authority by itself. */
+data class ApprovalDecision(
+    val choice: ApprovalChoice,
+    val note: String = "",
+    val alternative: String? = null,
+)
 
 data class ApprovalCardModel(
     val actionName: String,
@@ -139,6 +146,14 @@ data class ApprovalCardModel(
     val destructive: Boolean,
     val requestedAtMs: Long,
     val timeoutMs: Long = APPROVAL_TIMEOUT_MS,
+    val approvalId: String = "",
+    val taskId: String = "",
+    val executionId: String = "",
+    val runId: String = "",
+    val stepId: String = "",
+    val actionId: String = "",
+    val riskSummary: String = "",
+    val targetSummary: String = "",
 ) {
     /**
      * "Allow for this run" is offered only for non-destructive actions: a destructive action is

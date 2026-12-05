@@ -61,6 +61,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -124,6 +125,8 @@ data class RunScreenActions(
     /** Pending approval for this run, already matched to it by the host (see [approvalAppliesTo]). */
     val approval: ApprovalCardModel? = null,
     val onApproval: (ApprovalChoice) -> Unit = {},
+    /** Typed durable decision for note/alternative actions. */
+    val onApprovalDecision: ((ApprovalDecision) -> Unit)? = null,
     /** 1 liked, -1 disliked, 0 none; only meaningful when [onRate] is set. */
     val feedback: Int = 0,
     /** Null when the run has no chat message to rate, which hides the rating buttons. */
@@ -278,7 +281,9 @@ private fun RunContent(
                     is FeedItem.Step -> StepRowView(entry.row, trace, actions)
                 }
             }
-            if (approval != null) item(key = "approval") { ApprovalCardView(approval, actions.onApproval) }
+            if (approval != null) item(key = "approval") {
+                ApprovalCardView(approval, actions.onApproval, actions.onApprovalDecision)
+            }
             if (decisions.isNotEmpty()) item(key = "decisions") { DecisionsGroup(decisions) }
             if (showResult) item(key = "result") {
                 ResultSection(trace, onOpenMessage)
@@ -744,7 +749,11 @@ private fun ModelItemView(item: ModelRunItem) {
 }
 
 @Composable
-internal fun ApprovalCardView(model: ApprovalCardModel, onChoice: (ApprovalChoice) -> Unit) {
+internal fun ApprovalCardView(
+    model: ApprovalCardModel,
+    onChoice: (ApprovalChoice) -> Unit,
+    onDecision: ((ApprovalDecision) -> Unit)? = null,
+) {
     // One tick per second while the card is on screen; the gate itself times out in the view model.
     val now by produceState(System.currentTimeMillis(), model.requestedAtMs) {
         while (true) {
@@ -753,6 +762,10 @@ internal fun ApprovalCardView(model: ApprovalCardModel, onChoice: (ApprovalChoic
         }
     }
     val countdown = stringResource(R.string.run_approval_countdown, model.remainingSeconds(now))
+    var noteDialog by remember { mutableStateOf(false) }
+    var alternativeDialog by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
+    var alternative by remember { mutableStateOf("") }
     Box(
         Modifier
             .fillMaxWidth()
@@ -779,12 +792,15 @@ internal fun ApprovalCardView(model: ApprovalCardModel, onChoice: (ApprovalChoic
             if (model.destructive) {
                 Text(stringResource(R.string.run_approval_irreversible), color = errColor(), fontSize = 11.sp)
             }
+            if (model.riskSummary.isNotBlank()) Text(model.riskSummary, color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+            if (model.targetSummary.isNotBlank()) Text(model.targetSummary, color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
             model.choices.forEach { choice ->
                 val label = stringResource(
                     when (choice) {
                         ApprovalChoice.ALLOW_ONCE -> R.string.run_approval_allow_once
                         ApprovalChoice.ALLOW_THIS_RUN -> R.string.run_approval_allow_run
                         ApprovalChoice.DENY -> R.string.run_approval_deny
+                        ApprovalChoice.ALTERNATIVE -> R.string.run_approval_alternative
                     }
                 )
                 if (choice == ApprovalChoice.ALLOW_ONCE) {
@@ -795,8 +811,30 @@ internal fun ApprovalCardView(model: ApprovalCardModel, onChoice: (ApprovalChoic
                     }
                 }
             }
+            if (onDecision != null) {
+                OutlinedButton(onClick = { noteDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.run_approval_deny_with_note), color = errColor(), fontSize = 13.sp)
+                }
+                OutlinedButton(onClick = { alternativeDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.run_approval_alternative), fontSize = 13.sp)
+                }
+            }
         }
     }
+    if (noteDialog) AlertDialog(
+        onDismissRequest = { noteDialog = false },
+        title = { Text(stringResource(R.string.run_approval_note_title)) },
+        text = { OutlinedTextField(value = note, onValueChange = { note = it.take(480) }, label = { Text(stringResource(R.string.run_approval_note_label)) }) },
+        confirmButton = { TextButton(enabled = note.isNotBlank(), onClick = { noteDialog = false; onDecision?.invoke(ApprovalDecision(ApprovalChoice.DENY, note = note)) }) { Text(stringResource(R.string.run_approval_deny)) } },
+        dismissButton = { TextButton(onClick = { noteDialog = false }) { Text(stringResource(android.R.string.cancel)) } },
+    )
+    if (alternativeDialog) AlertDialog(
+        onDismissRequest = { alternativeDialog = false },
+        title = { Text(stringResource(R.string.run_approval_alternative)) },
+        text = { OutlinedTextField(value = alternative, onValueChange = { alternative = it.take(480) }, label = { Text(stringResource(R.string.run_approval_note_label)) }) },
+        confirmButton = { TextButton(enabled = alternative.isNotBlank(), onClick = { alternativeDialog = false; onDecision?.invoke(ApprovalDecision(ApprovalChoice.ALTERNATIVE, alternative = alternative)) }) { Text(stringResource(R.string.run_approval_alternative)) } },
+        dismissButton = { TextButton(onClick = { alternativeDialog = false }) { Text(stringResource(android.R.string.cancel)) } },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

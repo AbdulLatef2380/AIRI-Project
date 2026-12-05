@@ -785,6 +785,14 @@ fun AiriApp() {
                                 description = approvalRequest.actionDescription,
                                 destructive = approvalRequest.isDestructive,
                                 requestedAtMs = approvalRequest.requestedAtMs,
+                                approvalId = approvalRequest.approvalId,
+                                taskId = approvalRequest.taskId,
+                                executionId = approvalRequest.executionId,
+                                runId = approvalRequest.runId,
+                                stepId = approvalRequest.stepId,
+                                actionId = approvalRequest.actionId,
+                                riskSummary = approvalRequest.riskSummary,
+                                targetSummary = approvalRequest.targetSummary,
                             )
                         } else null
                         val ratedMessage = runTrace?.let { t -> chatMessages.firstOrNull { it.traceId == t.id && !it.isUser } }
@@ -802,6 +810,17 @@ fun AiriApp() {
                                     com.airi.assistant.ui.run.ApprovalChoice.ALLOW_THIS_RUN ->
                                         chatViewModel.confirmAccessibilityAction(true, rememberForRun = true)
                                     com.airi.assistant.ui.run.ApprovalChoice.DENY -> chatViewModel.confirmAccessibilityAction(false)
+                                    com.airi.assistant.ui.run.ApprovalChoice.ALTERNATIVE -> Unit
+                                }
+                            },
+                            onApprovalDecision = { decision ->
+                                if (decision.choice == com.airi.assistant.ui.run.ApprovalChoice.DENY ||
+                                    decision.choice == com.airi.assistant.ui.run.ApprovalChoice.ALTERNATIVE) {
+                                    chatViewModel.confirmAccessibilityDecision(
+                                        approved = false,
+                                        note = decision.note,
+                                        alternative = decision.alternative,
+                                    )
                                 }
                             },
                             feedback = ratedMessage?.feedback ?: 0,

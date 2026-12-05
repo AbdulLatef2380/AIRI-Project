@@ -328,6 +328,10 @@ class PermissionGovernanceLayer(
         return approval.id
     }
 
+    /** Read-only durable status used by recoverable gates; it never grants access. */
+    fun durableApprovalStatus(approvalId: String): TaskApprovalStatus? =
+        durableTaskManager?.findApproval(approvalId)?.second?.status
+
     fun approveAction(
         approvalId: String,
         grantScope: ApprovalGrantScope = ApprovalGrantScope.ONCE

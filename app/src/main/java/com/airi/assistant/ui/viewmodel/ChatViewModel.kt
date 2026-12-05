@@ -1800,6 +1800,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      * destructive accessibility action. Resumes the suspended AndroidAgent.
      */
     fun confirmAccessibilityAction(approved: Boolean, rememberForRun: Boolean = false) {
+        confirmAccessibilityDecision(
+            approved = approved,
+            rememberForRun = rememberForRun,
+            note = if (approved) "Approved in chat" else "Denied in chat",
+        )
+    }
+
+    /** Canonical UI decision path; notes/alternatives are persisted by DurableTaskManager. */
+    fun confirmAccessibilityDecision(
+        approved: Boolean,
+        rememberForRun: Boolean = false,
+        note: String = "",
+        alternative: String? = null,
+    ) {
         val pending = _agentState.value
         val request = pending.confirmationRequest
         val durableApproval = request?.let { candidate ->
@@ -1814,8 +1828,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 com.airi.assistant.agent.durable.ApprovalDecisionRequest(
                     approvalId = request!!.approvalId,
                     decision = if (approved) com.airi.assistant.agent.durable.ApprovalDecisionRequest.Decision.APPROVE
+                    else if (!alternative.isNullOrBlank()) com.airi.assistant.agent.durable.ApprovalDecisionRequest.Decision.ALTERNATIVE
                     else com.airi.assistant.agent.durable.ApprovalDecisionRequest.Decision.DENY,
-                    note = if (approved) "Approved in chat" else "Denied in chat",
+                    note = note,
+                    alternative = alternative,
                 ),
                 com.airi.assistant.agent.durable.ApprovalGrantScope.ONCE,
             )

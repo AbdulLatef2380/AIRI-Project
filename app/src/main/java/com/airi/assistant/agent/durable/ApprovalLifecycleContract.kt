@@ -56,6 +56,11 @@ data class ApprovalUiProjection(
     val continuationStatus: ApprovalContinuationStatus?,
     val state: ApprovalLifecycleState,
     val decisionReason: String,
+    /** Explicit display fields; UI must not reconstruct them from action text. */
+    val expectedImpact: String = "",
+    val scopeSummary: String = "",
+    val authorizationState: ApprovalLifecycleState = ApprovalLifecycleState.NOT_READY,
+    val afterDecision: String = "",
 ) {
     companion object {
         fun from(task: DurableTask, approval: TaskApproval, nowMs: Long): ApprovalUiProjection {
@@ -64,7 +69,9 @@ data class ApprovalUiProjection(
             val state = when {
                 expired && approval.status == TaskApprovalStatus.PENDING -> ApprovalLifecycleState.EXPIRED
                 approval.status == TaskApprovalStatus.PENDING -> ApprovalLifecycleState.PENDING_APPROVAL
-                approval.status == TaskApprovalStatus.DENIED || approval.status == TaskApprovalStatus.DECLINED -> ApprovalLifecycleState.DENIED
+                approval.status == TaskApprovalStatus.DENIED || approval.status == TaskApprovalStatus.DECLINED ->
+                    if (approval.decisionReason.startsWith("Alternative planning requested")) ApprovalLifecycleState.ALTERNATIVE_PLANNING
+                    else ApprovalLifecycleState.DENIED
                 approval.status == TaskApprovalStatus.REVOKED -> ApprovalLifecycleState.CANCELLED
                 continuation?.status == ApprovalContinuationStatus.CLAIMED -> ApprovalLifecycleState.RESUMING
                 continuation?.status == ApprovalContinuationStatus.COMPLETED -> ApprovalLifecycleState.COMPLETED
@@ -87,6 +94,19 @@ data class ApprovalUiProjection(
                 continuationStatus = continuation?.status,
                 state = state,
                 decisionReason = approval.decisionReason,
+                expectedImpact = approval.description,
+                scopeSummary = approval.action,
+                authorizationState = when {
+                    approval.status == TaskApprovalStatus.PENDING -> ApprovalLifecycleState.PENDING_APPROVAL
+                    approval.status == TaskApprovalStatus.APPROVED -> ApprovalLifecycleState.APPROVED
+                    else -> state
+                },
+                afterDecision = when (state) {
+                    ApprovalLifecycleState.APPROVED -> "The task can resume after its continuation is claimed."
+                    ApprovalLifecycleState.ALTERNATIVE_PLANNING -> "The rejected step must be replanned; no prior step is replayed."
+                    ApprovalLifecycleState.DENIED -> "The blocked step will not execute."
+                    else -> ""
+                },
             )
         }
     }

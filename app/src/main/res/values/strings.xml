@@ -3440,6 +3440,7 @@
     <string name="attachment_save">Save</string>
     <string name="attachment_share">Share</string>
     <string name="attachment_copy">Copy</string>
+    <string name="attachment_sensitive_warning">This attachment name may indicate credentials or a private key. Review the destination before sending.</string>
     <string name="attachment_remove">Remove %1$s</string>
     <string name="attachment_video_unavailable">Video unavailable</string>
     <string name="attachment_close">Close</string>

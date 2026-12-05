@@ -1066,9 +1066,16 @@ fun ChatScreen(
                     agentTotalSteps = agentState.nodesTotal,
                     agentTaskCompleted = agentState.executionStage == ExecutionStage.COMPLETED,
                     onSend        = { text, onAccepted ->
-                        val toSend = pendingAttachments
-                        if (toSend.isNotEmpty()) {
-                            val dispatch: () -> Unit = {
+                            val toSend = pendingAttachments
+                            if (toSend.isNotEmpty()) {
+                                val dispatch: () -> Unit = {
+                                if (toSend.any {
+                                        com.airi.assistant.ui.viewmodel.AttachmentDispatchPolicy.sensitiveFileWarning(it.safeDisplayName) != null
+                                    }) {
+                                    scope.launch {
+                                        snackbarHost.showSnackbar(context.getString(R.string.attachment_sensitive_warning))
+                                    }
+                                }
                                 viewModel.sendMessageWithAttachments(
                                     input = text,
                                     attachments = toSend,
@@ -1111,6 +1118,9 @@ fun ChatScreen(
                     onCancel      = {
                         // The stop button is a hard user interrupt: stop model,
                         // tool/terminal work, STT, VAD and any active TTS output.
+                        if (attachmentDispatchInFlight) {
+                            viewModel.cancelAttachmentDispatch()
+                        }
                         viewModel.cancelGeneration()
                         voiceManager.stopVadIfRunning()
                         stopInAppStt()

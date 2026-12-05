@@ -26,6 +26,8 @@ data class ApprovalContinuation(
     val projectFileWrite: ResumableProjectFileWrite? = null,
     /** Present only for one local CalendarContract event creation. */
     val calendarCreate: ResumableCalendarCreate? = null,
+    /** Present only for one approved device/accessibility action. */
+    val deviceAction: ResumableDeviceAction? = null,
     val createdAtMs: Long = System.currentTimeMillis(),
     val expiresAtMs: Long,
     val status: ApprovalContinuationStatus = ApprovalContinuationStatus.PENDING,
@@ -37,9 +39,10 @@ data class ApprovalContinuation(
 
     /** Exactly one typed invocation is required; hybrid descriptors fail closed. */
     fun isSafeToPersist(): Boolean = when {
-        invocation != null && projectFileWrite == null && calendarCreate == null -> invocation.isSafeToPersist()
-        invocation == null && projectFileWrite != null && calendarCreate == null -> projectFileWrite.isSafeToPersist()
-        invocation == null && projectFileWrite == null && calendarCreate != null -> calendarCreate.isSafeToPersist()
+        invocation != null && projectFileWrite == null && calendarCreate == null && deviceAction == null -> invocation.isSafeToPersist()
+        invocation == null && projectFileWrite != null && calendarCreate == null && deviceAction == null -> projectFileWrite.isSafeToPersist()
+        invocation == null && projectFileWrite == null && calendarCreate != null && deviceAction == null -> calendarCreate.isSafeToPersist()
+        invocation == null && projectFileWrite == null && calendarCreate == null && deviceAction != null -> deviceAction.isSafeToPersist()
         else -> false
     }
 
@@ -152,6 +155,32 @@ data class ResumableCalendarCreate(
     private companion object {
         const val PRIMARY_OR_FIRST = "PRIMARY_OR_FIRST"
         val SAFE_ID = Regex("^[A-Za-z0-9._-]{1,128}$")
+        val SHA256 = Regex("^[a-f0-9]{64}$")
+    }
+}
+
+/**
+ * Hash-only description of one device/accessibility action awaiting approval.
+ * Raw typed text, node labels, screenshots, credentials, and opaque Android
+ * objects are intentionally excluded from durable task JSON.
+ */
+data class ResumableDeviceAction(
+    val toolName: String,
+    val packageName: String,
+    val targetFingerprint: String,
+    val argumentsHash: String,
+    val idempotencyKey: String,
+) {
+    fun isSafeToPersist(): Boolean =
+        toolName.matches(SAFE_TOKEN) &&
+            packageName.matches(SAFE_PACKAGE) &&
+            targetFingerprint.matches(SHA256) &&
+            argumentsHash.matches(SHA256) &&
+            idempotencyKey.matches(SAFE_TOKEN)
+
+    private companion object {
+        val SAFE_TOKEN = Regex("^[A-Za-z0-9._:-]{1,128}$")
+        val SAFE_PACKAGE = Regex("^[A-Za-z0-9._-]{1,255}$")
         val SHA256 = Regex("^[a-f0-9]{64}$")
     }
 }

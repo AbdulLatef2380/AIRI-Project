@@ -900,19 +900,28 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
      */
     fun approvedConnectorContinuationApprovalIds(nowMs: Long = System.currentTimeMillis()): List<String> =
         approvedContinuationApprovalIds(nowMs) {
-            it.invocation != null && it.projectFileWrite == null && it.calendarCreate == null
+            it.invocation != null && it.projectFileWrite == null && it.calendarCreate == null && it.deviceAction == null
         }
 
     /** Approved local file writes are recovered only by the project-file runtime. */
     fun approvedProjectFileWriteApprovalIds(nowMs: Long = System.currentTimeMillis()): List<String> =
         approvedContinuationApprovalIds(nowMs) {
-            it.invocation == null && it.projectFileWrite != null && it.calendarCreate == null
+            it.invocation == null && it.projectFileWrite != null && it.calendarCreate == null && it.deviceAction == null
         }
 
     /** Approved calendar inserts are recovered only by the typed calendar runtime. */
     fun approvedCalendarCreateApprovalIds(nowMs: Long = System.currentTimeMillis()): List<String> =
         approvedContinuationApprovalIds(nowMs) {
-            it.invocation == null && it.projectFileWrite == null && it.calendarCreate != null
+            it.invocation == null && it.projectFileWrite == null && it.calendarCreate != null && it.deviceAction == null
+        }
+
+    /** Approved device continuations eligible for process-recovery resume. */
+    fun approvedDeviceActionApprovalIds(nowMs: Long = System.currentTimeMillis()): List<String> =
+        approvedContinuationApprovalIds(nowMs) {
+            it.invocation == null &&
+                it.projectFileWrite == null &&
+                it.calendarCreate == null &&
+                it.deviceAction != null
         }
 
     /** Read-only preflight used to select the typed runtime before an atomic claim. */
@@ -944,6 +953,45 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
             task.approvals.firstOrNull { it.id == approvalId }?.let { approval -> task to approval }
         }
 
+    /** Read-only authority projection consumed by Chat, Trust Center, and GenUI. */
+    fun approvalProjection(
+        approvalId: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): ApprovalUiProjection? = findApproval(approvalId)?.let { (task, approval) ->
+        ApprovalUiProjection.from(task, approval, nowMs)
+    }
+
+    /**
+     * Single decision entry point for UI surfaces. Notes and alternatives are
+     * bounded before persistence; the model/UI cannot grant authorization by
+     * returning a string or Boolean.
+     */
+    @Synchronized
+    fun decideApproval(
+        request: ApprovalDecisionRequest,
+        scope: ApprovalGrantScope = ApprovalGrantScope.ONCE,
+    ): Boolean {
+        val note = request.boundedNote()
+        val reason = when (request.decision) {
+            ApprovalDecisionRequest.Decision.APPROVE -> note
+            ApprovalDecisionRequest.Decision.DENY -> note.ifBlank { "User denied approval" }
+            ApprovalDecisionRequest.Decision.ALTERNATIVE -> {
+                val alternative = request.boundedAlternative()
+                if (alternative == null) "Alternative planning requested" else "Alternative planning requested: $alternative"
+            }
+        }
+        return decideApproval(
+            approvalId = request.approvalId,
+            status = if (request.decision == ApprovalDecisionRequest.Decision.APPROVE) {
+                TaskApprovalStatus.APPROVED
+            } else {
+                TaskApprovalStatus.DENIED
+            },
+            scope = scope,
+            reason = reason,
+        )
+    }
+
     /**
      * Local-calendar authorizer. The calendar runtime must verify exact task,
      * mission, project, run, step, descriptor hashes and policy after atomic
@@ -968,6 +1016,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
         val calendar = continuation.calendarCreate ?: return false
         return continuation.invocation == null &&
             continuation.projectFileWrite == null &&
+            continuation.deviceAction == null &&
             continuation.status == ApprovalContinuationStatus.CLAIMED &&
             continuation.taskId == taskId &&
             continuation.missionId == missionId &&
@@ -1004,6 +1053,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
         val invocation = continuation.invocation ?: return false
         return continuation.projectFileWrite == null &&
             continuation.calendarCreate == null &&
+            continuation.deviceAction == null &&
             continuation.status == ApprovalContinuationStatus.CLAIMED &&
             continuation.taskId == taskId &&
             continuation.missionId == missionId &&
@@ -1014,6 +1064,44 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
             invocation.action == action &&
             invocation.idempotencyKey == idempotencyKey &&
             invocation.params == params
+    }
+
+    /**
+     * Device-side authorizer for a claimed continuation. The Android bridge
+     * must match durable coordinates and hashes before invoking a side effect;
+     * display text or a Boolean approval is never sufficient.
+     */
+    fun isClaimedDeviceActionContinuation(
+        continuationId: String,
+        taskId: String,
+        missionId: String,
+        projectId: String?,
+        runId: String,
+        stepId: String,
+        toolName: String,
+        packageName: String,
+        targetFingerprint: String,
+        argumentsHash: String,
+        idempotencyKey: String,
+    ): Boolean {
+        val task = taskCache[taskId] ?: return false
+        val continuation = task.approvalContinuations.firstOrNull { it.id == continuationId }
+            ?: return false
+        val device = continuation.deviceAction ?: return false
+        return continuation.invocation == null &&
+            continuation.projectFileWrite == null &&
+            continuation.calendarCreate == null &&
+            continuation.status == ApprovalContinuationStatus.CLAIMED &&
+            continuation.taskId == taskId &&
+            continuation.missionId == missionId &&
+            continuation.projectId == projectId &&
+            continuation.runId == runId &&
+            continuation.stepId == stepId &&
+            device.toolName == toolName &&
+            device.packageName == packageName &&
+            device.targetFingerprint == targetFingerprint &&
+            device.argumentsHash == argumentsHash &&
+            device.idempotencyKey == idempotencyKey
     }
 
     /**

@@ -104,4 +104,22 @@ class ToolResultContractTest {
         assertTrue(result.message.contains("task-owned context"))
     }
 
+    @Test
+    fun deviceApprovalContextCarriesTypedIdentityNotDisplayText() {
+        val context = ToolApprovalContext(
+            approvalId = "approval-device-1",
+            taskId = "task-1",
+            runId = "run-1",
+            stepId = "step-1",
+            expiresAtMs = 10_000L,
+            kind = ApprovalKind.DEVICE_ACTION,
+            actionId = "accessibility.click",
+            targetFingerprint = "a".repeat(64),
+        )
+
+        assertEquals(ApprovalKind.DEVICE_ACTION, context.kind)
+        assertEquals("accessibility.click", context.actionId)
+        assertEquals("a".repeat(64), context.targetFingerprint)
+    }
+
 }

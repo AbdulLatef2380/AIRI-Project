@@ -81,4 +81,31 @@ class DurableTaskJsonCodecTest {
             codec.decode("""{"schemaVersion":1,"tasks":{}}""")
         }
     }
+
+    @Test
+    fun roundTripsHashOnlyDeviceContinuationWithoutRawArguments() {
+        val action = ResumableDeviceAction(
+            toolName = "accessibility.click",
+            packageName = "com.example.target",
+            targetFingerprint = "a".repeat(64),
+            argumentsHash = "b".repeat(64),
+            idempotencyKey = "device-codec-1",
+        )
+        val continuation = ApprovalContinuation(
+            approvalId = "approval-codec-device",
+            taskId = "codec-task",
+            missionId = "codec-task",
+            projectId = "project-a",
+            runId = "run-device",
+            stepId = "step-device",
+            deviceAction = action,
+            expiresAtMs = 10_000L,
+        )
+        val encoded = codec.encode(listOf(fixture().copy(approvalContinuations = listOf(continuation))))
+        val decoded = codec.decode(encoded).single().approvalContinuations.single()
+
+        assertEquals(action, decoded.deviceAction)
+        assertTrue(encoded.contains("argumentsHash"))
+        assertTrue(!encoded.contains("rawArguments"))
+    }
 }

@@ -1,0 +1,93 @@
+package com.airi.assistant.agent.durable
+
+/** One vocabulary for authorization, approval, execution, and recovery UI. */
+enum class ApprovalLifecycleState {
+    ALLOW,
+    NOT_REQUIRED,
+    PENDING_APPROVAL,
+    APPROVED,
+    RESUMING,
+    DENIED,
+    ALTERNATIVE_PLANNING,
+    EXPIRED,
+    CANCELLED,
+    PERMISSION_DENIED,
+    AUTH_REQUIRED,
+    NOT_READY,
+    COMPLETED,
+    FAILED,
+}
+
+/** User decision submitted to the durable authority; UI components are projections only. */
+data class ApprovalDecisionRequest(
+    val approvalId: String,
+    val decision: Decision,
+    val note: String = "",
+    val alternative: String? = null,
+) {
+    enum class Decision { APPROVE, DENY, ALTERNATIVE }
+
+    fun boundedNote(): String = note.replace(Regex("\\s+"), " ").trim().take(480)
+
+    fun boundedAlternative(): String? = alternative
+        ?.replace(Regex("\\s+"), " ")
+        ?.trim()
+        ?.take(480)
+        ?.takeIf { it.isNotEmpty() }
+}
+
+/**
+ * Read-only projection generated from durable records. It contains no callbacks
+ * or authority-bearing Boolean; approve/deny operations must return through the
+ * manager using [ApprovalDecisionRequest].
+ */
+data class ApprovalUiProjection(
+    val approvalId: String,
+    val taskId: String,
+    val missionId: String,
+    val projectId: String?,
+    val runId: String?,
+    val stepId: String?,
+    val action: String,
+    val description: String,
+    val riskLevel: String,
+    val expiresAtMs: Long,
+    val approvalStatus: TaskApprovalStatus,
+    val continuationStatus: ApprovalContinuationStatus?,
+    val state: ApprovalLifecycleState,
+    val decisionReason: String,
+) {
+    companion object {
+        fun from(task: DurableTask, approval: TaskApproval, nowMs: Long): ApprovalUiProjection {
+            val continuation = task.approvalContinuations.firstOrNull { it.approvalId == approval.id }
+            val expired = approval.expiresAtMs <= nowMs || continuation?.isExpired(nowMs) == true
+            val state = when {
+                expired && approval.status == TaskApprovalStatus.PENDING -> ApprovalLifecycleState.EXPIRED
+                approval.status == TaskApprovalStatus.PENDING -> ApprovalLifecycleState.PENDING_APPROVAL
+                approval.status == TaskApprovalStatus.DENIED || approval.status == TaskApprovalStatus.DECLINED -> ApprovalLifecycleState.DENIED
+                approval.status == TaskApprovalStatus.REVOKED -> ApprovalLifecycleState.CANCELLED
+                continuation?.status == ApprovalContinuationStatus.CLAIMED -> ApprovalLifecycleState.RESUMING
+                continuation?.status == ApprovalContinuationStatus.COMPLETED -> ApprovalLifecycleState.COMPLETED
+                continuation?.status == ApprovalContinuationStatus.FAILED -> ApprovalLifecycleState.FAILED
+                approval.status == TaskApprovalStatus.APPROVED -> ApprovalLifecycleState.APPROVED
+                else -> ApprovalLifecycleState.NOT_READY
+            }
+            return ApprovalUiProjection(
+                approvalId = approval.id,
+                taskId = task.id,
+                missionId = approval.missionId.ifBlank { task.missionId.orEmpty() },
+                projectId = approval.projectId ?: task.projectId,
+                runId = approval.runId,
+                stepId = approval.stepId,
+                action = approval.action,
+                description = approval.description,
+                riskLevel = approval.riskLevel,
+                expiresAtMs = approval.expiresAtMs,
+                approvalStatus = approval.status,
+                continuationStatus = continuation?.status,
+                state = state,
+                decisionReason = approval.decisionReason,
+            )
+        }
+    }
+}

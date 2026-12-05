@@ -1093,6 +1093,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         onClose = {
             ServiceLocator.voiceConfirmationGate = null
             com.airi.assistant.accessibility.security.ScreenReadConsent.approver = null
+            com.airi.assistant.accessibility.security.ScreenReadConsent.typedApprover = null
             com.airi.assistant.accessibility.security.AppAccessConsent.approver = null
             conversationExecutionCoordinator.closeOnce()
             modelLifecycleCoordinator.stopOnce()
@@ -1734,11 +1735,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 awaitAccessibilityConfirmation(actionName, description)
             }
             // P4: per-read approval for the read_screen tool.
-            com.airi.assistant.accessibility.security.ScreenReadConsent.approver = { pkg ->
+            com.airi.assistant.accessibility.security.ScreenReadConsent.typedApprover = { request ->
                 awaitAccessibilityConfirmation(
                     "Read your screen",
-                    "AIRI wants to read the text on your screen (app: $pkg). If you are using a cloud model, " +
-                        "this text is sent to the AI provider. Password fields are never read."
+                    "AIRI wants to read the text on your screen (app: ${request.packageName}). If you are using a cloud model, " +
+                        "this text is sent to the AI provider. Password fields are never read. " +
+                        "Action: ${request.actionId.ifBlank { "read_screen" }}."
                 )
             }
 

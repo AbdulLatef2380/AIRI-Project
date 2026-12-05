@@ -65,7 +65,22 @@ data class ToolApprovalContext(
     val runId: String = "",
     val stepId: String = "",
     val expiresAtMs: Long = 0L,
+    /** Stable authority domain; UI text and Boolean flags are not authorization. */
+    val kind: ApprovalKind = ApprovalKind.CONNECTOR,
+    /** Declared action identity, never a free-form model explanation. */
+    val actionId: String = "",
+    /** Hash-only identity for a device/accessibility target when applicable. */
+    val targetFingerprint: String? = null,
 )
+
+enum class ApprovalKind {
+    CONNECTOR,
+    PROJECT_FILE_WRITE,
+    CALENDAR_CREATE,
+    DEVICE_ACTION,
+    TERMINAL,
+    SKILL,
+}
 
 enum class ToolProvenance {
     BUILTIN,

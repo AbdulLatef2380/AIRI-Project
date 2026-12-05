@@ -236,7 +236,14 @@ class ToolDispatcher(
                         AccessibilityActionGateway.Decision.Allowed -> Unit
                     }
                     // P4: explicit, per-read approval (fail-closed without a UI to ask on).
-                    if (!com.airi.assistant.accessibility.security.ScreenReadConsent.request(activePackage)) {
+                    if (!com.airi.assistant.accessibility.security.ScreenReadConsent.request(
+                            packageName = activePackage,
+                            taskId = durableExecutionContext?.taskId.orEmpty(),
+                            runId = durableExecutionContext?.runId.orEmpty(),
+                            stepId = durableExecutionContext?.stepId.orEmpty(),
+                            actionId = actionId.orEmpty(),
+                            sessionId = sessionId.orEmpty(),
+                        )) {
                         return ToolResult.Error(
                             "Reading the screen needs your approval and it was not given.",
                             code = ToolErrorCodes.UNSUPPORTED,

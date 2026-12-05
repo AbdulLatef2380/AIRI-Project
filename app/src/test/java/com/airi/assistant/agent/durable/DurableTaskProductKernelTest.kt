@@ -409,6 +409,98 @@ class DurableTaskProductKernelTest {
     }
 
     @Test
+    fun deviceActionContinuationStoresOnlyHashesAndClaimsExactlyOnce() {
+        val action = ResumableDeviceAction(
+            toolName = "accessibility.click",
+            packageName = "com.example.target",
+            targetFingerprint = "a".repeat(64),
+            argumentsHash = "b".repeat(64),
+            idempotencyKey = "device-action-1"
+        )
+        val continuation = ApprovalContinuation(
+            approvalId = "approval-device",
+            taskId = "task-sample",
+            missionId = "task-sample",
+            projectId = "project-a",
+            runId = "run-device",
+            stepId = "collect",
+            deviceAction = action,
+            expiresAtMs = 10_000L
+        )
+
+        assertTrue(action.isSafeToPersist())
+        assertTrue(continuation.isSafeToPersist())
+        assertFalse(continuation.toString().contains("raw"))
+        assertEquals(ApprovalContinuationStatus.CLAIMED, continuation.claim(2_000L)?.status)
+        assertEquals(null, continuation.claim(10_000L))
+        assertEquals(null, continuation.copy(status = ApprovalContinuationStatus.CLAIMED).claim(2_001L))
+    }
+
+    @Test
+    fun deviceActionDescriptorRejectsRawArgumentsAndHybridPayloads() {
+        val unsafe = ResumableDeviceAction(
+            toolName = "accessibility.click",
+            packageName = "com.example.target",
+            targetFingerprint = "not-a-hash",
+            argumentsHash = "b".repeat(64),
+            idempotencyKey = "device-action-unsafe"
+        )
+        val hybrid = ApprovalContinuation(
+            approvalId = "approval-device-hybrid",
+            projectId = "project-a",
+            runId = "run-device-hybrid",
+            stepId = "collect",
+            deviceAction = unsafe,
+            calendarCreate = ResumableCalendarCreate(
+                proposalId = "calendar-proposal-hybrid-device",
+                titleHash = "a".repeat(64),
+                scheduleHash = "b".repeat(64),
+                calendarPolicy = "PRIMARY_OR_FIRST",
+                idempotencyKey = "calendar-hybrid-device"
+            ),
+            expiresAtMs = 10_000L
+        )
+
+        assertFalse(unsafe.isSafeToPersist())
+        assertFalse(hybrid.isSafeToPersist())
+    }
+
+    @Test
+    fun approvalProjectionDerivesLifecycleFromDurableRecords() {
+        val approval = TaskApproval(
+            id = "approval-projection",
+            action = "accessibility.click",
+            description = "Click the reviewed target",
+            riskLevel = "HIGH",
+            expiresAtMs = 10_000L,
+            runId = "run-projection",
+            stepId = "collect",
+        )
+        val pending = sampleTask()
+            .beginRun("run-projection", "collect", nowMs = 1_000L)
+            .requestApproval(approval)
+        val projection = ApprovalUiProjection.from(pending, approval, nowMs = 2_000L)
+
+        assertEquals(ApprovalLifecycleState.PENDING_APPROVAL, projection.state)
+        assertEquals(TaskApprovalStatus.PENDING, projection.approvalStatus)
+        assertEquals("accessibility.click", projection.action)
+    }
+
+    @Test
+    fun decisionRequestBoundsNotesAndAlternativesWithoutGrantingApproval() {
+        val request = ApprovalDecisionRequest(
+            approvalId = "approval-note",
+            decision = ApprovalDecisionRequest.Decision.ALTERNATIVE,
+            note = "  user note\n".repeat(400),
+            alternative = "  use read-only mode\n",
+        )
+
+        assertTrue(request.boundedNote().length <= 480)
+        assertEquals("use read-only mode", request.boundedAlternative())
+        assertEquals(ApprovalDecisionRequest.Decision.ALTERNATIVE, request.decision)
+    }
+
+    @Test
     fun failedOrCancelledRunNeverRemainsActive() {
         val failed = sampleTask()
             .beginRun("run-fail", "collect", nowMs = 2_000L)

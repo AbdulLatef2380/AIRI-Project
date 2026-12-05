@@ -5346,6 +5346,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         ),
                     )
                     val platformSnapshotBlock = platformSnapshot.promptBlock(trimmedInput)
+                    val identitySnapshotBlock = if (AiriIdentityProfile.isIdentityQuestion(trimmedInput)) {
+                        "\n\n" + platformSnapshot.identityPromptBlock()
+                    } else {
+                        ""
+                    }
                     val requiredToolBudgetNotice = omittedRequiredTools.takeIf { it.isNotEmpty() }?.let {
                         "\n\n[CAPABILITY_ADMISSION_FAILED]\nThe following tools are required by the user's request but could not fit in the context budget: ${it.joinToString(", ")}. Do not claim the capability is unavailable; explain that the request must be shortened or retried with a larger context."
                     }.orEmpty()
@@ -5368,7 +5373,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         .orEmpty()
                     val fullSystemPrompt = com.airi.assistant.ai.prompt.DynamicPromptEngine.appendPlatformCapabilitySnapshot(
                         systemPrompt + "\n\n" + runtimeInventory.promptBlock(trimmedInput) +
-                            admissionDecisionBlock + degradedCapabilityNotice + requiredToolBudgetNotice,
+                            admissionDecisionBlock + degradedCapabilityNotice + requiredToolBudgetNotice + identitySnapshotBlock,
                         platformSnapshotBlock,
                     )
                     llamaManager.systemPromptTokenEstimate =

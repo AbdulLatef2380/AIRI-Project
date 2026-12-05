@@ -97,6 +97,23 @@ class PlatformCapabilitySnapshotTest {
     }
 
     @Test
+    fun identityViewIsBroadButOrdinaryViewIsTaskRelevant() {
+        val snapshot = PlatformCapabilitySnapshot(
+            entries = listOf(
+                PlatformCapabilitySnapshot.Entry("terminal_execute", PlatformCapabilitySnapshot.Family.BUILTIN, "blocked", true, false, false),
+                PlatformCapabilitySnapshot.Entry("connector_github_read", PlatformCapabilitySnapshot.Family.CONNECTOR, "ready", true, true, true),
+            ),
+        )
+
+        val identity = snapshot.identityPromptBlock()
+        val ordinary = snapshot.promptBlock("اكتب ملخصًا عن هذا النص")
+        assertTrue(identity.contains("terminal_execute"))
+        assertTrue(identity.contains("connector_github_read"))
+        assertTrue(ordinary.contains("connector_github_read"))
+        assertFalse(ordinary.contains("terminal_execute"))
+    }
+
+    @Test
     fun contextOmittedIsNotConfusedWithUnavailableOrUnregistered() {
         val inventory = RuntimeCapabilityInventory(
             listOf(

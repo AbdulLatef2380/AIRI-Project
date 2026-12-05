@@ -45,6 +45,71 @@ object AccessibilityCommandBridge {
                 )
         }
 
+    /**
+     * Computes a non-reversible binding to the exact screen target for a durable
+     * device-action approval. No label or argument is returned or persisted by
+     * this method; callers store only the SHA-256 fingerprint.
+     */
+    fun targetFingerprint(
+        toolName: String,
+        arguments: Map<String, String>,
+        fallbackPackageName: String,
+    ): Pair<String, String>? {
+        val service = ScreenContextHolder.serviceInstance
+        val root = runCatching { service?.rootInActiveWindow }.getOrNull()
+        val packageName = root?.packageName?.toString()?.takeIf { it.isNotBlank() }
+            ?: fallbackPackageName.takeIf { it.isNotBlank() }
+            ?: return null
+        val targetNode = when (toolName) {
+            "tap" -> {
+                val target = arguments["target"]?.takeIf { it.isNotBlank() } ?: return null
+                val picked = LabelMatcher.pick(
+                    NodeScanner.collectAllNodes(root ?: return null).map { node ->
+                        LabelMatcher.Candidate(
+                            node,
+                            listOf(node.text?.toString().orEmpty(), node.contentDescription?.toString().orEmpty()),
+                        )
+                    },
+                    target,
+                )
+                (picked as? LabelMatcher.Pick.One)?.item ?: return null
+            }
+            "type_text" -> {
+                val activeRoot = root ?: return null
+                val editable = runCatching {
+                    activeRoot.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)
+                }.getOrNull()?.takeIf { it.isEditable }
+                    ?: NodeScanner.collectAllNodes(activeRoot).firstOrNull { it.isEditable }
+                    ?: return null
+                if (editable.isPassword || SensitiveFieldPolicy.isSensitive(
+                        listOfNotNull(editable.hintText?.toString(), editable.contentDescription?.toString(), editable.viewIdResourceName)
+                            .joinToString(" "),
+                    )) return null
+                editable
+            }
+            "scroll_down" -> NodeScanner.collectAllNodes(root ?: return null).firstOrNull { it.isScrollable } ?: return null
+            else -> null
+        }
+        val fingerprint = if (targetNode != null) {
+            NodeApprovalBinding.fingerprint(
+                packageName = packageName,
+                viewId = targetNode.viewIdResourceName,
+                text = targetNode.text?.toString(),
+                description = targetNode.contentDescription?.toString(),
+                className = targetNode.className?.toString(),
+            )
+        } else {
+            NodeApprovalBinding.fingerprint(
+                packageName = packageName,
+                viewId = toolName,
+                text = arguments.toSortedMap().entries.joinToString("&") { "${it.key}=${it.value}" },
+                description = "device-action-target",
+                className = "android.app.Action",
+            )
+        }
+        return packageName to fingerprint
+    }
+
     fun launchApp(appName: String, userApproved: Boolean = false): CommandResult {
         gate("launch_app", appName, userApproved)?.let { return it }
         val service = ScreenContextHolder.serviceInstance

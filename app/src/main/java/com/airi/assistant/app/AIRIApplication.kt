@@ -360,6 +360,15 @@ class AIRIApplication : Application() {
                     if (recoveredCalendarCreates.isNotEmpty()) {
                         LoggingService.info(TAG, "Recovered ${recoveredCalendarCreates.size} approved calendar continuation(s)")
                     }
+                    val recoveredDeviceActions = ServiceLocator.deviceApprovalContinuationRuntime
+                        .resumeApprovedAfterRecovery()
+                    if (recoveredDeviceActions.isNotEmpty()) {
+                        val completed = recoveredDeviceActions.count { it.reconciled }
+                        LoggingService.info(
+                            TAG,
+                            "Device approval recovery checked=${recoveredDeviceActions.size} completed=$completed deferred_or_failed=${recoveredDeviceActions.size - completed}",
+                        )
+                    }
 
                     // Cloud sync is user-preference-gated and network I/O
                     val prefs = ServiceLocator.userProfileRepository.current

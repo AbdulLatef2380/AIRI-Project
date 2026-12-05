@@ -856,6 +856,10 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
                 )
             )
         )
+        // The old foreground run is suspended at this boundary. Release its OS
+        // lease so the approved continuation can acquire a fresh lease under
+        // the resumed run identity before any side effect is invoked.
+        releaseExecutionLease(taskId)
         return true
     }
 

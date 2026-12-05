@@ -181,6 +181,30 @@ the tool returns an actual error.
 
     enum class TerminalState { SUCCESS, FAILURE, TIMEOUT, CANCELLED, NO_RESPONSE, PAUSED_BUDGET }
 
+    data class ConfirmationRequest(
+        val action: String,
+        val details: String,
+        val executionId: String = "",
+        val actionId: String = "",
+        val taskId: String = "",
+        val runId: String = "",
+        val stepId: String = "",
+        val kind: com.airi.assistant.agent.loop.tool.ApprovalKind = com.airi.assistant.agent.loop.tool.ApprovalKind.CONNECTOR,
+        /** Exact bounded action identity and arguments; device payloads are encrypted before persistence. */
+        val toolName: String? = null,
+        val arguments: Map<String, String> = emptyMap(),
+    )
+
+    enum class ConfirmationDecision { APPROVED, DENIED, TIMED_OUT }
+
+    /** Result of a consent flow. A durable device handoff returns its execution result so AgentLoop does not replay it. */
+    data class ConfirmationOutcome(
+        val decision: ConfirmationDecision,
+        val toolResult: String? = null,
+        val toolSucceeded: Boolean? = null,
+        val errorCode: String? = null,
+    )
+
     private class BudgetPauseException(val reason: BudgetPauseReason) :
         CancellationException("Execution budget paused: $reason")
 
@@ -198,10 +222,10 @@ the tool returns an actual error.
      *                       [ExecutionRequest] so [OpenRouterAdapter.selectModel] can apply
      *                       task-based model routing (ANALYTICAL → DeepSeek R1, etc.).
      * @param onToken        Called with each streaming token (for live UI updates).
-     * @param onStepComplete Called after each completed step (tool execution or partial answer).
-     *                       Return a non-null String to REPLACE the tool result that the LLM sees.
-     *                       This is used by ChatViewModel to inject a user confirmation decision
-     *                       when the agent calls ask_confirmation (P0-2 fix).
+     * @param onStepComplete Called after each completed tool step. A non-null String may replace
+     *                       the model-visible result for legacy presentation-only workflows.
+     * @param onApprovalRequested Receives typed consent requests and returns a structured outcome;
+     *                       no display string is interpreted as authorization.
      */
     suspend fun run(
         input:          String,
@@ -217,6 +241,7 @@ the tool returns an actual error.
         attachmentTrace: com.airi.assistant.execution.AttachmentDeliveryTrace? = null,
         onToken:        suspend (String) -> Unit,
         onStepComplete: suspend (StepEvent) -> String? = { null },
+        onApprovalRequested: suspend (ConfirmationRequest) -> ConfirmationOutcome = { ConfirmationOutcome(ConfirmationDecision.DENIED) },
         executionContextFactory: AgentLoopExecutionContextFactory? = null,
         /** Request-scoped capability state produced by the canonical runtime catalog. */
         runtimeCapabilities: List<com.airi.assistant.core.CapabilitySnapshotEntry> = emptyList(),
@@ -1103,14 +1128,26 @@ the tool returns an actual error.
                                 toolLedger.release(fingerprint)
                             }
                         }
-                        onStepComplete(
-                            StepEvent.ToolExecuted(
-                                outcome.request.toolName,
-                                outcome.request.arguments,
-                                resultText,
-                                stepsUsed,
+                        val confirmation = (result as? ToolDispatcher.ToolResult.Error)?.confirmationRequest
+                        val effectiveResultText = if (confirmation != null) {
+                            val decision = onApprovalRequested(
+                                ConfirmationRequest(
+                                    action = confirmation.action,
+                                    details = confirmation.details,
+                                    executionId = executionId,
+                                    actionId = batchActionIds.getValue(outcome.request.id),
+                                    taskId = durableExecutionContext?.taskId.orEmpty(),
+                                    runId = durableExecutionContext?.runId.orEmpty(),
+                                    stepId = durableExecutionContext?.stepId.orEmpty(),
+                                    kind = confirmation.kind,
+                                )
                             )
-                        )
+                            if (decision.decision == ConfirmationDecision.APPROVED) "User confirmed: proceed with ${confirmation.action}"
+                            else "User denied: do not proceed with ${confirmation.action}"
+                        } else {
+                            onStepComplete(StepEvent.ToolExecuted(outcome.request.toolName, outcome.request.arguments, resultText, stepsUsed))
+                                ?: resultText
+                        }
                         if (result is ToolDispatcher.ToolResult.Success &&
                             AccessibilityPolicyGuard.isExternalContentTool(outcome.request.toolName)
                         ) {
@@ -1119,11 +1156,11 @@ the tool returns an actual error.
                         history.add(
                             ConversationTurn.ToolResult(
                                 outcome.request.toolName,
-                                untrustedAwareToolText(outcome.request.toolName, resultText, result is ToolDispatcher.ToolResult.Success),
+                                untrustedAwareToolText(outcome.request.toolName, effectiveResultText, result is ToolDispatcher.ToolResult.Success),
                                 outcome.request.id,
                             )
                         )
-                        dependencyResolver.registerResult(outcome.request.id, resultText)
+                        dependencyResolver.registerResult(outcome.request.id, effectiveResultText)
                         runtimeTrace?.resultReturned(executionId, sessionId, outcome.request.toolName, batchActionIds.getValue(outcome.request.id), traceId, batchStepId)
                         toolResultAwaitingModelRequest = true
                     }
@@ -1473,21 +1510,22 @@ the tool returns an actual error.
                         "AIRI read external content in this request. This action runs only with your approval. Target: $target"
                     }
                     LoggingService.info(TAG, "AIRI APPROVAL_REQUESTED_AFTER_UNTRUSTED tool=$toolName step=$stepsUsed")
-                    val answer = onStepComplete(
-                        StepEvent.ToolExecuted(
-                            "ask_confirmation",
-                            mapOf("action" to action, "details" to details),
-                            "CONFIRMATION_REQUIRED|$action|$details",
-                            stepsUsed,
+                    val decision = onApprovalRequested(
+                        ConfirmationRequest(
+                            action = action,
+                            details = details,
                             executionId = executionId,
                             actionId = toolStepId,
                             taskId = durableExecutionContext?.taskId.orEmpty(),
                             runId = durableExecutionContext?.runId.orEmpty(),
-                            durableStepId = durableExecutionContext?.stepId.orEmpty().ifBlank { stepId },
+                            stepId = durableExecutionContext?.stepId.orEmpty().ifBlank { stepId },
+                            kind = if (toolName == "terminal_execute" || toolName == "write_file") {
+                                com.airi.assistant.agent.loop.tool.ApprovalKind.TERMINAL
+                            } else com.airi.assistant.agent.loop.tool.ApprovalKind.CONNECTOR,
                         )
                     )
                     progressMs.set(executionClock.nowMs())
-                    if (answer?.startsWith("User confirmed") == true) {
+                    if (decision.decision == ConfirmationDecision.APPROVED) {
                         LoggingService.info(TAG, "AIRI APPROVAL_GRANTED_AFTER_UNTRUSTED tool=$toolName")
                     } else {
                         LoggingService.warn(TAG, "AIRI TOOL_BLOCKED_AFTER_UNTRUSTED_CONTENT tool=$toolName approved=false")
@@ -1602,57 +1640,48 @@ the tool returns an actual error.
                                 code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
                             )
                         } else {
-                            val target = when (toolName) {
-                                "open_app" -> toolArgs["app_name"].orEmpty()
-                                "tap" -> toolArgs["target"].orEmpty()
-                                "type_text" -> toolArgs["text"].orEmpty().take(80)
-                                "flashlight" -> if (toolArgs["enabled"] == "true") "تشغيل الفلاش" else "إيقاف الفلاش"
-                                "set_alarm" -> toolArgs["time"].orEmpty()
-                                "create_note" -> toolArgs["title"].orEmpty()
-                                else -> toolName
-                            }
                             val arabic = com.airi.assistant.agent.loop.verification.CodeTaskGate.looksArabic(input)
-                            val action = if (arabic) "تنفيذ $toolName: $target" else "Run $toolName: $target"
+                            val action = if (arabic) "تنفيذ إجراء على الجهاز" else "Run device action"
                             val details = if (arabic) {
-                                "سيُنشئ AIRI سياقاً دائماً لهذا الإجراء، ثم ينفذه مرة واحدة ويتحقق من النتيجة."
+                                "سيُنفّذ AIRI الإجراء المعتمد مرة واحدة. لا تُدرج المعاملات الحساسة في سجل المهمة."
                             } else {
-                                "AIRI will create a durable task context, execute this action once, and verify the result."
+                                "AIRI will perform the approved action once. Sensitive parameters are excluded from task history."
                             }
                             // Approval is bound to this exact action. Never reuse a
                             // task/execution-wide device grant for a later action.
-                            val answer = onStepComplete(
-                                StepEvent.ToolExecuted(
-                                    "ask_confirmation",
-                                    mapOf("action" to action, "details" to details),
-                                    "CONFIRMATION_REQUIRED|$action|$details",
-                                    stepsUsed,
+                            val decision = onApprovalRequested(
+                                ConfirmationRequest(
+                                    action = action,
+                                    details = details,
                                     executionId = executionId,
                                     actionId = toolStepId,
                                     taskId = execution.taskId,
                                     runId = execution.runId,
-                                    durableStepId = execution.stepId,
+                                    stepId = execution.stepId,
+                                    kind = com.airi.assistant.agent.loop.tool.ApprovalKind.DEVICE_ACTION,
+                                    toolName = toolName,
+                                    arguments = toolArgs.toMap(),
                                 )
                             )
-                            if (answer?.startsWith("User confirmed") != true) {
-                                ToolDispatcher.ToolResult.Error(
+                    if (decision.decision != ConfirmationDecision.APPROVED) {
+                        ToolDispatcher.ToolResult.Error(
                                     if (arabic) "لم تتم الموافقة على الإجراء، فلم يُنفَّذ." else "The action was not approved, so it was not executed.",
                                     code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
                                 )
-                            } else {
-                                dispatcher.execute(
-                                    toolName = toolName,
-                                    args = toolArgs,
-                                    context = appContext,
-                                    executionId = executionId,
-                                    agentId = SANDBOX_AGENT_ID,
-                                    actionId = toolStepId,
-                                    traceId = traceId,
-                                    sessionId = sessionId,
-                                    messageId = messageId,
-                                                cancellationToken = cancellationToken,
-                                    durableExecutionContext = execution,
-                                    userApproved = true,
-                                )
+                    } else {
+                        if (decision.toolSucceeded == false) {
+                            ToolDispatcher.ToolResult.Error(
+                                decision.toolResult ?: "The approved device action did not complete.",
+                                code = decision.errorCode ?: com.airi.assistant.agent.loop.tool.ToolErrorCodes.EXECUTION_FAILED,
+                            )
+                        } else ToolDispatcher.ToolResult.Success(
+                                decision.toolResult ?: "Approved device action completed through its durable continuation.",
+                                evidence = ToolDispatcher.ToolResult.Evidence(
+                                    kind = ToolDispatcher.ToolResult.Evidence.Kind.GENERIC,
+                                    semanticVerified = true,
+                                    semanticReference = toolName,
+                                ),
+                            )
                             }
                         }
                         }
@@ -1978,8 +2007,26 @@ the tool returns an actual error.
                     )
                 } else null
                 val checkedResultText = if (gateFeedback != null) "$resultText\n\n$gateFeedback" else resultText
-                val effectiveResult = onStepComplete(StepEvent.ToolExecuted(toolName, toolArgs, checkedResultText, stepsUsed))
-                    ?: checkedResultText
+                val confirmationRequest = (toolResult as? ToolDispatcher.ToolResult.Error)?.confirmationRequest
+                val effectiveResult = if (confirmationRequest != null) {
+                    val decision = onApprovalRequested(
+                        ConfirmationRequest(
+                            action = confirmationRequest.action,
+                            details = confirmationRequest.details,
+                            executionId = executionId,
+                            actionId = toolStepId,
+                            taskId = durableExecutionContext?.taskId.orEmpty(),
+                            runId = durableExecutionContext?.runId.orEmpty(),
+                            stepId = durableExecutionContext?.stepId.orEmpty(),
+                            kind = confirmationRequest.kind,
+                        )
+                    )
+                    if (decision.decision == ConfirmationDecision.APPROVED) "User confirmed: proceed with ${confirmationRequest.action}"
+                    else "User denied: do not proceed with ${confirmationRequest.action}"
+                } else {
+                    onStepComplete(StepEvent.ToolExecuted(toolName, toolArgs, checkedResultText, stepsUsed))
+                        ?: checkedResultText
+                }
 
                 // Append the assistant's tool_call + tool result to history so the LLM
                 // sees what it asked for and what it got back.

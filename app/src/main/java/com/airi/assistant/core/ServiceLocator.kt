@@ -696,6 +696,14 @@ object ServiceLocator {
         DurableTaskManager(requireContext())
     }
 
+    /** One-shot, encrypted device-action approval and process-recovery runtime. */
+    val deviceApprovalContinuationRuntime: com.airi.assistant.accessibility.DeviceApprovalContinuationRuntime by lazy {
+        com.airi.assistant.accessibility.DeviceApprovalContinuationRuntime(
+            context = requireContext(),
+            durableTaskManager = durableTaskManager,
+        )
+    }
+
     // ── Credit / Consumption Metering ────────────────────────────────────────
 
     val creditMeteringEngine: CreditMeteringEngine by lazy {

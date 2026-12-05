@@ -103,8 +103,10 @@ class ToolDispatcher(
             val retryable: Boolean = false,
             val provenance: ToolProvenance = ToolProvenance.BUILTIN,
             val approval: ToolApprovalContext? = null,
+            val confirmationRequest: ToolConfirmationRequest? = null,
             val evidence: Evidence = Evidence(kind = Evidence.Kind.GENERIC, provenance = provenance),
         ) : ToolResult()
+
     }
 
     suspend fun execute(
@@ -784,13 +786,15 @@ class ToolDispatcher(
             // ── Confirmation request (LLM asks user) ──────────────────────────
             // This tool does NOT execute an action — it signals AgentLoop that
             // the LLM wants to pause for user confirmation before continuing.
-            // AgentLoop callers (ChatViewModel) must handle StepEvent.ToolExecuted
-            // for "ask_confirmation" and show a dialog before resuming the loop.
+            // AgentLoop routes this payload through its typed approval callback.
             "ask_confirmation" -> {
                 val action  = args["action"]  ?: "Proceed?"
                 val details = args["details"] ?: ""
-                // Return a special marker that ChatViewModel can detect
-                ToolResult.Success("CONFIRMATION_REQUIRED|$action|$details")
+                ToolResult.Error(
+                    message = "User confirmation is required before proceeding.",
+                    code = ToolErrorCodes.APPROVAL_REQUIRED,
+                    confirmationRequest = ToolConfirmationRequest(action = action, details = details),
+                )
             }
 
             // ── Structured GenUI projection ────────────────────────────────────

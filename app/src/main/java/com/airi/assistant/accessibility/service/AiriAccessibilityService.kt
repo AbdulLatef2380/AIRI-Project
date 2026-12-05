@@ -10,6 +10,11 @@ import com.airi.assistant.agent.subagent.SubAgentRegistry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * AiriAccessibilityService — Android accessibility service powering the AIRI agent layer.
@@ -63,6 +68,7 @@ class AiriAccessibilityService : AccessibilityService() {
 
     /** Policy for per-package gating. Lazily-initialized via the application context. */
     private val policy by lazy { AccessibilityScopePolicy.get(applicationContext) }
+    private val continuationRecoveryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     // ─────────────────────────────────────────────────────────────────────────
     // Service lifecycle
@@ -74,6 +80,14 @@ class AiriAccessibilityService : AccessibilityService() {
         ScreenContextHolder.serviceInstance = this
         // Idempotent; guarantees the allowlist is enforced even if the service binds before the UI.
         com.airi.assistant.accessibility.security.AppAllowlistStore.install(applicationContext)
+        continuationRecoveryScope.launch {
+            runCatching {
+                com.airi.assistant.core.ServiceLocator.deviceApprovalContinuationRuntime
+                    .resumeApprovedAfterRecovery()
+            }.onFailure { error ->
+                Log.w(TAG, "DEVICE_APPROVAL_RECOVERY_DEFERRED cause=${error.javaClass.simpleName}")
+            }
+        }
 
         // Configure event types we care about.
         //
@@ -125,6 +139,7 @@ class AiriAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        continuationRecoveryScope.cancel()
         executionEngine.killSwitch("AccessibilityService destroyed")
         instance = null
         ScreenContextHolder.serviceInstance = null

@@ -73,6 +73,15 @@ data class ToolApprovalContext(
     val targetFingerprint: String? = null,
 )
 
+/** Typed request for a user-facing confirmation; presentation strings are never parsed as protocol. */
+data class ToolConfirmationRequest(
+    val action: String,
+    val details: String,
+    val kind: ApprovalKind = ApprovalKind.CONNECTOR,
+    val actionId: String = "",
+    val targetFingerprint: String? = null,
+)
+
 enum class ApprovalKind {
     CONNECTOR,
     PROJECT_FILE_WRITE,

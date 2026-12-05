@@ -122,4 +122,18 @@ class ToolResultContractTest {
         assertEquals("a".repeat(64), context.targetFingerprint)
     }
 
+    @Test
+    fun confirmationRequestIsTypedAndDoesNotInterpretDelimiterCharacters() {
+        val request = ToolConfirmationRequest(
+            action = "Run command",
+            details = "Review step | source: external | do not execute blindly",
+            kind = ApprovalKind.TERMINAL,
+            actionId = "terminal.execute",
+        )
+
+        assertEquals(ApprovalKind.TERMINAL, request.kind)
+        assertEquals("Review step | source: external | do not execute blindly", request.details)
+        assertEquals("terminal.execute", request.actionId)
+    }
+
 }

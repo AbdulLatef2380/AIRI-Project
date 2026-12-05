@@ -33,6 +33,19 @@ class AgentLoopProductionEntryPointContractTest {
         assertFalse("graph runtime must not be instantiated by ServiceLocator", Regex("(?:val|var)\\s+executionGraphRuntime\\b").containsMatchIn(source))
     }
 
+    @Test
+    fun confirmationProtocolUsesTypedCallbackAndHasNoLegacyMarkerParsing() {
+        val loop = File(repoRoot(), "app/src/main/java/com/airi/assistant/agent/loop/AgentLoop.kt").readText()
+        val dispatcher = File(repoRoot(), "app/src/main/java/com/airi/assistant/agent/loop/tool/ToolDispatcher.kt").readText()
+        val chat = File(repoRoot(), "app/src/main/java/com/airi/assistant/ui/viewmodel/ChatViewModel.kt").readText()
+        assertTrue("AgentLoop must expose typed approval requests", loop.contains("onApprovalRequested: suspend (ConfirmationRequest)"))
+        assertTrue("ToolDispatcher consent must carry a typed payload", dispatcher.contains("confirmationRequest = ToolConfirmationRequest("))
+        val legacyMarker = "CONFIRMATION_" + "REQUIRED|"
+        assertFalse("AgentLoop must not emit the old marker", loop.contains(legacyMarker))
+        assertFalse("ChatViewModel must not parse the old marker", chat.contains(legacyMarker))
+        assertFalse("approval decisions must not be inferred from user-facing text", loop.contains("startsWith(\"User confirmed\")"))
+    }
+
     private fun repoRoot(): File {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         repeat(6) {

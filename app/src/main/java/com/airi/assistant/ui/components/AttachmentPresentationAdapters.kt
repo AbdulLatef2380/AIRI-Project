@@ -30,7 +30,11 @@ fun ArtifactManager.Artifact.toAttachmentPresentationItem(): AttachmentPresentat
         effectiveMime.startsWith("text/") || effectiveMime in setOf("application/json", "application/xml") -> AttachmentPresentationKind.TEXT
         else -> AttachmentPresentationKind.DOCUMENT
     }
-    val verifiedOnDisk = filePath.isNotBlank() && verifyArtifact(id)
+    // This projection is synchronous and is also used directly from Compose. The actual
+    // filesystem/hash verification is suspend and remains enforced by ArtifactPreviewScreen
+    // before opening bytes; here we only expose the recorded integrity evidence.
+    val verifiedOnDisk = filePath.isNotBlank() && contentHash.isNotBlank() &&
+        sizeBytes in 0L..ArtifactManager.MAX_BINARY_ARTIFACT_BYTES
     return AttachmentPresentationItem(
         id = "artifact:$id",
         displayName = name,

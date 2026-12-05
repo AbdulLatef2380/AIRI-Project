@@ -2776,11 +2776,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // Validation above stays synchronous; persistence runs on IO and the staged prompt is
         // applied on Main once the write is durable. A failed write is reported the same way a
         // refused action always was (FAILED phase + notice).
-        val durableState = com.airi.assistant.agent.durable.DurableUiActionState(
-            sourceTaskId = sourceIdentity.taskId!!,
-            sourceRunId = sourceIdentity.runId!!,
-            sourceMessageId = sourceIdentity.messageId,
-            sourceExecutionId = sourceIdentity.executionId!!,
+            val durableState = com.airi.assistant.agent.durable.DurableUiActionState(
+                sourceTaskId = sourceIdentity.taskId!!,
+                sourceRunId = sourceIdentity.runId!!,
+                sourceMessageId = source.id,
+                sourceExecutionId = sourceIdentity.executionId!!,
             actionId = verified.id,
             source = com.airi.assistant.agent.durable.DurableUiActionSource.GENERATIVE_UI,
             schemaVersion = verified.schemaVersion,

@@ -17,6 +17,8 @@ data class SkillApprovalRequest(
     val taskId: String? = null,
     val runId: String? = null,
     val stepId: String? = null,
+    /** Persisted approval identity used to reattach after process recreation. */
+    val approvalId: String? = null,
 )
 
 /** User decision gate. A model tool-call is never a decision. */
@@ -43,16 +45,25 @@ class GovernanceSkillApprovalGate(
 
     override suspend fun awaitApproval(request: SkillApprovalRequest): Boolean {
         val action = "skill:${request.skillId}:${request.toolName}"
-        val approvalId = governance.requestApproval(
-            action = action,
-            description = request.description,
-            riskLevel = request.riskLevel,
-            sourceSessionId = request.sessionId,
-            taskId = request.taskId,
-            runId = request.runId,
-            stepId = request.stepId,
-            expiresInMs = timeoutMs,
-        )
+        val approvalId = if (request.approvalId != null) {
+            if (!governance.matchesApproval(
+                    approvalId = request.approvalId,
+                    action = action,
+                    taskId = request.taskId,
+                    runId = request.runId,
+                    stepId = request.stepId,
+                )) return false
+            request.approvalId
+        } else governance.requestApproval(
+                action = action,
+                description = request.description,
+                riskLevel = request.riskLevel,
+                sourceSessionId = request.sessionId,
+                taskId = request.taskId,
+                runId = request.runId,
+                stepId = request.stepId,
+                expiresInMs = timeoutMs,
+            )
         val waiter = Waiting(action, CompletableDeferred())
         waiting[approvalId] = waiter
         return try {

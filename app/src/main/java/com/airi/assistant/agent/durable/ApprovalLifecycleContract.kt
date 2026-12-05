@@ -69,6 +69,7 @@ data class ApprovalUiProjection(
             val state = when {
                 expired && approval.status == TaskApprovalStatus.PENDING -> ApprovalLifecycleState.EXPIRED
                 approval.status == TaskApprovalStatus.PENDING -> ApprovalLifecycleState.PENDING_APPROVAL
+                approval.status == TaskApprovalStatus.EXPIRED -> ApprovalLifecycleState.EXPIRED
                 approval.status == TaskApprovalStatus.DENIED || approval.status == TaskApprovalStatus.DECLINED ->
                     if (approval.decisionReason.startsWith("Alternative planning requested")) ApprovalLifecycleState.ALTERNATIVE_PLANNING
                     else ApprovalLifecycleState.DENIED

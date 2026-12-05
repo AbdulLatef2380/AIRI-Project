@@ -332,6 +332,24 @@ class PermissionGovernanceLayer(
     fun durableApprovalStatus(approvalId: String): TaskApprovalStatus? =
         durableTaskManager?.findApproval(approvalId)?.second?.status
 
+    /** Exact-coordinate check used when a recoverable skill gate reattaches to a durable approval. */
+    fun matchesApproval(
+        approvalId: String,
+        action: String,
+        taskId: String?,
+        runId: String?,
+        stepId: String?,
+    ): Boolean {
+        val live = pending[approvalId]
+        if (live != null) {
+            return live.action == action && live.taskId == taskId && live.runId == runId && live.stepId == stepId
+        }
+        val durable = durableTaskManager?.findApproval(approvalId)?.second ?: return false
+        return durable.action == action && durable.taskId == taskId && durable.runId == runId &&
+            durable.stepId == stepId && durable.status != TaskApprovalStatus.REVOKED &&
+            durable.status != TaskApprovalStatus.EXPIRED
+    }
+
     fun approveAction(
         approvalId: String,
         grantScope: ApprovalGrantScope = ApprovalGrantScope.ONCE

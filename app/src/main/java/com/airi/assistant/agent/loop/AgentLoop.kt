@@ -1142,8 +1142,10 @@ the tool returns an actual error.
                                     kind = confirmation.kind,
                                 )
                             )
-                            if (decision.decision == ConfirmationDecision.APPROVED) "User confirmed: proceed with ${confirmation.action}"
-                            else "User denied: do not proceed with ${confirmation.action}"
+                            approvalOutcomeText(
+                                decision = decision,
+                                action = confirmation.action,
+                            )
                         } else {
                             onStepComplete(StepEvent.ToolExecuted(outcome.request.toolName, outcome.request.arguments, resultText, stepsUsed))
                                 ?: resultText
@@ -2021,8 +2023,10 @@ the tool returns an actual error.
                             kind = confirmationRequest.kind,
                         )
                     )
-                    if (decision.decision == ConfirmationDecision.APPROVED) "User confirmed: proceed with ${confirmationRequest.action}"
-                    else "User denied: do not proceed with ${confirmationRequest.action}"
+                    approvalOutcomeText(
+                        decision = decision,
+                        action = confirmationRequest.action,
+                    )
                 } else {
                     onStepComplete(StepEvent.ToolExecuted(toolName, toolArgs, checkedResultText, stepsUsed))
                         ?: checkedResultText
@@ -2596,6 +2600,26 @@ the tool returns an actual error.
         data class User(val content: String) : ConversationTurn()
         data class Assistant(val content: String, val toolCallId: String = "") : ConversationTurn()
         data class ToolResult(val toolName: String, val result: String, val toolCallId: String = "") : ConversationTurn()
+    }
+
+    /**
+     * Projects a typed approval outcome into bounded model context. The text is
+     * informational only; authorization is carried by [ConfirmationOutcome] and
+     * the durable approval record, never by matching this text.
+     */
+    private fun approvalOutcomeText(
+        decision: ConfirmationOutcome,
+        action: String,
+    ): String {
+        val normalizedAction = action.replace(Regex("\\s+"), " ").trim().take(160)
+        return when (decision.decision) {
+            ConfirmationDecision.APPROVED ->
+                "Approval outcome: approved. Action: $normalizedAction. Do not invoke the action again."
+            ConfirmationDecision.DENIED ->
+                "Approval outcome: denied. Action was not performed: $normalizedAction. Do not retry."
+            ConfirmationDecision.TIMED_OUT ->
+                "Approval outcome: expired. Action was not performed: $normalizedAction. Do not retry."
+        }
     }
 
     sealed class StepEvent {

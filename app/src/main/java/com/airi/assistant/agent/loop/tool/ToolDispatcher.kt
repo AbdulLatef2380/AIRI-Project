@@ -548,6 +548,9 @@ class ToolDispatcher(
                                     taskId = execution.taskId,
                                     runId = execution.runId,
                                     stepId = terminalActionId,
+                                    expiresAtMs = System.currentTimeMillis() + 5 * 60_000L,
+                                    kind = ApprovalKind.TERMINAL,
+                                    actionId = "terminal_execute",
                                 ),
                             )
                         }

@@ -7,6 +7,7 @@ import com.airi.assistant.execution.AttachmentDeliveryStage
 import com.airi.assistant.execution.AttachmentDeliveryStatus
 import com.airi.assistant.execution.AttachmentTransport
 import com.airi.assistant.ui.text.AssistantToolOutput
+import com.airi.assistant.ui.text.distinctAssistantToolOutputs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -129,5 +130,86 @@ class AttachmentPresentationAdaptersTest {
         ).toAttachmentPresentationItem()
         assertEquals(AttachmentPresentationStatus.ERROR, item.status)
         assertFalse(item.capabilities.open)
+    }
+
+    @Test
+    fun chatProjectionKeepsItsPresentationContextAndSelectsMediaTemplate() {
+        val item = ChatAttachment(
+            kind = ChatAttachment.Kind.IMAGE,
+            displayName = "portrait.png",
+            mimeType = "image/png",
+        ).toAttachmentPresentationItem(context = AttachmentPresentationContext.MESSAGE)
+
+        assertEquals(AttachmentPresentationContext.MESSAGE, item.context)
+        assertEquals(AttachmentPresentationTemplate.MEDIA, item.template())
+    }
+
+    @Test
+    fun sameSourceReferenceUsesOnePresentationItem() {
+        val generated = AttachmentPresentationItem(
+            id = "agent-file:report.json",
+            displayName = "report.json",
+            mimeType = "application/json",
+            sizeBytes = 2048,
+            context = AttachmentPresentationContext.ARTIFACT,
+            sourceReference = "artifact:artifact-1",
+        )
+        val artifact = generated.copy(id = "artifact:artifact-1")
+
+        assertEquals(1, deduplicateAttachmentPresentationItems(listOf(generated, artifact)).size)
+    }
+
+    @Test
+    fun sameNameWithoutSharedIdentityRemainsTwoItems() {
+        val first = AttachmentPresentationItem(
+            id = "artifact:run-1",
+            displayName = "report.json",
+            mimeType = "application/json",
+            sizeBytes = 2048,
+            context = AttachmentPresentationContext.ARTIFACT,
+            sourceReference = "artifact:run-1",
+        )
+        val second = first.copy(id = "artifact:run-2", sourceReference = "artifact:run-2")
+
+        assertEquals(2, deduplicateAttachmentPresentationItems(listOf(first, second)).size)
+    }
+
+    @Test
+    fun missingProjectionFallsBackToGenericTemplateWithoutCapabilities() {
+        val item = AttachmentPresentationItem(
+            id = "manifest:missing:0",
+            displayName = "archive.zip",
+            mimeType = "application/zip",
+            status = AttachmentPresentationStatus.MISSING,
+        )
+
+        assertEquals(AttachmentPresentationTemplate.GENERIC, item.template())
+        assertFalse(item.capabilities.open)
+    }
+
+    @Test
+    fun genUiProjectionKeepsGenUiContextAndDoesNotInventOpenCapability() {
+        val item = genUiMediaAttachmentPresentation(
+            id = "image-1",
+            displayName = "A generated image",
+            mimeType = "image/png",
+            previewData = "https://example.com/image.png",
+        )
+
+        assertEquals(AttachmentPresentationContext.GENUI, item.context)
+        assertEquals(AttachmentPresentationTemplate.MEDIA, item.template())
+        assertFalse(item.capabilities.open)
+    }
+
+    @Test
+    fun toolOutputDedupeKeepsLatestEvidenceForSameId() {
+        val first = AssistantToolOutput("tool-1", "search", 1, "partial")
+        val final = first.copy(text = "complete evidence")
+        val other = AssistantToolOutput("tool-2", "search", 2, "independent evidence")
+
+        assertEquals(
+            listOf(final, other),
+            distinctAssistantToolOutputs(listOf(first, final, other)),
+        )
     }
 }

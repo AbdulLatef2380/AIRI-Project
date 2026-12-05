@@ -147,6 +147,7 @@ import com.airi.assistant.ui.components.AgentFileCards
 import com.airi.assistant.ui.components.ArtifactReferenceCards
 import com.airi.assistant.ui.components.UnifiedAttachmentCollection
 import com.airi.assistant.ui.components.UnifiedAttachmentItemCollection
+import com.airi.assistant.ui.components.toAttachmentPresentationItem
 import com.airi.assistant.agent.loop.tool.AgentFileCard
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.draw.drawWithContent
@@ -2948,7 +2949,23 @@ fun UserBubble(
         if (!isLongMessage || isExpanded) displayText
         else LongTextAttachmentPolicy.collapsedPreview(displayText)
     }
-    val imageAttachments = attachments.filter { it.isVisualImage }
+    val legacyImageAttachment = imageUri?.takeIf { it.isNotBlank() }?.let { source ->
+        ChatAttachment(
+            id = "legacy-image:$source",
+            uid = "legacy-image:$source",
+            kind = ChatAttachment.Kind.IMAGE,
+            uri = Uri.parse(source),
+            displayName = stringResource(R.string.attachment_type_image),
+            mimeType = "image/*",
+        )
+    }
+    val messageAttachments = remember(attachments, attachmentManifestItems, legacyImageAttachment) {
+        val chatItems = buildList {
+            legacyImageAttachment?.let(::add)
+            addAll(attachments)
+        }.map { it.toAttachmentPresentationItem(context = com.airi.assistant.ui.components.AttachmentPresentationContext.MESSAGE) }
+        com.airi.assistant.ui.components.deduplicateAttachmentPresentationItems(chatItems + attachmentManifestItems)
+    }
     val bubbleGesture = if (isSelectingText) {
         Modifier
     } else {
@@ -2966,29 +2983,24 @@ fun UserBubble(
             val expansionDescription = stringResource(
                 if (isExpanded) R.string.show_less else R.string.show_more
             )
-            if (attachments.isNotEmpty()) {
+            if (messageAttachments.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 6.dp),
                     horizontalArrangement = ChatPresentationPolicy.userBubbleArrangement(),
                 ) {
-                    UnifiedAttachmentCollection(
-                        attachments = attachments,
+                    UnifiedAttachmentItemCollection(
+                        items = messageAttachments,
                         modifier = Modifier.widthIn(max = bubbleMaxWidth),
                         compact = false,
-                        onOpen = { previewAttachment = it },
-                    )
-                }
-            }
-            if (attachmentManifestItems.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                    horizontalArrangement = ChatPresentationPolicy.userBubbleArrangement(),
-                ) {
-                    UnifiedAttachmentItemCollection(
-                        items = attachmentManifestItems,
-                        modifier = Modifier.widthIn(max = bubbleMaxWidth),
+                        onOpen = { item ->
+                            val source = item.sourceReference
+                            buildList {
+                                legacyImageAttachment?.let(::add)
+                                addAll(attachments)
+                            }.firstOrNull { "chat:${it.uid}" == source }?.let { previewAttachment = it }
+                        },
                     )
                 }
             }
@@ -3016,17 +3028,6 @@ fun UserBubble(
                             onPlayPause = { /* playback handled by parent */ },
                             modifier    = Modifier.padding(vertical = 4.dp)
                         )
-                    }
-                    if (imageUri != null && imageAttachments.isEmpty()) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(LocalContext.current).data(imageUri).crossfade(true).build(),
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(width = 224.dp, height = 176.dp)
-                                .clip(AIRIShapes.md).background(Color.Black.copy(alpha = 0.25f)),
-                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                        )
-                        if (displayText.isNotBlank()) Spacer(Modifier.height(8.dp))
                     }
                     if (displayText.isNotBlank()) {
                         CompositionLocalProvider(LocalLayoutDirection provides chatTextDirection(displayText)) {
@@ -3621,10 +3622,22 @@ fun AiBubble(
                     }
                 }
 
-                // Item 7: files the agent wrote this turn, with Save / Share / Open.
-                if (fileCards.isNotEmpty()) {
+                // Generated files and artifact references can describe the same physical result.
+                // Keep the verified artifact projection when its identity is available.
+                val artifactNames = remember(artifactReferences) {
+                    artifactReferences
+                        .map { it.toAttachmentPresentationItem() }
+                        .filter { it.status == com.airi.assistant.ui.components.AttachmentPresentationStatus.READY }
+                        .map { it.displayName.trim() }
+                        .filter { it.isNotBlank() }
+                        .toSet()
+                }
+                val visibleFileCards = remember(fileCards, artifactNames) {
+                    fileCards.filterNot { it.fileName.trim() in artifactNames }
+                }
+                if (visibleFileCards.isNotEmpty()) {
                     AgentFileCards(
-                        cards = fileCards,
+                        cards = visibleFileCards,
                         modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp),
                     )
                 }
@@ -4724,6 +4737,7 @@ fun AiriChatInputBar(
                     attachments = attachments,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                     compact = true,
+                    context = com.airi.assistant.ui.components.AttachmentPresentationContext.COMPOSER,
                     removable = !isDispatchingAttachment,
                     onRemove = { onRemoveAttachment(it.uid) },
                     onOpen = { previewAttachment = it },

@@ -18,6 +18,8 @@ fun AgentFileCard.toAttachmentPresentationItem(): AttachmentPresentationItem =
         kind = if (kind == AgentFileCard.Kind.DATA) AttachmentPresentationKind.FILE else AttachmentPresentationKind.TEXT,
         capabilities = AttachmentPresentationCapabilities(open = true, download = true, share = true),
         subtitle = displaySize,
+        context = AttachmentPresentationContext.ARTIFACT,
+        sourceReference = "agent-file:$fileName",
     )
 
 /** Projection for an artifact; file ownership remains with ArtifactManager. */
@@ -53,8 +55,7 @@ fun ArtifactManager.Artifact.toAttachmentPresentationItem(): AttachmentPresentat
         },
         statusMessage = when {
             verifiedOnDisk -> provenanceSummary.takeIf { it.isNotBlank() }
-            filePath.isBlank() -> "Artifact bytes are unavailable"
-            else -> "Artifact verification failed"
+            else -> null
         },
         capabilities = AttachmentPresentationCapabilities(
             open = verifiedOnDisk,
@@ -63,6 +64,8 @@ fun ArtifactManager.Artifact.toAttachmentPresentationItem(): AttachmentPresentat
             share = verifiedOnDisk,
         ),
         subtitle = "v$version",
+        context = AttachmentPresentationContext.ARTIFACT,
+        sourceReference = "artifact:$id",
     )
 }
 
@@ -86,6 +89,8 @@ fun toolOutputAttachmentPresentation(
     status = status,
     statusMessage = statusMessage,
     capabilities = AttachmentPresentationCapabilities(canOpen, false, canDownload, canShare),
+    context = AttachmentPresentationContext.TOOL_OUTPUT,
+    sourceReference = "tool:$id",
 )
 
 /** Actual tool results are visible metadata; their body stays in the existing expandable output card. */
@@ -96,11 +101,10 @@ fun AssistantToolOutput.toAttachmentPresentationItem(): AttachmentPresentationIt
         mimeType = "text/plain",
         sizeBytes = text.toByteArray(Charsets.UTF_8).size.toLong(),
         status = AttachmentPresentationStatus.READY,
-        statusMessage = "Tool output",
         canOpen = false,
         canDownload = false,
         canShare = false,
-    ).copy(subtitle = "Step $step")
+    )
 
 /** Restores visible descriptors from an imported JSON manifest without claiming local file access. */
 fun attachmentManifestPresentationItems(json: String?): List<AttachmentPresentationItem> {
@@ -130,9 +134,7 @@ fun attachmentManifestPresentationItems(json: String?): List<AttachmentPresentat
                     ?.asLong?.takeIf { it >= 0L },
                 kind = kind,
                 status = AttachmentPresentationStatus.MISSING,
-                statusMessage = "File bytes are not included in JSON export",
                 capabilities = AttachmentPresentationCapabilities(),
-                subtitle = "Metadata only",
             )
         }
     }.getOrDefault(emptyList())
@@ -154,6 +156,8 @@ fun AttachmentDeliveryEvidence.toAttachmentPresentationItem(): AttachmentPresent
             if (extractedChars > 0) add("$extractedChars chars")
             remoteFileId?.let { add("remote $it") }
         }.joinToString(" · ").ifBlank { null },
+        context = AttachmentPresentationContext.TRACE,
+        sourceReference = "evidence:$attachmentId",
     )
 
 private fun AttachmentDeliveryEvidence.isProvenDelivery(): Boolean = when (status) {
@@ -187,6 +191,8 @@ fun genUiMediaAttachmentPresentation(
     kind = presentationKindForMime(mimeType),
     previewData = previewData,
     capabilities = AttachmentPresentationCapabilities(open = canOpen, play = canPlay),
+    context = AttachmentPresentationContext.GENUI,
+    sourceReference = "genui:$id",
 )
 
 private fun presentationKindForMime(mimeType: String): AttachmentPresentationKind = when {

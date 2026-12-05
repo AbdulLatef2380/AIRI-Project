@@ -9,6 +9,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import com.airi.assistant.ui.theme.AiriTheme
 import com.airi.assistant.ui.viewmodel.ChatMessage
 import com.airi.assistant.ui.viewmodel.ModelUiState
+import com.airi.assistant.ui.components.AttachmentPresentationItem
+import com.airi.assistant.ui.components.AttachmentPresentationKind
+import com.airi.assistant.ui.components.AttachmentPresentationStatus
+import com.airi.assistant.ui.components.UnifiedAttachmentItemCollection
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
 
 private val previewMessages = listOf(
@@ -106,5 +112,36 @@ private fun ComposerGeneratingPreview() {
             onVoiceConsumed = {},
             onOpenModels = {},
         )
+    }
+}
+
+@Preview(name = "Attachments mixed 320", widthDp = 320, heightDp = 420, showBackground = true)
+@Composable
+private fun MixedAttachmentsNarrowPreview() {
+    AiriTheme {
+        UnifiedAttachmentItemCollection(
+            items = listOf(
+                AttachmentPresentationItem("photo", "photo.png", "image/png", kind = AttachmentPresentationKind.IMAGE),
+                AttachmentPresentationItem("report", "report.pdf", "application/pdf", kind = AttachmentPresentationKind.DOCUMENT),
+                AttachmentPresentationItem("archive", "archive.zip", "application/zip", kind = AttachmentPresentationKind.FILE, status = AttachmentPresentationStatus.MISSING),
+            ),
+            modifier = Modifier.padding(8.dp),
+        )
+    }
+}
+
+@Preview(name = "Attachments RTL 393", widthDp = 393, heightDp = 420, fontScale = 1.15f, showBackground = true)
+@Composable
+private fun AttachmentsRtlLargeTextPreview() {
+    AiriTheme {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            UnifiedAttachmentItemCollection(
+                items = listOf(
+                    AttachmentPresentationItem("code", "مخطط_المشروع.kt", "text/plain", kind = AttachmentPresentationKind.TEXT),
+                    AttachmentPresentationItem("loading", "نتيجة_التنفيذ.json", "application/json", kind = AttachmentPresentationKind.FILE, status = AttachmentPresentationStatus.LOADING),
+                ),
+                modifier = Modifier.padding(8.dp),
+            )
+        }
     }
 }

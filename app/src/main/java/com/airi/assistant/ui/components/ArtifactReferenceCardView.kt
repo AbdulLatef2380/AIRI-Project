@@ -24,6 +24,7 @@ fun ArtifactReferenceCards(
     modifier: Modifier = Modifier,
 ) {
     if (artifacts.isEmpty() && unresolvedReferenceCount == 0) return
+    val projected = deduplicateAttachmentPresentationItems(artifacts.map { it.toAttachmentPresentationItem() })
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (unresolvedReferenceCount > 0) {
             val loadFailedDescription = stringResource(R.string.artifact_load_failed)
@@ -34,11 +35,11 @@ fun ArtifactReferenceCards(
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = loadFailedDescription },
             )
         }
-        artifacts.forEach { artifact ->
+        projected.forEach { item ->
             UnifiedAttachmentItemCard(
-                item = artifact.toAttachmentPresentationItem(),
+                item = item,
                 modifier = Modifier.fillMaxWidth(),
-                onOpen = { onPreview(artifact.id) },
+                onOpen = { onPreview(item.sourceReference?.removePrefix("artifact:") ?: item.id) },
             )
         }
     }

@@ -27,7 +27,9 @@ fun AgentFileCards(
 ) {
     if (cards.isEmpty()) return
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        cards.forEach { card -> key(card.fileName) { AgentFileCardView(card) } }
+        cards.forEach { card ->
+            key("${card.fileName}\u0000${card.sizeBytes}\u0000${card.kind}") { AgentFileCardView(card) }
+        }
     }
 }
 

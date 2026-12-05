@@ -98,6 +98,11 @@ object AttachmentPresentationTokens {
 
 enum class AttachmentPresentationStatus { READY, LOADING, ERROR, UNSUPPORTED, MISSING }
 
+/** The owner of an attachment surface; this is presentation metadata, not an authority grant. */
+enum class AttachmentPresentationContext { COMPOSER, MESSAGE, TOOL_OUTPUT, TRACE, ARTIFACT, GENUI, WORKSPACE }
+
+enum class AttachmentPresentationTemplate { MEDIA, DOCUMENT, TEXT_CODE, AUDIO, GENERIC, LARGE_FILE_PROGRESS }
+
 enum class AttachmentPresentationKind { IMAGE, VIDEO, AUDIO, TEXT, DOCUMENT, FILE }
 
 /** Decorative images may crop; screenshots, scans and documents remain fully visible. */
@@ -127,11 +132,14 @@ data class AttachmentPresentationItem(
     val statusMessage: String? = null,
     val capabilities: AttachmentPresentationCapabilities = AttachmentPresentationCapabilities(),
     val subtitle: String? = null,
+    val context: AttachmentPresentationContext = AttachmentPresentationContext.MESSAGE,
+    val sourceReference: String? = null,
 )
 
 fun ChatAttachment.toAttachmentPresentationItem(
     status: AttachmentPresentationStatus = AttachmentPresentationStatus.READY,
     capabilities: AttachmentPresentationCapabilities? = null,
+    context: AttachmentPresentationContext = AttachmentPresentationContext.MESSAGE,
 ): AttachmentPresentationItem {
     val kind = when {
         normalizedMimeType.startsWith("audio/") -> AttachmentPresentationKind.AUDIO
@@ -154,6 +162,8 @@ fun ChatAttachment.toAttachmentPresentationItem(
             play = kind in setOf(AttachmentPresentationKind.AUDIO, AttachmentPresentationKind.VIDEO) &&
                 (uri != null || !persistedPath.isNullOrBlank()),
         ),
+        context = context,
+        sourceReference = "chat:$uid",
     )
 }
 
@@ -162,12 +172,13 @@ fun UnifiedAttachmentCollection(
     attachments: List<ChatAttachment>,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    context: AttachmentPresentationContext = AttachmentPresentationContext.MESSAGE,
     removable: Boolean = false,
     onRemove: (ChatAttachment) -> Unit = {},
     onOpen: (ChatAttachment) -> Unit = {},
 ) {
     UnifiedAttachmentItemCollection(
-        items = attachments.map { it.toAttachmentPresentationItem() },
+        items = attachments.map { it.toAttachmentPresentationItem(context = context) },
         modifier = modifier,
         compact = compact,
         removable = removable,
@@ -181,28 +192,55 @@ fun UnifiedAttachmentItemCollection(
     items: List<AttachmentPresentationItem>,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    layout: AttachmentCollectionLayout = AttachmentCollectionLayout.AUTO,
     removable: Boolean = false,
     onRemove: (AttachmentPresentationItem) -> Unit = {},
     onOpen: (AttachmentPresentationItem) -> Unit = {},
     onPlay: (AttachmentPresentationItem) -> Unit = {},
 ) {
     if (items.isEmpty()) return
-    LazyRow(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(AttachmentPresentationTokens.collectionSpacing),
-    ) {
-        items(items, key = { it.id }) { item ->
-            UnifiedAttachmentItemCard(
-                item = item,
-                compact = compact,
-                removable = removable,
-                onRemove = { onRemove(item) },
-                onOpen = { onOpen(item) },
-                onPlay = { onPlay(item) },
-            )
+    val resolvedLayout = when (layout) {
+        AttachmentCollectionLayout.AUTO -> if (!compact && items.size > 1 && items.none { it.kind == AttachmentPresentationKind.IMAGE || it.kind == AttachmentPresentationKind.VIDEO }) {
+            AttachmentCollectionLayout.VERTICAL
+        } else AttachmentCollectionLayout.HORIZONTAL
+        else -> layout
+    }
+    when (resolvedLayout) {
+        AttachmentCollectionLayout.HORIZONTAL -> LazyRow(
+            modifier = modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(AttachmentPresentationTokens.collectionSpacing),
+        ) {
+            items(items, key = { it.id }) { item ->
+                UnifiedAttachmentItemCard(
+                    item = item,
+                    compact = compact,
+                    removable = removable,
+                    onRemove = { onRemove(item) },
+                    onOpen = { onOpen(item) },
+                    onPlay = { onPlay(item) },
+                )
+            }
+        }
+        AttachmentCollectionLayout.VERTICAL -> Column(
+            modifier = modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(AttachmentPresentationTokens.collectionSpacing),
+        ) {
+            items.forEach { item ->
+                UnifiedAttachmentItemCard(
+                    item = item,
+                    modifier = Modifier.fillMaxWidth(),
+                    compact = compact,
+                    removable = removable,
+                    onRemove = { onRemove(item) },
+                    onOpen = { onOpen(item) },
+                    onPlay = { onPlay(item) },
+                )
+            }
         }
     }
 }
+
+enum class AttachmentCollectionLayout { AUTO, HORIZONTAL, VERTICAL }
 
 @Composable
 fun UnifiedAttachmentCard(
@@ -211,11 +249,12 @@ fun UnifiedAttachmentCard(
     compact: Boolean = false,
     removable: Boolean = false,
     status: AttachmentPresentationStatus = AttachmentPresentationStatus.READY,
+    context: AttachmentPresentationContext = AttachmentPresentationContext.MESSAGE,
     onRemove: () -> Unit = {},
     onOpen: () -> Unit = {},
 ) {
     UnifiedAttachmentItemCard(
-        item = attachment.toAttachmentPresentationItem(status = status),
+        item = attachment.toAttachmentPresentationItem(status = status, context = context),
         modifier = modifier,
         compact = compact,
         removable = removable,
@@ -334,6 +373,7 @@ fun UnifiedAttachmentItemCard(
         typeLabel,
         item.statusMessage?.let { ", $it" }.orEmpty(),
     )
+    val stateDescription = metadataLine(item)
     Surface(
         modifier = cardModifier
             .clip(RoundedCornerShape(AttachmentPresentationTokens.cardRadius))
@@ -341,6 +381,7 @@ fun UnifiedAttachmentItemCard(
             .semantics {
                 contentDescription = semanticsDescription
                 role = if (item.capabilities.open) Role.Button else Role.Image
+                androidx.compose.ui.semantics.stateDescription = stateDescription
             },
         shape = RoundedCornerShape(AttachmentPresentationTokens.cardRadius),
         color = AiriTheme.surfaceVariant,
@@ -599,4 +640,27 @@ private fun AttachmentPresentationItem.icon() = when (kind) {
     AttachmentPresentationKind.TEXT -> Icons.Outlined.Description
     AttachmentPresentationKind.DOCUMENT -> Icons.Outlined.Article
     AttachmentPresentationKind.FILE -> Icons.Default.AttachFile
+}
+
+fun AttachmentPresentationItem.template(): AttachmentPresentationTemplate = when {
+    status == AttachmentPresentationStatus.LOADING -> AttachmentPresentationTemplate.LARGE_FILE_PROGRESS
+    kind == AttachmentPresentationKind.IMAGE || kind == AttachmentPresentationKind.VIDEO -> AttachmentPresentationTemplate.MEDIA
+    kind == AttachmentPresentationKind.AUDIO -> AttachmentPresentationTemplate.AUDIO
+    kind == AttachmentPresentationKind.TEXT && displayName.substringAfterLast('.', "").lowercase() in setOf("kt", "kts", "py", "js", "ts", "json", "xml", "md", "html", "css") -> AttachmentPresentationTemplate.TEXT_CODE
+    kind == AttachmentPresentationKind.TEXT -> AttachmentPresentationTemplate.TEXT_CODE
+    kind == AttachmentPresentationKind.DOCUMENT -> AttachmentPresentationTemplate.DOCUMENT
+    else -> AttachmentPresentationTemplate.GENERIC
+}
+
+/** Stable, non-destructive deduplication for projections from overlapping message sources. */
+fun deduplicateAttachmentPresentationItems(items: List<AttachmentPresentationItem>): List<AttachmentPresentationItem> = buildList {
+    val seen = linkedSetOf<String>()
+    items.forEach { item ->
+        val stableSource = item.sourceReference?.takeIf { it.isNotBlank() }
+        // Display name, MIME type, and size are not ownership identity: two independent
+        // runs may legitimately produce equally named files. Only a source reference or
+        // an explicit projection id may collapse entries.
+        val identity = stableSource ?: item.id.takeIf { it.isNotBlank() } ?: return@forEach
+        if (seen.add(identity)) add(item)
+    }
 }

@@ -276,7 +276,7 @@ fun ContentAwareMessageRenderer(
                 }
             }
         }
-        plan.toolOutputs.forEach { output ->
+        distinctAssistantToolOutputs(plan.toolOutputs).forEach { output ->
             key(output.id) {
                 UnifiedAttachmentItemCollection(
                     items = listOf(output.toAttachmentPresentationItem()),

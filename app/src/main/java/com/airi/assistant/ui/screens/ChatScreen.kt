@@ -4726,10 +4726,10 @@ fun AiriChatInputBar(
                     attachments = attachments,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                     compact = true,
-                    processingState = if (isDispatchingAttachment) {
-                        com.airi.assistant.ui.components.AttachmentProcessingState.PREPARING
-                    } else {
-                        com.airi.assistant.ui.components.AttachmentProcessingState.SELECTED
+                    processingState = when {
+                        isDispatchingAttachment -> com.airi.assistant.ui.components.AttachmentProcessingState.PREPARING
+                        isLongTextConversionInFlight -> com.airi.assistant.ui.components.AttachmentProcessingState.PROCESSING
+                        else -> com.airi.assistant.ui.components.AttachmentProcessingState.SELECTED
                     },
                     removable = !isDispatchingAttachment,
                     onRemove = { onRemoveAttachment(it.uid) },

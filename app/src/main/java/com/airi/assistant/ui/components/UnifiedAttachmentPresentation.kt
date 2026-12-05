@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.FileDownload
@@ -62,10 +63,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -150,6 +154,7 @@ data class AttachmentPresentationCapabilities(
     val play: Boolean = false,
     val download: Boolean = false,
     val share: Boolean = false,
+    val copy: Boolean = false,
 )
 
 /**
@@ -297,20 +302,38 @@ fun UnifiedAttachmentItemCollection(
     onPlay: (AttachmentPresentationItem) -> Unit = {},
 ) {
     if (items.isEmpty()) return
-    LazyRow(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(AttachmentPresentationTokens.collectionSpacing),
-    ) {
-        items(items, key = { it.id }) { item ->
-            UnifiedAttachmentItemCard(
-                item = item,
-                compact = compact,
-                context = context,
-                removable = removable,
-                onRemove = { onRemove(item) },
-                onOpen = { onOpen(item) },
-                onPlay = { onPlay(item) },
-            )
+    if (items.size == 1 || compact) {
+        LazyRow(
+            modifier = modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(AttachmentPresentationTokens.collectionSpacing),
+        ) {
+            items(items, key = { it.id }) { item ->
+                UnifiedAttachmentItemCard(
+                    item = item,
+                    compact = compact,
+                    context = context,
+                    removable = removable,
+                    onRemove = { onRemove(item) },
+                    onOpen = { onOpen(item) },
+                    onPlay = { onPlay(item) },
+                )
+            }
+        }
+    } else {
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(AttachmentPresentationTokens.collectionSpacing),
+        ) {
+            items.forEach { item ->
+                UnifiedAttachmentItemCard(
+                    item = item,
+                    context = context,
+                    removable = removable,
+                    onRemove = { onRemove(item) },
+                    onOpen = { onOpen(item) },
+                    onPlay = { onPlay(item) },
+                )
+            }
         }
     }
 }
@@ -349,6 +372,7 @@ fun UnifiedAttachmentItemCard(
     onPlay: () -> Unit = {},
     onDownload: () -> Unit = {},
     onShare: () -> Unit = {},
+    onCopy: () -> Unit = {},
     imageLoader: ImageLoader? = null,
 ) {
     val template = AttachmentPresentationPolicy.templateFor(item, context)
@@ -440,8 +464,20 @@ fun UnifiedAttachmentItemCard(
     val cardModifier = if (compact) {
         modifier.size(AttachmentPresentationTokens.composerCardWidth, AttachmentPresentationTokens.composerCardHeight)
     } else {
-        modifier.sizeIn(minWidth = 112.dp, maxWidth = AttachmentPresentationTokens.messageMediaMaxWidth)
-            .heightIn(min = AttachmentPresentationTokens.messageMediaMinHeight, max = AttachmentPresentationTokens.messageMediaMaxHeight)
+        val maxWidth = when (template) {
+            AttachmentPresentationTemplate.AUDIO,
+            AttachmentPresentationTemplate.DOCUMENT,
+            AttachmentPresentationTemplate.TEXT_CODE,
+            AttachmentPresentationTemplate.CODE_PREVIEW,
+            AttachmentPresentationTemplate.GENERIC,
+            AttachmentPresentationTemplate.LARGE_FILE_PROGRESS -> 360.dp
+            AttachmentPresentationTemplate.MEDIA -> AttachmentPresentationTokens.messageMediaMaxWidth
+        }
+        modifier.sizeIn(minWidth = 112.dp, maxWidth = maxWidth)
+            .heightIn(
+                min = if (template == AttachmentPresentationTemplate.AUDIO) 72.dp else AttachmentPresentationTokens.messageMediaMinHeight,
+                max = if (template == AttachmentPresentationTemplate.AUDIO) 112.dp else AttachmentPresentationTokens.messageMediaMaxHeight,
+            )
     }
     val semanticsDescription = stringResource(
         R.string.attachment_content_description,
@@ -456,6 +492,9 @@ fun UnifiedAttachmentItemCard(
             .semantics {
                 contentDescription = semanticsDescription
                 role = if (item.capabilities.open) Role.Button else Role.Image
+                if (item.processingState != AttachmentProcessingState.READY) {
+                    liveRegion = LiveRegionMode.Polite
+                }
             },
         shape = RoundedCornerShape(AttachmentPresentationTokens.cardRadius),
         color = AiriTheme.surfaceVariant,
@@ -477,7 +516,17 @@ fun UnifiedAttachmentItemCard(
                         .background(AiriTheme.surface),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (isVisual && item.previewData != null) {
+                    if ((template == AttachmentPresentationTemplate.CODE_PREVIEW || template == AttachmentPresentationTemplate.TEXT_CODE) && item.previewData is String) {
+                        Text(
+                            text = item.previewData as String,
+                            modifier = Modifier.fillMaxWidth().padding(6.dp),
+                            color = AiriTheme.onSurface,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            maxLines = 8,
+                            overflow = TextOverflow.Clip,
+                        )
+                    } else if (isVisual && item.previewData != null) {
                         val imageRequest = ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
                             .data(item.previewData)
                             .crossfade(true)
@@ -541,7 +590,7 @@ fun UnifiedAttachmentItemCard(
                     }
                     if (item.status.isFailure) Text("!", color = AiriTheme.error, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
                 }
-                if (item.capabilities.open || item.capabilities.download || item.capabilities.share) {
+                if (item.capabilities.open || item.capabilities.download || item.capabilities.share || item.capabilities.copy) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -549,6 +598,7 @@ fun UnifiedAttachmentItemCard(
                         if (item.capabilities.open) AttachmentAction(Icons.Outlined.FolderOpen, stringResource(R.string.attachment_open), onOpen)
                         if (item.capabilities.download) AttachmentAction(Icons.Outlined.FileDownload, stringResource(R.string.attachment_save), onDownload)
                         if (item.capabilities.share) AttachmentAction(Icons.Outlined.Share, stringResource(R.string.attachment_share), onShare)
+                        if (item.capabilities.copy) AttachmentAction(Icons.Outlined.ContentCopy, stringResource(R.string.attachment_copy), onCopy)
                     }
                 }
             }

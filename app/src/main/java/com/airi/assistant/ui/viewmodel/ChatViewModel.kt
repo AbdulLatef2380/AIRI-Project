@@ -3610,21 +3610,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             _messages.update { current ->
                 bindRequestPlanUnderstanding(current, userMessage.id, requestPlan)
             }
-            val activeTools = capabilityPreparation.activeTools
-            val admittedTools = if (durableTaskStarted) {
-                activeTools
+            val availableTools = capabilityPreparation.activeTools
+            val activeTools = if (durableTaskStarted) {
+                availableTools
             } else {
                 // Fail closed: side-effecting tools must never be exposed to the
                 // model when the execution owner/run could not be created. This
                 // prevents a predictable permission failure after tool selection
                 // and guarantees the UI can finish with a normal answer/error.
-                activeTools.filter {
+                availableTools.filter {
                     it.sideEffectPolicy == com.airi.assistant.agent.loop.tool.ToolSchema.SideEffectPolicy.READ_ONLY
                 }
             }
             val runtimeInventory = capabilityPreparation.runtimeInventory
             val platformSnapshotBlock = capabilityPreparation.platformSnapshotBlock
-            val fullSystemPrompt = if (durableTaskStarted || admittedTools.size == activeTools.size) {
+            val fullSystemPrompt = if (durableTaskStarted || activeTools.size == availableTools.size) {
                 capabilityPreparation.fullSystemPrompt
             } else {
                 capabilityPreparation.fullSystemPrompt +
@@ -3941,7 +3941,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 val loopResult = runChatAgentLoop(
                     input = trimmedInput,
                     systemPrompt = fullSystemPrompt,
-                    tools = admittedTools,
+                    tools = activeTools,
                     queryType = requestPlan.queryType,
                     modelId = requestedModelIdAtDispatch,
                     providerId = requestedProviderIdAtDispatch,

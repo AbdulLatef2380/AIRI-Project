@@ -3123,4 +3123,5 @@
     <string name="attachment_video_unavailable">Vídeo no disponible</string>
     <string name="attachment_close">Cerrar</string>
     <string name="attachment_content_description">%1$s, %2$s%3$s</string>
+    <string name="tool_error_output_unavailable">Los detalles internos de la herramienta no se pueden mostrar.</string>
 </resources>

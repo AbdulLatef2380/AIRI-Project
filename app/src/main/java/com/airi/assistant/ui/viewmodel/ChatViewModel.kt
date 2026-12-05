@@ -4473,6 +4473,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             }
                         }
                         val failureResId = when (classification.kind) {
+                            ExecutionFailureKind.NETWORK_UNAVAILABLE -> R.string.err_cloud_unavailable
+                            ExecutionFailureKind.NETWORK_INTERRUPTED -> R.string.err_cloud_unavailable
+                            ExecutionFailureKind.TOOL_FAILED -> R.string.err_agent_loop_failed
+                            ExecutionFailureKind.LOCAL_MODEL_ERROR -> R.string.err_generation_failed
+                            ExecutionFailureKind.LOCAL_MODEL_CANCELLED -> R.string.exec_generation_cancelled
+                            ExecutionFailureKind.PROCESS_INTERRUPTED -> R.string.err_agent_loop_failed
                             ExecutionFailureKind.PROVIDER_CREDENTIALS -> R.string.err_cloud_credentials_invalid
                             ExecutionFailureKind.PROVIDER_MODEL_UNAVAILABLE -> R.string.err_cloud_model_unavailable
                             ExecutionFailureKind.PROVIDER_QUOTA_EXHAUSTED -> R.string.err_cloud_quota_exhausted
@@ -4712,7 +4718,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     // cancels, so a queued request here means "interrupted", not "stopped".
                     val partial = (streamAccumulator.toString() + reasoningParser.finish()).trim()
                     if (GenerationResponsePolicy.shouldPersistInterruptedReply(
-                            interruptedByNewMessage = queuedComposerRequest != null,
+                            interruptedOrStopped = queuedComposerRequest != null || cancellationRequested.get(),
                             content = partial,
                         )
                     ) {
@@ -4720,7 +4726,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             persistAssistantResponse(partial)
                             persistExecutionOutcome(
                                 kind = ExecutionTraceKind.CANCELLED,
-                                summary = "Agent execution cancelled",
+                                summary = if (cancellationRequested.get()) "Agent execution stopped by user" else "Agent execution cancelled",
                                 answer = partial,
                             )
                         }
@@ -4728,7 +4734,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         withContext(kotlinx.coroutines.NonCancellable) {
                             persistExecutionOutcome(
                                 kind = ExecutionTraceKind.CANCELLED,
-                                summary = "Agent execution cancelled",
+                                summary = if (cancellationRequested.get()) "Agent execution stopped by user" else "Agent execution cancelled",
                                 answer = partial,
                             )
                         }
@@ -4758,6 +4764,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                     val messageResId = when (classification.kind) {
+                        ExecutionFailureKind.NETWORK_UNAVAILABLE -> R.string.err_cloud_unavailable
+                        ExecutionFailureKind.NETWORK_INTERRUPTED -> R.string.err_cloud_unavailable
+                        ExecutionFailureKind.TOOL_FAILED -> R.string.err_agent_loop_failed
+                        ExecutionFailureKind.LOCAL_MODEL_ERROR -> R.string.err_generation_failed
+                        ExecutionFailureKind.LOCAL_MODEL_CANCELLED -> R.string.exec_generation_cancelled
+                        ExecutionFailureKind.PROCESS_INTERRUPTED -> R.string.err_agent_loop_failed
                         ExecutionFailureKind.PROVIDER_CREDENTIALS -> R.string.err_cloud_credentials_invalid
                         ExecutionFailureKind.PROVIDER_MODEL_UNAVAILABLE -> R.string.err_cloud_model_unavailable
                         ExecutionFailureKind.PROVIDER_QUOTA_EXHAUSTED -> R.string.err_cloud_quota_exhausted

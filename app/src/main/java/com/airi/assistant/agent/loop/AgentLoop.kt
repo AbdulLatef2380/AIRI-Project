@@ -2207,6 +2207,25 @@ the tool returns an actual error.
                 }
             }
 
+            // Artifact failures are terminal for this execution. Do not spend a
+            // second provider/local-model call trying to synthesize an answer:
+            // that call can stall or fail and would hide the actual tool cause.
+            // The caller already has the typed tool result and can present the
+            // failure with its recovery action.
+            if (terminalToolFailure && coroutineContext.isActive) {
+                val failureMessage = "Artifact generation failed; no automatic retry was performed."
+                runtimeTrace?.continuation(executionId, sessionId, continued = false, terminalState = "FAILURE")
+                terminal.publish(TerminalStatus.FAILURE, failureMessage)
+                return@withTimeout LoopResult(
+                    finalAnswer = "",
+                    stepsUsed = stepsUsed,
+                    toolsInvoked = toolsInvoked,
+                    terminalState = TerminalState.FAILURE,
+                    failureMessage = failureMessage,
+                    completionMetadata = completionMetadata,
+                )
+            }
+
             // If the last allowed decision produced tool results rather than a
             // user-facing answer, spend one explicitly accounted, tool-free
             // synthesis request so the user is not left with internal tool data.

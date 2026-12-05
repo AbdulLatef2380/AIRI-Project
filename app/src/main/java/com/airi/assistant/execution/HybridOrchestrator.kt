@@ -16,6 +16,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Top-level entry point for the Hybrid Execution layer — production-hardened.
@@ -288,6 +289,7 @@ class HybridOrchestrator(
 
             var backendSucceeded = false
             var completionDelivered = false
+            val attemptTerminal = AtomicBoolean(false)
             val streamStart      = System.currentTimeMillis()
             // Retain the emitted prefix to prohibit backend failover after any
             // user-visible output; otherwise two models could be mixed in one reply.
@@ -306,6 +308,7 @@ class HybridOrchestrator(
                 },
                 onComplete = { fullText, latencyMs, completionMetadata ->
                     targetRequest.cancellationToken.throwIfCancelled()
+                    if (!attemptTerminal.compareAndSet(false, true)) return@generateStream
                     val streamedText = attemptBuffer.toString()
                     val committedText = fullText.ifBlank { streamedText }
                     val streamMatchesFinal = streamedText.isBlank() || committedText.startsWith(streamedText)
@@ -343,6 +346,7 @@ class HybridOrchestrator(
                 },
                 onError    = { error ->
                     if (targetRequest.cancellationToken.isCancelled()) return@generateStream
+                    if (!attemptTerminal.compareAndSet(false, true)) return@generateStream
                     lastError  = error
                     lastOrigin = backend.origin
                     RuntimeEventLog.post("ORCHESTRATOR", EventSeverity.WARN,

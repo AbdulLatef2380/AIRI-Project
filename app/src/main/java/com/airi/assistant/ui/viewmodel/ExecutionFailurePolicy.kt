@@ -11,6 +11,12 @@ enum class ExecutionFailureStage {
 }
 
 enum class ExecutionFailureKind {
+    NETWORK_UNAVAILABLE,
+    NETWORK_INTERRUPTED,
+    TOOL_FAILED,
+    LOCAL_MODEL_ERROR,
+    LOCAL_MODEL_CANCELLED,
+    PROCESS_INTERRUPTED,
     PROVIDER_CREDENTIALS,
     PROVIDER_MODEL_UNAVAILABLE,
     PROVIDER_QUOTA_EXHAUSTED,
@@ -41,6 +47,36 @@ object ExecutionFailurePolicy {
     fun classify(rawMessage: String?, responseStarted: Boolean): ExecutionFailureClassification {
         val message = rawMessage.orEmpty().lowercase(Locale.ROOT)
         return when {
+            listOf("no network connection", "network is unavailable", "network unavailable", "internet is unavailable")
+                .any(message::contains) -> ExecutionFailureClassification(
+                ExecutionFailureKind.NETWORK_UNAVAILABLE,
+                ExecutionFailureStage.PREPARATION
+            )
+            listOf("connection lost", "network interruption", "disconnected during", "mid-stream connection")
+                .any(message::contains) -> ExecutionFailureClassification(
+                ExecutionFailureKind.NETWORK_INTERRUPTED,
+                ExecutionFailureStage.PROVIDER
+            )
+            listOf("artifact generation failed", "tool failed", "tool execution failed", "image_generation_failed")
+                .any(message::contains) -> ExecutionFailureClassification(
+                ExecutionFailureKind.TOOL_FAILED,
+                ExecutionFailureStage.AGENT_LOOP
+            )
+            listOf("local model cancelled", "local generation cancelled", "native cancellation")
+                .any(message::contains) -> ExecutionFailureClassification(
+                ExecutionFailureKind.LOCAL_MODEL_CANCELLED,
+                ExecutionFailureStage.RESPONSE
+            )
+            listOf("worker interrupted", "process interrupted", "process death")
+                .any(message::contains) -> ExecutionFailureClassification(
+                ExecutionFailureKind.PROCESS_INTERRUPTED,
+                ExecutionFailureStage.AGENT_LOOP
+            )
+            listOf("local llama", "llama native", "local inference failed", "native error")
+                .any(message::contains) -> ExecutionFailureClassification(
+                ExecutionFailureKind.LOCAL_MODEL_ERROR,
+                if (responseStarted) ExecutionFailureStage.RESPONSE else ExecutionFailureStage.AGENT_LOOP
+            )
             listOf("invalid api key", "unauthorized", "http 401", "status 401", "authentication or permission failed", "check credentials")
                 .any(message::contains) -> ExecutionFailureClassification(
                 ExecutionFailureKind.PROVIDER_CREDENTIALS,

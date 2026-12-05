@@ -77,4 +77,20 @@ class ExecutionFailurePolicyTest {
         assertEquals(ExecutionFailureStage.AGENT_LOOP, beforeResponse.stage)
         assertEquals(ExecutionFailureStage.RESPONSE, duringResponse.stage)
     }
+
+    @Test
+    fun nonProviderTerminalCausesKeepActionableCategories() {
+        val cases = listOf(
+            "No network connection is available" to ExecutionFailureKind.NETWORK_UNAVAILABLE,
+            "Connection lost mid-stream" to ExecutionFailureKind.NETWORK_INTERRUPTED,
+            "Artifact generation failed; no automatic retry was performed." to ExecutionFailureKind.TOOL_FAILED,
+            "Local inference failed: native error" to ExecutionFailureKind.LOCAL_MODEL_ERROR,
+            "Local model cancelled" to ExecutionFailureKind.LOCAL_MODEL_CANCELLED,
+            "Worker interrupted after process death" to ExecutionFailureKind.PROCESS_INTERRUPTED,
+        )
+
+        cases.forEach { (message, expected) ->
+            assertEquals(message, expected, ExecutionFailurePolicy.classify(message, responseStarted = false).kind)
+        }
+    }
 }

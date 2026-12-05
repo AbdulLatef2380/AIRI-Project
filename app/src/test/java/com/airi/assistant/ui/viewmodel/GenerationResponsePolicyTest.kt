@@ -74,7 +74,7 @@ class GenerationResponsePolicyTest {
     }
 
     @Test
-    fun interruptedReplyIsKeptOnlyWhenANewMessageInterruptedIt() {
+    fun interruptedReplyIsKeptWhenStopOrReplacementInterruptsIt() {
         assertTrue(GenerationResponsePolicy.shouldPersistInterruptedReply(true, "نص جزئي"))
         assertFalse(GenerationResponsePolicy.shouldPersistInterruptedReply(true, "   "))
         assertFalse(GenerationResponsePolicy.shouldPersistInterruptedReply(false, "نص جزئي"))

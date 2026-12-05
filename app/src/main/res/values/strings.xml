@@ -938,6 +938,7 @@
     <string name="execution_center_no_approvals">No approvals are waiting</string>
     <string name="execution_center_replay">Replay</string>
     <string name="execution_center_approval_risk">Risk: %1$s</string>
+    <string name="execution_center_approval_target">Target: %1$s</string>
     <string name="execution_center_approve_once">Allow once</string>
     <string name="execution_center_approve_task">Allow task</string>
     <string name="execution_center_deny">Deny</string>
@@ -1866,6 +1867,17 @@
     <string name="chat_execution_stage_attachment">Attachment processing</string>
     <string name="chat_execution_tool_failure_summary">A requested tool or artifact operation failed.</string>
     <string name="chat_execution_recovery_verify_before_retry">The operation may have completed without confirmation. Check the result before trying again; AIRI did not repeat it automatically.</string>
+    <string name="chat_execution_recovery_retry_after_delay">Wait %1$d seconds, then retry manually. AIRI will not retry automatically.</string>
+    <string name="chat_execution_recovery_retry_when_available">Wait until the provider is available before trying again manually. AIRI will not retry automatically.</string>
+    <string name="chat_execution_recovery_retry_available">You can retry this request manually when you are ready. AIRI will not retry automatically.</string>
+    <string name="chat_execution_recovery_change_provider">Try a different provider, then send the request again.</string>
+    <string name="chat_execution_recovery_fix_credentials">Check or update the provider credentials in Settings → Models, then send the request again.</string>
+    <string name="chat_execution_recovery_select_model">Choose an available model for this provider, then send the request again.</string>
+    <string name="chat_execution_recovery_reduce_context">Shorten the request or conversation context, then try again.</string>
+    <string name="chat_execution_recovery_review_request">Review the request and adjust it before sending it again.</string>
+    <string name="chat_execution_recovery_start_new_request">Start a new request to continue; the failed request was not resumed automatically.</string>
+    <string name="chat_execution_recovery_reopen_app">Reopen AIRI, then check whether the local model is available before trying again.</string>
+    <string name="chat_execution_provider_pause_action">Open Settings → Models and fix the provider credentials or choose a valid provider/model, then submit the request again.</string>
     <string name="model_unsupported_architecture">This GGUF model uses an unsupported architecture (%1$s) and was not loaded.</string>
     <string name="activity_context_window_compacted">The context window filled up; older conversation history was cleared to continue.</string>
     <string name="activity_model_reloaded_context_reset">The model was reloaded and its active context was reset.</string>

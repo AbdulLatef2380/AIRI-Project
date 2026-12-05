@@ -929,6 +929,7 @@
     <string name="execution_center_no_approvals">لا توجد موافقات بانتظارك</string>
     <string name="execution_center_replay">سجل التنفيذ</string>
     <string name="execution_center_approval_risk">المخاطرة: %1$s</string>
+    <string name="execution_center_approval_target">الهدف: %1$s</string>
     <string name="execution_center_approve_once">السماح مرة</string>
     <string name="execution_center_approve_task">السماح للمهمة</string>
     <string name="execution_center_deny">رفض</string>
@@ -1757,6 +1758,17 @@
     <string name="chat_execution_stage_attachment">معالجة المرفق</string>
     <string name="chat_execution_tool_failure_summary">فشل تنفيذ إحدى الأدوات أو عمليات إنشاء الملفات.</string>
     <string name="chat_execution_recovery_verify_before_retry">قد تكون العملية اكتملت دون وصول تأكيد. تحقّق من النتيجة قبل المحاولة مجددًا؛ لم يُعِد AIRI تنفيذها تلقائيًا.</string>
+    <string name="chat_execution_recovery_retry_after_delay">انتظر %1$d ثانية قبل إعادة المحاولة يدويًا. لن يعيد AIRI المحاولة تلقائيًا.</string>
+    <string name="chat_execution_recovery_retry_when_available">انتظر حتى يصبح الموفّر متاحًا قبل إعادة المحاولة يدويًا. لن يعيد AIRI المحاولة تلقائيًا.</string>
+    <string name="chat_execution_recovery_retry_available">يمكنك إعادة إرسال هذا الطلب يدويًا عندما تكون مستعدًا. لن يعيد AIRI المحاولة تلقائيًا.</string>
+    <string name="chat_execution_recovery_change_provider">جرّب موفّرًا آخر، ثم أرسل الطلب مجددًا.</string>
+    <string name="chat_execution_recovery_fix_credentials">تحقّق من بيانات اعتماد الموفّر أو حدّثها في الإعدادات ← النماذج، ثم أرسل الطلب مجددًا.</string>
+    <string name="chat_execution_recovery_select_model">اختر نموذجًا متاحًا لدى هذا الموفّر، ثم أرسل الطلب مجددًا.</string>
+    <string name="chat_execution_recovery_reduce_context">اختصر الطلب أو سياق المحادثة، ثم حاول مجددًا.</string>
+    <string name="chat_execution_recovery_review_request">راجع الطلب وعدّله قبل إرساله مجددًا.</string>
+    <string name="chat_execution_recovery_start_new_request">ابدأ طلبًا جديدًا للمتابعة؛ لم يُستأنف الطلب الذي أخفق تلقائيًا.</string>
+    <string name="chat_execution_recovery_reopen_app">أعد فتح AIRI، ثم تحقّق من إتاحة النموذج المحلي قبل المحاولة مجددًا.</string>
+    <string name="chat_execution_provider_pause_action">افتح الإعدادات ← النماذج، وأصلح بيانات اعتماد الموفّر أو اختر موفّرًا أو نموذجًا صالحًا، ثم أرسل الطلب مجددًا.</string>
     <string name="model_unsupported_architecture">يستخدم نموذج GGUF بنية غير مدعومة (%1$s)، لذلك لم يتم تحميله.</string>
     <string name="activity_context_window_compacted">امتلأ سياق المحادثة؛ أُزيلت الرسائل الأقدم للمتابعة.</string>
     <string name="activity_model_reloaded_context_reset">أُعيد تحميل النموذج وأُعيد تهيئة سياقه النشط.</string>

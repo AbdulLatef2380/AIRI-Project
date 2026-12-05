@@ -2463,7 +2463,7 @@ fun ChatMessageList(
                 Spacer(Modifier.height(28.dp))
                 Image(
                     painter = painterResource(R.mipmap.ic_launcher_foreground),
-                    contentDescription = "AIRI",
+                    contentDescription = stringResource(R.string.app_name),
                     modifier = Modifier
                         .size(28.dp)
                         .graphicsLayer { alpha = orbAlpha }
@@ -2746,10 +2746,10 @@ private fun InlineApprovalCard(
             if (request.riskSummary.isNotBlank() || request.targetSummary.isNotBlank()) {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     request.riskSummary.takeIf { it.isNotBlank() }?.let {
-                        Text("Risk: $it", color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
+                        Text(stringResource(R.string.execution_center_approval_risk, it), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
                     }
                     request.targetSummary.takeIf { it.isNotBlank() }?.let {
-                        Text("Target: $it", color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.execution_center_approval_target, it), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     val coordinates = listOf(
                         "task" to request.taskId,
@@ -3498,13 +3498,13 @@ fun AiBubble(
                 if (!avatarAtEnd) {
                     Image(
                         painter = painterResource(R.mipmap.ic_launcher_foreground),
-                        contentDescription = "AIRI",
+                        contentDescription = stringResource(R.string.app_name),
                         modifier = Modifier.size(28.dp),
                     )
                     Spacer(Modifier.width(8.dp))
                 }
                 Text(
-                    text = "AIRI",
+                    text = stringResource(R.string.app_name),
                     color = AiriTheme.onSurface,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -3530,7 +3530,7 @@ fun AiBubble(
                     Spacer(Modifier.width(8.dp))
                     Image(
                         painter = painterResource(R.mipmap.ic_launcher_foreground),
-                        contentDescription = "AIRI",
+                        contentDescription = stringResource(R.string.app_name),
                         modifier = Modifier.size(28.dp),
                     )
                 }
@@ -3776,6 +3776,34 @@ private fun ExecutionErrorBubble(error: ExecutionErrorProjection) {
         }
     )
     val stageSummary = stringResource(R.string.chat_execution_stopped_at, stageLabel)
+    val retryAfterSeconds = error.retryAfterMs?.takeIf { it > 0L }?.let {
+        ((it - 1L) / 1_000L + 1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
+    val recoveryInstruction = when (error.recoveryAction) {
+        com.airi.assistant.execution.ExecutionFailure.RecoveryAction.NONE ->
+            if (error.retryable) stringResource(R.string.chat_execution_recovery_retry_available) else null
+        com.airi.assistant.execution.ExecutionFailure.RecoveryAction.RETRY_AFTER_DELAY -> when {
+            retryAfterSeconds != null -> stringResource(R.string.chat_execution_recovery_retry_after_delay, retryAfterSeconds)
+            error.retryable -> stringResource(R.string.chat_execution_recovery_retry_available)
+            else -> stringResource(R.string.chat_execution_recovery_retry_when_available)
+        }
+        com.airi.assistant.execution.ExecutionFailure.RecoveryAction.CHANGE_PROVIDER ->
+            stringResource(R.string.chat_execution_recovery_change_provider)
+        com.airi.assistant.execution.ExecutionFailure.RecoveryAction.FIX_CREDENTIALS ->
+            stringResource(R.string.chat_execution_recovery_fix_credentials)
+        com.airi.assistant.execution.ExecutionFailure.RecoveryAction.SELECT_MODEL ->
+            stringResource(R.string.chat_execution_recovery_select_model)
+        com.airi.assistant.execution.ExecutionFailure.RecoveryAction.REDUCE_CONTEXT ->
+            stringResource(R.string.chat_execution_recovery_reduce_context)
+        com.airi.assistant.execution.ExecutionFailure.RecoveryAction.REVIEW_REQUEST ->
+            stringResource(R.string.chat_execution_recovery_review_request)
+        com.airi.assistant.execution.ExecutionFailure.RecoveryAction.VERIFY_BEFORE_RETRY ->
+            stringResource(R.string.chat_execution_recovery_verify_before_retry)
+        com.airi.assistant.execution.ExecutionFailure.RecoveryAction.START_NEW_REQUEST ->
+            stringResource(R.string.chat_execution_recovery_start_new_request)
+        com.airi.assistant.execution.ExecutionFailure.RecoveryAction.REOPEN_APP ->
+            stringResource(R.string.chat_execution_recovery_reopen_app)
+    }
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.Absolute.Left,
@@ -3834,9 +3862,9 @@ private fun ExecutionErrorBubble(error: ExecutionErrorProjection) {
                         lineHeight = 15.sp
                     )
                 }
-                if (error.recoveryAction == com.airi.assistant.execution.ExecutionFailure.RecoveryAction.VERIFY_BEFORE_RETRY) {
+                if (recoveryInstruction != null) {
                     Text(
-                        text = stringResource(R.string.chat_execution_recovery_verify_before_retry),
+                        text = recoveryInstruction,
                         color = AiriTheme.onSurfaceVariant,
                         fontSize = 11.sp,
                         lineHeight = 15.sp
@@ -3844,7 +3872,7 @@ private fun ExecutionErrorBubble(error: ExecutionErrorProjection) {
                 }
                 if (error.providerPauseActionRequired) {
                     Text(
-                        text = "Action: open Settings → Models, fix credentials or select a valid provider/model, then resend the same request to resume this task.",
+                        text = stringResource(R.string.chat_execution_provider_pause_action),
                         color = AiriTheme.onSurfaceVariant,
                         fontSize = 11.sp,
                         lineHeight = 15.sp,
@@ -3878,7 +3906,7 @@ fun AiStreamingBubble(
     ) {
         Image(
             painter = painterResource(R.mipmap.ic_launcher_foreground),
-            contentDescription = "AIRI",
+            contentDescription = stringResource(R.string.app_name),
             modifier = Modifier.size(28.dp)
         )
         Spacer(Modifier.width(8.dp))
@@ -3922,7 +3950,7 @@ private fun AiriThinkingRow(label: String) {
         ) {
             Image(
                 painter = painterResource(R.mipmap.ic_launcher_foreground),
-                contentDescription = "AIRI",
+                contentDescription = stringResource(R.string.app_name),
                 modifier = Modifier.size(24.dp),
             )
             Spacer(Modifier.width(5.dp))
@@ -5656,17 +5684,18 @@ private fun GenerationSettingsDialog(viewModel: ChatViewModel, onDismiss: () -> 
         shape = AIRIShapes.xl,
         title = { Text(stringResource(R.string.generation_settings), fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(stringResource(R.string.generation_settings_description), color = AiriTheme.onBackground.copy(0.5f), fontSize = 12.sp)
-                Column {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(stringResource(R.string.temperature), fontSize = 13.sp)
-                        Text("%.1f".format(temperature), color = CosmicAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text(stringResource(R.string.generation_settings_description), color = AiriTheme.onBackground.copy(0.5f), fontSize = 12.sp)
+                    Column {
+                        val temperatureLabel = "%.1f".format(temperature)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(stringResource(R.string.temperature), fontSize = 13.sp)
+                            Text(temperatureLabel, color = CosmicAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Slider(value = temperature, onValueChange = { viewModel.setTemperature(it) }, valueRange = 0.1f..1.0f,
+                            colors = SliderDefaults.colors(thumbColor = CosmicAccent, activeTrackColor = CosmicAccent))
+                        Text(stringResource(R.string.temperature_hint), color = AiriTheme.onBackground.copy(0.35f), fontSize = 11.sp)
                     }
-                    Slider(value = temperature, onValueChange = { viewModel.setTemperature(it) }, valueRange = 0.1f..1.0f,
-                        colors = SliderDefaults.colors(thumbColor = CosmicAccent, activeTrackColor = CosmicAccent))
-                    Text(stringResource(R.string.temperature_hint), color = AiriTheme.onBackground.copy(0.35f), fontSize = 11.sp)
-                }
                 Column {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(stringResource(R.string.max_tokens), fontSize = 13.sp)

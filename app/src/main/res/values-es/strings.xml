@@ -1423,6 +1423,17 @@
     <string name="chat_execution_stage_attachment">Procesamiento del archivo adjunto</string>
     <string name="chat_execution_tool_failure_summary">Se produjo un error en una herramienta o en la creación de un archivo.</string>
     <string name="chat_execution_recovery_verify_before_retry">La operación podría haberse completado sin confirmación. Comprueba el resultado antes de volver a intentarlo; AIRI no la repitió automáticamente.</string>
+    <string name="chat_execution_recovery_retry_after_delay">Espera %1$d segundos y vuelve a intentarlo manualmente. AIRI no reintentará automáticamente.</string>
+    <string name="chat_execution_recovery_retry_when_available">Espera a que el proveedor esté disponible antes de volver a intentarlo manualmente. AIRI no reintentará automáticamente.</string>
+    <string name="chat_execution_recovery_retry_available">Puedes volver a intentarlo manualmente cuando quieras. AIRI no reintentará automáticamente.</string>
+    <string name="chat_execution_recovery_change_provider">Prueba con otro proveedor y vuelve a enviar la solicitud.</string>
+    <string name="chat_execution_recovery_fix_credentials">Comprueba o actualiza las credenciales del proveedor en Ajustes → Modelos y vuelve a enviar la solicitud.</string>
+    <string name="chat_execution_recovery_select_model">Elige un modelo disponible para este proveedor y vuelve a enviar la solicitud.</string>
+    <string name="chat_execution_recovery_reduce_context">Acorta la solicitud o el contexto de la conversación y vuelve a intentarlo.</string>
+    <string name="chat_execution_recovery_review_request">Revisa y modifica la solicitud antes de volver a enviarla.</string>
+    <string name="chat_execution_recovery_start_new_request">Inicia una solicitud nueva para continuar; la solicitud fallida no se reanudó automáticamente.</string>
+    <string name="chat_execution_recovery_reopen_app">Vuelve a abrir AIRI y comprueba si el modelo local está disponible antes de intentarlo de nuevo.</string>
+    <string name="chat_execution_provider_pause_action">Abre Ajustes → Modelos, corrige las credenciales o elige un proveedor o modelo válido y vuelve a enviar la solicitud.</string>
     <string name="model_unsupported_architecture">Este modelo GGUF usa una arquitectura no compatible (%1$s) y no se cargó.</string>
     <string name="activity_context_window_compacted">Se llenó la ventana de contexto; se borró el historial más antiguo para continuar.</string>
     <string name="activity_model_reloaded_context_reset">Se recargó el modelo y se restableció su contexto activo.</string>
@@ -1465,6 +1476,7 @@
     <string name="task_continuity_sync_requires_cloud">Activa la sincronización en la nube antes de compartir el progreso de tareas.</string>
     <string name="artifact_restore_version">Restaurar versión %1$d</string>
     <string name="execution_center_approval_risk">Riesgo: %1$s</string>
+    <string name="execution_center_approval_target">Objetivo: %1$s</string>
     <string name="execution_center_approve_once">Permitir una vez</string>
     <string name="execution_center_approve_task">Permitir para esta tarea</string>
     <string name="execution_center_deny">Denegar</string>

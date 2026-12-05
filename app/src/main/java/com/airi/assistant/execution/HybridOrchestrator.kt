@@ -249,7 +249,7 @@ class HybridOrchestrator(
                 recoveryAction = ExecutionFailure.RecoveryAction.RETRY_AFTER_DELAY,
             )
             move(ExecutionLifecycleState.FAILED)
-            updateDiagnostics { copy(isStreaming = false, lastErrorMessage = failure.code) }
+            updateDiagnostics { copy(isStreaming = false, lastErrorMessage = failure.code.orEmpty()) }
             if (terminalGuard.tryDeliver()) onFailure(failure, ExecOrigin.NONE)
             return@withLock
         }

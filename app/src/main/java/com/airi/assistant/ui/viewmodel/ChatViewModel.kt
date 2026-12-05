@@ -358,6 +358,8 @@ data class ExecutionErrorProjection(
     val replyToMessageId: Long? = null,
     val partialResponseSaved: Boolean = false,
     val providerPauseActionRequired: Boolean = false,
+    val retryable: Boolean = false,
+    val retryAfterMs: Long? = null,
     val failureType: com.airi.assistant.execution.ExecutionFailure.Type? = null,
     val recoveryAction: com.airi.assistant.execution.ExecutionFailure.RecoveryAction =
         com.airi.assistant.execution.ExecutionFailure.RecoveryAction.NONE,
@@ -4435,14 +4437,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         } else false
                         refundMessageIfNothingDelivered(partialSaved, "timeout")
                         _generationPhase.value = GenerationPhase.CLEANUP
-                        _lastExecutionError.value = ExecutionErrorProjection(
+                        val failure = ExecutionErrorProjectionFactory.timeoutFailureOrFallback(
+                            failure = loopResult.executionFailure,
+                            partialOutputExists = streamedAnswer.isNotBlank(),
+                        )
+                        _lastExecutionError.value = ExecutionErrorProjectionFactory.fromFailure(
+                            failure = failure,
                             executionId = "generation-$generationId",
-                            message = appContext.getString(R.string.err_agent_loop_timeout),
-                            messageResId = R.string.err_agent_loop_timeout,
-                            stage = ExecutionFailureStage.AGENT_LOOP,
+                            requestId = "generation-$generationId",
                             sessionId = sessionId,
                             replyToMessageId = userMessage.id,
-                            partialResponseSaved = partialSaved
+                            partialResponseSaved = partialSaved,
+                            toolFailures = loopResult.toolFailures,
+                            resolveMessage = { messageResId -> appContext.getString(messageResId) },
                         )
                         persistExecutionOutcome(
                             kind = ExecutionTraceKind.TIMED_OUT,
@@ -4492,32 +4499,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 )
                             }
                         }
-                        val failureResId = when (classification.kind) {
-                            ExecutionFailureKind.UNKNOWN -> R.string.err_agent_loop_failed
-                            ExecutionFailureKind.NETWORK_UNAVAILABLE -> R.string.err_cloud_unavailable
-                            ExecutionFailureKind.NETWORK_INTERRUPTED -> R.string.err_cloud_unavailable
-                            ExecutionFailureKind.TOOL_FAILED -> R.string.err_agent_loop_failed
-                            ExecutionFailureKind.ARTIFACT_FAILED -> R.string.err_agent_loop_failed
-                            ExecutionFailureKind.LOCAL_MODEL_ERROR -> R.string.err_generation_failed
-                            ExecutionFailureKind.LOCAL_MODEL_CANCELLED -> R.string.exec_generation_cancelled
-                            ExecutionFailureKind.PROCESS_INTERRUPTED -> R.string.err_agent_loop_failed
-                            ExecutionFailureKind.PROVIDER_CREDENTIALS -> R.string.err_cloud_credentials_invalid
-                            ExecutionFailureKind.PROVIDER_MODEL_UNAVAILABLE -> R.string.err_cloud_model_unavailable
-                            ExecutionFailureKind.PROVIDER_QUOTA_EXHAUSTED -> R.string.err_cloud_quota_exhausted
-                            ExecutionFailureKind.PROVIDER_CREDIT_EXHAUSTED -> R.string.err_cloud_quota_exhausted
-                            ExecutionFailureKind.PROVIDER_SPEND_LIMIT -> R.string.err_cloud_quota_exhausted
-                            ExecutionFailureKind.PROVIDER_REJECTED -> R.string.err_cloud_request_rejected
-                            ExecutionFailureKind.PROVIDER_CONTEXT_LIMIT -> R.string.err_cloud_context_limit
-                            ExecutionFailureKind.PROVIDER_CONTENT_FILTERED -> R.string.err_cloud_content_filtered
-                            ExecutionFailureKind.PROVIDER_RATE_LIMIT -> R.string.err_cloud_rate_limited
-                            ExecutionFailureKind.PROVIDER_TIMEOUT -> R.string.err_cloud_timeout
-                            ExecutionFailureKind.PROVIDER_UNAVAILABLE -> R.string.err_cloud_unavailable
-                            ExecutionFailureKind.AGENT_LOOP_FAILED -> R.string.err_agent_loop_failed
-                            ExecutionFailureKind.AGENT_TIMEOUT -> R.string.err_agent_loop_timeout
-                            ExecutionFailureKind.RESPONSE_FAILED -> R.string.err_generation_failed
-                            ExecutionFailureKind.EMPTY_RESPONSE -> R.string.err_empty_response
-                            ExecutionFailureKind.CANCELLED -> R.string.exec_generation_cancelled
-                        }
+                        val failureResId = ExecutionFailurePolicy.messageResId(classification.kind)
                         _lastExecutionError.value = ExecutionErrorProjection(
                             executionId = "generation-$generationId",
                             requestId = "generation-$generationId",
@@ -4530,6 +4512,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             replyToMessageId = userMessage.id,
                             partialResponseSaved = partialSaved,
                             providerPauseActionRequired = providerPauseRequired,
+                            retryable = loopResult.executionFailure?.retryable ?: classification.retryable,
+                            retryAfterMs = loopResult.executionFailure?.retryAfterMs ?: classification.retryAfterMs,
                             failureType = loopResult.executionFailure?.type,
                             recoveryAction = loopResult.executionFailure?.recoveryAction
                                 ?: classification.recoveryAction,
@@ -4795,25 +4779,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         }
                     }
-                    val messageResId = when (classification.kind) {
-                        ExecutionFailureKind.NETWORK_UNAVAILABLE -> R.string.err_cloud_unavailable
-                        ExecutionFailureKind.NETWORK_INTERRUPTED -> R.string.err_cloud_unavailable
-                        ExecutionFailureKind.TOOL_FAILED -> R.string.err_agent_loop_failed
-                        ExecutionFailureKind.LOCAL_MODEL_ERROR -> R.string.err_generation_failed
-                        ExecutionFailureKind.LOCAL_MODEL_CANCELLED -> R.string.exec_generation_cancelled
-                        ExecutionFailureKind.PROCESS_INTERRUPTED -> R.string.err_agent_loop_failed
-                        ExecutionFailureKind.PROVIDER_CREDENTIALS -> R.string.err_cloud_credentials_invalid
-                        ExecutionFailureKind.PROVIDER_MODEL_UNAVAILABLE -> R.string.err_cloud_model_unavailable
-                        ExecutionFailureKind.PROVIDER_QUOTA_EXHAUSTED -> R.string.err_cloud_quota_exhausted
-                        ExecutionFailureKind.PROVIDER_REJECTED -> R.string.err_cloud_request_rejected
-                        ExecutionFailureKind.PROVIDER_CONTEXT_LIMIT -> R.string.err_cloud_context_limit
-                        ExecutionFailureKind.PROVIDER_CONTENT_FILTERED -> R.string.err_cloud_content_filtered
-                        ExecutionFailureKind.PROVIDER_RATE_LIMIT -> R.string.err_cloud_rate_limited
-                        ExecutionFailureKind.PROVIDER_TIMEOUT -> R.string.err_cloud_timeout
-                        ExecutionFailureKind.PROVIDER_UNAVAILABLE -> R.string.err_cloud_unavailable
-                        ExecutionFailureKind.AGENT_LOOP_FAILED -> R.string.err_agent_loop_failed
-                        ExecutionFailureKind.RESPONSE_FAILED -> R.string.err_generation_failed
-                    }
+                    val messageResId = ExecutionFailurePolicy.messageResId(classification.kind)
                     _lastExecutionError.value = ExecutionErrorProjection(
                         executionId = "generation-$generationId",
                         message = appContext.getString(messageResId),

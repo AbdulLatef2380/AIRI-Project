@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.viewmodel
 
+import com.airi.assistant.R
 import com.airi.assistant.execution.ExecutionFailure
 import java.util.Locale
 
@@ -59,6 +60,33 @@ object ExecutionFailurePolicy {
         retryAfterMs = failure.retryAfterMs,
         recoveryAction = failure.recoveryAction,
     )
+
+    fun messageResId(kind: ExecutionFailureKind): Int = when (kind) {
+        ExecutionFailureKind.UNKNOWN,
+        ExecutionFailureKind.TOOL_FAILED,
+        ExecutionFailureKind.ARTIFACT_FAILED,
+        ExecutionFailureKind.PROCESS_INTERRUPTED,
+        ExecutionFailureKind.AGENT_LOOP_FAILED -> R.string.err_agent_loop_failed
+        ExecutionFailureKind.NETWORK_UNAVAILABLE,
+        ExecutionFailureKind.NETWORK_INTERRUPTED,
+        ExecutionFailureKind.PROVIDER_UNAVAILABLE -> R.string.err_cloud_unavailable
+        ExecutionFailureKind.LOCAL_MODEL_ERROR,
+        ExecutionFailureKind.RESPONSE_FAILED -> R.string.err_generation_failed
+        ExecutionFailureKind.LOCAL_MODEL_CANCELLED,
+        ExecutionFailureKind.CANCELLED -> R.string.exec_generation_cancelled
+        ExecutionFailureKind.PROVIDER_CREDENTIALS -> R.string.err_cloud_credentials_invalid
+        ExecutionFailureKind.PROVIDER_MODEL_UNAVAILABLE -> R.string.err_cloud_model_unavailable
+        ExecutionFailureKind.PROVIDER_QUOTA_EXHAUSTED,
+        ExecutionFailureKind.PROVIDER_CREDIT_EXHAUSTED,
+        ExecutionFailureKind.PROVIDER_SPEND_LIMIT -> R.string.err_cloud_quota_exhausted
+        ExecutionFailureKind.PROVIDER_REJECTED -> R.string.err_cloud_request_rejected
+        ExecutionFailureKind.PROVIDER_CONTEXT_LIMIT -> R.string.err_cloud_context_limit
+        ExecutionFailureKind.PROVIDER_CONTENT_FILTERED -> R.string.err_cloud_content_filtered
+        ExecutionFailureKind.PROVIDER_RATE_LIMIT -> R.string.err_cloud_rate_limited
+        ExecutionFailureKind.PROVIDER_TIMEOUT -> R.string.err_cloud_timeout
+        ExecutionFailureKind.AGENT_TIMEOUT -> R.string.err_agent_loop_timeout
+        ExecutionFailureKind.EMPTY_RESPONSE -> R.string.err_empty_response
+    }
 
     /** Compatibility only. New production execution paths must pass ExecutionFailure instead. */
     @Deprecated("Use classify(ExecutionFailure); legacy prose is not authoritative")

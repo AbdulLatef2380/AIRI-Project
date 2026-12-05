@@ -3447,4 +3447,15 @@
     <string name="attachment_video_unavailable">Video unavailable</string>
     <string name="attachment_close">Close</string>
     <string name="attachment_content_description">%1$s, %2$s%3$s</string>
+    <string name="attachment_type_image">Image</string>
+    <string name="attachment_type_video">Video</string>
+    <string name="attachment_type_audio">Audio</string>
+    <string name="attachment_type_text">Text</string>
+    <string name="attachment_type_document">Document</string>
+    <string name="attachment_type_file">File</string>
+    <string name="attachment_state_loading">Loading</string>
+    <string name="attachment_state_preview_failed">Preview failed</string>
+    <string name="attachment_state_unsupported">Unsupported</string>
+    <string name="attachment_state_missing">Missing</string>
+    <string name="attachment_state_generic">Attachment</string>
 </resources>

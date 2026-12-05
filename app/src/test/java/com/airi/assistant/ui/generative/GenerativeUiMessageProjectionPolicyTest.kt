@@ -77,4 +77,19 @@ class GenerativeUiMessageProjectionPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun uuidMessageIdsAreValidCorrelationKeysAndExposeTypedReason() {
+        val uuid = "7c7d5f19-7ef1-4aa5-9c6b-4e7b0a8e0d11"
+        val decision = GenerativeUiMessageProjectionPolicy.evaluate(
+            listOf(part(messageId = uuid)), compiled, uuid, "task-1", "run-1",
+        )
+        assertTrue(decision.accepted)
+        assertTrue(decision.reason == GenerativeUiMessageProjectionPolicy.RejectionReason.ACCEPTED)
+        val rejected = GenerativeUiMessageProjectionPolicy.evaluate(
+            listOf(part(messageId = "other")), compiled, uuid, "task-1", "run-1",
+        )
+        assertFalse(rejected.accepted)
+        assertTrue(rejected.reason == GenerativeUiMessageProjectionPolicy.RejectionReason.MESSAGE_MISMATCH)
+    }
 }

@@ -163,7 +163,7 @@ fun ContentAwareMessageRenderer(
     ) {
         if (!generativeUiEnabled || !presentation.composition.allowGenerativeUi || suppressInteractiveUi ||
             generativeUiTaskId.isNullOrBlank() || generativeUiRunId.isNullOrBlank() ||
-            generativeUiExecutionId.isNullOrBlank() || resolvedMessageId.toLongOrNull() == null
+            generativeUiExecutionId.isNullOrBlank()
         ) null
         else GenerativeUiCompiler.compile(rendererText)?.let { compiled ->
             if (GenerativeUiMessageProjectionPolicy.mayPresent(

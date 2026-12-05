@@ -2,6 +2,7 @@ package com.airi.assistant.ui.components
 
 import com.airi.assistant.agent.loop.tool.AgentFileCard
 import com.airi.assistant.execution.AttachmentDeliveryEvidence
+import com.airi.assistant.execution.AttachmentDeliveryStage
 import com.airi.assistant.execution.AttachmentDeliveryStatus
 import com.airi.assistant.ui.text.AssistantToolOutput
 import com.airi.assistant.workspace.ArtifactManager
@@ -29,6 +30,7 @@ fun ArtifactManager.Artifact.toAttachmentPresentationItem(): AttachmentPresentat
         effectiveMime.startsWith("text/") || effectiveMime in setOf("application/json", "application/xml") -> AttachmentPresentationKind.TEXT
         else -> AttachmentPresentationKind.DOCUMENT
     }
+    val verifiedOnDisk = filePath.isNotBlank() && verifyArtifact(id)
     return AttachmentPresentationItem(
         id = "artifact:$id",
         displayName = name,
@@ -40,13 +42,21 @@ fun ArtifactManager.Artifact.toAttachmentPresentationItem(): AttachmentPresentat
             effectiveKind in setOf(AttachmentPresentationKind.AUDIO, AttachmentPresentationKind.VIDEO) && filePath.isNotBlank() -> filePath
             else -> null
         },
-        status = if (filePath.isBlank()) AttachmentPresentationStatus.MISSING else AttachmentPresentationStatus.READY,
-        statusMessage = provenanceSummary.takeIf { it.isNotBlank() },
+        status = when {
+            filePath.isBlank() -> AttachmentPresentationStatus.MISSING
+            verifiedOnDisk -> AttachmentPresentationStatus.READY
+            else -> AttachmentPresentationStatus.ERROR
+        },
+        statusMessage = when {
+            verifiedOnDisk -> provenanceSummary.takeIf { it.isNotBlank() }
+            filePath.isBlank() -> "Artifact bytes are unavailable"
+            else -> "Artifact verification failed"
+        },
         capabilities = AttachmentPresentationCapabilities(
-            open = true,
-            play = effectiveKind in setOf(AttachmentPresentationKind.AUDIO, AttachmentPresentationKind.VIDEO) && filePath.isNotBlank(),
-            download = true,
-            share = true,
+            open = verifiedOnDisk,
+            play = effectiveKind in setOf(AttachmentPresentationKind.AUDIO, AttachmentPresentationKind.VIDEO) && verifiedOnDisk,
+            download = verifiedOnDisk,
+            share = verifiedOnDisk,
         ),
         subtitle = "v$version",
     )
@@ -132,10 +142,7 @@ fun AttachmentDeliveryEvidence.toAttachmentPresentationItem(): AttachmentPresent
         mimeType = "",
         sizeBytes = bytesIncluded.takeIf { it > 0L },
         kind = AttachmentPresentationKind.FILE,
-        status = when (status) {
-            AttachmentDeliveryStatus.REJECTED_WITH_REASON -> AttachmentPresentationStatus.ERROR
-            else -> AttachmentPresentationStatus.READY
-        },
+        status = if (isProvenDelivery()) AttachmentPresentationStatus.READY else AttachmentPresentationStatus.ERROR,
         statusMessage = failureReason.takeIf { it.isNotBlank() }
             ?: "${transport.name.lowercase()}${provider?.let { " · $it" }.orEmpty()}",
         subtitle = buildList {
@@ -144,6 +151,20 @@ fun AttachmentDeliveryEvidence.toAttachmentPresentationItem(): AttachmentPresent
             remoteFileId?.let { add("remote $it") }
         }.joinToString(" · ").ifBlank { null },
     )
+
+private fun AttachmentDeliveryEvidence.isProvenDelivery(): Boolean = when (status) {
+    AttachmentDeliveryStatus.SENT_NATIVE -> payloadIncluded &&
+        AttachmentDeliveryStage.HTTP_REQUEST_DISPATCHED in stages &&
+        AttachmentDeliveryStage.PROVIDER_RESPONSE_RECEIVED in stages
+    AttachmentDeliveryStatus.SENT_EXTRACTED_TEXT,
+    AttachmentDeliveryStatus.SENT_LOCAL_VISION,
+    AttachmentDeliveryStatus.SENT_SAMPLED_MEDIA -> payloadIncluded &&
+        AttachmentDeliveryStage.EXECUTION_REQUEST_BUILT in stages &&
+        AttachmentDeliveryStage.MODEL_RESPONSE_COMPLETED in stages
+    AttachmentDeliveryStatus.PREPARED_EXTRACTED_TEXT,
+    AttachmentDeliveryStatus.PREPARED_LOCAL_VISION,
+    AttachmentDeliveryStatus.REJECTED_WITH_REASON -> false
+}
 
 /** GenUI can use the same projection for file/media result cards. */
 fun genUiMediaAttachmentPresentation(

@@ -6,7 +6,7 @@ import org.junit.Test
 
 class GenerativeUiActionSourceGateTest {
     private val source = GenerativeUiActionSourceIdentity(
-        taskId = "task-1", runId = "run-1", messageId = 42L,
+        taskId = "task-1", runId = "run-1", messageId = "42",
         executionId = "exec-1", isAssistantMessage = true,
     )
     private val action = GenerativeUiAction(
@@ -28,5 +28,11 @@ class GenerativeUiActionSourceGateTest {
         assertFalse(GenerativeUiActionSourceGate.matches(action, source.copy(runId = "")))
         assertFalse(GenerativeUiActionSourceGate.matches(action.copy(sourceMessageId = null), source))
         assertFalse(GenerativeUiActionSourceGate.matches(action.copy(sourceKind = GenerativeUiActionSourceKind.ASSISTANT_MESSAGE), source.copy(executionId = null)))
+    }
+
+    @Test fun uuidSourceIdsDoNotRequireNumericConversion() {
+        val uuid = "7c7d5f19-7ef1-4aa5-9c6b-4e7b0a8e0d11"
+        val uuidSource = source.copy(messageId = uuid)
+        assertTrue(GenerativeUiActionSourceGate.matches(action.copy(sourceMessageId = uuid), uuidSource))
     }
 }

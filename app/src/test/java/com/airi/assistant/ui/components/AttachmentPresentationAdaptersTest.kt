@@ -115,4 +115,19 @@ class AttachmentPresentationAdaptersTest {
         assertFalse(item.capabilities.open)
         assertFalse(item.capabilities.play)
     }
+
+    @Test
+    fun preparedEvidenceDoesNotClaimSuccessfulDelivery() {
+        val item = AttachmentDeliveryEvidence(
+            attachmentId = "uri-prepared",
+            status = AttachmentDeliveryStatus.PREPARED_EXTRACTED_TEXT,
+            provider = null,
+            transport = AttachmentTransport.EXTRACTED_TEXT,
+            stages = setOf(AttachmentDeliveryStage.EXECUTION_REQUEST_BUILT),
+            payloadIncluded = true,
+            extractedChars = 20,
+        ).toAttachmentPresentationItem()
+        assertEquals(AttachmentPresentationStatus.ERROR, item.status)
+        assertFalse(item.capabilities.open)
+    }
 }

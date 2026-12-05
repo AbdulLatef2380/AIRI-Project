@@ -2754,7 +2754,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val sourceIdentity = com.airi.assistant.ui.generative.GenerativeUiActionSourceIdentity(
             taskId = source.durableTaskId,
             runId = source.durableTaskRunId,
-            messageId = source.id,
+            messageId = source.id.toString(),
             executionId = source.executionTraceId,
             isAssistantMessage = !source.isUser,
         )

@@ -3382,4 +3382,15 @@
     <string name="attachment_video_unavailable">الفيديو غير متاح</string>
     <string name="attachment_close">إغلاق</string>
     <string name="attachment_content_description">%1$s، %2$s%3$s</string>
+    <string name="attachment_type_image">صورة</string>
+    <string name="attachment_type_video">فيديو</string>
+    <string name="attachment_type_audio">صوت</string>
+    <string name="attachment_type_text">نص</string>
+    <string name="attachment_type_document">مستند</string>
+    <string name="attachment_type_file">ملف</string>
+    <string name="attachment_state_loading">جارٍ التحميل</string>
+    <string name="attachment_state_preview_failed">تعذرت المعاينة</string>
+    <string name="attachment_state_unsupported">غير مدعوم</string>
+    <string name="attachment_state_missing">مفقود</string>
+    <string name="attachment_state_generic">مرفق</string>
 </resources>

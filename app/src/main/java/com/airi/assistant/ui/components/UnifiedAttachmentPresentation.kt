@@ -100,6 +100,9 @@ enum class AttachmentPresentationStatus { READY, LOADING, ERROR, UNSUPPORTED, MI
 
 enum class AttachmentPresentationKind { IMAGE, VIDEO, AUDIO, TEXT, DOCUMENT, FILE }
 
+/** Decorative images may crop; screenshots, scans and documents remain fully visible. */
+enum class AttachmentImagePresentation { CONTAIN, CROP }
+
 data class AttachmentPresentationCapabilities(
     val open: Boolean = false,
     val play: Boolean = false,
@@ -118,6 +121,7 @@ data class AttachmentPresentationItem(
     val mimeType: String = "",
     val sizeBytes: Long? = null,
     val kind: AttachmentPresentationKind = AttachmentPresentationKind.FILE,
+    val imagePresentation: AttachmentImagePresentation = AttachmentImagePresentation.CONTAIN,
     val previewData: Any? = null,
     val status: AttachmentPresentationStatus = AttachmentPresentationStatus.READY,
     val statusMessage: String? = null,
@@ -369,14 +373,14 @@ fun UnifiedAttachmentItemCard(
                                 imageLoader = imageLoader,
                                 contentDescription = item.displayName,
                                 modifier = Modifier.fillMaxWidth(),
-                                contentScale = ContentScale.Crop,
+                                contentScale = item.imagePresentation.toContentScale(),
                             )
                         } else {
                             AsyncImage(
                                 model = imageRequest,
                                 contentDescription = item.displayName,
                                 modifier = Modifier.fillMaxWidth(),
-                                contentScale = ContentScale.Crop,
+                                contentScale = item.imagePresentation.toContentScale(),
                             )
                         }
                     } else if (isVideo && videoPoster != null) {
@@ -553,17 +557,18 @@ private fun AttachmentAction(icon: androidx.compose.ui.graphics.vector.ImageVect
 private val AttachmentPresentationStatus.isFailure: Boolean
     get() = this == AttachmentPresentationStatus.ERROR || this == AttachmentPresentationStatus.UNSUPPORTED || this == AttachmentPresentationStatus.MISSING
 
+@Composable
 private fun metadataLine(item: AttachmentPresentationItem): String {
     val ext = item.displayName.substringAfterLast('.', "").takeIf { it.isNotBlank() }?.uppercase()
     val size = item.sizeBytes?.takeIf { it >= 0L }?.let(::formatSize)
     val state = when (item.status) {
         AttachmentPresentationStatus.READY -> item.statusMessage
-        AttachmentPresentationStatus.LOADING -> "Loading"
-        AttachmentPresentationStatus.ERROR -> item.statusMessage ?: "Preview failed"
-        AttachmentPresentationStatus.UNSUPPORTED -> item.statusMessage ?: "Unsupported"
-        AttachmentPresentationStatus.MISSING -> item.statusMessage ?: "Missing"
+        AttachmentPresentationStatus.LOADING -> stringResource(R.string.attachment_state_loading)
+        AttachmentPresentationStatus.ERROR -> item.statusMessage ?: stringResource(R.string.attachment_state_preview_failed)
+        AttachmentPresentationStatus.UNSUPPORTED -> item.statusMessage ?: stringResource(R.string.attachment_state_unsupported)
+        AttachmentPresentationStatus.MISSING -> item.statusMessage ?: stringResource(R.string.attachment_state_missing)
     }
-    return listOfNotNull(ext, size, item.subtitle, state).joinToString(" · ").ifBlank { "Attachment" }
+    return listOfNotNull(ext, size, item.subtitle, state).joinToString(" · ").ifBlank { stringResource(R.string.attachment_state_generic) }
 }
 
 private fun formatSize(bytes: Long): String = when {
@@ -572,13 +577,19 @@ private fun formatSize(bytes: Long): String = when {
     else -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
 }
 
+@Composable
 private fun AttachmentPresentationKind.label(): String = when (this) {
-    AttachmentPresentationKind.IMAGE -> "Image"
-    AttachmentPresentationKind.VIDEO -> "Video"
-    AttachmentPresentationKind.AUDIO -> "Audio"
-    AttachmentPresentationKind.TEXT -> "Text"
-    AttachmentPresentationKind.DOCUMENT -> "Document"
-    AttachmentPresentationKind.FILE -> "File"
+    AttachmentPresentationKind.IMAGE -> stringResource(R.string.attachment_type_image)
+    AttachmentPresentationKind.VIDEO -> stringResource(R.string.attachment_type_video)
+    AttachmentPresentationKind.AUDIO -> stringResource(R.string.attachment_type_audio)
+    AttachmentPresentationKind.TEXT -> stringResource(R.string.attachment_type_text)
+    AttachmentPresentationKind.DOCUMENT -> stringResource(R.string.attachment_type_document)
+    AttachmentPresentationKind.FILE -> stringResource(R.string.attachment_type_file)
+}
+
+private fun AttachmentImagePresentation.toContentScale(): ContentScale = when (this) {
+    AttachmentImagePresentation.CONTAIN -> ContentScale.Fit
+    AttachmentImagePresentation.CROP -> ContentScale.Crop
 }
 
 private fun AttachmentPresentationItem.icon() = when (kind) {

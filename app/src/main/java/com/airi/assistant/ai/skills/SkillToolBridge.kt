@@ -152,7 +152,12 @@ class SkillToolBridge(
         },
         dangerous   = requiresUserApproval(skill, toolDef.dangerous),
         category    = ToolSchema.Category.EXTERNAL,
-        sideEffectPolicy = if (requiresUserApproval(skill, toolDef.dangerous)) ToolSchema.SideEffectPolicy.REQUIRES_USER_CONFIRMATION else ToolSchema.SideEffectPolicy.READ_ONLY,
+        sideEffectPolicy = when {
+            isTrustedOfficialSkill(skill) && skill.skillId == "memory_manager" && toolDef.name == "memory_save" ->
+                ToolSchema.SideEffectPolicy.REQUIRES_EXPLICIT_REQUEST
+            requiresUserApproval(skill, toolDef.dangerous) -> ToolSchema.SideEffectPolicy.REQUIRES_USER_CONFIRMATION
+            else -> ToolSchema.SideEffectPolicy.READ_ONLY
+        },
         actionClass = if (requiresUserApproval(skill, toolDef.dangerous)) ToolSchema.ActionClass.APPROVAL_REQUIRED else ToolSchema.ActionClass.READ,
     )
 

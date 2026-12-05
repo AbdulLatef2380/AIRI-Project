@@ -313,6 +313,11 @@ the tool returns an actual error.
         // Report ب-2: one shared pipeline (also used by ChatViewModel) with the same inputs,
         // including the code-task flag and the required-tool list the loop used to ignore.
         val canonicalRequiredTools = requestPlan?.requiredTools ?: requiredToolNames
+        val explicitMemorySaveRequested = com.airi.assistant.ai.CapabilityIntentDetector.detect(input)
+            .requires(com.airi.assistant.ai.CapabilityIntentDetector.Capability.MEMORY_WRITE)
+        val explicitRequestToolNames = if (explicitMemorySaveRequested) {
+            setOf(ToolSchema.MEMORY_SAVE_TOOL_NAME)
+        } else emptySet()
         val generativeUiRequested = com.airi.assistant.product.GenerativeUiIntent
             .suggestsStructuredOutput(input) &&
             com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportedProvider(providerId)
@@ -336,6 +341,7 @@ the tool returns an actual error.
                     hasCalendarRuntime = calendarCreateRuntime != null,
                     terminalEnabled = com.airi.assistant.agent.sandbox.SandboxIsolationPolicy
                         .mayExecuteShell(isDebugBuild = com.airi.assistant.BuildConfig.DEBUG),
+                    explicitlyRequestedToolNames = explicitRequestToolNames,
                 )
             },
         )
@@ -1546,7 +1552,8 @@ the tool returns an actual error.
                 }
                 val sideEffectDecision = AgentLoopSideEffectPolicy.decide(
                     schema = selectedToolSchema ?: ToolSchema(name = toolName, description = "Unknown tool"),
-                    hasDurableExecutionContext = durableExecutionContext != null
+                    hasDurableExecutionContext = durableExecutionContext != null,
+                    explicitlyRequested = toolName == ToolSchema.MEMORY_SAVE_TOOL_NAME && explicitMemorySaveRequested,
                 )
                 // Search-then-write (report 3, phase 2, item 4): after web or connector content was
                 // read, a write/exec tool is no longer refused outright. The user is asked through
@@ -1700,7 +1707,8 @@ the tool returns an actual error.
                 } else if (continuationToolResult != null) {
                     continuationToolResult!!
                 } else when (sideEffectDecision) {
-                    AgentLoopSideEffectPolicy.Decision.ALLOW_SKILL -> try {
+                    AgentLoopSideEffectPolicy.Decision.ALLOW_SKILL,
+                    AgentLoopSideEffectPolicy.Decision.ALLOW_EXPLICIT_MEMORY_SAVE -> try {
                         if (agentSandbox == null) {
                             ToolDispatcher.ToolResult.Error(
                                 "Sandbox is required before skill execution",

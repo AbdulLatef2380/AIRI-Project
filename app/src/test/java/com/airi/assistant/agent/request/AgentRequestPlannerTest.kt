@@ -3,6 +3,7 @@ package com.airi.assistant.agent.request
 import com.airi.assistant.ai.QueryType
 import com.airi.assistant.execution.ExecutionRequest.ToolChoice
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -56,6 +57,42 @@ class AgentRequestPlannerTest {
         )
         assertEquals(RequestPlan.Unfulfillable.REQUIRED_TOOL_MISSING, plan.unfulfillable)
         assertEquals(RequestPlan.BlockReason.NOT_AVAILABLE, plan.blockedTools["write_file"])
+    }
+
+    @Test
+    fun explicitMemorySaveRequiresAndExposesItsCanonicalSkillTool() {
+        val memorySave = com.airi.assistant.agent.loop.tool.ToolSchema.MEMORY_SAVE_TOOL_NAME
+        val plan = AgentRequestPlanner.plan(
+            "احفظ هذا الرابط في الذاكرة: https://github.com/owner/repo",
+            ModelToolSupport.NATIVE,
+            tools + memorySave,
+        )
+
+        assertEquals(RequestPlan.Kind.ACTION, plan.kind)
+        assertEquals(setOf(memorySave), plan.requiredTools)
+        assertTrue(memorySave in plan.exposedTools)
+        assertEquals(ToolChoice.REQUIRED, plan.toolChoice)
+        assertNull(plan.unfulfillable)
+    }
+
+    @Test
+    fun missingMemorySaveOrToolUnsupportedModelIsReportedBeforeGeneration() {
+        val memorySave = com.airi.assistant.agent.loop.tool.ToolSchema.MEMORY_SAVE_TOOL_NAME
+        val missing = AgentRequestPlanner.plan(
+            "احفظ هذا في الذاكرة",
+            ModelToolSupport.NATIVE,
+            tools,
+        )
+        assertEquals(RequestPlan.Unfulfillable.REQUIRED_TOOL_MISSING, missing.unfulfillable)
+        assertEquals(RequestPlan.BlockReason.NOT_AVAILABLE, missing.blockedTools[memorySave])
+
+        val unsupported = AgentRequestPlanner.plan(
+            "احفظ هذا في الذاكرة",
+            ModelToolSupport.NONE,
+            tools + memorySave,
+        )
+        assertEquals(RequestPlan.Unfulfillable.MODEL_HAS_NO_TOOLS, unsupported.unfulfillable)
+        assertFalse(memorySave in unsupported.exposedTools)
     }
 
     @Test

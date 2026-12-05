@@ -31,6 +31,7 @@ object RuntimeToolCatalog {
 
     enum class Reason {
         NOT_READY,
+        NOT_REQUESTED,
         CONNECTOR_NOT_REQUESTED,
     }
 
@@ -85,6 +86,18 @@ object RuntimeToolCatalog {
                     contract.schema.name,
                     if (connectorRequested) Reason.NOT_READY else Reason.CONNECTOR_NOT_REQUESTED,
                 )
+                contract.schema.name == ToolSchema.MEMORY_SAVE_TOOL_NAME -> {
+                    if (contract.readiness == RuntimeToolContract.Readiness.AVAILABLE &&
+                        intent.requires(CapabilityIntentDetector.Capability.MEMORY_WRITE)
+                    ) {
+                        exposed += contract
+                    } else {
+                        filtered += FilteredTool(
+                            contract.schema.name,
+                            if (contract.readiness == RuntimeToolContract.Readiness.AVAILABLE) Reason.NOT_REQUESTED else Reason.NOT_READY,
+                        )
+                    }
+                }
                 contract.readiness == RuntimeToolContract.Readiness.AVAILABLE &&
                     (contract.schema.actionClass == ToolSchema.ActionClass.READ ||
                         contract.schema.name in deviceTargetedBuiltins ||
@@ -97,6 +110,7 @@ object RuntimeToolCatalog {
         val targetedBuiltins = buildSet {
             if (intent.requires(CapabilityIntentDetector.Capability.CURRENT_TIME)) add("current_time")
             if (intent.requires(CapabilityIntentDetector.Capability.MEMORY_READ)) add("memory_recall")
+            if (intent.requires(CapabilityIntentDetector.Capability.MEMORY_WRITE)) add(ToolSchema.MEMORY_SAVE_TOOL_NAME)
             if (intent.requires(CapabilityIntentDetector.Capability.WEB_SEARCH)) {
                 add("web_search")
                 add("fetch_url")

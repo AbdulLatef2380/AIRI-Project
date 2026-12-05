@@ -41,6 +41,7 @@ object AgentRequestPlanner {
         Capability.WEB_SEARCH to setOf("web_search"),
         Capability.CURRENT_TIME to setOf("current_time"),
         Capability.MEMORY_READ to setOf("memory_recall"),
+        Capability.MEMORY_WRITE to setOf(com.airi.assistant.agent.loop.tool.ToolSchema.MEMORY_SAVE_TOOL_NAME),
         Capability.IMAGE_GENERATE to setOf("generate_image_from_prompt"),
         Capability.VIDEO_GENERATE to setOf("generate_video_from_prompt"),
         Capability.MUSIC_GENERATE to setOf("generate_music_from_prompt"),
@@ -55,6 +56,7 @@ object AgentRequestPlanner {
         Capability.CODE_TASK to "write_file",
         Capability.FILE_WRITE to "write_file",
         Capability.TERMINAL_EXECUTE to "terminal_execute",
+        Capability.MEMORY_WRITE to com.airi.assistant.agent.loop.tool.ToolSchema.MEMORY_SAVE_TOOL_NAME,
         Capability.IMAGE_GENERATE to "generate_image_from_prompt",
         Capability.VIDEO_GENERATE to "generate_video_from_prompt",
         Capability.MUSIC_GENERATE to "generate_music_from_prompt",
@@ -81,6 +83,7 @@ object AgentRequestPlanner {
         support: ModelToolSupport,
         availableTools: Set<String>,
         requestedSkillToolNames: Set<String> = emptySet(),
+        catalogRequiredToolNames: Set<String> = emptySet(),
     ): RequestPlan {
         val understanding = StructuredTaskUnderstanding.understand(text)
         val runtimeIntent = CapabilityIntentDetector.detect(text)
@@ -108,10 +111,15 @@ object AgentRequestPlanner {
         }
 
         val staticWanted = capabilities.flatMap { toolsFor[it].orEmpty() }.toSet()
+        // The catalog may identify request-specific built-ins (such as a concrete
+        // device action or explicit memory save). Connector siblings remain optional:
+        // the planner selects that family as a group and prompt budgeting may trim it.
+        val catalogRequired = catalogRequiredToolNames.filterNot { it.startsWith("connector_") }.toSet()
         val connectorRequested = capabilities.contains(Capability.CONNECTOR_READ) ||
             capabilities.contains(Capability.CONNECTOR_WRITE)
         val wanted = buildSet {
             addAll(staticWanted)
+            addAll(catalogRequired)
             // Explicitly selected skills are request-scoped capabilities. They must
             // enter the same canonical admission path as builtins and connectors;
             // mentioning them only in the system prompt does not make a tool callable.
@@ -122,6 +130,7 @@ object AgentRequestPlanner {
         }
         val required = buildSet {
             addAll(capabilities.mapNotNull { requiredFor[it] })
+            addAll(catalogRequired)
             // A connector action is fulfilled by at least one matching live connector tool.
             // Keep the concrete names out of requiredTools: a request may legitimately have
             // several actions (for example Gmail list + read), while the absence of all matching

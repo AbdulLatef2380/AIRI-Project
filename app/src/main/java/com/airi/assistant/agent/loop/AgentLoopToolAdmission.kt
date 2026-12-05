@@ -19,6 +19,7 @@ object AgentLoopToolAdmission {
         hasExecutionContext: Boolean,
         hasCalendarRuntime: Boolean,
         terminalEnabled: Boolean,
+        explicitlyRequestedToolNames: Set<String> = emptySet(),
     ): List<ToolSchema> = tools.filter { schema ->
         val typedContextAvailable = when (schema.name) {
             "calendar_create" -> hasExecutionContext && hasCalendarRuntime
@@ -28,7 +29,11 @@ object AgentLoopToolAdmission {
             // durable sandbox route.
             else -> hasExecutionContext && schema.name.startsWith("skill_")
         }
-        val sideEffectAllowed = AgentLoopSideEffectPolicy.decide(schema, typedContextAvailable) !=
+        val sideEffectAllowed = AgentLoopSideEffectPolicy.decide(
+            schema = schema,
+            hasDurableExecutionContext = typedContextAvailable,
+            explicitlyRequested = schema.name in explicitlyRequestedToolNames,
+        ) !=
             AgentLoopSideEffectPolicy.Decision.DURABLE_CONTEXT_REQUIRED
         val terminalAllowed = schema.name != "terminal_execute" || terminalEnabled
         sideEffectAllowed && terminalAllowed

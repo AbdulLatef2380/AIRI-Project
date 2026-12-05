@@ -5183,6 +5183,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             }
                             .map { it.name }
                             .toSet(),
+                        catalogRequiredToolNames = catalog.requiredToolNames,
                     )
                     if (requestPlan.unfulfillable != null) {
                         val reason = requestPlan.unfulfillable.name.lowercase().replace('_', ' ')
@@ -5268,6 +5269,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 hasCalendarRuntime = com.airi.assistant.core.ServiceLocator.calendarCreateRuntime != null,
                                 terminalEnabled = com.airi.assistant.agent.sandbox.SandboxIsolationPolicy
                                     .mayExecuteShell(isDebugBuild = com.airi.assistant.BuildConfig.DEBUG),
+                                explicitlyRequestedToolNames = if (
+                                    capabilityIntent.requires(com.airi.assistant.ai.CapabilityIntentDetector.Capability.MEMORY_WRITE)
+                                ) setOf(com.airi.assistant.agent.loop.tool.ToolSchema.MEMORY_SAVE_TOOL_NAME) else emptySet(),
                             )
                         },
                     )

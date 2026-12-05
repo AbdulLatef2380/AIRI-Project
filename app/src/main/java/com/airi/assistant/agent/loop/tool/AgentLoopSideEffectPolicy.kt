@@ -17,12 +17,26 @@ internal object AgentLoopSideEffectPolicy {
         ALLOW_TYPED_TERMINAL,
         ALLOW_TYPED_FILE_WRITE,
         ALLOW_TYPED_ARTIFACT_WRITE,
+        ALLOW_EXPLICIT_MEMORY_SAVE,
         ALLOW_SKILL,
         DURABLE_CONTEXT_REQUIRED
     }
 
     /** Canonical admission path for new tools; policy is carried by the schema. */
-    fun decide(schema: ToolSchema, hasDurableExecutionContext: Boolean): Decision = when {
+    fun decide(
+        schema: ToolSchema,
+        hasDurableExecutionContext: Boolean,
+        explicitlyRequested: Boolean = false,
+    ): Decision = when {
+        // Memory persistence is not made safe by a durable task context alone: the
+        // user's current message must explicitly request saving, and only the
+        // canonical memory-manager save route receives this exception.
+        schema.name == ToolSchema.MEMORY_SAVE_TOOL_NAME ->
+            if (schema.sideEffectPolicy == ToolSchema.SideEffectPolicy.REQUIRES_EXPLICIT_REQUEST && explicitlyRequested) {
+                Decision.ALLOW_EXPLICIT_MEMORY_SAVE
+            } else {
+                Decision.DURABLE_CONTEXT_REQUIRED
+            }
         schema.name.startsWith("skill_") &&
             (schema.sideEffectPolicy == ToolSchema.SideEffectPolicy.READ_ONLY || hasDurableExecutionContext) ->
             Decision.ALLOW_SKILL

@@ -53,11 +53,18 @@ data class ToolSchema(
 
     enum class SideEffectPolicy {
         READ_ONLY,
+        /** A narrowly scoped action that is allowed only when the current user message asks for it. */
+        REQUIRES_EXPLICIT_REQUEST,
         REQUIRES_DURABLE_CONTEXT,
         REQUIRES_USER_CONFIRMATION,
     }
 
     enum class ActionClass { READ, APPROVAL_REQUIRED, HIGH_IMPACT }
+
+    companion object {
+        /** Canonical SkillToolBridge name; this must not be inferred from a display description. */
+        const val MEMORY_SAVE_TOOL_NAME = "skill_memory_manager_memory_save"
+    }
 }
 
 /** The concrete tool schemas wired into AgentLoop for every session. */

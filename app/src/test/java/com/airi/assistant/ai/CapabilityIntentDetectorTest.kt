@@ -45,7 +45,26 @@ class CapabilityIntentDetectorTest {
     fun memoryQuestionRequiresMemoryRead() {
         val intent = CapabilityIntentDetector.detect("ماذا تتذكر عني؟")
         assertTrue(intent.requires(CapabilityIntentDetector.Capability.MEMORY_READ))
+        assertFalse(intent.requires(CapabilityIntentDetector.Capability.MEMORY_WRITE))
         assertTrue(intent.requiresTools)
+    }
+
+    @Test
+    fun explicitMemorySaveIsAWriteRequestNotARecallOrConnectorRequest() {
+        listOf(
+            "احفظ هذا الرابط في الذاكرة: https://github.com/owner/repo",
+            "Save this URL to memory: https://github.com/owner/repo",
+            "Remember this: my preferred language is Arabic",
+        ).forEach { input ->
+            val intent = CapabilityIntentDetector.detect(input)
+            assertTrue(input, intent.requires(CapabilityIntentDetector.Capability.MEMORY_WRITE))
+            assertFalse(input, intent.requires(CapabilityIntentDetector.Capability.MEMORY_READ))
+        }
+        val savedLink = CapabilityIntentDetector.detect("احفظ هذا الرابط في الذاكرة: https://github.com/owner/repo")
+        assertFalse(savedLink.requires(CapabilityIntentDetector.Capability.CONNECTOR_READ))
+        assertFalse(savedLink.requires(CapabilityIntentDetector.Capability.WEB_SEARCH))
+        assertTrue(savedLink.connectorIds.isEmpty())
+        assertFalse(savedLink.requiresLiveData)
     }
 
     @Test
@@ -63,9 +82,18 @@ class CapabilityIntentDetectorTest {
     }
 
     @Test
-    fun githubRepositoryUrlTargetsConnectorEvenWithoutOwnershipWording() {
+    fun githubRepositoryUrlAloneDoesNotSelectConnectorWithoutExplicitReadIntent() {
         val intent = CapabilityIntentDetector.detect(
             "حلل هذا المشروع https://github.com/AbdulLatef2380/AIRI-Project.git"
+        )
+        assertFalse(intent.requires(CapabilityIntentDetector.Capability.CONNECTOR_READ))
+        assertFalse(intent.connectorIds.contains("github"))
+    }
+
+    @Test
+    fun explicitGithubRepositoryReadStillTargetsGithubConnector() {
+        val intent = CapabilityIntentDetector.detect(
+            "read this GitHub repository https://github.com/owner/repo"
         )
         assertTrue(intent.requires(CapabilityIntentDetector.Capability.CONNECTOR_READ))
         assertTrue(intent.connectorIds.contains("github"))

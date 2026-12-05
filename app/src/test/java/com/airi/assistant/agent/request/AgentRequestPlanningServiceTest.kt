@@ -3,6 +3,8 @@ package com.airi.assistant.agent.request
 import com.airi.assistant.agent.loop.tool.ToolSchema
 import com.airi.assistant.execution.ExecutionRequest.ToolChoice
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,5 +33,27 @@ class AgentRequestPlanningServiceTest {
 
         assertEquals(RequestPlan.Unfulfillable.REQUIRED_TOOL_MISSING, plan.unfulfillable)
         assertEquals(RequestPlan.BlockReason.NOT_AVAILABLE, plan.blockedTools["write_file"])
+    }
+
+    @Test
+    fun catalogRequiredToolsReachPlannerWithoutForcingConnectorSiblings() {
+        val service = AgentRequestPlanningService { ModelToolSupport.NATIVE }
+        val tap = "tap"
+        val connector = "connector_github_list_repos"
+        val plan = service.plan(
+            text = "اضغط على زر تسجيل الدخول",
+            providerId = "ignored",
+            availableTools = listOf(
+                ToolSchema(tap, "Tap a UI element", emptyMap()),
+                ToolSchema(connector, "List repos", emptyMap()),
+            ),
+            catalogRequiredToolNames = setOf(tap, connector),
+        )
+
+        assertTrue(tap in plan.exposedTools)
+        assertTrue(tap in plan.requiredTools)
+        assertFalse(connector in plan.exposedTools)
+        assertFalse(connector in plan.requiredTools)
+        assertNull(plan.unfulfillable)
     }
 }

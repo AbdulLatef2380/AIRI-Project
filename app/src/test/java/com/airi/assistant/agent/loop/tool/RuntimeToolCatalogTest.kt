@@ -356,6 +356,36 @@ class RuntimeToolCatalogTest {
     }
 
     @Test
+    fun memorySaveSkillIsCatalogedOnlyForAnExplicitMemoryWriteRequest() {
+        val memorySave = ToolSchema(
+            name = ToolSchema.MEMORY_SAVE_TOOL_NAME,
+            description = "Save a user-requested fact to long-term memory",
+            sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_EXPLICIT_REQUEST,
+        )
+        val ordinary = RuntimeToolCatalog.assemble(
+            builtins = emptyList(),
+            skills = listOf(memorySave),
+            connectors = emptyList(),
+            intent = CapabilityIntentDetector.detect("مرحبا"),
+            requestText = "مرحبا",
+        )
+        assertFalse(ordinary.schemas.any { it.name == ToolSchema.MEMORY_SAVE_TOOL_NAME })
+        assertFalse(ordinary.requiredToolNames.contains(ToolSchema.MEMORY_SAVE_TOOL_NAME))
+        assertEquals(RuntimeToolCatalog.Reason.NOT_REQUESTED, ordinary.filtered.single().reason)
+
+        val request = "احفظ هذا الرابط في الذاكرة: https://github.com/owner/repo"
+        val explicit = RuntimeToolCatalog.assemble(
+            builtins = emptyList(),
+            skills = listOf(memorySave),
+            connectors = emptyList(),
+            intent = CapabilityIntentDetector.detect(request),
+            requestText = request,
+        )
+        assertEquals(listOf(ToolSchema.MEMORY_SAVE_TOOL_NAME), explicit.schemas.map { it.name })
+        assertTrue(explicit.requiredToolNames.contains(ToolSchema.MEMORY_SAVE_TOOL_NAME))
+    }
+
+    @Test
     fun deviceToolsAreRegisteredButNotExposedForPlainChat() {
         val result = RuntimeToolCatalog.assemble(
             builtins = BuiltinTools.ALL,

@@ -75,4 +75,30 @@ class AgentLoopToolAdmissionTest {
             BuiltinTools.CALENDAR_CREATE.actionClass,
         )
     }
+
+    @Test
+    fun explicitMemorySaveAdmissionDoesNotAuthorizeOtherSkillTools() {
+        val memorySaveName = com.airi.assistant.agent.loop.tool.ToolSchema.MEMORY_SAVE_TOOL_NAME
+        val tools = listOf(
+            com.airi.assistant.agent.loop.tool.ToolSchema(
+                name = memorySaveName,
+                description = "Save memory",
+                sideEffectPolicy = com.airi.assistant.agent.loop.tool.ToolSchema.SideEffectPolicy.REQUIRES_EXPLICIT_REQUEST,
+            ),
+            com.airi.assistant.agent.loop.tool.ToolSchema(
+                name = "skill_memory_manager_memory_recall",
+                description = "Recall memory",
+            ),
+        )
+
+        assertTrue(AgentLoopToolAdmission.filter(tools, false, false, true).isEmpty())
+        val admitted = AgentLoopToolAdmission.filter(
+            tools = tools,
+            hasExecutionContext = false,
+            hasCalendarRuntime = false,
+            terminalEnabled = true,
+            explicitlyRequestedToolNames = setOf(memorySaveName),
+        )
+        assertEquals(listOf(memorySaveName), admitted.map { it.name })
+    }
 }

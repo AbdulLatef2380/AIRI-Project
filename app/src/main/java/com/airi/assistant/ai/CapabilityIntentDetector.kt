@@ -12,6 +12,7 @@ object CapabilityIntentDetector {
     enum class Capability {
         CURRENT_TIME,
         MEMORY_READ,
+        MEMORY_WRITE,
         WEB_SEARCH,
         CONNECTOR_READ,
         CONNECTOR_WRITE,
@@ -38,7 +39,7 @@ object CapabilityIntentDetector {
     ) {
         val requiresTools: Boolean get() = capabilities.isNotEmpty()
         val requiresLiveData: Boolean
-            get() = capabilities.any { it != Capability.MEMORY_READ }
+            get() = capabilities.any { it != Capability.MEMORY_READ && it != Capability.MEMORY_WRITE }
         fun requires(capability: Capability): Boolean = capability in capabilities
     }
 
@@ -50,11 +51,24 @@ object CapabilityIntentDetector {
         "كم اليوم", "ما تاريخ اليوم", "ما هو تاريخ اليوم", "تاريخ اليوم كم",
     )
 
-    private val memoryPatterns = normalizedTerms(
-        "remember", "recall", "memory", "what did i tell you", "what do you remember",
-        "do you remember", "my memories", "previously",
-        "تذكر", "تذكّر", "ذاكرتك", "ذاكرتي", "ماذا تتذكر", "ماذا تذكر عني",
-        "هل تتذكر", "ما الذي اخبرتك", "ما الذي أخبرتك", "المعلومات التي حفظتها",
+    private val memoryReadPatterns = normalizedTerms(
+        "recall", "what did i tell you", "what do you remember", "do you remember",
+        "my memories", "search my memory", "from my memory", "previously",
+        "استرجع من الذاكرة", "ابحث في ذاكرتك", "ابحث في ذاكرتي", "ماذا تتذكر",
+        "ماذا تذكر عني", "هل تتذكر", "ما الذي اخبرتك", "المعلومات التي حفظتها",
+        "الذكريات المحفوظة",
+    )
+    private val memoryWritePatterns = normalizedTerms(
+        "remember this", "remember that", "remember my", "save to memory", "save this to memory",
+        "save it to memory", "store this in memory", "store it in memory", "memorize this",
+        "keep this in memory", "add this to memory", "احفظ هذا في الذاكرة", "احفظه في الذاكرة",
+        "احفظ في الذاكرة", "احفظ في ذاكرتك", "احفظ هذا في ذاكرتك", "سجل في الذاكرة",
+        "سجل هذا في الذاكرة", "خزن في الذاكرة", "خزن هذا في الذاكرة", "أضف إلى الذاكرة",
+        "اضف الى الذاكرة", "تذكر هذا", "تذكر أن", "تذكر ان", "لا تنس هذا",
+    )
+    private val memoryWriteCommandPatterns = listOf(
+        Regex("(?:save|store|memorize)\\s+.{1,80}\\s+(?:to|in)\\s+(?:my\\s+)?memory"),
+        Regex("(?:احفظ|خزن|سجل|اضف)\\s+.{1,80}\\s+(?:في|الى)\\s+(?:الذاكرة|ذاكرتك|ذاكرتي)"),
     )
 
     private val webPatterns = normalizedTerms(
@@ -62,7 +76,9 @@ object CapabilityIntentDetector {
         "ابحث في الويب", "ابحث على الانترنت", "ابحث على الإنترنت", "آخر الأخبار",
         "اخر الاخبار", "الاخبار", "اخبار", "خبر", "السعر الحالي", "سعر الدولار",
         "سعر الصرف", "معلومات حديثة", "معلومة حديثة", "احدث اصدار", "أحدث إصدار",
-        "افتح هذا الرابط", "لخص محتواه", "لخص الرابط", "قارن أحدث المعلومات",
+        "افتح هذا الرابط", "افتح الرابط", "اقرأ هذا الرابط", "اقرأ الرابط", "لخص محتواه",
+        "لخص هذا الرابط", "لخص الرابط", "قارن أحدث المعلومات", "read this link", "open this link",
+        "fetch this link", "summarize this link", "read this url", "open this url",
     )
 
     private val connectorTargets = mapOf(
@@ -133,7 +149,7 @@ object CapabilityIntentDetector {
     )
 
     private val githubRepositoryTerms = normalizedTerms(
-        "repository", "repositories", "repo", "github.com", "المستودع", "المستودعات",
+        "repository", "repositories", "repo", "المستودع", "المستودعات",
         "المشروع", "مشروع github", "رابط github"
     )
 
@@ -266,6 +282,8 @@ object CapabilityIntentDetector {
             text.split(Regex("\\s+|[,;.!؟?]"))
                 .any { token -> connectorWriteVerbStems.any { stem -> token == stem || token.removePrefix("ب") == stem } }
 
+    private val urlPattern = Regex("https?://[^\\s<>]+|www\\.[^\\s<>]+", RegexOption.IGNORE_CASE)
+
     fun detect(input: String): Intent {
         val text = normalize(input)
         val capabilities = linkedSetOf<Capability>()
@@ -274,13 +292,15 @@ object CapabilityIntentDetector {
         if (timePatterns.any(text::contains) || text == "today" || text == "اليوم") {
             capabilities += Capability.CURRENT_TIME
         }
-        if (memoryPatterns.any(text::contains)) capabilities += Capability.MEMORY_READ
+        val memoryWriteRequested = memoryWritePatterns.any(text::contains) ||
+            memoryWriteCommandPatterns.any { it.containsMatchIn(text) }
+        if (memoryWriteRequested) capabilities += Capability.MEMORY_WRITE
+        else if (memoryReadPatterns.any(text::contains)) capabilities += Capability.MEMORY_READ
         val hasCurrencyPairRequest = text.contains("سعر") &&
             (text.contains("دولار") || text.contains("جنيه") || text.contains("عملة") || text.contains("صرف"))
         val hasRecentNewsRequest = (text.contains("خبر") || text.contains("اخبار") || text.contains("الاخبار")) &&
             (text.contains("اخر") || text.contains("حديث") || text.contains("اليوم") || text.contains("24 ساع"))
-        val hasExplicitWebRequest = webPatterns.any(text::contains) ||
-            text.contains("http://") || text.contains("https://")
+        val hasExplicitWebRequest = webPatterns.any(text::contains)
         if (hasExplicitWebRequest || hasCurrencyPairRequest || hasRecentNewsRequest) {
             capabilities += Capability.WEB_SEARCH
         }
@@ -290,15 +310,13 @@ object CapabilityIntentDetector {
         // drops the remaining capability and makes the agent appear unable to
         // reach an otherwise connected connector. Collect all matching targets
         // and deduplicate aliases that map to the same runtime connector.
+        val connectorDetectionText = urlPattern.replace(text, " ")
         val matchedConnectorIds = connectorTargets.entries
-            .filter { containsTerm(text, it.key) }
+            .filter { containsTerm(connectorDetectionText, it.key) }
             .map { it.value }
             .toCollection(LinkedHashSet())
-        val githubUrlIntent = text.contains("github.com/") &&
-            Regex("github\\.com/[a-z0-9_.-]+/[a-z0-9_.-]+", RegexOption.IGNORE_CASE)
-                .containsMatchIn(text)
-        val githubRepositoryIntent = githubRepositoryTerms.any(text::contains) &&
-            (text.contains("github") || text.contains("جيت هب"))
+        val githubRepositoryIntent = githubRepositoryTerms.any(connectorDetectionText::contains) &&
+            (containsTerm(connectorDetectionText, "github") || containsTerm(connectorDetectionText, "جيت هب"))
         val capabilityDiscovery = capabilityDiscoveryPatterns.any { containsTerm(text, it) } ||
             isLooseCapabilityInventoryQuestion(text)
         // Ownership wording is an explicit read intent too: "my GitHub repos"
@@ -307,10 +325,10 @@ object CapabilityIntentDetector {
         val ownershipRead = listOf("my", "mine", "لدي", "لديك", "حساب", "ملفاتي", "رسائلي", "مستودعاتي")
             .any { containsTerm(text, it) }
         val connectorRead = connectorReadActions.any { containsTerm(text, it) } || ownershipRead ||
-            (matchedConnectorIds.contains("github") && (githubUrlIntent || githubRepositoryIntent))
+            (matchedConnectorIds.contains("github") && githubRepositoryIntent)
         val connectorWrite = !capabilityDiscovery && hasConnectorWriteAction(text)
         if (matchedConnectorIds.isNotEmpty() && (connectorRead || connectorWrite ||
-                (matchedConnectorIds.contains("github") && (githubUrlIntent || githubRepositoryIntent)))) {
+                (matchedConnectorIds.contains("github") && githubRepositoryIntent))) {
             if (connectorRead) capabilities += Capability.CONNECTOR_READ
             if (connectorWrite) capabilities += Capability.CONNECTOR_WRITE
             // `*` explicitly requests every connector. An empty set means

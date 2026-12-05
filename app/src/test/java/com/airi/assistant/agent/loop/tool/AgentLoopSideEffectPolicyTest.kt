@@ -113,4 +113,38 @@ class AgentLoopSideEffectPolicyTest {
         assertEquals(AgentLoopSideEffectPolicy.Decision.DURABLE_CONTEXT_REQUIRED,
             AgentLoopSideEffectPolicy.decide(dangerousSkill, hasDurableExecutionContext = false))
     }
+
+    @Test
+    fun memorySaveNeedsAnExplicitCurrentRequestEvenWithDurableContext() {
+        val memorySave = ToolSchema(
+            name = ToolSchema.MEMORY_SAVE_TOOL_NAME,
+            description = "Save a user-requested fact",
+            sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_EXPLICIT_REQUEST,
+        )
+
+        assertEquals(
+            AgentLoopSideEffectPolicy.Decision.DURABLE_CONTEXT_REQUIRED,
+            AgentLoopSideEffectPolicy.decide(memorySave, hasDurableExecutionContext = false),
+        )
+        assertEquals(
+            AgentLoopSideEffectPolicy.Decision.DURABLE_CONTEXT_REQUIRED,
+            AgentLoopSideEffectPolicy.decide(memorySave, hasDurableExecutionContext = true),
+        )
+        assertEquals(
+            AgentLoopSideEffectPolicy.Decision.ALLOW_EXPLICIT_MEMORY_SAVE,
+            AgentLoopSideEffectPolicy.decide(
+                memorySave,
+                hasDurableExecutionContext = false,
+                explicitlyRequested = true,
+            ),
+        )
+        assertEquals(
+            AgentLoopSideEffectPolicy.Decision.DURABLE_CONTEXT_REQUIRED,
+            AgentLoopSideEffectPolicy.decide(
+                memorySave.copy(sideEffectPolicy = ToolSchema.SideEffectPolicy.READ_ONLY),
+                hasDurableExecutionContext = true,
+                explicitlyRequested = true,
+            ),
+        )
+    }
 }

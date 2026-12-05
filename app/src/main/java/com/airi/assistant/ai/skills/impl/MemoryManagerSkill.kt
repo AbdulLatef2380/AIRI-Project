@@ -73,7 +73,11 @@ class MemoryManagerSkill(private val context: Context) : AiriSkill {
             )
 
         val input  = params["input"] as? String ?: ""
-        val action = (params["action"] as? String ?: detectAction(input)).lowercase()
+        val action = resolveMemoryAction(
+            explicitAction = params["action"] as? String,
+            content = params["content"] as? String,
+            input = input,
+        )
         val limit  = (params["limit"] as? String)?.toIntOrNull() ?: 10
 
         return when (action) {
@@ -160,12 +164,15 @@ class MemoryManagerSkill(private val context: Context) : AiriSkill {
         }
     }
 
-    private fun detectAction(input: String): String {
-        val lower = input.lowercase()
-        return when {
-            lower.contains("save") || lower.contains("remember this") ||
-            lower.contains("store") || lower.contains("memorize") -> "save"
-            else -> "recall"
-        }
-    }
+}
+
+/** A named memory_save tool call carries `content` but no `action`; do not misroute it to recall. */
+internal fun resolveMemoryAction(explicitAction: String?, content: String?, input: String): String {
+    explicitAction?.takeIf { it.isNotBlank() }?.let { return it.lowercase() }
+    if (content != null) return "save"
+    val lower = input.lowercase()
+    return if (
+        lower.contains("save") || lower.contains("remember this") ||
+        lower.contains("store") || lower.contains("memorize")
+    ) "save" else "recall"
 }

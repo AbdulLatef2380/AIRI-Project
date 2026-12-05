@@ -16,10 +16,12 @@ class AgentRequestPlanningService(
         providerId: String,
         availableTools: Collection<ToolSchema>,
         requestedSkillToolNames: Set<String> = emptySet(),
+        catalogRequiredToolNames: Set<String> = emptySet(),
     ): RequestPlan = AgentRequestPlanner.plan(
         text = text,
         support = supportResolver(providerId),
         availableTools = availableTools.mapTo(linkedSetOf()) { it.name },
         requestedSkillToolNames = requestedSkillToolNames,
+        catalogRequiredToolNames = catalogRequiredToolNames,
     )
 }

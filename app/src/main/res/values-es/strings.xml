@@ -3123,5 +3123,11 @@
     <string name="attachment_video_unavailable">Vídeo no disponible</string>
     <string name="attachment_close">Cerrar</string>
     <string name="attachment_content_description">%1$s, %2$s%3$s</string>
+    <string name="attachment_type_audio">Audio</string>
+    <string name="attachment_state_loading">Cargando</string>
+    <string name="attachment_state_preview_failed">Vista previa no disponible</string>
+    <string name="attachment_state_unsupported">No compatible</string>
+    <string name="attachment_state_missing">Falta</string>
+    <string name="attachment_state_generic">Archivo adjunto</string>
     <string name="tool_error_output_unavailable">Los detalles internos de la herramienta no se pueden mostrar.</string>
 </resources>

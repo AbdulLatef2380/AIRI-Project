@@ -3106,5 +3106,11 @@
     <string name="attachment_video_unavailable">视频不可用</string>
     <string name="attachment_close">关闭</string>
     <string name="attachment_content_description">%1$s，%2$s%3$s</string>
+    <string name="attachment_type_audio">音频</string>
+    <string name="attachment_state_loading">正在加载</string>
+    <string name="attachment_state_preview_failed">预览失败</string>
+    <string name="attachment_state_unsupported">不支持</string>
+    <string name="attachment_state_missing">缺失</string>
+    <string name="attachment_state_generic">附件</string>
     <string name="tool_error_output_unavailable">工具返回的内部详细信息无法显示。</string>
 </resources>

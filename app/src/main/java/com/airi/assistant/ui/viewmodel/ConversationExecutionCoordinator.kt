@@ -21,21 +21,28 @@ internal class ConversationExecutionCoordinator(
     )
 
     private val closed = AtomicBoolean(false)
+    private val lifecycleLock = Any()
 
     fun dispatch(command: Command): Boolean {
-        if (closed.get()) return false
-        return execute(command)
+        return synchronized(lifecycleLock) {
+            if (closed.get()) false else execute(command)
+        }
     }
 
     fun cancel(clearQueuedRequest: Boolean): Boolean {
-        if (closed.get()) return false
-        cancelExecution(clearQueuedRequest)
-        return true
+        return synchronized(lifecycleLock) {
+            if (closed.get()) false else {
+                cancelExecution(clearQueuedRequest)
+                true
+            }
+        }
     }
 
     fun closeOnce() {
-        if (closed.compareAndSet(false, true)) {
-            teardown()
+        synchronized(lifecycleLock) {
+            if (closed.compareAndSet(false, true)) {
+                teardown()
+            }
         }
     }
 }

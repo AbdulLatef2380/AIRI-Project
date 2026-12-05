@@ -4,6 +4,9 @@ import com.google.gson.GsonBuilder
 /** Durable, non-content execution evidence attached to an assistant turn. */
 data class ChatTurnMetadata(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
+    val sessionId: String? = null,
+    val taskId: String? = null,
+    val runId: String? = null,
     val executionId: String? = null,
     val requestedProvider: String? = null,
     val requestedModel: String? = null,
@@ -18,7 +21,7 @@ data class ChatTurnMetadata(
     val privacyLevel: Int = 0,
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 1
+        const val CURRENT_SCHEMA_VERSION = 2
     }
 }
 
@@ -31,6 +34,9 @@ object ChatTurnMetadataCodec {
     fun encode(metadata: ChatTurnMetadata): String = gson.toJson(
         metadata.copy(
             schemaVersion = ChatTurnMetadata.CURRENT_SCHEMA_VERSION,
+            sessionId = metadata.sessionId?.trim()?.take(MAX_IDENTIFIER_CHARS),
+            taskId = metadata.taskId?.trim()?.take(MAX_IDENTIFIER_CHARS),
+            runId = metadata.runId?.trim()?.take(MAX_IDENTIFIER_CHARS),
             executionId = metadata.executionId?.trim()?.take(MAX_IDENTIFIER_CHARS),
             requestedProvider = metadata.requestedProvider?.trim()?.take(MAX_IDENTIFIER_CHARS),
             requestedModel = metadata.requestedModel?.trim()?.take(MAX_IDENTIFIER_CHARS),

@@ -343,9 +343,7 @@ private fun ArtifactCard(
                 }
             }
             UnifiedAttachmentItemCard(
-                item = artifact.toAttachmentPresentationItem().let { item ->
-                    item.copy(capabilities = AttachmentPresentationCapabilities(open = true, play = item.capabilities.play))
-                },
+                item = artifact.toAttachmentPresentationItem(),
                 onOpen = { onPreview(artifact) },
             )
             if (!artifact.description.isBlank()) {

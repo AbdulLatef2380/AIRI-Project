@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.CancellationSignal
 import android.os.SystemClock
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.util.Size as AndroidSize
 import android.media.projection.MediaProjectionManager
 import androidx.compose.runtime.DisposableEffect
@@ -812,9 +813,43 @@ fun ChatScreen(
         uri?.let { stageUriAttachment(it, ChatAttachment.Kind.FILE, "text.txt") }
     }
     var showAiriCamera by rememberSaveable { mutableStateOf(false) }
+    var retryCameraPermission by rememberSaveable { mutableStateOf(false) }
     val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) showAiriCamera = true
-        else scope.launch { snackbarHost.showSnackbar(context.getString(R.string.camera_permission_denied)) }
+        else {
+            val permanentlyDenied = context is Activity &&
+                !context.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
+            scope.launch {
+                val result = snackbarHost.showSnackbar(
+                    message = context.getString(R.string.camera_permission_denied),
+                    actionLabel = if (permanentlyDenied) {
+                        context.getString(R.string.open_app_settings)
+                    } else {
+                        context.getString(R.string.camera_permission_retry)
+                    },
+                    withDismissAction = true,
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    if (permanentlyDenied) {
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:${context.packageName}"),
+                            ),
+                        )
+                    } else {
+                        retryCameraPermission = true
+                    }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(retryCameraPermission) {
+        if (retryCameraPermission) {
+            retryCameraPermission = false
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
     }
 
     if (showAiriCamera) {

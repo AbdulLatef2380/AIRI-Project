@@ -53,17 +53,16 @@ internal object AgentLoopSideEffectPolicy {
         )
 
     /**
-     * The tool result goes to the model, which then talks to the user. The technical reason alone
-     * produced replies like "requires a task-owned approval session"; the guidance makes the
-     * model say in the user's language what was not done and how to proceed (report ب-3 / د-5).
+     * This value is placed in the model-visible tool history. It must therefore be safe even if
+     * the model quotes it verbatim: no internal policy names, implementation details, or
+     * "tell the user" instructions may cross this boundary.
      */
     fun blockedMessage(toolName: String): String {
-        val guidance = if (toolName in AgentLoopTaskRuntime.ARTIFACT_TOOLS) {
-            "Tell the user, in their own language and in plain words, that this artifact was not created because the task-owned execution context is unavailable. Do not ask for a second approval and do not retry it yourself."
+        return if (toolName in AgentLoopTaskRuntime.ARTIFACT_TOOLS) {
+            "The requested file or artifact was not created because this request is not running in an approved task context."
         } else {
-            "Tell the user, in their own language and in plain words, that this action was not performed because it needs their explicit approval, and ask whether they want it done. Do not retry it yourself."
+            "The requested action was not performed because it requires explicit approval."
         }
-        return technicalBlockedMessage(toolName) + " " + guidance + " Do not quote this technical text."
     }
 
     private fun technicalBlockedMessage(toolName: String): String = when (toolName) {

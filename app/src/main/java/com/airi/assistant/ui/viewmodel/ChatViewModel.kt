@@ -3678,6 +3678,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
             fun turnMetadataJson(): String = com.airi.assistant.memory.entity.ChatTurnMetadataCodec.encode(
                 com.airi.assistant.memory.entity.ChatTurnMetadata(
+                    sessionId = sessionId,
+                    taskId = activeDurableTaskId,
+                    runId = activeDurableTaskId?.let { ServiceLocator.durableTaskManager.getTask(it)?.currentRunId },
                     executionId = traceExecutionId,
                     requestedProvider = completionMetadata.requestedProviderId
                         .ifBlank { requestedProviderIdAtDispatch }.takeIf { it.isNotBlank() },

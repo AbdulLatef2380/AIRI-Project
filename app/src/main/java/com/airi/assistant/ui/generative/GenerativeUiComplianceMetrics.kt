@@ -2,6 +2,9 @@ package com.airi.assistant.ui.generative
 
 /** Bounded process-local telemetry for Gen UI provider compliance. */
 object GenerativeUiComplianceMetrics {
+    private const val MAX_PROVIDERS = 64
+    private const val OTHER_PROVIDER = "__other__"
+
     data class Snapshot(
         val provider: String,
         val accepted: Long,
@@ -17,7 +20,7 @@ object GenerativeUiComplianceMetrics {
 
     @Synchronized
     fun record(providerId: String, result: GenerativeUiCompileResult) {
-        val provider = providerId.trim().ifBlank { "unknown" }.take(64)
+        val provider = normalizedProvider(providerId)
         val counter = values.getOrPut(provider) { Mutable() }
         when (result) {
             is GenerativeUiCompileResult.Accepted -> counter.accepted++
@@ -31,10 +34,19 @@ object GenerativeUiComplianceMetrics {
 
     @Synchronized
     fun snapshot(providerId: String): Snapshot {
-        val value = values[providerId.trim().ifBlank { "unknown" }]
-        return Snapshot(providerId, value?.accepted ?: 0L, value?.rejected ?: 0L, value?.reasons?.toMap().orEmpty())
+        val provider = normalizedProvider(providerId, allowNew = false)
+        val value = values[provider]
+        return Snapshot(provider, value?.accepted ?: 0L, value?.rejected ?: 0L, value?.reasons?.toMap().orEmpty())
     }
 
     @Synchronized
     fun resetForTesting() = values.clear()
+
+    private fun normalizedProvider(providerId: String, allowNew: Boolean = true): String {
+        val provider = providerId.trim().ifBlank { "unknown" }.take(64)
+        if (provider == OTHER_PROVIDER || provider in values || values.size < MAX_PROVIDERS || !allowNew) {
+            return provider
+        }
+        return OTHER_PROVIDER
+    }
 }

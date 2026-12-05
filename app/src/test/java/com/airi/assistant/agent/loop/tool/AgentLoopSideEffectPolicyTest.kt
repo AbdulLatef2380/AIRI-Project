@@ -1,6 +1,7 @@
 package com.airi.assistant.agent.loop.tool
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -45,7 +46,11 @@ class AgentLoopSideEffectPolicyTest {
             AgentLoopSideEffectPolicy.Decision.ALLOW_TYPED_TERMINAL,
             AgentLoopSideEffectPolicy.decide("terminal_execute", hasDurableExecutionContext = true)
         )
-        assertTrue(AgentLoopSideEffectPolicy.blockedMessage("calendar_create").contains("approval session"))
+        val blocked = AgentLoopSideEffectPolicy.blockedMessage("calendar_create")
+        assertTrue(blocked.contains("not performed"))
+        assertFalse(blocked.contains("Tell the user"))
+        assertFalse(blocked.contains("Do not quote"))
+        assertFalse(blocked.contains("task-owned"))
     }
 
     @Test

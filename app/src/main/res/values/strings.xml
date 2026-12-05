@@ -925,11 +925,6 @@
     <string name="attachment_too_large">This attachment is larger than 25 MB.</string>
     <string name="attachment_batch_too_large">The combined attachments exceed the 40 MB limit. Remove one or more files and try again.</string>
     <string name="text_attachment_too_large">Text attachments must be 512 KB or smaller.</string>
-    <string name="attachment_type_image">Image</string>
-    <string name="attachment_type_video">Video</string>
-    <string name="attachment_type_text">Text</string>
-    <string name="attachment_type_document">Document</string>
-    <string name="attachment_type_file">File</string>
     <string name="artifact_version_history_cd">Artifact version history</string>
     <string name="artifact_restore_version">Restore version %1$d</string>
 

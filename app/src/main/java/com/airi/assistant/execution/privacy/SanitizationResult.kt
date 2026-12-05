@@ -17,13 +17,21 @@ sealed class SanitizationResult {
 
     data class Allowed(
         val sanitized:     ExecutionRequest,
-        val strippedItems: List<String>     // redaction categories only; never raw content
+        val strippedItems: List<String>,    // redaction categories only; never raw content
+        /** Stable policy version for safe internal diagnostics; never contains content. */
+        val ruleVersion: String = "privacy-guard-v1",
+        /** Stable classification code, suitable for metrics and trace correlation. */
+        val reasonCode: String = if (strippedItems.isEmpty()) "allowed_unmodified" else "allowed_redacted"
     ) : SanitizationResult() {
         val wasSanitized: Boolean get() = strippedItems.isNotEmpty()
     }
 
     data class Blocked(
-        val reason: String
+        val reason: String,
+        /** Stable policy version for safe internal diagnostics; never contains content. */
+        val ruleVersion: String = "privacy-guard-v1",
+        /** Stable classification code; the human reason remains local-only. */
+        val reasonCode: String = "cloud_dispatch_blocked"
     ) : SanitizationResult()
 
     val isAllowed: Boolean get() = this is Allowed

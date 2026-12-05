@@ -29,7 +29,16 @@ check("artifact policy has typed route", "ALLOW_TYPED_ARTIFACT_WRITE" in policy 
 check("artifact admission is not silently blocked", "INTENTIONALLY_BLOCKED_WITHOUT_TYPED_ROUTE: Set<String> = emptySet()" in admission)
 check("release terminal admission uses sandbox policy", "SandboxIsolationPolicy" in loop and "mayExecuteShell(isDebugBuild = com.airi.assistant.BuildConfig.DEBUG)" in loop)
 check("file writes pass durable context and approval", "durableExecutionContext = durableExecutionContext" in loop and "userApproved = true" in loop)
-check("success consumes evidence", "ToolResultVerifier.isVerified(toolResult)" in loop and "ToolResultVerifier.isVerified(result)" in loop)
+check(
+    "success consumes evidence",
+    # AgentLoop uses the schema-aware verifier in both the batched and serial
+    # paths. Do not replace this with isVerified(result): that convenience API
+    # cannot enforce the selected tool's read-only/side-effect policy.
+    loop.count("ToolResultVerifier.verify(") >= 2
+    and "request.toolName" in loop
+    and "request.schema" in loop
+    and "toolName, selectedToolSchema, toolResult" in loop,
+)
 check("image prompt schema exists", "GENERATE_IMAGE_FROM_PROMPT" in schema and "generate_image_from_prompt" in dispatcher)
 check("image prompt is verified on disk", "generateImageFromPrompt" in dispatcher and "verifyArtifact(it.artifactId)" in dispatcher)
 check("dispatcher rejects unowned artifact writes", "durableExecutionContext == null || !userApproved" in dispatcher and "ARTIFACT_TOOLS" in dispatcher)

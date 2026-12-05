@@ -3597,6 +3597,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 cloudProviderAtDispatch = cloudProviderAtDispatch,
                 activeProjectId = activeProjectId,
                 sessionId = sessionId,
+                hasDurableExecutionContext = durableTaskStarted,
                 ragContext = ragContext,
                 selectedKnowledge = selectedKnowledge,
                 ragPrivacyLevel = ragPrivacyLevel,
@@ -4694,6 +4695,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         cloudProviderAtDispatch: CloudProvider?,
         activeProjectId: String,
         sessionId: String,
+        hasDurableExecutionContext: Boolean,
         ragContext: String,
         selectedKnowledge: String?,
         ragPrivacyLevel: Int,
@@ -4891,6 +4893,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         codeTask = requestPlan.kind == com.airi.assistant.agent.request.RequestPlan.Kind.CODE_TASK,
                         promptBudgetChars = toolPromptBudget,
                         requiredToolNames = requiredToolsWithGenUi,
+                        admission = { permitted ->
+                            com.airi.assistant.agent.loop.AgentLoopToolAdmission.filter(
+                                tools = permitted,
+                                hasExecutionContext = hasDurableExecutionContext,
+                                hasCalendarRuntime = com.airi.assistant.core.ServiceLocator.calendarCreateRuntime != null,
+                                terminalEnabled = com.airi.assistant.agent.sandbox.SandboxIsolationPolicy
+                                    .mayExecuteShell(isDebugBuild = com.airi.assistant.BuildConfig.DEBUG),
+                            )
+                        },
                     )
                     val requestPermissionProfile = toolExposure.profile
                     val permissionFilteredTools = toolExposure.permitted

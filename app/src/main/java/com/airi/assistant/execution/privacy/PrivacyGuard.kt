@@ -20,6 +20,9 @@ import com.airi.assistant.execution.PrivacyLevel
  */
 object PrivacyGuard {
 
+    /** Increment only when the sanitization contract or its classification changes. */
+    const val RULE_VERSION = "privacy-guard-v1"
+
     /**
      * Returns a request safe for a cloud adapter, or a blocking result when cloud use is
      * disallowed. The returned request, rather than the caller's original request, must be
@@ -32,14 +35,18 @@ object PrivacyGuard {
     ): SanitizationResult {
         if (privacyLevel == PrivacyLevel.MAXIMUM || execMode == ExecutionMode.LOCAL_ONLY) {
             return SanitizationResult.Blocked(
-                reason = "PrivacyGuard: mode=$execMode privacy=$privacyLevel — cloud calls blocked"
+                reason = "PrivacyGuard: mode=$execMode privacy=$privacyLevel — cloud calls blocked",
+                ruleVersion = RULE_VERSION,
+                reasonCode = if (execMode == ExecutionMode.LOCAL_ONLY) "local_only_mode" else "maximum_privacy",
             )
         }
 
         if (privacyLevel == PrivacyLevel.PERFORMANCE) {
             return SanitizationResult.Allowed(
                 sanitized = request,
-                strippedItems = emptyList()
+                strippedItems = emptyList(),
+                ruleVersion = RULE_VERSION,
+                reasonCode = "performance_opt_in",
             )
         }
 
@@ -48,7 +55,9 @@ object PrivacyGuard {
         // still use extracted text or explicitly opt into PERFORMANCE.
         if (request.imageParts.isNotEmpty() || request.inlineDataParts.isNotEmpty()) {
             return SanitizationResult.Blocked(
-                reason = "PrivacyGuard: raw attachments require explicit performance privacy opt-in"
+                reason = "PrivacyGuard: raw attachments require explicit performance privacy opt-in",
+                ruleVersion = RULE_VERSION,
+                reasonCode = "raw_attachment_opt_in_required",
             )
         }
 
@@ -71,7 +80,9 @@ object PrivacyGuard {
                 systemPrompt = systemPrompt,
                 conversationHistory = history
             ),
-            strippedItems = stripped
+            strippedItems = stripped,
+            ruleVersion = RULE_VERSION,
+            reasonCode = if (stripped.isEmpty()) "balanced_no_redaction" else "balanced_redacted",
         )
     }
 

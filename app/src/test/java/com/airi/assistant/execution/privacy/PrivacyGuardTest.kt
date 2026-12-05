@@ -44,6 +44,8 @@ class PrivacyGuardTest {
             "path", "uri", "credential", "private_ip", "gps", "device_id", "a11y_context",
             "prompt_truncated", "system_prompt_truncated", "history_truncated"
         ) })
+        assertEquals(PrivacyGuard.RULE_VERSION, result.ruleVersion)
+        assertEquals("balanced_redacted", result.reasonCode)
     }
 
     @Test
@@ -55,6 +57,8 @@ class PrivacyGuardTest {
         )
 
         assertTrue(result is SanitizationResult.Blocked)
+        assertEquals("maximum_privacy", (result as SanitizationResult.Blocked).reasonCode)
+        assertEquals(PrivacyGuard.RULE_VERSION, result.ruleVersion)
     }
 
     @Test
@@ -71,6 +75,7 @@ class PrivacyGuardTest {
 
         assertEquals(request, result.sanitized)
         assertTrue(result.strippedItems.isEmpty())
+        assertEquals("performance_opt_in", result.reasonCode)
     }
 
     @Test
@@ -92,5 +97,7 @@ class PrivacyGuardTest {
 
         assertTrue(result is SanitizationResult.Blocked)
         assertTrue((result as SanitizationResult.Blocked).reason.contains("raw attachments"))
+        assertEquals("raw_attachment_opt_in_required", result.reasonCode)
+        assertEquals(PrivacyGuard.RULE_VERSION, result.ruleVersion)
     }
 }

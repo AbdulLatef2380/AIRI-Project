@@ -3409,4 +3409,9 @@
     <string name="run_approval_alternative">اختيار بديل</string>
     <string name="run_approval_note_title">لماذا ترفض هذا الإجراء؟</string>
     <string name="run_approval_note_label">السبب (مطلوب)</string>
+    <string name="settings_capabilities">القدرات</string>
+    <string name="capabilities_title">القدرات</string>
+    <string name="capabilities_empty">لا تتوفر لقطة قدرات بعد. أرسل رسالة لجمع حقائق التشغيل الحالية.</string>
+    <string name="capabilities_disclaimer">هذه حقائق تشغيل للقراءة فقط؛ لا تمنح صلاحيات ولا تبدأ فحوصًا شبكية.</string>
+    <string name="capabilities_source">المصدر: %1$s</string>
 </resources>

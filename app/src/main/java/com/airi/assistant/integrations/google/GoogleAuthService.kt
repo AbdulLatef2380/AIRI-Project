@@ -292,6 +292,7 @@ class GoogleAuthService(
                 healthy = true,
                 statusLine = "Google access authorized",
                 lastUpdatedMs = System.currentTimeMillis(),
+                grantedScopes = requestedScopes,
             ),
         )
         return GoogleDataAuthorization.Authorized
@@ -307,6 +308,7 @@ class GoogleAuthService(
                 healthy = false,
                 statusLine = message,
                 errorMessage = message,
+                grantedScopes = secureStorage.getGoogleSurfaceScopes(surfaceId).takeIf { it.isNotEmpty() },
             ),
         )
     }
@@ -320,6 +322,7 @@ class GoogleAuthService(
                     healthy = false,
                     statusLine = "Restoring Google authorization",
                     errorMessage = "Google access token is being renewed",
+                    grantedScopes = secureStorage.getGoogleSurfaceScopes(surfaceId).takeIf { it.isNotEmpty() },
                 )
             } else disconnectedState()
         )

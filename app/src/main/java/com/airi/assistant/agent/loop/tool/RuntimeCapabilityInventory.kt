@@ -63,6 +63,11 @@ data class RuntimeCapabilityInventory(
         val requiredOAuthScopes: Set<String> = emptySet(),
         /** Granted scopes; null means the provider/runtime did not verify them. */
         val grantedOAuthScopes: Set<String>? = null,
+        /** Provenance carried from the producer when it has a real verification timestamp. */
+        val source: String = "RuntimeCapabilityInventory",
+        val verifiedAtEpochMs: Long? = null,
+        val confidence: String? = null,
+        val freshness: String? = null,
     ) {
         /**
          * The lifecycle is derived only from this immutable snapshot. A blocked

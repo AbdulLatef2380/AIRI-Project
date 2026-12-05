@@ -298,6 +298,13 @@ fun SettingsScreen(
                 )
                 SettingsDivider()
                 SettingsNavItem(
+                    icon     = Icons.Outlined.Insights,
+                    iconTint = CosmicAccent,
+                    label    = stringResource(R.string.settings_capabilities),
+                    onClick  = { onNavigate(AiriRoute.SETTINGS_CAPABILITIES) }
+                )
+                SettingsDivider()
+                SettingsNavItem(
                     icon     = Icons.Outlined.Extension,
                     iconTint = AiriTheme.onSurfaceVariant,
                     label    = stringResource(R.string.integrations),

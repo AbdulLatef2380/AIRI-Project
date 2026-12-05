@@ -394,7 +394,10 @@ class SkillRegistry(private val context: Context) : SkillRoutingRegistry {
                     bodyTemplate = bodyTemplate
                 ),
                 createdAt = createdAt,
-                requiredPermissions = manifest.permissions.distinct()
+                requiredPermissions = manifest.permissions.distinct(),
+                dependencies = manifest.dependencies.distinct(),
+                connectorActionDependencies = manifest.connectorActionDependencies.distinct(),
+                runtimeCapabilities = manifest.runtimeCapabilities.map { it.name }.distinct(),
             )
             customSkillRepository.saveSkill(customSkill)
             setSkillEnabled(skillId, true)
@@ -610,23 +613,41 @@ class SkillRegistry(private val context: Context) : SkillRoutingRegistry {
         val officialIds = OfficialSkillLibrary.ALL.mapTo(mutableSetOf()) { it.manifest.id }
         addAll(customSkillRepository.getAllSkills().filterNot { it.id in officialIds }.map { skill ->
             val enabled = isSkillEnabled(skill.id)
-            val connected = isRunnableCustomSkill(skill)
+            val structurallyRunnable = isRunnableCustomSkill(skill)
+            val dependenciesReady = structurallyRunnable &&
+                SkillDependencyReadiness.areAvailable(skill.dependencies, ::isRuntimeConnectorReady)
+            val actionsReady = structurallyRunnable &&
+                SkillDependencyReadiness.areActionsAvailable(skill.connectorActionDependencies, ::isRuntimeActionReady)
+            val permissionsReady = skill.requiredPermissions.orEmpty().all(::isPermissionGranted)
             SkillInfo(
                 id = skill.id,
                 name = skill.name,
                 description = skill.description,
-                isConnected = connected,
+                isConnected = dependenciesReady && actionsReady,
                 isEnabled = enabled,
+                requiredPermissions = skill.requiredPermissions.orEmpty(),
                 readiness = SkillReadiness.evaluate(
                     registered = true,
                     enabled = enabled,
-                    dependenciesReady = connected,
-                    actionsReady = true,
-                    permissionsReady = true,
+                    dependenciesReady = dependenciesReady,
+                    actionsReady = actionsReady,
+                    permissionsReady = permissionsReady,
                 )
             )
         })
     }.distinctBy { it.id }
+
+    private fun isPermissionGranted(permission: String): Boolean {
+        val androidPermission = when (permission.trim().uppercase()) {
+            "INTERNET" -> Manifest.permission.INTERNET
+            "RECORD_AUDIO" -> Manifest.permission.RECORD_AUDIO
+            "CAMERA" -> Manifest.permission.CAMERA
+            else -> permission.takeIf { it.startsWith("android.permission.") }
+        } ?: return false
+        return runCatching {
+            context.checkSelfPermission(androidPermission) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
+    }
 
     fun buildSkillDescriptionBlock(): String {
         val available = getAvailableSkills()

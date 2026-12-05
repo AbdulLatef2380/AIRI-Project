@@ -152,6 +152,7 @@ object AiriRoute {
     const val SETTINGS_APP_ACCESS    = "screen_settings_app_access"
     const val SETTINGS_RESOURCES     = "screen_settings_resources"
     const val SETTINGS_ABOUT         = "screen_settings_about"
+    const val SETTINGS_CAPABILITIES  = "screen_settings_capabilities"
     const val AGENT_TASKS            = "screen_agent_tasks"
     const val MODEL_LIBRARY          = "screen_model_library"
     const val CREDITS                = "screen_credits"
@@ -629,6 +630,13 @@ fun AiriApp() {
 
                     composable(AiriRoute.SETTINGS_RESOURCES) {
                         ResourceSettingsScreen(onBack = { navController.popBackStack() })
+                    }
+
+                    composable(AiriRoute.SETTINGS_CAPABILITIES) {
+                        com.airi.assistant.ui.screens.CapabilitiesScreen(
+                            viewModel = chatViewModel,
+                            onBack = { navController.popBackStack() },
+                        )
                     }
 
                     composable(AiriRoute.SETTINGS_ABOUT) {

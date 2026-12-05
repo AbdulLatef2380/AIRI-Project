@@ -9,6 +9,7 @@ import com.airi.assistant.execution.ModelCapabilityDescriptor
 import com.airi.assistant.execution.ModelFeasibility
 import com.airi.assistant.execution.ModelReadiness
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -26,6 +27,32 @@ class PlatformCapabilitySnapshotTest {
         confidence = CapabilityConfidence.VERIFIED,
         readiness = readiness,
     )
+
+    @Test
+    fun assemblyPreservesProducerProvenanceInsteadOfInventingFreshness() {
+        val snapshot = PlatformCapabilitySnapshot.from(
+            RuntimeCapabilityInventory(
+                listOf(
+                    RuntimeCapabilityInventory.Entry(
+                        id = "connector_google",
+                        family = RuntimeCapabilityInventory.Family.CONNECTOR,
+                        registered = true,
+                        availability = RuntimeCapabilityInventory.Availability.READY,
+                        inRequestCatalog = true,
+                        exposedToAgent = true,
+                        admittedToDispatcher = true,
+                        source = "GoogleAuthService",
+                        verifiedAtEpochMs = 123L,
+                    ),
+                ),
+            ),
+            generatedAtEpochMs = 999L,
+        )
+
+        assertEquals("GoogleAuthService", snapshot.entries.single().source)
+        assertEquals(123L, snapshot.entries.single().verifiedAtEpochMs)
+        assertEquals(PlatformCapabilitySnapshot.FactFreshness.UNKNOWN, snapshot.entries.single().freshness)
+    }
 
     @Test
     fun promptContainsAllRuntimeFamiliesAndKeepsOmittedStateDistinct() {

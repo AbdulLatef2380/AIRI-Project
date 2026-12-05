@@ -3134,4 +3134,9 @@
     <string name="run_approval_alternative">选择替代方案</string>
     <string name="run_approval_note_title">为什么拒绝此操作？</string>
     <string name="run_approval_note_label">原因（必填）</string>
+    <string name="settings_capabilities">能力</string>
+    <string name="capabilities_title">能力</string>
+    <string name="capabilities_empty">暂时没有能力快照。发送一条消息以收集当前运行事实。</string>
+    <string name="capabilities_disclaimer">这些是只读运行事实；不会授予权限，也不会启动网络检查。</string>
+    <string name="capabilities_source">来源：%1$s</string>
 </resources>

@@ -3151,4 +3151,9 @@
     <string name="run_approval_alternative">Elegir alternativa</string>
     <string name="run_approval_note_title">¿Por qué rechazas esta acción?</string>
     <string name="run_approval_note_label">Motivo (obligatorio)</string>
+    <string name="settings_capabilities">Capacidades</string>
+    <string name="capabilities_title">Capacidades</string>
+    <string name="capabilities_empty">Aún no hay una instantánea de capacidades. Envía un mensaje para recopilar el estado actual.</string>
+    <string name="capabilities_disclaimer">Estos son datos de solo lectura; no conceden permisos ni inician comprobaciones de red.</string>
+    <string name="capabilities_source">Fuente: %1$s</string>
 </resources>

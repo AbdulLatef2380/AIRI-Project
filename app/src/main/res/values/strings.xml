@@ -3474,4 +3474,9 @@
     <string name="run_approval_alternative">Choose alternative</string>
     <string name="run_approval_note_title">Why are you denying this action?</string>
     <string name="run_approval_note_label">Reason (required)</string>
+    <string name="settings_capabilities">Capabilities</string>
+    <string name="capabilities_title">Capabilities</string>
+    <string name="capabilities_empty">No capability snapshot is available yet. Send a message to collect current runtime facts.</string>
+    <string name="capabilities_disclaimer">These are read-only runtime facts. They do not grant permissions or start network checks.</string>
+    <string name="capabilities_source">Source: %1$s</string>
 </resources>

@@ -15,6 +15,10 @@ data class CustomSkill(
     val triggerPhrases: List<String>? = null,
     /** User-facing skill category; nullable for older Gson records. */
     val category: String? = null,
+    /** Dependency metadata retained from the imported manifest. */
+    val dependencies: List<String> = emptyList(),
+    val connectorActionDependencies: List<String> = emptyList(),
+    val runtimeCapabilities: List<String> = emptyList(),
 ) {
     fun effectivePermission(): SkillPermission =
         permission ?: SkillPermissionEnforcer.deriveFromMethod(config.method)

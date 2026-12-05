@@ -255,7 +255,6 @@ data class PlatformCapabilitySnapshot(
             modelFacts: ModelFacts? = null,
             generatedAtEpochMs: Long = System.currentTimeMillis(),
         ): PlatformCapabilitySnapshot {
-            val verifiedAt = generatedAtEpochMs
             val projected = inventory.entries.map { sourceEntry ->
                 val availability = sourceEntry.availability
                 Entry(
@@ -279,10 +278,14 @@ data class PlatformCapabilitySnapshot(
                     authenticated = if (availability == RuntimeCapabilityInventory.Availability.AUTH_REQUIRED) false else null,
                     healthy = if (availability == RuntimeCapabilityInventory.Availability.ERROR) false else null,
                     permitted = if (availability == RuntimeCapabilityInventory.Availability.PERMISSION_REQUIRED) false else null,
-                    source = "RuntimeCapabilityInventory",
-                    verifiedAtEpochMs = verifiedAt,
-                    confidence = if (availability == RuntimeCapabilityInventory.Availability.UNKNOWN) FactConfidence.UNKNOWN else FactConfidence.CONFIRMED,
-                    freshness = FactFreshness.CURRENT,
+                    source = sourceEntry.source,
+                    verifiedAtEpochMs = sourceEntry.verifiedAtEpochMs,
+                    confidence = sourceEntry.confidence?.let { raw ->
+                        runCatching { FactConfidence.valueOf(raw.uppercase()) }.getOrNull()
+                    } ?: if (availability == RuntimeCapabilityInventory.Availability.UNKNOWN) FactConfidence.UNKNOWN else FactConfidence.CONFIRMED,
+                    freshness = sourceEntry.freshness?.let { raw ->
+                        runCatching { FactFreshness.valueOf(raw.uppercase()) }.getOrNull()
+                    } ?: FactFreshness.UNKNOWN,
                     nextAction = sourceEntry.nextAction,
                     requiredOAuthScopes = sourceEntry.requiredOAuthScopes,
                     grantedOAuthScopes = sourceEntry.grantedOAuthScopes,

@@ -771,6 +771,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     // ── UI State ──────────────────────────────────────────────────────────────
 
+    private val _latestPlatformCapabilitySnapshot = MutableStateFlow<com.airi.assistant.agent.loop.tool.PlatformCapabilitySnapshot?>(null)
+    val latestPlatformCapabilitySnapshot: StateFlow<com.airi.assistant.agent.loop.tool.PlatformCapabilitySnapshot?> =
+        _latestPlatformCapabilitySnapshot.asStateFlow()
+
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
 
     /**
@@ -5345,6 +5349,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             ),
                         ),
                     )
+                    _latestPlatformCapabilitySnapshot.value = platformSnapshot
                     val platformSnapshotBlock = platformSnapshot.promptBlock(trimmedInput)
                     val identitySnapshotBlock = if (AiriIdentityProfile.isIdentityQuestion(trimmedInput)) {
                         "\n\n" + platformSnapshot.identityPromptBlock()

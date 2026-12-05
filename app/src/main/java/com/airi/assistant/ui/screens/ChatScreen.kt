@@ -81,6 +81,7 @@ import com.airi.assistant.R
 import com.airi.assistant.core.ExecutionStatusBus
 import com.airi.assistant.core.ExecutionTraceEvent
 import com.airi.assistant.attachments.ComposerTextFileStore
+import com.airi.assistant.attachments.AttachmentUriAccessPolicy
 import com.airi.assistant.WakeWordDispatcher
 import com.airi.assistant.analytics.AnalyticsService
 import com.airi.assistant.core.VoiceManager
@@ -773,14 +774,6 @@ fun ChatScreen(
 
     fun stageUriAttachment(uri: Uri, kind: ChatAttachment.Kind, fallbackName: String) {
         val isAppComposerUri = uri.authority == "${context.packageName}.fileprovider"
-        if (kind == ChatAttachment.Kind.FILE && !isAppComposerUri) {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            }
-        }
         val metadata = resolveAttachmentMetadata(context, uri, fallbackName)
         val added = addAttachment(
             ChatAttachment(
@@ -791,7 +784,20 @@ fun ChatScreen(
                 sizeBytes = metadata.sizeBytes
             )
         )
-        if (!added) ComposerTextFileStore.discardIfOwned(context, uri)
+        if (!added) {
+            ComposerTextFileStore.discardIfOwned(context, uri)
+        } else if (AttachmentUriAccessPolicy.shouldPersistReadGrant(isAppComposerUri)) {
+            // Photo Picker grants are scoped to selected media. Persist the
+            // read grant, when supported, so async staging and a composer draft
+            // surviving Activity/process restart do not depend on the picker
+            // activity's temporary grant lifetime.
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+        }
         if (kind == ChatAttachment.Kind.FILE && added && !isAppComposerUri) {
             recentFileUri = uri.toString()
             recentAttachmentPrefs.edit().putString("uri", recentFileUri).apply()

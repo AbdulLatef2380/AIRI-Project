@@ -168,6 +168,30 @@ class AttachmentDispatchCoordinatorTest {
     }
 
     @Test
+    fun imageOnlyComposerInputIsAdmittedOnAReadyVisionRoute() {
+        val image = ChatAttachment(
+            kind = ChatAttachment.Kind.IMAGE,
+            displayName = "photo.jpg",
+            mimeType = "image/jpeg",
+            sizeBytes = 128L,
+        )
+        val descriptor = ModelCapabilityEngine.fromCloud(CloudProvider.GEMINI, "gemini-2.5-flash")
+        val request = request(attachment = image, candidateDescriptors = listOf(descriptor)).copy(
+            cloudAllowed = true,
+            cloudCanReceiveAttachments = true,
+            cloudAttachmentConsent = true,
+            cloudVisionReady = true,
+            cloudDescriptor = descriptor,
+            cloudProvider = CloudProvider.GEMINI,
+        )
+
+        assertTrue(AttachmentDispatchPolicy.acceptsComposerInput("", hasAttachmentPayload = true))
+        val decision = coordinator.admit(request)
+        assertTrue("image-only request should pass admission", decision is AttachmentDispatchCoordinator.Decision.Accepted)
+        assertEquals(ImageDispatchRoute.CLOUD_VISION, (decision as AttachmentDispatchCoordinator.Decision.Accepted).imageRoute)
+    }
+
+    @Test
     fun rejectsEmptyAttachmentListWithoutCallingTheStager() {
         val decision = coordinator.admit(request().copy(attachments = emptyList()))
         assertEquals(

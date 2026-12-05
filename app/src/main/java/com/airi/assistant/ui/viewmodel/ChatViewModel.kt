@@ -5296,7 +5296,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     val runtimeInventory = com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.from(
                         catalog = catalog,
                         dispatcherAdmittedNames = dispatcherAdmittedNames,
-                        contextOmittedNames = permissionFilteredTools.map { it.name }.toSet() - dispatcherAdmittedNames,
+                        contextOmittedNames = toolSelection.omittedToolNames.toSet(),
                         additionalEntries = connectorCapabilityInventoryEntries(
                             input = trimmedInput,
                             connectorIdsRequested = capabilityIntent.connectorIds,
@@ -5314,6 +5314,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         activeModelId = requestedModelIdAtDispatch,
                         activeProviderId = requestedProviderIdAtDispatch,
                         contextBudget = llamaManager.contextBudget,
+                        modelFacts = runCatching {
+                            com.airi.assistant.agent.loop.tool.PlatformCapabilitySnapshot.ModelFacts.from(
+                                currentCapabilityDescriptor(),
+                                verifiedAtEpochMs = System.currentTimeMillis(),
+                            )
+                        }.getOrNull(),
                         agentEntries = runCatching {
                             com.airi.assistant.agent.subagent.SubAgentRegistry.capabilities().map { capability ->
                                 com.airi.assistant.agent.loop.tool.PlatformCapabilitySnapshot.Entry(
@@ -5339,7 +5345,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             ),
                         ),
                     )
-                    val platformSnapshotBlock = platformSnapshot.promptBlock()
+                    val platformSnapshotBlock = platformSnapshot.promptBlock(trimmedInput)
                     val requiredToolBudgetNotice = omittedRequiredTools.takeIf { it.isNotEmpty() }?.let {
                         "\n\n[CAPABILITY_ADMISSION_FAILED]\nThe following tools are required by the user's request but could not fit in the context budget: ${it.joinToString(", ")}. Do not claim the capability is unavailable; explain that the request must be shortened or retried with a larger context."
                     }.orEmpty()

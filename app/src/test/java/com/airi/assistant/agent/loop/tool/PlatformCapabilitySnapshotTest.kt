@@ -1,11 +1,32 @@
 package com.airi.assistant.agent.loop.tool
 
 import com.airi.assistant.ai.context.ContextBudget
+import com.airi.assistant.execution.Capability
+import com.airi.assistant.execution.CapabilityConfidence
+import com.airi.assistant.execution.CapabilityStatus
+import com.airi.assistant.execution.ModelAvailability
+import com.airi.assistant.execution.ModelCapabilityDescriptor
+import com.airi.assistant.execution.ModelFeasibility
+import com.airi.assistant.execution.ModelReadiness
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlatformCapabilitySnapshotTest {
+    private fun modelDescriptor(
+        imageStatus: CapabilityStatus = CapabilityStatus.UNKNOWN,
+        readiness: ModelReadiness = ModelReadiness(),
+    ) = ModelCapabilityDescriptor(
+        modelId = "gemma-2-2b-it-Q4_K_M.gguf",
+        displayName = "Local Gemma",
+        providerId = "local",
+        runtimeId = "llama.cpp",
+        declared = mapOf(Capability.IMAGE_UNDERSTANDING to imageStatus),
+        runtime = mapOf(Capability.IMAGE_UNDERSTANDING to imageStatus),
+        confidence = CapabilityConfidence.VERIFIED,
+        readiness = readiness,
+    )
+
     @Test
     fun promptContainsAllRuntimeFamiliesAndKeepsOmittedStateDistinct() {
         val inventory = RuntimeCapabilityInventory(
@@ -127,5 +148,86 @@ class PlatformCapabilitySnapshotTest {
         assertTrue(block.contains("registered=true"))
         assertTrue(block.contains("exposed=false"))
         assertTrue(block.contains("blocked_reason="))
+    }
+
+    @Test
+    fun modelFactsDistinguishRegisteredButUnloadedFromReady() {
+        val snapshot = PlatformCapabilitySnapshot.from(
+            inventory = RuntimeCapabilityInventory(emptyList()),
+            modelFacts = PlatformCapabilitySnapshot.ModelFacts.from(
+                modelDescriptor(
+                    readiness = ModelReadiness(
+                        availability = ModelAvailability.UNAVAILABLE,
+                        feasibility = ModelFeasibility.INSUFFICIENT_RESOURCES,
+                    ),
+                ),
+            ),
+        )
+
+        val prompt = snapshot.promptBlock("استخدم النموذج المحلي")
+        assertTrue(prompt.contains("readiness=unavailable"))
+        assertTrue(prompt.contains("feasibility=insufficient_resources"))
+        assertTrue(prompt.contains("gemma-2-2b-it-Q4_K_M.gguf"))
+    }
+
+    @Test
+    fun declaredImageSupportWithUnavailableRuntimeIsNotAdvertisedAsReady() {
+        val snapshot = PlatformCapabilitySnapshot.from(
+            inventory = RuntimeCapabilityInventory(emptyList()),
+            modelFacts = PlatformCapabilitySnapshot.ModelFacts.from(
+                modelDescriptor(CapabilityStatus.TEMPORARILY_UNAVAILABLE),
+            ),
+        )
+
+        val prompt = snapshot.promptBlock("حلل الصورة")
+        assertTrue(prompt.contains("image_understanding=temporarily_unavailable"))
+        assertTrue(prompt.contains("Never claim execution"))
+    }
+
+    @Test
+    fun connectorPermissionAndTerminalPolicyRemainDistinctFromConnection() {
+        val inventory = RuntimeCapabilityInventory(
+            listOf(
+                RuntimeCapabilityInventory.Entry(
+                    id = "connector_github_read",
+                    family = RuntimeCapabilityInventory.Family.CONNECTOR,
+                    registered = true,
+                    availability = RuntimeCapabilityInventory.Availability.READY,
+                    inRequestCatalog = true,
+                    exposedToAgent = true,
+                    admittedToDispatcher = true,
+                ),
+                RuntimeCapabilityInventory.Entry(
+                    id = "connector_github_write",
+                    family = RuntimeCapabilityInventory.Family.CONNECTOR,
+                    registered = true,
+                    availability = RuntimeCapabilityInventory.Availability.PERMISSION_REQUIRED,
+                    inRequestCatalog = true,
+                    exposedToAgent = false,
+                    admittedToDispatcher = false,
+                    detail = "Write scope revoked",
+                ),
+                RuntimeCapabilityInventory.Entry(
+                    id = "terminal_execute",
+                    family = RuntimeCapabilityInventory.Family.BUILTIN,
+                    registered = true,
+                    availability = RuntimeCapabilityInventory.Availability.BLOCKED,
+                    inRequestCatalog = true,
+                    exposedToAgent = false,
+                    admittedToDispatcher = false,
+                    detail = "Sandbox execution policy blocks this action",
+                ),
+            ),
+        )
+
+        val prompt = PlatformCapabilitySnapshot.from(inventory).promptBlock(
+            "نفذ connector_github_write و terminal_execute",
+        )
+        assertTrue(prompt.contains("connector_github_read"))
+        assertTrue(prompt.contains("connector_github_write"))
+        assertTrue(prompt.contains("status=permission_required"))
+        assertTrue(prompt.contains("terminal_execute"))
+        assertTrue(prompt.contains("status=blocked"))
+        assertTrue(prompt.contains("permitted=false"))
     }
 }

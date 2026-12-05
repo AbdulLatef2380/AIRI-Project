@@ -47,6 +47,9 @@ class AttachmentPresentationAdaptersTest {
         assertEquals("agent-file:report.json", item.id)
         assertEquals("application/json", item.mimeType)
         assertEquals(AttachmentPresentationKind.FILE, item.kind)
+        assertEquals("json", item.extension)
+        assertEquals(AttachmentProcessingState.READY, item.processingState)
+        assertEquals("agent-file", item.sourceReference?.owner)
         assertTrue(item.capabilities.open)
         assertTrue(item.capabilities.download)
         assertTrue(item.capabilities.share)
@@ -92,6 +95,8 @@ class AttachmentPresentationAdaptersTest {
         assertEquals("manifest:u-1:0", item.id)
         assertEquals(AttachmentPresentationKind.VIDEO, item.kind)
         assertEquals(AttachmentPresentationStatus.MISSING, item.status)
+        assertEquals(AttachmentProcessingState.MISSING, item.processingState)
+        assertEquals(AttachmentPreviewPolicy.METADATA_ONLY, item.previewPolicy)
         assertFalse(item.capabilities.open)
         assertFalse(item.capabilities.play)
         assertFalse(item.capabilities.download)
@@ -112,6 +117,7 @@ class AttachmentPresentationAdaptersTest {
         ).toAttachmentPresentationItem()
         assertEquals("evidence:uri-1", item.id)
         assertEquals(AttachmentPresentationStatus.ERROR, item.status)
+        assertEquals(AttachmentProcessingState.FAILED, item.processingState)
         assertEquals("Unsupported MIME", item.statusMessage)
         assertFalse(item.capabilities.open)
         assertFalse(item.capabilities.play)
@@ -152,7 +158,7 @@ class AttachmentPresentationAdaptersTest {
             mimeType = "application/json",
             sizeBytes = 2048,
             context = AttachmentPresentationContext.ARTIFACT,
-            sourceReference = "artifact:artifact-1",
+            sourceReference = AttachmentSourceReference("artifact", "artifact-1"),
         )
         val artifact = generated.copy(id = "artifact:artifact-1")
 
@@ -167,9 +173,9 @@ class AttachmentPresentationAdaptersTest {
             mimeType = "application/json",
             sizeBytes = 2048,
             context = AttachmentPresentationContext.ARTIFACT,
-            sourceReference = "artifact:run-1",
+            sourceReference = AttachmentSourceReference("artifact", "run-1"),
         )
-        val second = first.copy(id = "artifact:run-2", sourceReference = "artifact:run-2")
+        val second = first.copy(id = "artifact:run-2", sourceReference = AttachmentSourceReference("artifact", "run-2"))
 
         assertEquals(2, deduplicateAttachmentPresentationItems(listOf(first, second)).size)
     }

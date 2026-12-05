@@ -3374,6 +3374,8 @@
     <string name="attachment_open">فتح</string>
     <string name="attachment_save">حفظ</string>
     <string name="attachment_share">مشاركة</string>
+    <string name="attachment_copy">نسخ</string>
+    <string name="attachment_sensitive_warning">قد يشير اسم هذا المرفق إلى بيانات اعتماد أو مفتاح خاص. راجع جهة الإرسال قبل المتابعة.</string>
     <string name="attachment_remove">إزالة %1$s</string>
     <string name="attachment_video_unavailable">الفيديو غير متاح</string>
     <string name="attachment_close">إغلاق</string>

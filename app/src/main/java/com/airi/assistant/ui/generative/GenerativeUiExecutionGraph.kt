@@ -149,6 +149,9 @@ object GenerativeUiExecutionGraphProjector {
     private fun nodeStatus(value: NodeStatus): GenerativeUiTaskNodeStatus = when (value) {
         NodeStatus.PENDING -> GenerativeUiTaskNodeStatus.PENDING
         NodeStatus.RUNNING -> GenerativeUiTaskNodeStatus.RUNNING
+        NodeStatus.WAITING_APPROVAL -> GenerativeUiTaskNodeStatus.WAITING
+        NodeStatus.ALTERNATIVE_PLANNING -> GenerativeUiTaskNodeStatus.WAITING
+        NodeStatus.DENIED -> GenerativeUiTaskNodeStatus.FAILED
         NodeStatus.RECOVERING -> GenerativeUiTaskNodeStatus.RUNNING
         NodeStatus.DONE -> GenerativeUiTaskNodeStatus.COMPLETED
         NodeStatus.FAILED -> GenerativeUiTaskNodeStatus.FAILED

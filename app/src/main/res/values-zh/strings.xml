@@ -3103,6 +3103,8 @@
     <string name="attachment_open">打开</string>
     <string name="attachment_save">保存</string>
     <string name="attachment_share">分享</string>
+    <string name="attachment_copy">复制</string>
+    <string name="attachment_sensitive_warning">此附件名称可能表示凭据或私钥。发送前请检查目标位置。</string>
     <string name="attachment_remove">移除 %1$s</string>
     <string name="attachment_video_unavailable">视频不可用</string>
     <string name="attachment_close">关闭</string>

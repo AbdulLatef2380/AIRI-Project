@@ -1,46 +1,55 @@
 # AIRI UI Architecture and Gap Audit
 
-## نطاق التدقيق
+## نطاق التقرير
 
-هذا التدقيق يغطي مسارات المحادثة والمرفقات وTool Output وTrace وArtifacts وGenUI المطلوبة في المرحلتين الخامسة والسادسة، مع تسجيل حدود التحقق المتاحة في بيئة العمل الحالية. الهدف هو توحيد العرض من دون إنشاء مصدر حقيقة موازٍ أو منح البطاقة صلاحيات لا يثبتها المصدر.
+هذا التقرير يثبت نقطة العمل ويصف مسار المحادثة والمرفقات ونتائج الأدوات وGenUI قبل تنفيذ المرحلتين الأولى والثانية من خطة تجربة المحادثة. لا ينشئ التقرير نظام عرض أو نظام مرفقات موازيًا؛ مصدر الحقيقة يبقى في الطبقات الحالية.
 
-## خريطة مصادر الحقيقة
+## نقطة البداية
 
-| المسار | مصدر الحقيقة | projection الموحد | التفاعل المسموح | التحقق/الاختبار |
-|---|---|---|---|---|
-| Composer | `AiriChatInputBar` و`ChatAttachment` داخل `ChatScreen.kt` | `ChatAttachment.toAttachmentPresentationItem(context = COMPOSER)` عبر `UnifiedAttachmentCollection` | إزالة/فتح/إرسال حسب callbacks و`AttachmentDispatchCoordinator` | اختبارات adapters، مراجعة callback، previews |
-| رسالة المستخدم | `UserBubble` و`ChatAttachment` وmanifest المستعاد | `toAttachmentPresentationItem(context = MESSAGE)` + `attachmentManifestPresentationItems` + dedupe | فتح فقط إذا كان `ChatAttachment` الحقيقي قابلاً للفتح | اختبارات projection، preview RTL و320/393dp |
-| AIRI response | `AiBubble` و`AgentFileCard` وartifact references | `AgentFileCard.toAttachmentPresentationItem` وArtifact adapter | Open/Save/Share حسب الملف المنتج فعلياً | اختبارات adapter، source references |
-| Tool Output | `ContentAwareMessageRenderer.plan.toolOutputs` | `AssistantToolOutput.toAttachmentPresentationItem(context = TOOL_OUTPUT)` | لا Open/Download/Share من metadata فقط؛ النص يبقى في `ToolOutputCard` | `distinctAssistantToolOutputs` يحافظ على آخر evidence، اختبارات JVM |
-| Execution Trace | `InlineExecutionTrace` و`AttachmentDeliveryEvidence` | `toAttachmentPresentationItem(context = TRACE)` | عرض evidence فقط بحسب delivery status | اختبارات evidence status، لا اختراع URI |
-| GenUI | schema/compiler/correlation policy و`GenerativeUiRenderer` | `genUiMediaAttachmentPresentation(context = GENUI)` | فتح/تشغيل فقط إذا أثبتت policy والمصدر القدرة | اختبارات correlation وadapter، fallback آمن |
-| Workspace/Artifacts | `ArtifactManager` و`ArtifactPreviewScreen` | artifact projection مع `sourceReference = artifact:<id>` | preview من artifact ID الحقيقي فقط | Artifact preview callback، unresolved state |
+- المستودع: `https://github.com/AbdulLatef2380/AIRI-Project.git`
+- الفرع الأساسي: `main`
+- SHA الأساسي: `00075f4a394426dfbe56f20ce61608b5d7f78112`
+- فرع التنفيذ: `ui/conversation-experience-polish`
+- حالة الشجرة عند إنشاء الفرع: نظيفة، ومتطابقة مع `origin/main`.
+- نتيجة فحص المرحلة الأولى: لا توجد تعديلات محلية سابقة غير محفوظة في هذه البيئة؛ التغييرات المتعلقة بالمرفقات وGenUI موجودة في نقطة البداية نفسها.
 
-## قرارات المرحلة الخامسة
+## خريطة المسارات ومصادر الحقيقة
 
-1. `UnifiedAttachmentPresentation.kt` هو sink واحد للقوالب (`MEDIA`, `DOCUMENT`, `TEXT_CODE`, `AUDIO`, `GENERIC`, `LARGE_FILE_PROGRESS`) والحالات (`READY`, `LOADING`, `ERROR`, `UNSUPPORTED`, `MISSING`).
-2. السياق (`AttachmentPresentationContext`) وصف ملكية العرض وليس منحة صلاحية.
-3. `sourceReference` يحفظ provenance حتى لا يتحول اسم الملف إلى هوية.
-4. deduplication يعتمد فقط على source reference أو projection ID المثبت؛ تشابه الاسم والحجم وMIME لا يكفي لدمج ملفين من تشغيلين مختلفين.
-5. Tool Output يحتفظ ببطاقة النص الأصلية، والمرفق الموحد يعرض metadata فقط.
-6. الفيديو لا يعمل تلقائياً؛ استخراج poster يتم خارج Main، والتشغيل يحتاج قدرة مثبتة وموافقة صريحة.
+| المسار | نقطة دخول البيانات | projection الحالي | callback/المالك الفعلي | الاختبار المرتبط | الفجوة وخطة المرحلة الثانية |
+|---|---|---|---|---|---|
+| `ChatScreen.kt` | اختيار URI/Bitmap وتغيير نص الـComposer | `ChatAttachment.toAttachmentPresentationItem()` و`pendingAttachments` | `onSend` يستدعي `ChatViewModel.sendMessageWithAttachments`; العرض يستدعي `UnifiedAttachmentCollection` | `ChatAcceptanceInstrumentedTest`, اختبارات دعم الـComposer | لا توضع حالة رفع داخل Composable؛ العرض سيعتمد على `AttachmentPresentationContext.COMPOSER` وحالة مصدرها الـViewModel/dispatch |
+| `ChatViewModel.kt` | `updateComposerAttachments`, staging، admission، بناء payload | metadata المرفق و`AttachmentDeliveryTrace` | `AttachmentDispatchCoordinator` للقبول، وViewModel للـstaging والإرسال والحالة | `AttachmentDispatchCoordinatorTest`, `AttachmentDispatchPolicyTest` | إضافة إسقاط حالة موحد من نتيجة dispatch دون تغيير ملكية الملفات أو StateFlow الحالي |
+| `ContentAwareMessageRenderer.kt` | رسالة Room/streaming/tool output | projections النصية وtool output | renderer الحالي يختار عرض النص والكتل المنظمة | `ContentAwareMessageRendererTest` وما يرتبط بـtext | لا يقرأ المرفقات؛ يستقبل `AttachmentPresentationItem` جاهزًا من adapter عند دمج الرسالة لاحقًا |
+| `UnifiedAttachmentPresentation.kt` | `AttachmentPresentationItem` | `AttachmentPresentationItem` يحتوي النوع والحجم والمعاينة والقدرات وحالة UI قديمة | Composable يعرض media/document/audio/actions | `AttachmentPresentationAdaptersTest` | توسيع النموذج بإضافة extension، preview policy، processing state، source reference، line count، language، ثم policy نقية لا تقرأ ملفات |
+| `AttachmentPresentationAdapters.kt` | `ChatAttachment`, `Artifact`, `AgentFileCard`, evidence، manifest | محولات مستقلة تمنع اختراع URI أو capability | adapter يحدد البيانات والقدرات المثبتة | `AttachmentPresentationAdaptersTest` | توحيد كل adapters على الحقول الجديدة والحالات الواقعية؛ غياب المصدر يظل `MISSING` أو `UNSUPPORTED` |
+| `AttachmentDispatchCoordinator.kt` | قائمة ChatAttachment وmodel capabilities | `Decision.Accepted/Rejected` و`ImageDispatchRoute` | coordinator نقي؛ لا يملك Android أو ملفات أو StateFlow | `AttachmentDispatchCoordinatorTest` | إبقاء القرار ومصدر الحالة في coordinator؛ عدم وضع loading وهمي في Compose |
+| `AttachmentDispatchPolicy.kt` | model/generation/session/attachment admission | `AttachmentDispatchFailure` | policy نقية للقبول والحجم والراوت | `AttachmentDispatchPolicyTest` | ربط failures بحالة projection فقط عبر adapter، دون تغيير سياسة القبول |
+| `AttachmentSizeGuard.kt` | حجم payload وlimits | `AttachmentSizeGuard.Result` | guard مستقل قبل staging/provider | `AttachmentSizeGuardTest` | إسقاط الحجم ورسالة الحالة، وعدم فتح/مشاركة ملف لم يثبت وجوده |
+| `InlineExecutionTrace.kt` | أحداث execution وattachment delivery | trace projection الحالي | trace manager/status bus | اختبارات trace وdelivery | استخدام `sourceReference` وprocessing state عند وجود evidence؛ لا كشف stack trace أو payload |
+| `GenerativeUiSchema.kt` | schema الموثق من model/compiler | schema وallow-list | `GenerativeUiCompiler` و`GenerativeUiRenderer` | اختبارات GenUI schema/compiler | تمرير context فقط عند وجود attachment projection موثوق؛ لا إنشاء renderer من مخرجات النموذج |
+| `GenerativeUiComponentCatalog.kt` | component definitions وcapabilities | catalog/layout decision | catalog وlayout policy | `GenerativeUiComponentCatalogTest`, layout tests | القالب يختار من policy والبيانات لا من keyword فقط |
+| `GenerativeUiRenderer.kt` | compiled GenUI document | render nodes | renderer الحالي | اختبارات renderer/state | استخدام نفس attachment item مع `GENUI` context، مع fallback للحالة/النص عند غياب preview |
+| `ArtifactManager.kt` | generated artifact metadata والتحقق من الملف | artifact adapter projection | ArtifactManager وArtifactPreviewScreen/Workspace | artifact وworkspace tests | `sourceReference` يثبت artifact/workspace identity؛ لا `open/download/share` دون verification |
 
-## قرارات المرحلة السادسة
+## المسار الكامل: من الاختيار إلى العرض أو الفشل
 
-- العرض الأفقي يستخدم `LazyRow` مع stable key؛ العرض الرأسي يستخدم `Column` عندما تكون مجموعة الملفات متعددة وغير compact لتقليل قص أسماء الملفات في الشاشات الضيقة.
-- البطاقات تحدد أحجاماً دنيا، وأزرار الإجراءات لا تقل عن 48dp، مع content descriptions وstate descriptions من موارد Android.
-- مسارات RTL/LTR لا تغيّر provenance أو callback؛ اتجاه النص يحدد محلياً.
-- توجد previews للأحجام 320dp و360dp و393dp، RTL/LTR، تكبير الخط، dark/light، streaming، loading، missing، mixed attachments.
-- لا تتم إضافة Android types إلى عقود domain؛ `Uri` و`Bitmap` و`Context` تبقى في طبقة Android presentation/adapters.
+1. يختار المستخدم URI/Bitmap داخل `ChatScreen`.
+2. يُنشأ `ChatAttachment` ويُحفظ مؤقتًا في draft المرتبط بالجلسة.
+3. عند الإرسال يستدعي `ChatViewModel.sendMessageWithAttachments`.
+4. `AttachmentDispatchCoordinator` يتحقق من session، الحجم، capability، vision route، وcloud consent.
+5. ينسخ ViewModel المصدر إلى app-private staging آمنًا ويولد metadata لا تحتوي URI الخام في Room.
+6. يُحدد النقل عبر `AttachmentTransportResolver`: native inline، local vision، extracted text، sampled media، أو unsupported.
+7. يُبنى `ExecutionRequest` ويُرسل عبر backend/provider؛ `AttachmentDeliveryTrace` يسجل evidence الفعلي.
+8. adapters تحول الكيانات إلى `AttachmentPresentationItem`، وتحدد الحالة والقدرات فقط من المصدر/evidence المثبت.
+9. `UnifiedAttachmentPresentation` يعرض projection وفق context وtemplate policy.
+10. عند غياب المصدر أو فشل التحقق يظهر `MISSING`/`UNSUPPORTED`/`FAILED` ولا يظهر فعل فتح أو مشاركة وهمي.
 
-## الفجوات والقيود الحالية
+## ملفات التغيير المبررة في المرحلتين الأولى والثانية
 
-1. لا يمكن تشغيل Gradle في هذه البيئة ما لم يتوفر Android SDK و`local.properties` صالح؛ لذلك لا يجوز اعتبار اختبارات JVM أو lint أو assemble ناجحة قبل تشغيلها فعلياً.
-2. Compose screenshot/device tests ليست جزءاً من التحقق المنفذ هنا؛ الـpreviews توفر تغطية تصميمية قابلة للمراجعة لكنها لا تعادل اختباراً آلياً على جهاز.
-3. بعض رسائل provenance التقنية قد تحتاج موارد إضافية إذا ظهرت للمستخدم النهائي؛ الحالات الرئيسية (`loading`, `missing`, `unsupported`, `preview failed`) تمر عبر resources الحالية.
-4. دمج AgentFileCard وArtifact لا يعتمد على الاسم وحده. لا يحدث الدمج إلا عندما يشارك المصدر هوية مثبتة؛ الربط المستقبلي يحتاج artifact ID صريحاً في عقد AgentFileCard إذا أريد دمج المصدرين آلياً.
-5. يجب تشغيل بوابات release وsecurity scripts في CI أو بيئة Android مكتملة قبل الدمج إلى `main`.
+- `AIRI_UI_ARCHITECTURE_AND_GAP_AUDIT.md`: خريطة التنفيذ ونقطة البداية.
+- `UnifiedAttachmentPresentation.kt`: نموذج projection الموحد، الحالات، context/template، وpolicy النقية المرتبطة بالعرض.
+- `AttachmentPresentationAdapters.kt`: ملء projection من المصادر الموجودة فعليًا فقط.
+- `AttachmentPresentationPolicyTest.kt`: اختبارات نقية لاختيار القوالب والحالات والقدرات.
+- `AttachmentPresentationAdaptersTest.kt`: regression للصور والفيديو والصوت وPDF والمستند والكود والملف العام والمصدر المفقود.
 
-## معيار الإغلاق
-
-الإغلاق الفعلي يتطلب `git diff --check` بلا مخرجات، نجاح scripts الخاصة بالمشروع، ثم نجاح كل بوابات Gradle المحددة في الخطة. غياب SDK عائق بيئي مسجل وليس نجاحاً ضمنياً.
+لا يُنشأ `ChatScreen` جديد، ولا `AttachmentManager` أو `TraceSystem` بديل، ولا تُقرأ الملفات داخل Composable كجزء من هذه المرحلتين.

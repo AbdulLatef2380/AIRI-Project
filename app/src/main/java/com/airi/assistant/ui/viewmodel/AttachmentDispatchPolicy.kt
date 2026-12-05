@@ -37,6 +37,16 @@ internal object AttachmentDispatchPolicy {
     fun acceptsComposerInput(input: String, hasAttachmentPayload: Boolean): Boolean =
         input.isNotBlank() || hasAttachmentPayload
 
+    /** Returns a warning marker without inspecting file bytes or changing user content. */
+    fun sensitiveFileWarning(fileName: String): String? {
+        val normalized = fileName.trim().lowercase()
+        if (normalized == ".env" || normalized.startsWith(".env.")) return "env"
+        if (normalized.contains("id_rsa") || normalized.contains("private_key")) return "private-key"
+        if (normalized.endsWith(".pem") || normalized.endsWith(".key") || normalized.endsWith(".p12") || normalized.endsWith(".pfx")) return "certificate"
+        if (normalized.contains("credential") || normalized.contains("secret") || normalized.contains("token")) return "credential"
+        return null
+    }
+
     /** A capability declaration is not sufficient unless this runtime has a payload path. */
     fun payloadTransportFailure(
         contentType: AttachmentPolicy.ContentType,

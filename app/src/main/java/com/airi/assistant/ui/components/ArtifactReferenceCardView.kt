@@ -39,7 +39,10 @@ fun ArtifactReferenceCards(
             UnifiedAttachmentItemCard(
                 item = item,
                 modifier = Modifier.fillMaxWidth(),
-                onOpen = { onPreview(item.sourceReference?.removePrefix("artifact:") ?: item.id) },
+                onOpen = {
+                    val source = item.sourceReference
+                    onPreview(if (source?.owner == "artifact") source.referenceId else item.id)
+                },
             )
         }
     }

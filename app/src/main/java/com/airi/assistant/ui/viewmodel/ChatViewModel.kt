@@ -6301,6 +6301,37 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _attachmentDispatchInFlight = MutableStateFlow(false)
     val attachmentDispatchInFlight: StateFlow<Boolean> = _attachmentDispatchInFlight.asStateFlow()
+    private var attachmentDispatchJob: Job? = null
+    private data class LastAttachmentDispatch(
+        val input: String,
+        val attachments: List<ChatAttachment>,
+        val cloudAttachmentConsent: Boolean,
+    )
+    private var lastAttachmentDispatch: LastAttachmentDispatch? = null
+
+    /** Cancels only attachment staging/dispatch; it does not cancel an active model response. */
+    fun cancelAttachmentDispatch(): Boolean {
+        val job = attachmentDispatchJob ?: return false
+        if (!job.isActive) return false
+        job.cancel(CancellationException("Attachment dispatch cancelled by user"))
+        return true
+    }
+
+    /** Reuses the last user-owned request after a retryable staging/transport failure. */
+    fun retryLastAttachmentDispatch(
+        onAccepted: () -> Unit = {},
+        onRejected: (AttachmentDispatchFailure) -> Unit = {},
+    ): Boolean {
+        val request = lastAttachmentDispatch ?: return false
+        sendMessageWithAttachments(
+            input = request.input,
+            attachments = request.attachments,
+            cloudAttachmentConsent = request.cloudAttachmentConsent,
+            onAccepted = onAccepted,
+            onRejected = onRejected,
+        )
+        return true
+    }
 
     /** Confirmation is required until the user explicitly allows the active provider. */
     fun requiresCloudAttachmentConsent(): Boolean =
@@ -6419,8 +6450,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         _attachmentDispatchInFlight.value = true
+        lastAttachmentDispatch = LastAttachmentDispatch(input, attachments, cloudAttachmentConsent)
         // Attachment staging/decoding and durable persistence must not occupy the UI frame.
-        viewModelScope.launch(Dispatchers.Default) {
+        attachmentDispatchJob = viewModelScope.launch(Dispatchers.Default) {
             val newlyStagedFiles = java.util.Collections.synchronizedList(mutableListOf<File>())
             val keepStagedFiles = java.util.concurrent.atomic.AtomicBoolean(false)
             val imageDispatchPending = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -6822,6 +6854,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 if (!keepStagedFiles.get() && !imageDispatchPending.get()) discardNewlyStagedFiles()
                 _attachmentDispatchInFlight.value = false
+                attachmentDispatchJob = null
             }
         }
     }

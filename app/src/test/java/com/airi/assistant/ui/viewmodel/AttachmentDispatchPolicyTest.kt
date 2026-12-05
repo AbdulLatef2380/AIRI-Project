@@ -206,4 +206,13 @@ class AttachmentDispatchPolicyTest {
         assertTrue(!AttachmentDispatchPolicy.acceptsComposerInput("  ", hasAttachmentPayload = false))
         assertTrue(AttachmentDispatchPolicy.acceptsComposerInput("طلب المستخدم", hasAttachmentPayload = false))
     }
+
+    @Test
+    fun sensitiveFileWarningRecognizesSecretIndicatorsByNameOnly() {
+        assertEquals("env", AttachmentDispatchPolicy.sensitiveFileWarning(".env.production"))
+        assertEquals("private-key", AttachmentDispatchPolicy.sensitiveFileWarning("id_rsa"))
+        assertEquals("certificate", AttachmentDispatchPolicy.sensitiveFileWarning("client.p12"))
+        assertEquals("credential", AttachmentDispatchPolicy.sensitiveFileWarning("credentials.json"))
+        assertNull(AttachmentDispatchPolicy.sensitiveFileWarning("notes.txt"))
+    }
 }

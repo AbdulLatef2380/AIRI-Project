@@ -148,6 +148,7 @@ import com.airi.assistant.ui.components.ArtifactReferenceCards
 import com.airi.assistant.ui.components.UnifiedAttachmentCollection
 import com.airi.assistant.ui.components.UnifiedAttachmentItemCollection
 import com.airi.assistant.ui.components.toAttachmentPresentationItem
+import com.airi.assistant.ui.components.deduplicateAttachmentPresentationItems
 import com.airi.assistant.agent.loop.tool.AgentFileCard
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.draw.drawWithContent
@@ -1067,9 +1068,16 @@ fun ChatScreen(
                     agentTotalSteps = agentState.nodesTotal,
                     agentTaskCompleted = agentState.executionStage == ExecutionStage.COMPLETED,
                     onSend        = { text, onAccepted ->
-                        val toSend = pendingAttachments
-                        if (toSend.isNotEmpty()) {
-                            val dispatch: () -> Unit = {
+                            val toSend = pendingAttachments
+                            if (toSend.isNotEmpty()) {
+                                val dispatch: () -> Unit = {
+                                if (toSend.any {
+                                        com.airi.assistant.ui.viewmodel.AttachmentDispatchPolicy.sensitiveFileWarning(it.safeDisplayName) != null
+                                    }) {
+                                    scope.launch {
+                                        snackbarHost.showSnackbar(context.getString(R.string.attachment_sensitive_warning))
+                                    }
+                                }
                                 viewModel.sendMessageWithAttachments(
                                     input = text,
                                     attachments = toSend,
@@ -1112,6 +1120,9 @@ fun ChatScreen(
                     onCancel      = {
                         // The stop button is a hard user interrupt: stop model,
                         // tool/terminal work, STT, VAD and any active TTS output.
+                        if (attachmentDispatchInFlight) {
+                            viewModel.cancelAttachmentDispatch()
+                        }
                         viewModel.cancelGeneration()
                         voiceManager.stopVadIfRunning()
                         stopInAppStt()
@@ -2960,11 +2971,11 @@ fun UserBubble(
         )
     }
     val messageAttachments = remember(attachments, attachmentManifestItems, legacyImageAttachment) {
-        val chatItems = buildList {
+        val projected = buildList {
             legacyImageAttachment?.let(::add)
             addAll(attachments)
         }.map { it.toAttachmentPresentationItem(context = com.airi.assistant.ui.components.AttachmentPresentationContext.MESSAGE) }
-        com.airi.assistant.ui.components.deduplicateAttachmentPresentationItems(chatItems + attachmentManifestItems)
+        deduplicateAttachmentPresentationItems(projected + attachmentManifestItems)
     }
     val bubbleGesture = if (isSelectingText) {
         Modifier
@@ -2994,12 +3005,15 @@ fun UserBubble(
                         items = messageAttachments,
                         modifier = Modifier.widthIn(max = bubbleMaxWidth),
                         compact = false,
+                        context = com.airi.assistant.ui.components.AttachmentPresentationContext.MESSAGE,
                         onOpen = { item ->
-                            val source = item.sourceReference
-                            buildList {
-                                legacyImageAttachment?.let(::add)
-                                addAll(attachments)
-                            }.firstOrNull { "chat:${it.uid}" == source }?.let { previewAttachment = it }
+                            val ref = item.sourceReference
+                            if (ref?.owner == "chat") {
+                                buildList {
+                                    legacyImageAttachment?.let(::add)
+                                    addAll(attachments)
+                                }.firstOrNull { it.uid == ref.referenceId }?.let { previewAttachment = it }
+                            }
                         },
                     )
                 }
@@ -3622,22 +3636,10 @@ fun AiBubble(
                     }
                 }
 
-                // Generated files and artifact references can describe the same physical result.
-                // Keep the verified artifact projection when its identity is available.
-                val artifactNames = remember(artifactReferences) {
-                    artifactReferences
-                        .map { it.toAttachmentPresentationItem() }
-                        .filter { it.status == com.airi.assistant.ui.components.AttachmentPresentationStatus.READY }
-                        .map { it.displayName.trim() }
-                        .filter { it.isNotBlank() }
-                        .toSet()
-                }
-                val visibleFileCards = remember(fileCards, artifactNames) {
-                    fileCards.filterNot { it.fileName.trim() in artifactNames }
-                }
-                if (visibleFileCards.isNotEmpty()) {
+                // Item 7: files the agent wrote this turn, with Save / Share / Open.
+                if (fileCards.isNotEmpty()) {
                     AgentFileCards(
-                        cards = visibleFileCards,
+                        cards = fileCards,
                         modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp),
                     )
                 }
@@ -4737,7 +4739,11 @@ fun AiriChatInputBar(
                     attachments = attachments,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                     compact = true,
-                    context = com.airi.assistant.ui.components.AttachmentPresentationContext.COMPOSER,
+                    processingState = when {
+                        isDispatchingAttachment -> com.airi.assistant.ui.components.AttachmentProcessingState.PREPARING
+                        isLongTextConversionInFlight -> com.airi.assistant.ui.components.AttachmentProcessingState.PROCESSING
+                        else -> com.airi.assistant.ui.components.AttachmentProcessingState.SELECTED
+                    },
                     removable = !isDispatchingAttachment,
                     onRemove = { onRemoveAttachment(it.uid) },
                     onOpen = { previewAttachment = it },

@@ -3120,6 +3120,8 @@
     <string name="attachment_open">Abrir</string>
     <string name="attachment_save">Guardar</string>
     <string name="attachment_share">Compartir</string>
+    <string name="attachment_copy">Copiar</string>
+    <string name="attachment_sensitive_warning">El nombre de este adjunto puede indicar credenciales o una clave privada. Revisa el destino antes de enviarlo.</string>
     <string name="attachment_remove">Eliminar %1$s</string>
     <string name="attachment_video_unavailable">Vídeo no disponible</string>
     <string name="attachment_close">Cerrar</string>

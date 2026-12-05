@@ -16,10 +16,14 @@ fun AgentFileCard.toAttachmentPresentationItem(): AttachmentPresentationItem =
         mimeType = shareMimeType,
         sizeBytes = sizeBytes,
         kind = if (kind == AgentFileCard.Kind.DATA) AttachmentPresentationKind.FILE else AttachmentPresentationKind.TEXT,
+        extension = fileName.substringAfterLast('.', "").lowercase(),
+        previewPolicy = if (kind == AgentFileCard.Kind.DATA) AttachmentPreviewPolicy.METADATA_ONLY else AttachmentPreviewPolicy.CODE_SNIPPET,
+        codeLanguage = codeLanguageFor(fileName),
+        processingState = AttachmentProcessingState.READY,
         capabilities = AttachmentPresentationCapabilities(open = true, download = true, share = true),
+        sourceReference = AttachmentSourceReference("agent-file", fileName, verified = true),
         subtitle = displaySize,
         context = AttachmentPresentationContext.ARTIFACT,
-        sourceReference = "agent-file:$fileName",
     )
 
 /** Projection for an artifact; file ownership remains with ArtifactManager. */
@@ -43,15 +47,29 @@ fun ArtifactManager.Artifact.toAttachmentPresentationItem(): AttachmentPresentat
         mimeType = effectiveMime,
         sizeBytes = sizeBytes,
         kind = effectiveKind,
+        extension = physicalExtension.ifBlank { name.substringAfterLast('.', "") }.lowercase(),
         previewData = when {
             effectiveKind == AttachmentPresentationKind.TEXT -> previewSnippet
             effectiveKind in setOf(AttachmentPresentationKind.AUDIO, AttachmentPresentationKind.VIDEO) && filePath.isNotBlank() -> filePath
             else -> null
         },
+        previewPolicy = when (effectiveKind) {
+            AttachmentPresentationKind.IMAGE -> AttachmentPreviewPolicy.THUMBNAIL
+            AttachmentPresentationKind.VIDEO -> AttachmentPreviewPolicy.POSTER_FRAME
+            AttachmentPresentationKind.AUDIO -> AttachmentPreviewPolicy.METADATA_ONLY
+            AttachmentPresentationKind.TEXT -> if (codeLanguageFor(name) != null) AttachmentPreviewPolicy.CODE_SNIPPET else AttachmentPreviewPolicy.TEXT_SNIPPET
+            AttachmentPresentationKind.DOCUMENT -> if (effectiveMime.equals("application/pdf", true)) AttachmentPreviewPolicy.FIRST_PAGE else AttachmentPreviewPolicy.METADATA_ONLY
+            AttachmentPresentationKind.FILE -> AttachmentPreviewPolicy.METADATA_ONLY
+        },
         status = when {
             filePath.isBlank() -> AttachmentPresentationStatus.MISSING
             verifiedOnDisk -> AttachmentPresentationStatus.READY
             else -> AttachmentPresentationStatus.ERROR
+        },
+        processingState = when {
+            filePath.isBlank() -> AttachmentProcessingState.MISSING
+            verifiedOnDisk -> AttachmentProcessingState.READY
+            else -> AttachmentProcessingState.FAILED
         },
         statusMessage = when {
             verifiedOnDisk -> provenanceSummary.takeIf { it.isNotBlank() }
@@ -63,9 +81,11 @@ fun ArtifactManager.Artifact.toAttachmentPresentationItem(): AttachmentPresentat
             download = verifiedOnDisk,
             share = verifiedOnDisk,
         ),
+        sourceReference = AttachmentSourceReference("artifact", id, verified = verifiedOnDisk),
+        codeLanguage = codeLanguageFor(name),
+        lineCount = previewSnippet?.lineSequence()?.count(),
         subtitle = "v$version",
         context = AttachmentPresentationContext.ARTIFACT,
-        sourceReference = "artifact:$id",
     )
 }
 
@@ -86,11 +106,13 @@ fun toolOutputAttachmentPresentation(
     mimeType = mimeType,
     sizeBytes = sizeBytes,
     kind = presentationKindForMime(mimeType),
+    extension = displayName.substringAfterLast('.', "").lowercase(),
+    previewPolicy = AttachmentPreviewPolicy.METADATA_ONLY,
     status = status,
+    processingState = status.toProcessingState(),
     statusMessage = statusMessage,
     capabilities = AttachmentPresentationCapabilities(canOpen, false, canDownload, canShare),
     context = AttachmentPresentationContext.TOOL_OUTPUT,
-    sourceReference = "tool:$id",
 )
 
 /** Actual tool results are visible metadata; their body stays in the existing expandable output card. */
@@ -101,10 +123,11 @@ fun AssistantToolOutput.toAttachmentPresentationItem(): AttachmentPresentationIt
         mimeType = "text/plain",
         sizeBytes = text.toByteArray(Charsets.UTF_8).size.toLong(),
         status = AttachmentPresentationStatus.READY,
+        statusMessage = "Tool output",
         canOpen = false,
         canDownload = false,
         canShare = false,
-    )
+    ).copy(subtitle = "Step $step")
 
 /** Restores visible descriptors from an imported JSON manifest without claiming local file access. */
 fun attachmentManifestPresentationItems(json: String?): List<AttachmentPresentationItem> {
@@ -133,8 +156,14 @@ fun attachmentManifestPresentationItems(json: String?): List<AttachmentPresentat
                     ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
                     ?.asLong?.takeIf { it >= 0L },
                 kind = kind,
+                extension = fileName.substringAfterLast('.', "").lowercase(),
+                previewPolicy = AttachmentPreviewPolicy.METADATA_ONLY,
+                processingState = AttachmentProcessingState.MISSING,
                 status = AttachmentPresentationStatus.MISSING,
-                capabilities = AttachmentPresentationCapabilities(),
+                statusMessage = "File bytes are not included in JSON export",
+        capabilities = AttachmentPresentationCapabilities(),
+        subtitle = "Metadata only",
+                context = AttachmentPresentationContext.MESSAGE,
             )
         }
     }.getOrDefault(emptyList())
@@ -149,6 +178,12 @@ fun AttachmentDeliveryEvidence.toAttachmentPresentationItem(): AttachmentPresent
         sizeBytes = bytesIncluded.takeIf { it > 0L },
         kind = AttachmentPresentationKind.FILE,
         status = if (isProvenDelivery()) AttachmentPresentationStatus.READY else AttachmentPresentationStatus.ERROR,
+        processingState = when {
+            isProvenDelivery() -> AttachmentProcessingState.READY
+            status == AttachmentDeliveryStatus.REJECTED_WITH_REASON -> AttachmentProcessingState.FAILED
+            status.name.startsWith("PREPARED") -> AttachmentProcessingState.PROCESSING
+            else -> AttachmentProcessingState.FAILED
+        },
         statusMessage = failureReason.takeIf { it.isNotBlank() }
             ?: "${transport.name.lowercase()}${provider?.let { " · $it" }.orEmpty()}",
         subtitle = buildList {
@@ -156,8 +191,8 @@ fun AttachmentDeliveryEvidence.toAttachmentPresentationItem(): AttachmentPresent
             if (extractedChars > 0) add("$extractedChars chars")
             remoteFileId?.let { add("remote $it") }
         }.joinToString(" · ").ifBlank { null },
+        sourceReference = remoteFileId?.let { AttachmentSourceReference("remote", it, verified = isProvenDelivery()) },
         context = AttachmentPresentationContext.TRACE,
-        sourceReference = "evidence:$attachmentId",
     )
 
 private fun AttachmentDeliveryEvidence.isProvenDelivery(): Boolean = when (status) {
@@ -190,10 +225,42 @@ fun genUiMediaAttachmentPresentation(
     sizeBytes = sizeBytes,
     kind = presentationKindForMime(mimeType),
     previewData = previewData,
+    extension = displayName.substringAfterLast('.', "").lowercase(),
+    previewPolicy = when (presentationKindForMime(mimeType)) {
+        AttachmentPresentationKind.IMAGE -> AttachmentPreviewPolicy.THUMBNAIL
+        AttachmentPresentationKind.VIDEO -> AttachmentPreviewPolicy.POSTER_FRAME
+        AttachmentPresentationKind.AUDIO -> AttachmentPreviewPolicy.METADATA_ONLY
+        AttachmentPresentationKind.TEXT -> AttachmentPreviewPolicy.TEXT_SNIPPET
+        else -> AttachmentPreviewPolicy.METADATA_ONLY
+    },
+    processingState = AttachmentProcessingState.READY,
     capabilities = AttachmentPresentationCapabilities(open = canOpen, play = canPlay),
     context = AttachmentPresentationContext.GENUI,
-    sourceReference = "genui:$id",
 )
+
+private fun codeLanguageFor(name: String): String? = when (name.substringAfterLast('.', "").lowercase()) {
+    "kt", "kts" -> "kotlin"
+    "java" -> "java"
+    "py" -> "python"
+    "js", "jsx" -> "javascript"
+    "ts", "tsx" -> "typescript"
+    "json" -> "json"
+    "xml" -> "xml"
+    "html", "htm" -> "html"
+    "css" -> "css"
+    "sql" -> "sql"
+    "md" -> "markdown"
+    "sh", "bash" -> "shell"
+    else -> null
+}
+
+private fun AttachmentPresentationStatus.toProcessingState(): AttachmentProcessingState = when (this) {
+    AttachmentPresentationStatus.READY -> AttachmentProcessingState.READY
+    AttachmentPresentationStatus.LOADING -> AttachmentProcessingState.PROCESSING
+    AttachmentPresentationStatus.ERROR -> AttachmentProcessingState.FAILED
+    AttachmentPresentationStatus.UNSUPPORTED -> AttachmentProcessingState.UNSUPPORTED
+    AttachmentPresentationStatus.MISSING -> AttachmentProcessingState.MISSING
+}
 
 private fun presentationKindForMime(mimeType: String): AttachmentPresentationKind = when {
     mimeType.startsWith("image/") -> AttachmentPresentationKind.IMAGE

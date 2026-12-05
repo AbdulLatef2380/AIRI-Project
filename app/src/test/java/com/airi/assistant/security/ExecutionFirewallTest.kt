@@ -33,6 +33,14 @@ class ExecutionFirewallTest {
             ScopedPermissionRegistry.AgentPermission.EXECUTE_TERMINAL,
             ToolPermissionPolicy.permissionFor("terminal_execute")
         )
+        assertEquals(
+            ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
+            ToolPermissionPolicy.permissionFor("generate_image_from_prompt")
+        )
+        assertEquals(
+            ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
+            ToolPermissionPolicy.permissionFor("generate_document")
+        )
     }
 
     @Test

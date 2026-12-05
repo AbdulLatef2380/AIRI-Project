@@ -139,7 +139,7 @@ private fun AttachmentsRtlLargeTextPreview() {
             UnifiedAttachmentItemCollection(
                 items = listOf(
                     AttachmentPresentationItem("code", "مخطط_المشروع.kt", "text/plain", kind = AttachmentPresentationKind.TEXT),
-                    AttachmentPresentationItem("loading", "نتيجة_التنفيذ.json", "application/json", kind = AttachmentPresentationKind.FILE, state = AttachmentPresentationState.LOADING),
+                    AttachmentPresentationItem("loading", "نتيجة_التنفيذ.json", "application/json", kind = AttachmentPresentationKind.FILE, state = AttachmentPresentationState.PROCESSING),
                 ),
                 modifier = Modifier.padding(8.dp),
             )

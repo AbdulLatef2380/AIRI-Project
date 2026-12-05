@@ -1755,6 +1755,8 @@
     <string name="chat_execution_stage_provider">الموفّر</string>
     <string name="chat_execution_stage_response">إنشاء الرد</string>
     <string name="chat_execution_stage_attachment">معالجة المرفق</string>
+    <string name="chat_execution_tool_failure_summary">فشل تنفيذ إحدى الأدوات أو عمليات إنشاء الملفات.</string>
+    <string name="chat_execution_recovery_verify_before_retry">قد تكون العملية اكتملت دون وصول تأكيد. تحقّق من النتيجة قبل المحاولة مجددًا؛ لم يُعِد AIRI تنفيذها تلقائيًا.</string>
     <string name="model_unsupported_architecture">يستخدم نموذج GGUF بنية غير مدعومة (%1$s)، لذلك لم يتم تحميله.</string>
     <string name="activity_context_window_compacted">امتلأ سياق المحادثة؛ أُزيلت الرسائل الأقدم للمتابعة.</string>
     <string name="activity_model_reloaded_context_reset">أُعيد تحميل النموذج وأُعيد تهيئة سياقه النشط.</string>

@@ -25,6 +25,7 @@ import com.airi.assistant.core.UniversalTraceEventType
 import com.airi.assistant.execution.AgentOrchestrator
 import com.airi.assistant.execution.CompletionMetadata
 import com.airi.assistant.execution.ExecOrigin
+import com.airi.assistant.execution.ExecutionFailure
 import com.airi.assistant.execution.ExecutionRequest
 import com.airi.assistant.security.AgentSandbox
 import com.airi.assistant.security.ExecutionFirewall
@@ -33,6 +34,7 @@ import com.airi.assistant.ui.generative.GenerativeUiAction
 import com.airi.assistant.ui.generative.GenerativeUiCompiler
 import com.airi.assistant.ui.generative.PendingGenerativeUiActionGate
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -528,7 +530,79 @@ class AgentLoopVerticalIntegrationTest {
         ))
     }
 
-    private fun fixture(connector: RecordingConnector, granted: Boolean = true): Fixture {
+    @Test
+    fun artifactToolFailureIsTypedAndDoesNotCallSelfHealingOrSynthesis() = runBlocking {
+        val fixture = fixture(RecordingConnector(), artifactWriteGranted = true)
+        val orchestrator = ScriptedOrchestrator(
+            "{\"tool_call\":{\"name\":\"generate_image_from_prompt\",\"args\":{\"prompt\":\"a blue flower\"}}}",
+            "This synthesis response must never be requested.",
+        )
+        val sessionId = "session-artifact-failure"
+        val result = fixture.loop(orchestrator).run(
+            input = "Generate an image of a blue flower",
+            systemPrompt = "You are AIRI.",
+            tools = listOf(ToolSchema.GENERATE_IMAGE_FROM_PROMPT),
+            sessionId = sessionId,
+            requestedExecutionId = "execution-artifact-failure",
+            messageId = "message-artifact-failure",
+            requiredToolNames = setOf("generate_image_from_prompt"),
+            executionContextFactory = AgentLoopExecutionContextFactory { toolName ->
+                AgentLoopExecutionContext(
+                    taskId = "task-artifact-test",
+                    missionId = "mission-artifact-test",
+                    projectId = null,
+                    runId = "run-artifact-test",
+                    stepId = toolName,
+                    agentId = AgentLoopExecutionContext.AGENT_LOOP_PRINCIPAL,
+                    sourceSessionId = sessionId,
+                )
+            },
+            onToken = {},
+        )
+
+        assertEquals(AgentLoop.TerminalState.FAILURE, result.terminalState)
+        assertEquals(1, orchestrator.requests.size)
+        assertEquals(ExecutionFailure.Type.ARTIFACT_FAILED, result.executionFailure?.type)
+        assertEquals("generate_image_from_prompt", result.executionFailure?.toolName)
+        assertEquals(ExecutionFailure.SideEffectState.UNKNOWN, result.executionFailure?.sideEffectState)
+        assertEquals(ExecutionFailure.RecoveryAction.VERIFY_BEFORE_RETRY, result.executionFailure?.recoveryAction)
+        assertEquals(1, result.toolFailures.size)
+        assertEquals("generate_image_from_prompt", result.toolFailures.single().toolName)
+        assertEquals(result.executionFailure?.toolCode, result.toolFailures.single().code)
+    }
+
+    @Test
+    fun timeoutBeforeFirstTokenReturnsTypedTerminalFailureWithoutSuccess() = runBlocking {
+        val orchestrator = SilentSlowOrchestrator()
+        val loop = AgentLoop(
+            orchestrator = orchestrator,
+            dispatcher = ToolDispatcher(),
+            appContext = testContext,
+            timeoutMs = 50L,
+        )
+        var visibleTokens = 0
+
+        val result = loop.run(
+            input = "Answer without delay",
+            systemPrompt = "You are AIRI.",
+            tools = emptyList(),
+            requestedExecutionId = "execution-first-token-timeout",
+            onToken = { visibleTokens++ },
+        )
+
+        assertEquals(AgentLoop.TerminalState.TIMEOUT, result.terminalState)
+        assertEquals(ExecutionFailure.Type.AGENT_TIMEOUT, result.executionFailure?.type)
+        assertEquals("timeout_before_first_token", result.executionFailure?.code)
+        assertEquals(false, result.executionFailure?.partialOutputExists)
+        assertEquals(0, visibleTokens)
+        assertEquals(1, orchestrator.calls)
+    }
+
+    private fun fixture(
+        connector: RecordingConnector,
+        granted: Boolean = true,
+        artifactWriteGranted: Boolean = false,
+    ): Fixture {
         val registry = ConnectorRegistry().apply { register(connector) }
         val profiles = InMemoryConnectorAccessProfileStore().apply {
             if (granted) set("vertical", ConnectorAccessProfile.READ_ONLY)
@@ -536,6 +610,7 @@ class AgentLoopVerticalIntegrationTest {
         val bridge = ConnectorToolBridge(registry, ConnectorRuntimeManager(registry, profiles), profiles)
         val permissions = ScopedPermissionRegistry().apply {
             grant("agent_loop", ScopedPermissionRegistry.AgentPermission.CALL_CONNECTOR_API)
+            if (artifactWriteGranted) grant("agent_loop", ScopedPermissionRegistry.AgentPermission.WRITE_FILES)
         }
         return Fixture(
             dispatcher = ToolDispatcher(connectorToolBridge = bridge),
@@ -601,6 +676,22 @@ class AgentLoopVerticalIntegrationTest {
         ) {
             onToken("partial")
             throw CancellationException("cancel after first token")
+        }
+    }
+
+    private class SilentSlowOrchestrator : AgentOrchestrator {
+        var calls = 0
+
+        override suspend fun executeStream(
+            request: ExecutionRequest,
+            context: Context,
+            onToken: suspend (String) -> Unit,
+            onComplete: suspend (String, Long, ExecOrigin, CompletionMetadata) -> Unit,
+            onError: suspend (String, ExecOrigin) -> Unit,
+        ) {
+            calls++
+            delay(300L)
+            onComplete("Too late", 300L, ExecOrigin.LOCAL, CompletionMetadata())
         }
     }
 

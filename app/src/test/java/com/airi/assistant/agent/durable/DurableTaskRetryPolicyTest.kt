@@ -63,4 +63,23 @@ class DurableTaskRetryPolicyTest {
         )
         assertFalse(DurableTaskRetryPolicy.mayReplayAgent(task(externalOperations = listOf(operation))))
     }
+
+    @Test
+    fun restoredUnknownSideEffectNeverReplaysOpaqueAgentExecution() {
+        val operation = DurableOperation(
+            operationId = "op-unknown",
+            taskId = "task-1",
+            runId = "run-1",
+            stepId = "step-1",
+            actionId = "artifact-write",
+            idempotencyKey = "task-1:run-1:artifact-write",
+            payloadSha256 = "hash",
+            provider = "artifact-provider",
+            status = DurableOperationStatus.UNKNOWN,
+        )
+        val gson = com.google.gson.Gson()
+        val restored = gson.fromJson(gson.toJson(task(operations = listOf(operation))), DurableTask::class.java)
+
+        assertFalse(DurableTaskRetryPolicy.mayReplayAgent(restored))
+    }
 }

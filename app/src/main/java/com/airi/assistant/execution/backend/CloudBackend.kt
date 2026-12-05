@@ -9,6 +9,7 @@ import com.airi.assistant.execution.CloudProvider
 import com.airi.assistant.execution.ExecOrigin
 import com.airi.assistant.execution.ExecutionRequest
 import com.airi.assistant.execution.ExecutionResult
+import com.airi.assistant.execution.ExecutionFailure
 import com.airi.assistant.execution.CompletionMetadata
 import com.airi.assistant.execution.CompletionReason
 import com.airi.assistant.execution.cloud.CloudAdapterFactory
@@ -124,25 +125,60 @@ class CloudBackend(
         onToken: suspend (String) -> Unit,
         onComplete: suspend (String, Long, CompletionMetadata) -> Unit,
         onError: suspend (String) -> Unit
+    ) = generateStreamWithFailure(
+        request = request,
+        onToken = onToken,
+        onComplete = onComplete,
+        onFailure = { failure -> onError(failure.safeMessage ?: failure.code ?: "Cloud request failed") },
+    )
+
+    override suspend fun generateStreamWithFailure(
+        request: ExecutionRequest,
+        onToken: suspend (String) -> Unit,
+        onComplete: suspend (String, Long, CompletionMetadata) -> Unit,
+        onFailure: suspend (ExecutionFailure) -> Unit,
     ) {
         request.cancellationToken.throwIfCancelled()
         cancelRequested.set(false)
         activeRequestJob = currentCoroutineContext()[Job]
         try {
         request.sendableContentError()?.let { error ->
-            onError(error)
+            onFailure(ExecutionFailure(
+                type = ExecutionFailure.Type.UNKNOWN,
+                stage = ExecutionFailure.Stage.PREPARATION,
+                code = "invalid_request_content",
+                recoveryAction = ExecutionFailure.RecoveryAction.REVIEW_REQUEST,
+            ))
             return
         }
         if (!capabilities.canFit(request)) {
-            onError("Cloud context budget exceeded before request dispatch")
+            onFailure(ExecutionFailure(
+                type = ExecutionFailure.Type.PROVIDER_CONTEXT_LIMIT,
+                stage = ExecutionFailure.Stage.PREPARATION,
+                code = "context_budget_exceeded_before_dispatch",
+                recoveryAction = ExecutionFailure.RecoveryAction.REDUCE_CONTEXT,
+            ))
             return
         }
         StructuredOutputJson.validationError(request)?.let { error ->
-            onError(error)
+            onFailure(ExecutionFailure(
+                type = ExecutionFailure.Type.PROVIDER_REJECTED,
+                stage = ExecutionFailure.Stage.PREPARATION,
+                code = "invalid_structured_output_contract",
+                recoveryAction = ExecutionFailure.RecoveryAction.REVIEW_REQUEST,
+            ))
             return
         }
         when (val guard = NetworkGuard.evaluate(prefs)) {
-            is NetworkGuard.Decision.Block -> { onError("Network blocked: ${guard.reason}"); return }
+            is NetworkGuard.Decision.Block -> {
+                onFailure(ExecutionFailure(
+                    type = ExecutionFailure.Type.NETWORK_UNAVAILABLE,
+                    stage = ExecutionFailure.Stage.PREPARATION,
+                    code = "network_policy_blocked",
+                    recoveryAction = ExecutionFailure.RecoveryAction.CHANGE_PROVIDER,
+                ))
+                return
+            }
             NetworkGuard.Decision.Allow -> {}
         }
 
@@ -156,7 +192,13 @@ class CloudBackend(
         if (request.requestedProviderId.isNotBlank() &&
             (requestedProvider == null || requestedProvider == CloudProvider.BRAVE)
         ) {
-            onError("Requested cloud provider is not supported: ${request.requestedProviderId}")
+            onFailure(ExecutionFailure(
+                type = ExecutionFailure.Type.PROVIDER_REJECTED,
+                stage = ExecutionFailure.Stage.PREPARATION,
+                code = "unsupported_requested_provider",
+                providerId = request.requestedProviderId.takeIf { it.isNotBlank() },
+                recoveryAction = ExecutionFailure.RecoveryAction.SELECT_MODEL,
+            ))
             return
         }
         val primary = requestedProvider
@@ -172,17 +214,28 @@ class CloudBackend(
         }
 
         var lastError = UNKNOWN_CLOUD_ERROR
+        var lastFailure = ExecutionFailure(
+            type = ExecutionFailure.Type.PROVIDER_UNAVAILABLE,
+            stage = ExecutionFailure.Stage.PROVIDER,
+            code = "all_cloud_providers_unavailable",
+            retryable = true,
+            recoveryAction = ExecutionFailure.RecoveryAction.CHANGE_PROVIDER,
+        )
 
         // Audit 4.4: with no network, wait briefly for it to return instead of failing every provider
         // in the chain (and tripping their circuits) for a problem that is the device's, not theirs.
-        if (!awaitNetworkOrReport(request, onError)) return
+        if (!awaitNetworkOrReport(request, onFailure)) return
 
         val requestStart = System.currentTimeMillis()
         _requestCount.incrementAndGet(); _globalRequestCount.incrementAndGet()
 
         for ((attemptIdx, provider) in providerQueue.withIndex()) {
             if (cancelRequested.get()) {
-                onError("Cancelled")
+                onFailure(ExecutionFailure(
+                    type = ExecutionFailure.Type.CANCELLED,
+                    stage = ExecutionFailure.Stage.PROVIDER,
+                    code = "request_cancelled",
+                ))
                 return
             }
             val isFallback = attemptIdx > 0
@@ -202,7 +255,13 @@ class CloudBackend(
             ) {
                 lastError = "Structured Output is not verified for ${provider.displayName}; refusing an unguaranteed fallback"
                 if (requestedProvider != null) {
-                    onError(lastError)
+                    onFailure(ExecutionFailure(
+                        type = ExecutionFailure.Type.PROVIDER_REJECTED,
+                        stage = ExecutionFailure.Stage.PREPARATION,
+                        code = "structured_output_not_supported_by_provider",
+                        providerId = provider.name.lowercase(),
+                        recoveryAction = ExecutionFailure.RecoveryAction.CHANGE_PROVIDER,
+                    ))
                     return
                 }
                 continue
@@ -215,7 +274,16 @@ class CloudBackend(
                 RuntimeEventLog.post("CLOUD_BACKEND", EventSeverity.WARN,
                     "CIRCUIT_OPEN provider=${provider.name.lowercase()} remainingS=$waitSeconds")
                 if (requestedProvider != null) {
-                    onError(paused)
+                    val remaining = circuitBreaker.remainingCooldownMs(provider)
+                    onFailure(ExecutionFailure(
+                        type = ExecutionFailure.Type.PROVIDER_UNAVAILABLE,
+                        stage = ExecutionFailure.Stage.PROVIDER,
+                        code = "provider_circuit_open",
+                        providerId = provider.name.lowercase(),
+                        retryable = true,
+                        retryAfterMs = remaining,
+                        recoveryAction = ExecutionFailure.RecoveryAction.RETRY_AFTER_DELAY,
+                    ))
                     return
                 }
                 if (lastError == UNKNOWN_CLOUD_ERROR) lastError = paused
@@ -228,7 +296,14 @@ class CloudBackend(
                 val liveModels = com.airi.assistant.execution.cloud.OpenRouterModelRegistry.refresh()
                 if (resolvedModel != null && liveModels.isNotEmpty() && resolvedModel !in liveModels) {
                     circuitBreaker.release(provider)
-                    onError("Selected OpenRouter model is unavailable: $resolvedModel")
+                    onFailure(ExecutionFailure(
+                        type = ExecutionFailure.Type.PROVIDER_MODEL_UNAVAILABLE,
+                        stage = ExecutionFailure.Stage.PROVIDER,
+                        code = "model_not_found",
+                        providerId = provider.name.lowercase(),
+                        modelId = resolvedModel,
+                        recoveryAction = ExecutionFailure.RecoveryAction.SELECT_MODEL,
+                    ))
                     return
                 }
             }
@@ -318,7 +393,13 @@ class CloudBackend(
                 (result is CloudProviderAdapter.AdapterResult.Failure &&
                     result.errorType == CloudErrorType.CANCELLED)
             ) {
-                onError("Cancelled")
+                onFailure(ExecutionFailure(
+                    type = ExecutionFailure.Type.CANCELLED,
+                    stage = ExecutionFailure.Stage.PROVIDER,
+                    code = "request_cancelled",
+                    providerId = provider.name.lowercase(),
+                    partialOutputExists = providerEmittedAnyToken,
+                ))
                 return
             }
 
@@ -327,8 +408,17 @@ class CloudBackend(
                     request.cancellationToken.throwIfCancelled()
                     if (result.fullText.isBlank()) {
                         lastError = "Cloud provider completed without response text"
+                        lastFailure = ExecutionFailure(
+                            type = ExecutionFailure.Type.EMPTY_RESPONSE,
+                            stage = ExecutionFailure.Stage.RESPONSE,
+                            code = "provider_empty_response",
+                            providerId = provider.name.lowercase(),
+                            modelId = targetRequest.resolvedModelId.takeIf { it.isNotBlank() },
+                            partialOutputExists = providerEmittedAnyToken,
+                            recoveryAction = ExecutionFailure.RecoveryAction.START_NEW_REQUEST,
+                        )
                         if (providerEmittedAnyToken) {
-                            onError(lastError)
+                            onFailure(lastFailure)
                             return
                         }
                         continue
@@ -389,6 +479,15 @@ class CloudBackend(
                 }
                 is CloudProviderAdapter.AdapterResult.Failure -> {
                     lastError = buildUserErrorMessage(result.errorType, result.error, provider)
+                    lastFailure = CloudExecutionFailureMapper.map(
+                        errorType = result.errorType,
+                        providerId = provider.name.lowercase(),
+                        modelId = targetRequest.resolvedModelId.ifBlank { null },
+                        retryable = result.retryable,
+                        retryAfterMs = result.retryAfterMs,
+                        partialOutputExists = providerEmittedAnyToken,
+                        safeMessage = lastError,
+                    )
                     RuntimeEventLog.post(
                         "CLOUD_BACKEND",
                         EventSeverity.ERROR,
@@ -401,7 +500,7 @@ class CloudBackend(
                     if (providerEmittedAnyToken) {
                         // Never retry or switch providers after visible output:
                         // a second response would duplicate/mix the user-visible prefix.
-                        onError(lastError)
+                        onFailure(lastFailure)
                         return
                     }
                     // Permanent failures identify a bad request/configuration/model;
@@ -414,7 +513,7 @@ class CloudBackend(
                             CloudErrorType.RATE_LIMITED
                         )
                     ) {
-                        onError(lastError)
+                        onFailure(lastFailure)
                         return
                     }
                     // Continue to next provider only for transient failures.
@@ -437,7 +536,7 @@ class CloudBackend(
             ))
         }
         _errorCount.incrementAndGet(); _globalErrorCount.incrementAndGet()
-        onError(lastError)
+        onFailure(lastFailure.copy(safeMessage = lastError))
         } finally {
             activeRequestJob = null
         }
@@ -465,15 +564,29 @@ class CloudBackend(
      */
     private suspend fun awaitNetworkOrReport(
         request: ExecutionRequest,
-        onError: suspend (String) -> Unit,
+        onFailure: suspend (ExecutionFailure) -> Unit,
     ): Boolean {
         if (connectivity.isOnline()) return true
         RuntimeEventLog.post("CLOUD_BACKEND", EventSeverity.WARN, "Offline before dispatch — waiting for network")
         val back = connectivity.awaitOnline(ConnectivityGate.DEFAULT_WAIT_MS)
         request.cancellationToken.throwIfCancelled()
-        if (cancelRequested.get()) { onError("Cancelled"); return false }
+        if (cancelRequested.get()) {
+            onFailure(ExecutionFailure(
+                type = ExecutionFailure.Type.CANCELLED,
+                stage = ExecutionFailure.Stage.PROVIDER,
+                code = "request_cancelled_while_waiting_for_network",
+            ))
+            return false
+        }
         if (!back) {
-            onError("No internet connection. The request was not sent; check your connection and try again.")
+            onFailure(ExecutionFailure(
+                type = ExecutionFailure.Type.NETWORK_UNAVAILABLE,
+                stage = ExecutionFailure.Stage.PROVIDER,
+                code = "network_unavailable_before_dispatch",
+                retryable = true,
+                recoveryAction = ExecutionFailure.RecoveryAction.RETRY_AFTER_DELAY,
+                safeMessage = "No internet connection. The request was not sent; check your connection and try again.",
+            ))
             return false
         }
         return true

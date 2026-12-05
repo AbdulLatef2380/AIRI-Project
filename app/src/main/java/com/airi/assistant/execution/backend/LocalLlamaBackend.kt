@@ -10,12 +10,68 @@ import com.airi.assistant.execution.ExecOrigin
 import com.airi.assistant.execution.ExecutionRequest
 import com.airi.assistant.execution.CompletionMetadata
 import com.airi.assistant.execution.ExecutionResult
+import com.airi.assistant.execution.CancellationToken
 import com.airi.assistant.execution.accounting.TokenAccountant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.InternalCoroutinesApi
+import kotlinx.coroutines.ensureActive
 import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Owns the callback channel and its cancellation registrations. The injected
+ * cancellation action is also the narrow fake/native seam for no-JNI tests.
+ */
+@OptIn(InternalCoroutinesApi::class)
+internal class LocalLlamaCallbackBridge<T>(
+    token: CancellationToken,
+    coroutineJob: Job?,
+    private val cancelNative: (CancellationException) -> Unit,
+) {
+    val events = Channel<T>(Channel.UNLIMITED)
+    private val nativeActive = AtomicBoolean(false)
+
+    private fun cancel(cause: CancellationException) {
+        events.cancel(cause)
+        if (nativeActive.compareAndSet(true, false)) {
+            runCatching { cancelNative(cause) }
+        }
+    }
+
+    private val tokenRegistration = token.invokeOnCancellation {
+        cancel(CancellationException("Execution cancelled"))
+    }
+    private val jobRegistration = coroutineJob?.invokeOnCompletion(
+        onCancelling = true,
+        invokeImmediately = true,
+    ) { cause ->
+        if (cause != null) {
+            val cancellationCause = cause as? CancellationException
+                ?: CancellationException("Local llama coroutine cancelled").apply {
+                    initCause(cause)
+                }
+            cancel(cancellationCause)
+        }
+    }
+
+    fun trySend(event: T) = events.trySend(event)
+    fun markStarted() {
+        nativeActive.set(true)
+    }
+
+    fun finish() {
+        nativeActive.set(false)
+        events.close()
+    }
+
+    fun dispose() {
+        tokenRegistration.close()
+        jobRegistration?.dispose()
+    }
+}
 
 /**
  * Local llama.cpp runtime backend.
@@ -161,25 +217,24 @@ class LocalLlamaBackend(
         val startMs  = System.currentTimeMillis()
         val fullText = StringBuilder()
 
-        // Use an unlimited Channel to bridge non-suspend LlamaManager callbacks
-        // back to this suspend caller without blocking any thread.
-        val finished = AtomicBoolean(false)
-        currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
-            if (cause != null && finished.compareAndSet(false, true)) {
-                // The native engine outlives the caller coroutine. Cancel it
-                // when the UI/agent stops collecting the stream.
-                llamaManager.cancelStream()
-            }
-        }
-        val events = Channel<LlamaEvent>(Channel.UNLIMITED)
         val localSystemPrompt = LocalToolCallPromptContract.appendIfMissing(
             request.systemPrompt,
             request.toolDefinitions,
         )
-
         llamaManager.toolCallGrammar = LocalToolCallGrammar.build(request.toolDefinitions.map { it.name })
+        val coroutineJob = currentCoroutineContext()[Job]
+        val bridge = LocalLlamaCallbackBridge<LlamaEvent>(
+            token = request.cancellationToken,
+            coroutineJob = coroutineJob,
+            cancelNative = { llamaManager.cancelStream() },
+        )
+        val events = bridge.events
         try {
-            llamaManager.generateStream(
+          try {
+            val started = request.cancellationToken.runIfActive {
+                coroutineJob?.ensureActive()
+                bridge.markStarted()
+                llamaManager.generateStream(
                 prompt         = request.localPrompt.ifBlank { request.prompt },
                 systemPrompt   = localSystemPrompt,
                 maxTokens      = request.maxTokens,
@@ -189,85 +244,85 @@ class LocalLlamaBackend(
                 onToken        = { token ->
                     if (!request.cancellationToken.isCancelled()) {
                         fullText.append(token)
-                        events.trySend(LlamaEvent.Token(token))
+                        bridge.trySend(LlamaEvent.Token(token))
                     } else {
                         llamaManager.cancelStream()
                     }
                 },
                 onComplete     = { _ ->
                     if (!request.cancellationToken.isCancelled()) {
-                        events.trySend(LlamaEvent.Complete(fullText.toString(), System.currentTimeMillis() - startMs))
+                        bridge.trySend(LlamaEvent.Complete(fullText.toString(), System.currentTimeMillis() - startMs))
                     } else {
-                        // Native cancellation is reported through this callback.
-                        // Close the bridge explicitly or the receiver can wait
-                        // forever for a token/error that will never arrive.
-                        events.trySend(LlamaEvent.Cancelled(fullText.toString()))
+                        bridge.trySend(LlamaEvent.Cancelled(fullText.toString()))
                     }
-                    events.close()
+                    bridge.finish()
                 },
                 onError        = { error ->
                     Log.w(TAG, "generateStream error: $error")
-                    events.trySend(LlamaEvent.Error(error))
-                    events.close()
+                    bridge.trySend(LlamaEvent.Error(error))
+                    bridge.finish()
                 },
                 onStallWarning = {
                     Log.w(TAG, "generateStream: stall warning")
                 }
-            )
+                )
+            }
+            if (!started) request.cancellationToken.throwIfCancelled()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (t: Throwable) {
             Log.e(TAG, "generateStream invocation failed", t)
-            events.trySend(LlamaEvent.Error(t.message ?: "Local inference failed"))
-            events.close()
+            bridge.trySend(LlamaEvent.Error(t.message ?: "Local inference failed"))
+            bridge.finish()
         }
 
         // Drain events on the caller's coroutine dispatcher — no thread is blocked.
-        for (event in events) {
-            when (event) {
-                is LlamaEvent.Token    -> onToken(event.value)
-                is LlamaEvent.Complete -> {
-                    request.cancellationToken.throwIfCancelled()
-                    finished.set(true)
-                    if (event.text.isBlank()) {
-                        onError("Local model completed without a response")
-                        continue
-                    }
-                    
-                    // since nativeTokenCount is not surfaced through this interface.
-                    tokenAccountant?.let { accountant ->
-                        runCatching {
-                            accountant.recordLocal(
-                                tokensGenerated = event.text.length,
-                                latencyMs       = event.latency,
-                                isExactCount    = false
-                            )
-                        }.onFailure { e ->
-                            Log.w(TAG, "tokenAccountant.recordLocal failed: ${e.message}")
+            for (event in events) {
+                request.cancellationToken.throwIfCancelled()
+                when (event) {
+                    is LlamaEvent.Token    -> onToken(event.value)
+                    is LlamaEvent.Complete -> {
+                        request.cancellationToken.throwIfCancelled()
+                        if (event.text.isBlank()) {
+                            onError("Local model completed without a response")
+                            continue
                         }
+
+                        // Since nativeTokenCount is not surfaced through this interface.
+                        tokenAccountant?.let { accountant ->
+                            request.cancellationToken.throwIfCancelled()
+                            runCatching {
+                                accountant.recordLocal(
+                                    tokensGenerated = event.text.length,
+                                    latencyMs       = event.latency,
+                                    isExactCount    = false
+                                )
+                            }.onFailure { e ->
+                                Log.w(TAG, "tokenAccountant.recordLocal failed: ${e.message}")
+                            }
+                        }
+                        request.cancellationToken.throwIfCancelled()
+                        onComplete(
+                            event.text,
+                            event.latency,
+                            CompletionMetadata(
+                                providerId = id,
+                                rawReason = "local_native_complete",
+                                promptTokens = request.estimatedPromptTokens.takeIf { it > 0 },
+                                completionTokens = ((event.text.length + 3) / 4).coerceAtLeast(1),
+                                usageSource = CompletionMetadata.USAGE_ESTIMATED_LOCAL,
+                            ),
+                        )
                     }
-                    onComplete(
-                        event.text,
-                        event.latency,
-                        CompletionMetadata(
-                            providerId = id,
-                            rawReason = "local_native_complete",
-                            promptTokens = request.estimatedPromptTokens.takeIf { it > 0 },
-                            completionTokens = ((event.text.length + 3) / 4).coerceAtLeast(1),
-                            usageSource = CompletionMetadata.USAGE_ESTIMATED_LOCAL,
-                        ),
-                    )
-                }
-                is LlamaEvent.Cancelled -> {
-                    request.cancellationToken.throwIfCancelled()
-                    finished.set(true)
-                    onError("Local model cancelled")
-                }
-                is LlamaEvent.Error    -> {
-                    finished.set(true)
-                    onError(event.message)
+                    is LlamaEvent.Cancelled -> {
+                        request.cancellationToken.throwIfCancelled()
+                        onError("Local model cancelled")
+                    }
+                    is LlamaEvent.Error -> onError(event.message)
                 }
             }
+        } finally {
+            bridge.dispose()
         }
     }
 
@@ -280,6 +335,7 @@ class LocalLlamaBackend(
      * the caller until one of them fires, making this a clean coroutine bridge.
      */
     override suspend fun generate(request: ExecutionRequest): ExecutionResult {
+        request.cancellationToken.throwIfCancelled()
         if (!isAvailable) {
             return ExecutionResult.Failure(
                 error     = "No local model loaded",
@@ -328,23 +384,22 @@ class LocalLlamaBackend(
         val fullText = StringBuilder()
         val deferred = CompletableDeferred<ExecutionResult>()
         val terminal = AtomicBoolean(false)
-
-        currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
-            if (cause != null && terminal.compareAndSet(false, true)) {
-                // CompletableDeferred cancellation alone cannot interrupt the
-                // native decode. Propagate it to llama.cpp and reject any late
-                // callback from the old generation.
-                llamaManager.cancelStream()
-                deferred.cancel(
-                    cause as? kotlinx.coroutines.CancellationException
-                        ?: kotlinx.coroutines.CancellationException("Local generation cancelled", cause)
-                )
-            }
-        }
-
         llamaManager.toolCallGrammar = LocalToolCallGrammar.build(request.toolDefinitions.map { it.name })
+        val coroutineJob = currentCoroutineContext()[Job]
+        val bridge = LocalLlamaCallbackBridge<Unit>(
+            token = request.cancellationToken,
+            coroutineJob = coroutineJob,
+            cancelNative = { cause ->
+                llamaManager.cancelStream()
+                if (terminal.compareAndSet(false, true)) deferred.cancel(cause)
+            },
+        )
+
         try {
-            llamaManager.generateStream(
+            val started = request.cancellationToken.runIfActive {
+              coroutineJob?.ensureActive()
+              bridge.markStarted()
+              llamaManager.generateStream(
                 prompt         = request.localPrompt.ifBlank { request.prompt },
                 systemPrompt   = LocalToolCallPromptContract.appendIfMissing(
                     request.systemPrompt,
@@ -354,34 +409,42 @@ class LocalLlamaBackend(
                 temperature    = request.temperature,
                 repeatPenalty  = 1.1f,
                 timeoutMs      = 90_000L,
-                onToken        = { token -> fullText.append(token) },
+                onToken        = { token -> if (!request.cancellationToken.isCancelled()) fullText.append(token) },
                 onComplete     = { _ ->
-                    if (request.cancellationToken.isCancelled() || !terminal.compareAndSet(false, true)) return@generateStream
-                    val latencyMs = System.currentTimeMillis() - startMs
-                    deferred.complete(ExecutionResult.Success(
-                        fullText   = fullText.toString(),
-                        origin     = ExecOrigin.LOCAL,
-                        latencyMs  = latencyMs,
-                        tokenCount = fullText.count { it == ' ' } + 1,
-                        provider   = "llama.cpp"
-                    ))
+                    if (!request.cancellationToken.isCancelled() && terminal.compareAndSet(false, true)) {
+                        val latencyMs = System.currentTimeMillis() - startMs
+                        deferred.complete(ExecutionResult.Success(
+                            fullText   = fullText.toString(),
+                            origin     = ExecOrigin.LOCAL,
+                            latencyMs  = latencyMs,
+                            tokenCount = fullText.count { it == ' ' } + 1,
+                            provider   = "llama.cpp"
+                        ))
+                    }
+                    bridge.finish()
                 },
                 onError        = { error ->
-                    if (!terminal.compareAndSet(false, true)) return@generateStream
-                    deferred.complete(ExecutionResult.Failure(
-                        error  = error,
-                        origin = ExecOrigin.LOCAL,
-                        code   = "local_error"
-                    ))
+                    if (terminal.compareAndSet(false, true)) {
+                        deferred.complete(ExecutionResult.Failure(
+                            error  = error,
+                            origin = ExecOrigin.LOCAL,
+                            code   = "local_error"
+                        ))
+                    }
+                    bridge.finish()
                 },
                 onStallWarning = {
                     Log.w(TAG, "generate: stall warning")
                 }
-            )
+              )
+            }
+            if (!started) request.cancellationToken.throwIfCancelled()
         } catch (e: kotlinx.coroutines.CancellationException) {
+            bridge.dispose()
             throw e
         } catch (t: Throwable) {
             Log.e(TAG, "generate invocation failed", t)
+            bridge.finish()
             deferred.complete(ExecutionResult.Failure(
                 error = t.message ?: "Local inference failed",
                 origin = ExecOrigin.LOCAL,
@@ -394,23 +457,29 @@ class LocalLlamaBackend(
         // suspend functions. tokenAccountant.recordLocal is a suspend fun (uses Mutex)
         // and cannot be called inside the non-suspend onComplete lambda above.
         
-        request.cancellationToken.throwIfCancelled()
-        val result = deferred.await()
-        request.cancellationToken.throwIfCancelled()
-        if (result is ExecutionResult.Success) {
-            tokenAccountant?.let { accountant ->
-                runCatching {
-                    accountant.recordLocal(
-                        tokensGenerated = result.fullText.length,
-                        latencyMs       = result.latencyMs,
-                        isExactCount    = false
-                    )
-                }.onFailure { e ->
-                    Log.w(TAG, "tokenAccountant.recordLocal failed: ${e.message}")
+        try {
+            request.cancellationToken.throwIfCancelled()
+            val result = deferred.await()
+            request.cancellationToken.throwIfCancelled()
+            if (result is ExecutionResult.Success) {
+                tokenAccountant?.let { accountant ->
+                    request.cancellationToken.throwIfCancelled()
+                    runCatching {
+                        accountant.recordLocal(
+                            tokensGenerated = result.fullText.length,
+                            latencyMs       = result.latencyMs,
+                            isExactCount    = false
+                        )
+                    }.onFailure { e ->
+                        Log.w(TAG, "tokenAccountant.recordLocal failed: ${e.message}")
+                    }
                 }
             }
+            request.cancellationToken.throwIfCancelled()
+            return result
+        } finally {
+            bridge.dispose()
         }
-        return result
     }
 
     companion object {

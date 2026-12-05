@@ -42,4 +42,26 @@ class ConversationExecutionCoordinatorTest {
         assertEquals(listOf(false), clearFlags)
         assertEquals(1, teardownCalls)
     }
+
+    @Test
+    fun dispatchStopDispatchRoutesSecondCommandAfterCancellation() {
+        val events = mutableListOf<String>()
+        val commands = mutableListOf<String>()
+        val coordinator = ConversationExecutionCoordinator(
+            execute = { command ->
+                commands += command.input
+                events += "dispatch:${command.input}"
+                true
+            },
+            cancelExecution = { clearQueued -> events += "stop:$clearQueued" },
+            teardown = { events += "teardown" },
+        )
+
+        assertTrue(coordinator.dispatch(ConversationExecutionCoordinator.Command("first", false)))
+        assertTrue(coordinator.cancel(clearQueuedRequest = true))
+        assertTrue(coordinator.dispatch(ConversationExecutionCoordinator.Command("second", false)))
+
+        assertEquals(listOf("first", "second"), commands)
+        assertEquals(listOf("dispatch:first", "stop:true", "dispatch:second"), events)
+    }
 }

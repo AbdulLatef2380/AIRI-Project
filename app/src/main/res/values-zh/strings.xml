@@ -1421,6 +1421,8 @@
     <string name="chat_execution_stage_provider">服务提供方</string>
     <string name="chat_execution_stage_response">生成回复</string>
     <string name="chat_execution_stage_attachment">处理附件</string>
+    <string name="chat_execution_tool_failure_summary">请求的工具或文件生成操作失败。</string>
+    <string name="chat_execution_recovery_verify_before_retry">操作可能已完成，但确认信息未送达。请先检查结果再重试；AIRI 未自动重复执行。</string>
     <string name="model_unsupported_architecture">此 GGUF 模型使用不受支持的架构（%1$s），因此未加载。</string>
     <string name="activity_context_window_compacted">上下文窗口已满；为继续对话，较早的历史记录已清除。</string>
     <string name="activity_model_reloaded_context_reset">模型已重新加载，当前上下文已重置。</string>
@@ -3082,10 +3084,10 @@
     <string name="trace_cost_partial">%1$s（部分）</string>
     <string name="trace_cost_unavailable">不可用</string>
     <string name="err_message_dispatch_failed">无法安全启动消息。聊天数据已保留，请重试。</string>
-    <string name="internet_permission">Internet permission</string>
-    <string name="internet_permission_desc">Allow AIRI to reach cloud providers</string>
-    <string name="offline_fallback">Offline fallback</string>
-    <string name="offline_fallback_desc">Use the local model when cloud is unavailable</string>
+    <string name="internet_permission">互联网权限</string>
+    <string name="internet_permission_desc">允许 AIRI 连接云服务提供商</string>
+    <string name="offline_fallback">离线备用方案</string>
+    <string name="offline_fallback_desc">云服务不可用时使用本地模型</string>
     <string name="preferred_provider_badge">Preferred</string>
     <string name="provider_google_gemini">Google Gemini</string>
     <string name="provider_openai">OpenAI</string>
@@ -3108,7 +3110,7 @@
     <string name="attachment_remove">移除 %1$s</string>
     <string name="attachment_video_unavailable">视频不可用</string>
     <string name="attachment_close">关闭</string>
-    <string name="attachment_content_description">%1$s，%2$s%3$s</string>
+    <string name="attachment_content_description">附件：%1$s，%2$s%3$s</string>
     <string name="attachment_type_audio">音频</string>
     <string name="attachment_state_loading">正在加载</string>
     <string name="attachment_state_preview_failed">预览失败</string>

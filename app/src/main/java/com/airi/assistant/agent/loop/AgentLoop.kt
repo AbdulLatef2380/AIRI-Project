@@ -32,6 +32,8 @@ import com.airi.assistant.execution.ToolCallLedger
 import com.airi.assistant.execution.stableArgumentsHash
 import com.airi.assistant.execution.ExecOrigin
 import com.airi.assistant.execution.CancellationToken
+import com.airi.assistant.execution.ExecutionFailure
+import com.airi.assistant.execution.ExecutionFailureException
 import com.airi.assistant.execution.AgentOrchestrator
 import com.airi.assistant.domain.tool.StrictArgumentValidator
 import com.airi.assistant.domain.execution.TerminalOutcomeAdapter
@@ -200,6 +202,17 @@ the tool returns an actual error.
         val terminalState: TerminalState = TerminalState.SUCCESS,
         val failureMessage: String? = null,
         val completionMetadata: CompletionMetadata = CompletionMetadata(),
+        val executionFailure: ExecutionFailure? = null,
+        val toolFailures: List<ToolFailureDetails> = emptyList(),
+    )
+
+    data class ToolFailureDetails(
+        val toolName: String,
+        val code: String,
+        val retryable: Boolean,
+        val provenance: String,
+        val sideEffectState: ExecutionFailure.SideEffectState,
+        val recoveryAction: ExecutionFailure.RecoveryAction,
     )
 
     enum class TerminalState { SUCCESS, FAILURE, TIMEOUT, CANCELLED, NO_RESPONSE, PAUSED_BUDGET }
@@ -232,8 +245,10 @@ the tool returns an actual error.
         CancellationException("Execution budget paused: $reason")
 
     /** Raised inside a model call that produced no progress for too long. */
-    private class StallTimeoutException(stallMs: Long) :
-        CancellationException("No progress for ${stallMs}ms")
+    private class StallTimeoutException(
+        stallMs: Long,
+        val partialOutputExists: Boolean,
+    ) : CancellationException("No progress for ${stallMs}ms")
 
     /**
      * Run the agent loop for a user [input].
@@ -387,6 +402,8 @@ the tool returns an actual error.
             )
         }
         val toolsInvoked = mutableListOf<String>()
+        val toolFailures = mutableListOf<ToolFailureDetails>()
+        var partialResponseDelivered = false
         // Code tasks only: verifies that a file was saved and passed the syntax check before a
         // plain-text reply is accepted as the final answer.
         val codeGate = if (canonicalCodeTask && effectiveTools.any { it.name == "write_file" }) {
@@ -421,6 +438,7 @@ the tool returns an actual error.
         // after a failed provider call can repeat the same external request and
         // surface the approval dialog again. A new user request is required.
         var terminalToolFailure = false
+        var terminalExecutionFailure: ExecutionFailure? = null
         val maxRepairAttempts = 2
         val executionId   = requestedExecutionId?.takeIf(String::isNotBlank) ?: UUID.randomUUID().toString()
         val traceId = "trace-$executionId"
@@ -762,7 +780,10 @@ the tool returns an actual error.
                     visionParts = visionParts,
                     attachmentParts = attachmentParts,
                     attachmentTrace = attachmentTrace,
-                    onToken = onToken,
+                    onToken = { token ->
+                        if (token.isNotEmpty()) partialResponseDelivered = true
+                        onToken(token)
+                    },
                     identity = requestIdentity,
                     localHistoryStartIndex = priorHistoryCount,
                     onCompletionMetadata = { completionMetadata = it; turnMetadata = it },
@@ -806,8 +827,20 @@ the tool returns an actual error.
                 cancellationToken.throwIfCancelled()
                 if (executionClock.nowMs() - progressMs.get() >= timeoutMs) {
                     LoggingService.warn(TAG, "AgentLoop stalled after ${stepsUsed} steps")
-                    terminal.publish(TerminalStatus.TIMEOUT, "Agent execution stalled.")
-                    return@withTimeout LoopResult("", stepsUsed, toolsInvoked, terminalState = TerminalState.TIMEOUT)
+                    val failure = ExecutionFailure(
+                        type = ExecutionFailure.Type.AGENT_TIMEOUT,
+                        stage = ExecutionFailure.Stage.AGENT_LOOP,
+                        code = "agent_progress_timeout",
+                        partialOutputExists = partialResponseDelivered,
+                        recoveryAction = ExecutionFailure.RecoveryAction.START_NEW_REQUEST,
+                    )
+                    terminal.publish(TerminalStatus.TIMEOUT, failure.code)
+                    return@withTimeout LoopResult(
+                        "", stepsUsed, toolsInvoked,
+                        terminalState = TerminalState.TIMEOUT,
+                        failureMessage = failure.code,
+                        executionFailure = failure,
+                    )
                 }
 
                 stepsUsed++
@@ -841,6 +874,7 @@ the tool returns an actual error.
                     attachmentParts = attachmentParts,
                     attachmentTrace = attachmentTrace,
                     onToken       = { tok ->
+                        if (tok.isNotEmpty()) partialResponseDelivered = true
                         tokenBuffer.append(tok)
                         onToken(tok)
                     },
@@ -1252,6 +1286,8 @@ the tool returns an actual error.
                             stallMs        = timeoutMs,
                             cancellationToken = cancellationToken,
                         )
+                    } catch (e: ExecutionFailureException) {
+                        throw e
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -1373,7 +1409,11 @@ the tool returns an actual error.
                         runtimeTrace?.continuation(executionId, sessionId, continued = false, terminalState = "SUCCESS")
                     }
                     terminal.publish(TerminalStatus.SUCCESS)
-                    return@withTimeout LoopResult(finalText, stepsUsed, toolsInvoked, completionMetadata = completionMetadata)
+                    return@withTimeout LoopResult(
+                        finalText, stepsUsed, toolsInvoked,
+                        completionMetadata = completionMetadata,
+                        toolFailures = toolFailures.toList(),
+                    )
                 }
 
                 // Execute the tool
@@ -2161,6 +2201,49 @@ the tool returns an actual error.
                     com.airi.assistant.core.CapabilityRuntimeStage.MODEL_CONTINUED,
                     if (stepsUsed < maxDecisionCycles) "continued" else "terminal",
                 )
+                val toolErrorResult = toolResult as? ToolDispatcher.ToolResult.Error
+                if (toolErrorResult != null) {
+                    val sideEffectState = if (selectedToolSchema?.sideEffectPolicy == ToolSchema.SideEffectPolicy.READ_ONLY) {
+                        ExecutionFailure.SideEffectState.NOT_STARTED
+                    } else ExecutionFailure.SideEffectState.UNKNOWN
+                    toolFailures += ToolFailureDetails(
+                        toolName = toolName,
+                        code = toolErrorResult.code,
+                        retryable = toolErrorResult.retryable,
+                        provenance = toolErrorResult.provenance.name.lowercase(),
+                        sideEffectState = sideEffectState,
+                        recoveryAction = if (sideEffectState == ExecutionFailure.SideEffectState.UNKNOWN) {
+                            ExecutionFailure.RecoveryAction.VERIFY_BEFORE_RETRY
+                        } else ExecutionFailure.RecoveryAction.REVIEW_REQUEST,
+                    )
+                }
+                if (com.airi.assistant.agent.loop.tool.ArtifactToolFailurePolicy.shouldStopExecution(toolName, toolResult)) {
+                    terminalToolFailure = true
+                    stepsUsed = maxDecisionCycles
+                    val error = toolErrorResult!!
+                    val sideEffectState = if (selectedToolSchema?.sideEffectPolicy == ToolSchema.SideEffectPolicy.READ_ONLY) {
+                        ExecutionFailure.SideEffectState.NOT_STARTED
+                    } else ExecutionFailure.SideEffectState.UNKNOWN
+                    terminalExecutionFailure = ExecutionFailure(
+                        type = ExecutionFailure.Type.ARTIFACT_FAILED,
+                        stage = ExecutionFailure.Stage.TOOL,
+                        code = error.code,
+                        retryable = error.retryable,
+                        partialOutputExists = true,
+                        sideEffectState = sideEffectState,
+                        recoveryAction = if (sideEffectState == ExecutionFailure.SideEffectState.UNKNOWN) {
+                            ExecutionFailure.RecoveryAction.VERIFY_BEFORE_RETRY
+                        } else ExecutionFailure.RecoveryAction.REVIEW_REQUEST,
+                        toolName = toolName,
+                        toolCode = error.code,
+                        toolProvenance = error.provenance.name.lowercase(),
+                    )
+                    LoggingService.warn(
+                        TAG,
+                        "AIRI ARTIFACT_FAILURE_TERMINAL tool=$toolName code=${error.code}; no automatic retry or synthesis",
+                    )
+                    break
+                }
                 val recoveryDecision = if (toolResult is ToolDispatcher.ToolResult.Error) {
                     SelfHealingExecutor.decision(
                         errorCode = toolResult.code,
@@ -2196,15 +2279,6 @@ the tool returns an actual error.
                     )
                     LoggingService.info(TAG, "AIRI SELF_HEALING_QUEUED tool=$toolName step=$stepsUsed attempt=$repairAttempts/$maxRepairAttempts")
                 }
-                if (com.airi.assistant.agent.loop.tool.ArtifactToolFailurePolicy.shouldStopExecution(toolName, toolResult)) {
-                    terminalToolFailure = true
-                    stepsUsed = maxDecisionCycles
-                    LoggingService.warn(
-                        TAG,
-                        "AIRI ARTIFACT_FAILURE_TERMINAL tool=$toolName code=${(toolResult as ToolDispatcher.ToolResult.Error).code}; no automatic retry",
-                    )
-                    break
-                }
             }
 
             // Artifact failures are terminal for this execution. Do not spend a
@@ -2223,6 +2297,8 @@ the tool returns an actual error.
                     terminalState = TerminalState.FAILURE,
                     failureMessage = failureMessage,
                     completionMetadata = completionMetadata,
+                    executionFailure = terminalExecutionFailure,
+                    toolFailures = toolFailures.toList(),
                 )
             }
 
@@ -2245,7 +2321,10 @@ the tool returns an actual error.
                     visionParts = visionParts,
                     attachmentParts = attachmentParts,
                     attachmentTrace = attachmentTrace,
-                    onToken = onToken,
+                    onToken = { token ->
+                        if (token.isNotEmpty()) partialResponseDelivered = true
+                        onToken(token)
+                    },
                     identity = requestIdentity,
                     localHistoryStartIndex = priorHistoryCount,
                     onCompletionMetadata = { completionMetadata = it; synthesisMetadata = it },
@@ -2311,6 +2390,31 @@ the tool returns an actual error.
                 failureMessage = e.reason.name,
                 completionMetadata = completionMetadata,
             )
+        } catch (e: ExecutionFailureException) {
+            val failure = e.failure
+            terminal.publish(
+                when (failure.type) {
+                    ExecutionFailure.Type.CANCELLED -> TerminalStatus.CANCELLED
+                    ExecutionFailure.Type.AGENT_TIMEOUT,
+                    ExecutionFailure.Type.PROVIDER_TIMEOUT -> TerminalStatus.TIMEOUT
+                    else -> TerminalStatus.FAILURE
+                },
+                failure.code,
+            )
+            return LoopResult(
+                finalAnswer = "",
+                stepsUsed = stepsUsed,
+                toolsInvoked = toolsInvoked,
+                terminalState = when (failure.type) {
+                    ExecutionFailure.Type.CANCELLED -> TerminalState.CANCELLED
+                    ExecutionFailure.Type.AGENT_TIMEOUT, ExecutionFailure.Type.PROVIDER_TIMEOUT -> TerminalState.TIMEOUT
+                    else -> TerminalState.FAILURE
+                },
+                failureMessage = failure.safeMessage ?: failure.code ?: failure.type.name,
+                completionMetadata = completionMetadata,
+                executionFailure = failure,
+                toolFailures = toolFailures.toList(),
+            )
         } catch (e: StallTimeoutException) {
             activeToolTrace?.let { active ->
                 runtimeTrace?.toolCancelled(active.executionId, sessionId, active.toolName, active.actionId,
@@ -2323,15 +2427,23 @@ the tool returns an actual error.
                     detail = "Agent execution stalled.",
                 )
             }
-            terminal.publish(TerminalStatus.TIMEOUT, e.message)
+            val failure = ExecutionFailure(
+                type = ExecutionFailure.Type.AGENT_TIMEOUT,
+                stage = ExecutionFailure.Stage.RESPONSE,
+                code = if (e.partialOutputExists) "inference_stalled_after_partial_response" else "timeout_before_first_token",
+                partialOutputExists = e.partialOutputExists,
+                recoveryAction = ExecutionFailure.RecoveryAction.START_NEW_REQUEST,
+            )
+            terminal.publish(TerminalStatus.TIMEOUT, failure.code)
             LoggingService.warn(TAG, "AgentLoop stalled: no progress for ${timeoutMs}ms")
             return LoopResult(
                 finalAnswer = "",
                 stepsUsed = stepsUsed,
                 toolsInvoked = toolsInvoked,
                 terminalState = TerminalState.TIMEOUT,
-                failureMessage = "Agent execution timed out.",
+                failureMessage = failure.code,
                 completionMetadata = completionMetadata,
+                executionFailure = failure,
             )
         } catch (e: TimeoutCancellationException) {
             activeToolTrace?.let { active ->
@@ -2345,15 +2457,23 @@ the tool returns an actual error.
                     detail = "Agent execution timed out.",
                 )
             }
-            terminal.publish(TerminalStatus.TIMEOUT, e.message)
+            val failure = ExecutionFailure(
+                type = ExecutionFailure.Type.AGENT_TIMEOUT,
+                stage = ExecutionFailure.Stage.AGENT_LOOP,
+                code = "task_deadline_exceeded",
+                partialOutputExists = partialResponseDelivered,
+                recoveryAction = ExecutionFailure.RecoveryAction.START_NEW_REQUEST,
+            )
+            terminal.publish(TerminalStatus.TIMEOUT, failure.code)
             LoggingService.warn(TAG, "AgentLoop reached its ${timeoutMs}ms execution deadline")
             return LoopResult(
                 finalAnswer = "",
                 stepsUsed = stepsUsed,
                 toolsInvoked = toolsInvoked,
                 terminalState = TerminalState.TIMEOUT,
-                failureMessage = "Agent execution timed out.",
+                failureMessage = failure.code,
                 completionMetadata = completionMetadata,
+                executionFailure = failure,
             )
         } catch (e: CancellationException) {
             activeToolTrace?.let { active ->
@@ -2512,7 +2632,7 @@ the tool returns an actual error.
         onPromptEstimate(estimatedTokens)
 
         val buf = StringBuilder()
-        var error: String? = null
+        var executionFailure: ExecutionFailure? = null
 
         // Hide a tool_call block from the live stream. The gate does constant work per token and
         // hands held-back text back if the finished reply turns out not to be a tool call.
@@ -2533,7 +2653,7 @@ the tool returns an actual error.
             requiresToolCalling = tools.isNotEmpty(),
             requiresLongContext = estimatedTokens > longContextThreshold,
         )
-        orchestrator.executeStream(
+        orchestrator.executeStreamWithFailure(
             request    = ExecutionRequest(
                 prompt                = requestProjection.prompt,
                 localPrompt           = localPrompt,
@@ -2599,17 +2719,29 @@ the tool returns an actual error.
                 onCompletionMetadata(metadata)
                 if (text.isNotBlank()) { buf.clear(); buf.append(text) }
             },
-            onError    = { msg, _ -> error = msg }
+            onFailure = { failure, _ -> executionFailure = failure }
         )
         }
-        if (progress != null && stallMs > 0L) {
-            progress.set(executionClock.nowMs())
-            withStallGuard(stallMs, progress, sawToken) { runStream() }
-        } else {
-            runStream()
+        try {
+            if (progress != null && stallMs > 0L) {
+                progress.set(executionClock.nowMs())
+                withStallGuard(stallMs, progress, sawToken) { runStream() }
+            } else {
+                runStream()
+            }
+        } catch (timeout: StallTimeoutException) {
+            throw ExecutionFailureException(
+                ExecutionFailure(
+                    type = ExecutionFailure.Type.AGENT_TIMEOUT,
+                    stage = ExecutionFailure.Stage.RESPONSE,
+                    code = if (timeout.partialOutputExists) "inference_stalled_after_partial_response" else "timeout_before_first_token",
+                    partialOutputExists = timeout.partialOutputExists,
+                    recoveryAction = ExecutionFailure.RecoveryAction.START_NEW_REQUEST,
+                ),
+            )
         }
 
-        if (error != null) throw RuntimeException(error)
+        executionFailure?.let { throw ExecutionFailureException(it) }
         val finalText = buf.toString().trim()
         // A literal marker in prose/code must not leave the stream frozen: show what was held back.
         val released = streamGate.releaseIfNotToolCall(finalText)
@@ -2646,7 +2778,7 @@ the tool returns an actual error.
                 delay(pollMs)
                 val allowed = if (sawToken.get()) stallMs else stallMs * 2
                 if (executionClock.nowMs() - progress.get() >= allowed) {
-                    work.cancel(StallTimeoutException(allowed))
+                    work.cancel(StallTimeoutException(allowed, sawToken.get()))
                     return@launch
                 }
             }

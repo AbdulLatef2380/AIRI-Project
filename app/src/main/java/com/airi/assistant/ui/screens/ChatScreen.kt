@@ -252,6 +252,7 @@ fun ChatScreen(
     val messages      by viewModel.messages.collectAsStateWithLifecycle()
     val agentState    by viewModel.agentState.collectAsStateWithLifecycle()
     val generationStoppedNotice by viewModel.generationStoppedNotice.collectAsStateWithLifecycle()
+    val generationStoppedReplyToMessageId by viewModel.generationStoppedReplyToMessageId.collectAsStateWithLifecycle()
     // Audit 5.4: kept as State holders and read inside derivedStateOf / list items, so a burst of
     // agent events does not recompose the top bar, composer and the rest of the screen.
     val agentActivityState = AgentActivityBus.recentEvents.collectAsStateWithLifecycle()
@@ -1320,6 +1321,7 @@ fun ChatScreen(
                 isGenerating  = generationBelongsToCurrentSession,
                 currentSessionId = currentSessionId,
                 generationStoppedNotice = generationStoppedNotice,
+                generationStoppedReplyToMessageId = generationStoppedReplyToMessageId,
                 // Keep the entitlement as a stable logical value; each child
                 // resolves the visible badge through the active locale.
                 isProPlan      = isProPlan,
@@ -2277,6 +2279,7 @@ fun ChatMessageList(
     isGenerating: Boolean,
     currentSessionId: String = "",
     generationStoppedNotice: Boolean = false,
+    generationStoppedReplyToMessageId: Long? = null,
     isProPlan: Boolean = false,
     executionError: ExecutionErrorProjection? = null,
     inlineTraceExecutionId: String = "",
@@ -2525,16 +2528,6 @@ fun ChatMessageList(
                         )
                     }
                 }
-                if (generationStoppedNotice) {
-                    item(key = "generation-stopped", contentType = "generation-stopped") {
-                        GenerationStoppedBubble()
-                    }
-                }
-                executionError?.let { failure ->
-                    item(key = "execution-error-${failure.executionId}", contentType = "execution-error") {
-                        ExecutionErrorBubble(failure)
-                    }
-                }
                 if (streamingText.isNotEmpty() && isGenerating) {
                     item(key = "streaming", contentType = "streaming") {
                         Box(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
@@ -2580,16 +2573,28 @@ fun ChatMessageList(
                     Box(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                         val hideAvatar = !msg.isUser && prevMsg != null && !prevMsg.isUser
                         if (msg.isUser) {
-                            UserBubble(
-                                text               = msg.text,
-                                imageUri           = msg.imageUri,
-                                attachments        = msg.attachments,
-                                attachmentManifestItems = msg.attachmentManifestItems,
-                                voiceRecordingPath = msg.voiceRecordingPath,
-                                voiceDurationMs    = msg.voiceDurationMs,
-                                onEdit             = { onEditMessage(msg.text) },
-                                onDelete           = { onDeleteMessage(msg) }
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                UserBubble(
+                                    text               = msg.text,
+                                    imageUri           = msg.imageUri,
+                                    attachments        = msg.attachments,
+                                    attachmentManifestItems = msg.attachmentManifestItems,
+                                    voiceRecordingPath = msg.voiceRecordingPath,
+                                    voiceDurationMs    = msg.voiceDurationMs,
+                                    onEdit             = { onEditMessage(msg.text) },
+                                    onDelete           = { onDeleteMessage(msg) }
+                                )
+                                if (generationStoppedNotice && generationStoppedReplyToMessageId == msg.id) {
+                                    GenerationStoppedBubble()
+                                }
+                                val failure = executionError?.takeIf {
+                                    it.belongsToMessage(
+                                        messageId = msg.id,
+                                        latestUserMessageId = messages.lastOrNull { message -> message.isUser }?.id,
+                                    )
+                                }
+                                if (failure != null) ExecutionErrorBubble(failure)
+                            }
                         } else {
                             val artifactResolution = remember(msg.text, currentSessionId) {
                                 // Audit 5.8: most messages carry no artifact link; skip touching the
@@ -3765,6 +3770,9 @@ private fun ExecutionErrorBubble(error: ExecutionErrorProjection) {
             ExecutionFailureStage.PROVIDER -> R.string.chat_execution_stage_provider
             ExecutionFailureStage.RESPONSE -> R.string.chat_execution_stage_response
             ExecutionFailureStage.ATTACHMENT -> R.string.chat_execution_stage_attachment
+            ExecutionFailureStage.LOCAL_INFERENCE,
+            ExecutionFailureStage.TOOL,
+            ExecutionFailureStage.PERSISTENCE -> R.string.chat_execution_stage_agent
         }
     )
     val stageSummary = stringResource(R.string.chat_execution_stopped_at, stageLabel)
@@ -3816,6 +3824,22 @@ private fun ExecutionErrorBubble(error: ExecutionErrorProjection) {
                         color = AiriTheme.onSurfaceVariant,
                         fontSize = 10.sp,
                         lineHeight = 14.sp
+                    )
+                }
+                if (error.toolFailures.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.chat_execution_tool_failure_summary),
+                        color = AiriTheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp
+                    )
+                }
+                if (error.recoveryAction == com.airi.assistant.execution.ExecutionFailure.RecoveryAction.VERIFY_BEFORE_RETRY) {
+                    Text(
+                        text = stringResource(R.string.chat_execution_recovery_verify_before_retry),
+                        color = AiriTheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp
                     )
                 }
                 if (error.providerPauseActionRequired) {

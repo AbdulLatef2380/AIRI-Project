@@ -1421,6 +1421,8 @@
     <string name="chat_execution_stage_provider">Proveedor</string>
     <string name="chat_execution_stage_response">Generación de la respuesta</string>
     <string name="chat_execution_stage_attachment">Procesamiento del archivo adjunto</string>
+    <string name="chat_execution_tool_failure_summary">Se produjo un error en una herramienta o en la creación de un archivo.</string>
+    <string name="chat_execution_recovery_verify_before_retry">La operación podría haberse completado sin confirmación. Comprueba el resultado antes de volver a intentarlo; AIRI no la repitió automáticamente.</string>
     <string name="model_unsupported_architecture">Este modelo GGUF usa una arquitectura no compatible (%1$s) y no se cargó.</string>
     <string name="activity_context_window_compacted">Se llenó la ventana de contexto; se borró el historial más antiguo para continuar.</string>
     <string name="activity_model_reloaded_context_reset">Se recargó el modelo y se restableció su contexto activo.</string>
@@ -3099,10 +3101,10 @@
     <string name="trace_cost_partial">%1$s (parcial)</string>
     <string name="trace_cost_unavailable">No disponible</string>
     <string name="err_message_dispatch_failed">No se pudo iniciar el mensaje de forma segura. Tus datos se conservaron; inténtalo de nuevo.</string>
-    <string name="internet_permission">Internet permission</string>
-    <string name="internet_permission_desc">Allow AIRI to reach cloud providers</string>
-    <string name="offline_fallback">Offline fallback</string>
-    <string name="offline_fallback_desc">Use the local model when cloud is unavailable</string>
+    <string name="internet_permission">Permiso de Internet</string>
+    <string name="internet_permission_desc">Permite que AIRI se conecte a proveedores en la nube</string>
+    <string name="offline_fallback">Alternativa sin conexión</string>
+    <string name="offline_fallback_desc">Usar el modelo local cuando la nube no esté disponible</string>
     <string name="preferred_provider_badge">Preferred</string>
     <string name="provider_google_gemini">Google Gemini</string>
     <string name="provider_openai">OpenAI</string>
@@ -3125,7 +3127,7 @@
     <string name="attachment_remove">Eliminar %1$s</string>
     <string name="attachment_video_unavailable">Vídeo no disponible</string>
     <string name="attachment_close">Cerrar</string>
-    <string name="attachment_content_description">%1$s, %2$s%3$s</string>
+    <string name="attachment_content_description">Adjunto: %1$s, %2$s%3$s</string>
     <string name="attachment_type_audio">Audio</string>
     <string name="attachment_state_loading">Cargando</string>
     <string name="attachment_state_preview_failed">Vista previa no disponible</string>

@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.viewmodel
 
+import com.airi.assistant.execution.ExecutionFailure
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -92,5 +93,29 @@ class ExecutionFailurePolicyTest {
         cases.forEach { (message, expected) ->
             assertEquals(message, expected, ExecutionFailurePolicy.classify(message, responseStarted = false).kind)
         }
+    }
+
+    @Test
+    fun typedFailureClassificationIgnoresProviderProseAndPreservesRecoveryMetadata() {
+        val first = ExecutionFailure(
+            type = ExecutionFailure.Type.PROVIDER_RATE_LIMIT,
+            stage = ExecutionFailure.Stage.PROVIDER,
+            code = "RATE_LIMITED",
+            providerId = "openai",
+            retryable = true,
+            retryAfterMs = 12_000,
+            recoveryAction = ExecutionFailure.RecoveryAction.RETRY_AFTER_DELAY,
+            safeMessage = "Rate limited",
+        )
+        val second = first.copy(safeMessage = "Authentication failed and request rejected")
+
+        val mappedFirst = ExecutionFailurePolicy.classify(first)
+        val mappedSecond = ExecutionFailurePolicy.classify(second)
+        assertEquals(ExecutionFailureKind.PROVIDER_RATE_LIMIT, mappedFirst.kind)
+        assertEquals(mappedFirst.kind, mappedSecond.kind)
+        assertEquals(ExecutionFailureStage.PROVIDER, mappedFirst.stage)
+        assertEquals(true, mappedFirst.retryable)
+        assertEquals(12_000L, mappedFirst.retryAfterMs)
+        assertEquals(ExecutionFailure.RecoveryAction.RETRY_AFTER_DELAY, mappedFirst.recoveryAction)
     }
 }

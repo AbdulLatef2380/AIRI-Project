@@ -348,6 +348,7 @@ data class FinalAnswerUiState(
 /** A failed execution projection for UI only; it is never conversation history. */
 data class ExecutionErrorProjection(
     val executionId: String,
+    val requestId: String? = null,
     val message: String,
     val detail: String = "",
     val occurredAtMs: Long = System.currentTimeMillis(),
@@ -357,7 +358,19 @@ data class ExecutionErrorProjection(
     val replyToMessageId: Long? = null,
     val partialResponseSaved: Boolean = false,
     val providerPauseActionRequired: Boolean = false,
-)
+    val failureType: com.airi.assistant.execution.ExecutionFailure.Type? = null,
+    val recoveryAction: com.airi.assistant.execution.ExecutionFailure.RecoveryAction =
+        com.airi.assistant.execution.ExecutionFailure.RecoveryAction.NONE,
+    val toolFailures: List<com.airi.assistant.agent.loop.AgentLoop.ToolFailureDetails> = emptyList(),
+) {
+    /** Exact request identity wins; only projections predating request IDs may use a latest-message fallback. */
+    fun belongsToMessage(messageId: Long, latestUserMessageId: Long?): Boolean =
+        when {
+            replyToMessageId != null -> replyToMessageId == messageId
+            !requestId.isNullOrBlank() -> false
+            else -> latestUserMessageId == messageId
+        }
+}
 
 enum class ExecutionStage {
     IDLE, PLANNING, EXECUTING, RECOVERING, REFLECTING, COMPLETED, FAILED, CANCELLED
@@ -834,6 +847,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      */
     private val _generationStoppedNotice = MutableStateFlow(false)
     val generationStoppedNotice: StateFlow<Boolean> = _generationStoppedNotice.asStateFlow()
+    private val _generationStoppedReplyToMessageId = MutableStateFlow<Long?>(null)
+    val generationStoppedReplyToMessageId: StateFlow<Long?> = _generationStoppedReplyToMessageId.asStateFlow()
 
     /**
      * Live total tokens used today across all providers.
@@ -1491,6 +1506,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Identifier of the only user-visible generation allowed at a time. */
     @Volatile private var activeGenerationId: Long = 0L
+    @Volatile private var activeUserMessageId: Long? = null
     @Volatile private var activeGenerationSessionId: String? = null
     @Volatile private var activeGenerationJob: Job? = null
     /** Durable task identity owned by the current chat generation. */
@@ -1610,6 +1626,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             if (clearQueuedRequest) queuedComposerRequest = null
             _isCancelled.set(true)
             _generationStoppedNotice.value = true
+            _generationStoppedReplyToMessageId.value = activeUserMessageId
             val executionId = ExecutionStatusBus.status.value.executionId
             if (executionId.isNotBlank()) {
                 ExecutionStatusBus.onGraphCancellationRequested(executionId)
@@ -3248,6 +3265,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             return false
         }
         _generationStoppedNotice.value = false
+        _generationStoppedReplyToMessageId.value = null
         // The composer stays disabled while an execution owns the stream. This
         // guard also protects programmatic callers from queuing a second request.
         if (activeGenerationId != 0L || _agentState.value.isWorking) return rejectSend("generation_in_progress")
@@ -3496,6 +3514,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 taskId = chatTaskId.takeIf { durablePersistenceAvailable },
                 taskRunId = chatRunId.takeIf { durablePersistenceAvailable },
             )
+            activeUserMessageId = userMessage.id
             Log.i(
                 "AIRI_SEND_TRACE",
                 "user_persisted elapsed_ms=${SystemClock.elapsedRealtime() - generationDispatchAt} " +
@@ -4458,10 +4477,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         } else false
                         refundMessageIfNothingDelivered(partialSaved, "failure")
                         _generationPhase.value = GenerationPhase.CLEANUP
-                        val classification = ExecutionFailurePolicy.classify(
-                            rawMessage = loopResult.failureMessage,
-                            responseStarted = firstTokenReceived
-                        )
+                        val classification = loopResult.executionFailure?.let(ExecutionFailurePolicy::classify)
+                            ?: ExecutionFailurePolicy.classify(
+                                rawMessage = loopResult.failureMessage,
+                                responseStarted = firstTokenReceived,
+                            )
                         val providerPauseRequired = ExecutionFailurePolicy.requiresProviderPause(classification.kind) &&
                             requestedProviderIdAtDispatch.isNotBlank()
                         if (providerPauseRequired) {
@@ -4473,15 +4493,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             }
                         }
                         val failureResId = when (classification.kind) {
+                            ExecutionFailureKind.UNKNOWN -> R.string.err_agent_loop_failed
                             ExecutionFailureKind.NETWORK_UNAVAILABLE -> R.string.err_cloud_unavailable
                             ExecutionFailureKind.NETWORK_INTERRUPTED -> R.string.err_cloud_unavailable
                             ExecutionFailureKind.TOOL_FAILED -> R.string.err_agent_loop_failed
+                            ExecutionFailureKind.ARTIFACT_FAILED -> R.string.err_agent_loop_failed
                             ExecutionFailureKind.LOCAL_MODEL_ERROR -> R.string.err_generation_failed
                             ExecutionFailureKind.LOCAL_MODEL_CANCELLED -> R.string.exec_generation_cancelled
                             ExecutionFailureKind.PROCESS_INTERRUPTED -> R.string.err_agent_loop_failed
                             ExecutionFailureKind.PROVIDER_CREDENTIALS -> R.string.err_cloud_credentials_invalid
                             ExecutionFailureKind.PROVIDER_MODEL_UNAVAILABLE -> R.string.err_cloud_model_unavailable
                             ExecutionFailureKind.PROVIDER_QUOTA_EXHAUSTED -> R.string.err_cloud_quota_exhausted
+                            ExecutionFailureKind.PROVIDER_CREDIT_EXHAUSTED -> R.string.err_cloud_quota_exhausted
+                            ExecutionFailureKind.PROVIDER_SPEND_LIMIT -> R.string.err_cloud_quota_exhausted
                             ExecutionFailureKind.PROVIDER_REJECTED -> R.string.err_cloud_request_rejected
                             ExecutionFailureKind.PROVIDER_CONTEXT_LIMIT -> R.string.err_cloud_context_limit
                             ExecutionFailureKind.PROVIDER_CONTENT_FILTERED -> R.string.err_cloud_content_filtered
@@ -4489,10 +4513,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             ExecutionFailureKind.PROVIDER_TIMEOUT -> R.string.err_cloud_timeout
                             ExecutionFailureKind.PROVIDER_UNAVAILABLE -> R.string.err_cloud_unavailable
                             ExecutionFailureKind.AGENT_LOOP_FAILED -> R.string.err_agent_loop_failed
+                            ExecutionFailureKind.AGENT_TIMEOUT -> R.string.err_agent_loop_timeout
                             ExecutionFailureKind.RESPONSE_FAILED -> R.string.err_generation_failed
+                            ExecutionFailureKind.EMPTY_RESPONSE -> R.string.err_empty_response
+                            ExecutionFailureKind.CANCELLED -> R.string.exec_generation_cancelled
                         }
                         _lastExecutionError.value = ExecutionErrorProjection(
                             executionId = "generation-$generationId",
+                            requestId = "generation-$generationId",
                             message = appContext.getString(failureResId),
                             detail = com.airi.assistant.execution.cloud.ProviderFailureDiagnostics.consume()
                                 .takeIf { classification.kind.name.startsWith("PROVIDER_") }.orEmpty(),
@@ -4502,6 +4530,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             replyToMessageId = userMessage.id,
                             partialResponseSaved = partialSaved,
                             providerPauseActionRequired = providerPauseRequired,
+                            failureType = loopResult.executionFailure?.type,
+                            recoveryAction = loopResult.executionFailure?.recoveryAction
+                                ?: classification.recoveryAction,
+                            toolFailures = loopResult.toolFailures,
                         )
                         persistExecutionOutcome(
                             kind = ExecutionTraceKind.FAILED,

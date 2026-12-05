@@ -1864,6 +1864,8 @@
     <string name="chat_execution_stage_provider">Provider</string>
     <string name="chat_execution_stage_response">Response generation</string>
     <string name="chat_execution_stage_attachment">Attachment processing</string>
+    <string name="chat_execution_tool_failure_summary">A requested tool or artifact operation failed.</string>
+    <string name="chat_execution_recovery_verify_before_retry">The operation may have completed without confirmation. Check the result before trying again; AIRI did not repeat it automatically.</string>
     <string name="model_unsupported_architecture">This GGUF model uses an unsupported architecture (%1$s) and was not loaded.</string>
     <string name="activity_context_window_compacted">The context window filled up; older conversation history was cleared to continue.</string>
     <string name="activity_model_reloaded_context_reset">The model was reloaded and its active context was reset.</string>

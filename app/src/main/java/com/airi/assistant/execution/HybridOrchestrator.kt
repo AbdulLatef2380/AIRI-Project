@@ -16,7 +16,6 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Top-level entry point for the Hybrid Execution layer — production-hardened.
@@ -137,6 +136,22 @@ class HybridOrchestrator(
         onToken:    suspend (String) -> Unit,
         onComplete: suspend (String, Long, ExecOrigin, CompletionMetadata) -> Unit,
         onError:    suspend (String, ExecOrigin)       -> Unit
+    ) = executeStreamWithFailure(
+        request = request,
+        context = context,
+        onToken = onToken,
+        onComplete = onComplete,
+        onFailure = { failure, origin ->
+            onError(failure.safeMessage ?: failure.code ?: "Execution failed", origin)
+        },
+    )
+
+    override suspend fun executeStreamWithFailure(
+        request: ExecutionRequest,
+        context: Context,
+        onToken: suspend (String) -> Unit,
+        onComplete: suspend (String, Long, ExecOrigin, CompletionMetadata) -> Unit,
+        onFailure: suspend (ExecutionFailure, ExecOrigin) -> Unit,
     ) = executionLock.withLock<Unit>(
         waitLimitMs = BoundedExecutionLock.DEFAULT_WAIT_LIMIT_MS,
         onWaited = { waitedMs, acquired ->
@@ -146,8 +161,13 @@ class HybridOrchestrator(
                 "Execution lock waited ${waitedMs}ms acquired=$acquired")
         },
         onBusy = {
-            onError(
-                "Another request is still running. Wait for it to finish or cancel it, then try again.",
+            onFailure(
+                ExecutionFailure(
+                    type = ExecutionFailure.Type.UNKNOWN,
+                    stage = ExecutionFailure.Stage.PREPARATION,
+                    code = "execution_lock_busy",
+                    recoveryAction = ExecutionFailure.RecoveryAction.START_NEW_REQUEST,
+                ),
                 ExecOrigin.NONE,
             )
         },
@@ -169,7 +189,14 @@ class HybridOrchestrator(
         }
         suspend fun cancelAndThrow(stage: String): Nothing {
             move(ExecutionLifecycleState.CANCELLED)
-            if (terminalGuard.tryDeliver()) onError("Request cancelled", ExecOrigin.NONE)
+            if (terminalGuard.tryDeliver()) onFailure(
+                ExecutionFailure(
+                    type = ExecutionFailure.Type.CANCELLED,
+                    stage = ExecutionFailure.Stage.AGENT_LOOP,
+                    code = "request_cancelled",
+                ),
+                ExecOrigin.NONE,
+            )
             throw generationCancelled(stage)
         }
 
@@ -214,13 +241,25 @@ class HybridOrchestrator(
             decision.primary.origin == ExecOrigin.CLOUD &&
             decision.fallbacks.none { it.origin == ExecOrigin.LOCAL && it.isAvailable }
         ) {
-            val message = "No network connection is available and no local fallback model is loaded."
+            val failure = ExecutionFailure(
+                type = ExecutionFailure.Type.NETWORK_UNAVAILABLE,
+                stage = ExecutionFailure.Stage.PREPARATION,
+                code = "network_unavailable_no_local_fallback",
+                retryable = true,
+                recoveryAction = ExecutionFailure.RecoveryAction.RETRY_AFTER_DELAY,
+            )
             move(ExecutionLifecycleState.FAILED)
-            updateDiagnostics { copy(isStreaming = false, lastErrorMessage = message) }
-            if (terminalGuard.tryDeliver()) onError(message, ExecOrigin.NONE)
+            updateDiagnostics { copy(isStreaming = false, lastErrorMessage = failure.code) }
+            if (terminalGuard.tryDeliver()) onFailure(failure, ExecOrigin.NONE)
             return@withLock
         }
         var lastError   = "No eligible execution backend is available."
+        var lastFailure = ExecutionFailure(
+            type = ExecutionFailure.Type.UNKNOWN,
+            stage = ExecutionFailure.Stage.PREPARATION,
+            code = "no_eligible_backend",
+            recoveryAction = ExecutionFailure.RecoveryAction.START_NEW_REQUEST,
+        )
         var lastOrigin  = decision.primary.origin
         move(ExecutionLifecycleState.EXECUTING)
 
@@ -289,7 +328,11 @@ class HybridOrchestrator(
 
             var backendSucceeded = false
             var completionDelivered = false
-            val attemptTerminal = AtomicBoolean(false)
+            val attemptGuard = BackendCallbackGuard(
+                generationGate = generationGate,
+                generationId = genId,
+                cancellationToken = targetRequest.cancellationToken,
+            )
             val streamStart      = System.currentTimeMillis()
             // Retain the emitted prefix to prohibit backend failover after any
             // user-visible output; otherwise two models could be mixed in one reply.
@@ -298,24 +341,37 @@ class HybridOrchestrator(
             activeBackend_ = backend
             if (idx == 0) lastExecutionSource = "${backend.displayName} (pending)"
             try {
-                backend.generateStream(
-                    request    = targetRequest,
+                backend.generateStreamWithFailure(
+                request    = targetRequest,
                 onToken    = { token ->
-                    if (generationGate.accepts(genId) && !completionDelivered && token.isNotEmpty()) {
-                        attemptBuffer.append(token)
-                        onToken(token)
+                    if (token.isNotEmpty() && !terminalGuard.wasDelivered()) {
+                        attemptGuard.deliverToken {
+                            if (!completionDelivered && !terminalGuard.wasDelivered()) {
+                                attemptBuffer.append(token)
+                                onToken(token)
+                            }
+                        }
                     }
                 },
                 onComplete = { fullText, latencyMs, completionMetadata ->
                     targetRequest.cancellationToken.throwIfCancelled()
-                    if (!attemptTerminal.compareAndSet(false, true)) return@generateStream
+                    if (!attemptGuard.tryStartTerminal()) return@generateStreamWithFailure
                     val streamedText = attemptBuffer.toString()
-                    val committedText = fullText.ifBlank { streamedText }
-                    val streamMatchesFinal = streamedText.isBlank() || committedText.startsWith(streamedText)
-                    if (!streamMatchesFinal) {
+                    val reconciliation = reconcileStreamCompletion(streamedText, fullText)
+                    val committedText = reconciliation.finalText
+                    if (!reconciliation.isCompatible) {
                         lastError = "Backend final response did not match streamed output."
                         lastOrigin = backend.origin
-                    } else if (generationGate.accepts(genId) && !completionDelivered && committedText.isNotBlank() && terminalGuard.tryDeliver()) {
+                        lastFailure = ExecutionFailure(
+                            type = ExecutionFailure.Type.RESPONSE_FAILED,
+                            stage = ExecutionFailure.Stage.RESPONSE,
+                            code = "final_text_mismatch",
+                            providerId = targetRequest.resolvedProviderId.ifBlank { targetRequest.requestedProviderId }.ifBlank { null },
+                            modelId = targetRequest.resolvedModelId.ifBlank { targetRequest.requestedModelId }.ifBlank { null },
+                            partialOutputExists = streamedText.isNotBlank(),
+                            recoveryAction = ExecutionFailure.RecoveryAction.START_NEW_REQUEST,
+                        )
+                    } else if (attemptGuard.isCurrent() && !completionDelivered && committedText.isNotBlank() && terminalGuard.tryDeliver()) {
                         completionDelivered = true
                         backendSucceeded = true
                         lastExecutionSource = backend.sourceLabel
@@ -327,10 +383,8 @@ class HybridOrchestrator(
                         )}
                         RuntimeEventLog.post("ORCHESTRATOR", EventSeverity.INFO,
                             "gen#$genId ${backend.id} OK latency=${latencyMs}ms")
-                        if (streamedText.isBlank()) {
-                            onToken(committedText)
-                        } else if (committedText.length > streamedText.length) {
-                            onToken(committedText.substring(streamedText.length))
+                        if (reconciliation.undeliveredTail.isNotEmpty() && attemptGuard.isCurrent()) {
+                            onToken(reconciliation.undeliveredTail)
                         }
                         move(ExecutionLifecycleState.COMPLETED)
                         val resolvedMetadata = completionMetadata.copy(
@@ -344,14 +398,20 @@ class HybridOrchestrator(
                         onComplete(committedText, latencyMs, backend.origin, resolvedMetadata)
                     }
                 },
-                onError    = { error ->
-                    if (targetRequest.cancellationToken.isCancelled()) return@generateStream
-                    if (!attemptTerminal.compareAndSet(false, true)) return@generateStream
-                    lastError  = error
+                onFailure = { failure ->
+                    if (!attemptGuard.tryStartTerminal()) return@generateStreamWithFailure
+                    lastFailure = failure.copy(
+                        partialOutputExists = failure.partialOutputExists || attemptBuffer.isNotEmpty(),
+                        providerId = failure.providerId ?: targetRequest.resolvedProviderId
+                            .ifBlank { targetRequest.requestedProviderId }.ifBlank { null },
+                        modelId = failure.modelId ?: targetRequest.resolvedModelId
+                            .ifBlank { targetRequest.requestedModelId }.ifBlank { null },
+                    )
+                    lastError  = failure.safeMessage ?: failure.code ?: failure.type.name
                     lastOrigin = backend.origin
                     RuntimeEventLog.post("ORCHESTRATOR", EventSeverity.WARN,
-                        "gen#$genId ${backend.id} failed: ${error.take(80)}")
-                    updateDiagnostics { copy(lastErrorMessage = error.take(100)) }
+                        "gen#$genId ${backend.id} failed type=${failure.type} code=${failure.code}")
+                    updateDiagnostics { copy(lastErrorMessage = lastError.take(100)) }
                 }
                 )
             } catch (e: TimeoutCancellationException) {
@@ -385,7 +445,10 @@ class HybridOrchestrator(
         updateDiagnostics { copy(isStreaming = false, lastErrorMessage = lastError) }
         RuntimeEventLog.post("ORCHESTRATOR", EventSeverity.ERROR,
             "gen#$genId All backends failed. Last: ${lastError.take(80)}")
-        if (terminalGuard.tryDeliver()) onError(lastError, lastOrigin)
+        if (terminalGuard.tryDeliver()) onFailure(
+            lastFailure.copy(partialOutputExists = lastFailure.partialOutputExists || lastFailure.type == ExecutionFailure.Type.RESPONSE_FAILED),
+            lastOrigin,
+        )
     }
 
     // ── Privacy gate ──────────────────────────────────────────────────────────

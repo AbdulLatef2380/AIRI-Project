@@ -5,6 +5,7 @@ import com.airi.assistant.execution.ExecOrigin
 import com.airi.assistant.execution.ExecutionRequest
 import com.airi.assistant.execution.ExecutionResult
 import com.airi.assistant.execution.CompletionMetadata
+import com.airi.assistant.execution.ExecutionFailure
 
 /**
  * Contract every runtime backend must satisfy.
@@ -47,6 +48,28 @@ interface RuntimeBackend {
         onComplete: suspend (String, Long, CompletionMetadata) -> Unit,
         onError:    suspend (String) -> Unit
     )
+
+    /**
+     * Typed failure boundary. Legacy backends remain source-compatible; their
+     * prose is deliberately not parsed and maps to an origin-scoped fallback.
+     */
+    suspend fun generateStreamWithFailure(
+        request: ExecutionRequest,
+        onToken: suspend (String) -> Unit,
+        onComplete: suspend (String, Long, CompletionMetadata) -> Unit,
+        onFailure: suspend (ExecutionFailure) -> Unit,
+    ) {
+        var emittedAnyToken = false
+        generateStream(
+            request = request,
+            onToken = { token ->
+                if (token.isNotEmpty()) emittedAnyToken = true
+                onToken(token)
+            },
+            onComplete = onComplete,
+            onError = { onFailure(ExecutionFailure.legacy(origin, emittedAnyToken)) },
+        )
+    }
 
     suspend fun generate(request: ExecutionRequest): ExecutionResult
 }

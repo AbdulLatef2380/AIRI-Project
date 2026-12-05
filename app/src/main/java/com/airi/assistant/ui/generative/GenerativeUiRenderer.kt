@@ -174,6 +174,7 @@ fun GenerativeUiRenderer(
                     is GenerativeUiBlock.Table -> TableBlock(block)
                     is GenerativeUiBlock.Checklist -> ChecklistBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id, document.version), effectiveStateStore)
                     is GenerativeUiBlock.Rating -> RatingBlock(block, requestAction, sourceExecutionId, sourceMessageId, sourceTaskId, sourceRunId, document.version, GenerativeUiStateStore.key(sourceMessageId, block.id, document.version), effectiveStateStore)
+                    is GenerativeUiBlock.Approval -> ApprovalBlock(block, requestAction, sourceExecutionId, sourceMessageId, sourceTaskId, sourceRunId, document.version, GenerativeUiStateStore.key(sourceMessageId, block.id, document.version), effectiveStateStore)
                     is GenerativeUiBlock.DiffViewer -> ArtifactDiffBlock(block, artifactManager, artifactProjectId, onOpenArtifact)
                     is GenerativeUiBlock.DataWorkspace -> ArtifactDataBlock(block, artifactManager, artifactProjectId, onOpenArtifact)
                 }
@@ -183,6 +184,83 @@ fun GenerativeUiRenderer(
         }
     }
 }
+}
+
+@Composable
+private fun ApprovalBlock(
+    block: GenerativeUiBlock.Approval,
+    onAction: (GenerativeUiAction) -> Unit,
+    executionId: String?,
+    messageId: String?,
+    taskId: String?,
+    runId: String?,
+    schemaVersion: Int,
+    stateKey: String,
+    stateStore: GenerativeUiStateStore,
+) {
+    val current = stateStore.approvalPhase(stateKey, block.approvalId) ?: block.phase
+    var noteDialogVisible by remember(block.approvalId) { mutableStateOf(false) }
+    var denialNote by rememberSaveable(block.approvalId) { mutableStateOf("") }
+    val terminal = current in setOf(
+        ApprovalPhase.APPROVED,
+        ApprovalPhase.DENIED,
+        ApprovalPhase.COMPLETED,
+        ApprovalPhase.FAILED,
+        ApprovalPhase.EXPIRED,
+        ApprovalPhase.CANCELLED,
+    )
+    fun submit(actionId: String, phase: ApprovalPhase, note: String = "") {
+        if (terminal) return
+        stateStore.setApprovalPhase(stateKey, block.approvalId, phase)
+        val fields = buildMap {
+            put("approvalId", block.approvalId)
+            put("phase", phase.name)
+            if (note.isNotBlank()) put("note", note.trim().take(480))
+        }
+        onAction(GenerativeUiAction(actionId, fields, executionId, messageId, taskId, runId, schemaVersion = schemaVersion))
+    }
+    if (noteDialogVisible) {
+        AlertDialog(
+            onDismissRequest = { noteDialogVisible = false },
+            title = { Text(stringResource(R.string.run_approval_note_title)) },
+            text = {
+                OutlinedTextField(
+                    value = denialNote,
+                    onValueChange = { denialNote = it.take(480) },
+                    label = { Text(stringResource(R.string.run_approval_note_label)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = denialNote.isNotBlank(),
+                    onClick = {
+                        noteDialogVisible = false
+                        submit(block.denyWithNoteActionId, ApprovalPhase.DENIED, denialNote)
+                    },
+                ) { Text(stringResource(R.string.run_approval_deny)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { noteDialogVisible = false }) { Text(stringResource(R.string.generative_ui_action_preview_cancel)) }
+            },
+        )
+    }
+    Card(colors = CardDefaults.cardColors(containerColor = AiriTheme.surface.copy(alpha = 0.72f)), shape = AIRIShapes.md) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(block.title ?: stringResource(R.string.run_approval_title), color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold)
+            Text("${block.actionId} · ${current.name}", color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
+            Text(stringResource(R.string.run_approval_countdown, (((block.expiresAt - System.currentTimeMillis()).coerceAtLeast(0L)) / 1000L).toInt()), color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Button(enabled = !terminal, onClick = { submit(block.approveActionId, ApprovalPhase.APPROVED) }) { Text(stringResource(R.string.run_approval_allow_once)) }
+                TextButton(enabled = !terminal, onClick = { submit(block.denyActionId, ApprovalPhase.DENIED) }) { Text(stringResource(R.string.run_approval_deny), color = Color(0xFFFF6B6B)) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(enabled = !terminal, onClick = { noteDialogVisible = true }) { Text(stringResource(R.string.run_approval_deny_with_note)) }
+                TextButton(enabled = !terminal, onClick = { submit(block.alternativeActionId, ApprovalPhase.RESUMING) }) { Text(stringResource(R.string.run_approval_alternative)) }
+            }
+        }
+    }
 }
 
 @Composable

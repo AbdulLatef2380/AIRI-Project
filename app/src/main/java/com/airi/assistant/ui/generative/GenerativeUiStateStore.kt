@@ -22,6 +22,7 @@ class GenerativeUiStateStore(context: Context? = null, ownerScopeId: String = "d
         val submitted: Boolean = false,
         val checkedItems: Map<String, Boolean> = emptyMap(),
         val ratingValues: Map<String, Int> = emptyMap(),
+        val approvalPhases: Map<String, ApprovalPhase> = emptyMap(),
     )
 
     // Access-ordered: the least recently *used* entry is evicted first, so a form
@@ -67,6 +68,19 @@ class GenerativeUiStateStore(context: Context? = null, ownerScopeId: String = "d
             val eldest = actions.keys.iterator()
             eldest.next()
             eldest.remove()
+        }
+        _actionVersion.value = _actionVersion.value + 1
+    }
+
+    @Synchronized
+    fun approvalPhase(stateKey: String, approvalId: String): ApprovalPhase? =
+        state(stateKey).approvalPhases[approvalId]
+
+    /** UI projection only; DurableTaskManager remains the authority for decisions. */
+    @Synchronized
+    fun setApprovalPhase(stateKey: String, approvalId: String, phase: ApprovalPhase) {
+        update(stateKey) { current ->
+            current.copy(approvalPhases = current.approvalPhases + (approvalId to phase))
         }
         _actionVersion.value = _actionVersion.value + 1
     }
@@ -127,6 +141,9 @@ class GenerativeUiStateStore(context: Context? = null, ownerScopeId: String = "d
         ratingValues = ratingValues.entries
             .take(MAX_RATING_VALUES)
             .associate { it.key.take(MAX_KEY_CHARS) to it.value.coerceIn(0, 10) },
+        approvalPhases = approvalPhases.entries
+            .take(MAX_APPROVALS)
+            .associate { it.key.take(MAX_KEY_CHARS) to it.value },
     )
 
     private fun actionKey(messageId: String?, actionId: String): String =
@@ -149,6 +166,7 @@ class GenerativeUiStateStore(context: Context? = null, ownerScopeId: String = "d
         private const val MAX_FORM_FIELDS = 32
         private const val MAX_CHECKED_ITEMS = 64
         private const val MAX_RATING_VALUES = 32
+        private const val MAX_APPROVALS = 16
         private const val MAX_KEY_CHARS = 96
         private const val MAX_VALUE_CHARS = 500
         private const val PREFERENCES_NAME = "genui_safe_state_v1"

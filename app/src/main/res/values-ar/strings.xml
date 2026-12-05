@@ -3389,4 +3389,8 @@
     <string name="attachment_state_unsupported">غير مدعوم</string>
     <string name="attachment_state_missing">مفقود</string>
     <string name="attachment_state_generic">مرفق</string>
+    <string name="run_approval_deny_with_note">رفض مع ملاحظة</string>
+    <string name="run_approval_alternative">اختيار بديل</string>
+    <string name="run_approval_note_title">لماذا ترفض هذا الإجراء؟</string>
+    <string name="run_approval_note_label">السبب (مطلوب)</string>
 </resources>

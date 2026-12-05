@@ -2862,6 +2862,43 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             recordRejectedGenerativeUiAction(action, source.executionTraceId, currentSession)
             return false
         }
+        val approvalBlock = com.airi.assistant.ui.generative.GenerativeUiCompiler.compile(source.text)
+            ?.document?.blocks
+            ?.filterIsInstance<com.airi.assistant.ui.generative.GenerativeUiBlock.Approval>()
+            ?.firstOrNull { candidate ->
+                verified.id in setOf(candidate.approveActionId, candidate.denyActionId, candidate.denyWithNoteActionId, candidate.alternativeActionId) &&
+                    candidate.approvalId == verified.fields["approvalId"]
+            }
+        if (approvalBlock != null) {
+            if (approvalBlock.taskId != sourceIdentity.taskId ||
+                approvalBlock.runId != sourceIdentity.runId ||
+                approvalBlock.executionId != sourceIdentity.executionId
+            ) {
+                recordRejectedGenerativeUiAction(action, source.executionTraceId, currentSession)
+                return false
+            }
+            val decision = when (verified.id) {
+                approvalBlock.approveActionId -> com.airi.assistant.agent.durable.ApprovalDecisionRequest.Decision.APPROVE
+                approvalBlock.denyActionId, approvalBlock.denyWithNoteActionId -> com.airi.assistant.agent.durable.ApprovalDecisionRequest.Decision.DENY
+                approvalBlock.alternativeActionId -> com.airi.assistant.agent.durable.ApprovalDecisionRequest.Decision.ALTERNATIVE
+                else -> return false
+            }
+            viewModelScope.launch(Dispatchers.IO) {
+                val accepted = runCatching {
+                    ServiceLocator.durableTaskManager.decideApproval(
+                        com.airi.assistant.agent.durable.ApprovalDecisionRequest(
+                            approvalId = approvalBlock.approvalId,
+                            decision = decision,
+                            note = verified.fields["note"].orEmpty(),
+                            alternative = verified.fields["alternative"],
+                        ),
+                        com.airi.assistant.agent.durable.ApprovalGrantScope.ONCE,
+                    )
+                }.getOrDefault(false)
+                if (!accepted) _generationNotice.tryEmit(R.string.generative_ui_action_rejected)
+            }
+            return true
+        }
         // Audit 8.1: persisting touches Room under a manager-wide lock. It must never run on the
         // Main thread (a tap on a generated-UI button froze the UI until the commit finished).
         // Validation above stays synchronous; persistence runs on IO and the staged prompt is
@@ -4157,6 +4194,75 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                         )
                                     null -> com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
                                         decision = com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
+                                    )
+                                }
+                            }
+                        } else if (
+                            request.kind == com.airi.assistant.agent.loop.tool.ApprovalKind.TERMINAL ||
+                            request.kind == com.airi.assistant.agent.loop.tool.ApprovalKind.PROJECT_FILE_WRITE
+                        ) {
+                            val task = ServiceLocator.durableTaskManager.getTask(request.taskId)
+                                ?: return@approvalCallback com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                                    com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
+                                )
+                            val toolName = request.toolName
+                                ?: return@approvalCallback com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                                    com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
+                                )
+                            val execution = com.airi.assistant.agent.loop.AgentLoopExecutionContext(
+                                taskId = task.id,
+                                missionId = task.missionId.orEmpty().ifBlank { task.id },
+                                projectId = task.projectId,
+                                runId = request.runId,
+                                stepId = request.stepId,
+                                agentId = com.airi.assistant.agent.loop.AgentLoopExecutionContext.AGENT_LOOP_PRINCIPAL,
+                                sourceSessionId = sessionId,
+                            )
+                            val approvalId = ServiceLocator.externalContentApprovalContinuationRuntime.requestApproval(
+                                execution = execution,
+                                toolName = toolName,
+                                args = request.arguments,
+                                executionId = request.executionId,
+                                sessionId = sessionId,
+                                messageId = userMessage.id.toString(),
+                            ) ?: return@approvalCallback com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                                com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
+                            )
+                            val arabic = com.airi.assistant.agent.loop.verification.CodeTaskGate.looksArabic(trimmedInput)
+                            val approved = awaitAccessibilityConfirmation(
+                                actionDisplayName = request.action,
+                                actionDescription = request.details,
+                                executionIdOverride = request.executionId,
+                                taskId = request.taskId,
+                                runId = request.runId,
+                                stepId = request.stepId,
+                                actionId = approvalId,
+                                approvalId = approvalId,
+                                riskSummary = if (arabic) "إجراء عالي التأثير بعد قراءة محتوى خارجي" else "High-impact action after external content",
+                                targetSummary = request.toolName,
+                                durableApprovalRequired = true,
+                            )
+                            if (!approved) {
+                                com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                                    com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
+                                )
+                            } else {
+                                when (val result = ServiceLocator.externalContentApprovalContinuationRuntime.resume(approvalId)) {
+                                    is com.airi.assistant.agent.loop.tool.ToolDispatcher.ToolResult.Success ->
+                                        com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                                            com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.APPROVED,
+                                            toolResult = result.output,
+                                            toolSucceeded = true,
+                                        )
+                                    is com.airi.assistant.agent.loop.tool.ToolDispatcher.ToolResult.Error ->
+                                        com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                                            com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.APPROVED,
+                                            toolResult = result.message,
+                                            toolSucceeded = false,
+                                            errorCode = result.code,
+                                        )
+                                    null -> com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                                        com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
                                     )
                                 }
                             }

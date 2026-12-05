@@ -3454,4 +3454,8 @@
     <string name="attachment_state_unsupported">Unsupported</string>
     <string name="attachment_state_missing">Missing</string>
     <string name="attachment_state_generic">Attachment</string>
+    <string name="run_approval_deny_with_note">Deny with note</string>
+    <string name="run_approval_alternative">Choose alternative</string>
+    <string name="run_approval_note_title">Why are you denying this action?</string>
+    <string name="run_approval_note_label">Reason (required)</string>
 </resources>

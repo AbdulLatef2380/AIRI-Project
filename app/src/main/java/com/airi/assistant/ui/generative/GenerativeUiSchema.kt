@@ -122,6 +122,24 @@ sealed interface GenerativeUiBlock {
         val actionId: String?,
     ) : GenerativeUiBlock
 
+    /** A review-only approval surface; it never grants authority by itself. */
+    data class Approval(
+        override val id: String,
+        override val title: String?,
+        val approvalId: String,
+        val taskId: String,
+        val executionId: String,
+        val runId: String,
+        val stepId: String,
+        val actionId: String,
+        val phase: ApprovalPhase,
+        val expiresAt: Long,
+        val approveActionId: String,
+        val denyActionId: String,
+        val denyWithNoteActionId: String,
+        val alternativeActionId: String,
+    ) : GenerativeUiBlock
+
     data class DiffViewer(
         override val id: String,
         override val title: String?,
@@ -157,6 +175,7 @@ data class TabItem(val id: String, val label: String, val body: String)
 data class TimelineItem(val id: String, val label: String, val detail: String?, val status: String?)
 data class RouteStop(val id: String, val label: String, val location: String, val latitude: Double?, val longitude: Double?)
 data class ChecklistItem(val id: String, val label: String, val detail: String?, val initiallyChecked: Boolean)
+enum class ApprovalPhase { WAITING, APPROVED, DENIED, RESUMING, COMPLETED, FAILED, EXPIRED, CANCELLED }
 enum class GenerativeUiActionSourceKind { ASSISTANT_MESSAGE }
 data class GenerativeUiAction(
     val id: String,
@@ -559,6 +578,27 @@ object GenerativeUiCompiler {
                     if (value !in 1..block.maximum) return null
                     return requested.copy(id = block.actionId, fields = mapOf("value" to value.toString()))
                 }
+                is GenerativeUiBlock.Approval -> if (requested.id in setOf(
+                    block.approveActionId,
+                    block.denyActionId,
+                    block.denyWithNoteActionId,
+                    block.alternativeActionId,
+                )) {
+                    val expectedFields = if (requested.id == block.denyWithNoteActionId) {
+                        setOf("approvalId", "phase", "note")
+                    } else {
+                        setOf("approvalId", "phase")
+                    }
+                    if (requested.fields.keys != expectedFields) return null
+                    if (requested.fields["approvalId"] != block.approvalId) return null
+                    val phase = requested.fields["phase"]?.let { runCatching { ApprovalPhase.valueOf(it) }.getOrNull() } ?: return null
+                    if (requested.id == block.denyWithNoteActionId && requested.fields["note"].orEmpty().trim().isEmpty()) return null
+                    if (requested.id == block.approveActionId && phase != ApprovalPhase.APPROVED) return null
+                    if (requested.id == block.denyActionId && phase != ApprovalPhase.DENIED) return null
+                    if (requested.id == block.denyWithNoteActionId && phase != ApprovalPhase.DENIED) return null
+                    if (requested.id == block.alternativeActionId && phase != ApprovalPhase.RESUMING) return null
+                    return requested
+                }
                 else -> Unit
             }
         }
@@ -621,6 +661,14 @@ object GenerativeUiCompiler {
                 is GenerativeUiBlock.Route -> block.stops.forEach { claim(it.id) }
                 is GenerativeUiBlock.Checklist -> block.items.forEach { claim(it.id) }
                 is GenerativeUiBlock.Rating -> block.actionId?.let(::claim)
+                is GenerativeUiBlock.Approval -> {
+                    claim(block.approvalId)
+                    claim(block.actionId)
+                    claim(block.approveActionId)
+                    claim(block.denyActionId)
+                    claim(block.denyWithNoteActionId)
+                    claim(block.alternativeActionId)
+                }
                 is GenerativeUiBlock.Cards -> block.items.forEach { claim(it.id); it.actionId?.let(::claim) }
                 is GenerativeUiBlock.Tabs -> block.items.forEach { claim(it.id) }
                 is GenerativeUiBlock.Timeline -> block.items.forEach { claim(it.id) }
@@ -890,6 +938,27 @@ object GenerativeUiCompiler {
                 ensure(initialValue in 0..maximum, GenerativeUiRejectReason.INVALID_SCHEMA) { "invalid rating initial value" }
                 GenerativeUiBlock.Rating(id, title, requiredText(json, "label"), maximum, initialValue, optionalText(json, "actionId")?.let(::safeId))
             }
+            GenerativeUiComponentId.APPROVAL -> {
+                requireOnlyKeys(json, setOf("type", "id", "title", "approvalId", "taskId", "executionId", "runId", "stepId", "actionId", "phase", "expiresAt", "approveActionId", "denyActionId", "denyWithNoteActionId", "alternativeActionId"))
+                val phase = runCatching { ApprovalPhase.valueOf(requiredText(json, "phase").uppercase()) }
+                    .getOrElse { reject(GenerativeUiRejectReason.INVALID_SCHEMA, "invalid approval phase") }
+                GenerativeUiBlock.Approval(
+                    id = id,
+                    title = title,
+                    approvalId = requiredId(json, "approvalId"),
+                    taskId = requiredId(json, "taskId"),
+                    executionId = requiredId(json, "executionId"),
+                    runId = requiredId(json, "runId"),
+                    stepId = requiredId(json, "stepId"),
+                    actionId = requiredId(json, "actionId"),
+                    phase = phase,
+                    expiresAt = strictOptionalLong(json, "expiresAt") ?: reject(GenerativeUiRejectReason.INVALID_SCHEMA, "expiresAt must be numeric"),
+                    approveActionId = requiredId(json, "approveActionId"),
+                    denyActionId = requiredId(json, "denyActionId"),
+                    denyWithNoteActionId = requiredId(json, "denyWithNoteActionId"),
+                    alternativeActionId = requiredId(json, "alternativeActionId"),
+                )
+            }
             GenerativeUiComponentId.DIFF_VIEWER -> {
                 requireOnlyKeys(json, setOf("type", "id", "title", "beforeArtifactId", "afterArtifactId"))
                 val before = requiredId(json, "beforeArtifactId")
@@ -975,6 +1044,15 @@ object GenerativeUiCompiler {
         val number = (value as Number).toDouble()
         ensure(number.isFinite() && number == Math.floor(number) && Math.abs(number) <= Int.MAX_VALUE.toDouble()) { "$key must be an integer" }
         return number.toInt()
+    }
+
+    private fun strictOptionalLong(json: JSONObject, key: String): Long? {
+        if (!json.has(key) || json.isNull(key)) return null
+        val value = json.get(key)
+        ensure(value is Number) { "$key must be a number" }
+        val number = (value as Number).toDouble()
+        ensure(number.isFinite() && number == Math.floor(number) && Math.abs(number) <= Long.MAX_VALUE.toDouble()) { "$key must be an integer" }
+        return number.toLong()
     }
 
     private fun sliderBound(json: JSONObject, key: String): Float? {

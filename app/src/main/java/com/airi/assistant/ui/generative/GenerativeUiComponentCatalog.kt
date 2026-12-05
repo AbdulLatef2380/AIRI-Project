@@ -20,6 +20,7 @@ enum class GenerativeUiComponentId(val wireId: String) {
     TABLE("table"),
     CHECKLIST("checklist"),
     RATING("rating"),
+    APPROVAL("approval"),
     DIFF_VIEWER("diff_viewer"),
     DATA_WORKSPACE("data_workspace");
 
@@ -73,6 +74,7 @@ object GenerativeUiComponentCatalog {
         spec(GenerativeUiComponentId.TABLE, GenerativeUiBlock.Table::class, setOf(ResponseLane.COMPARISON, ResponseLane.DATA), GenerativeUiInteractionPolicy.NONE, GenerativeUiStatePolicy.NONE, inlineExpanded, "bounded rows and equal-width columns"),
         spec(GenerativeUiComponentId.CHECKLIST, GenerativeUiBlock.Checklist::class, setOf(ResponseLane.WORKSPACE, ResponseLane.CONVERSATION), GenerativeUiInteractionPolicy.LOCAL_STATE, GenerativeUiStatePolicy.PERSISTENCE_CANDIDATE, inlineExpandedWorkspace, "bounded local checklist; checked state is not task completion"),
         spec(GenerativeUiComponentId.RATING, GenerativeUiBlock.Rating::class, setOf(ResponseLane.EVALUATION), GenerativeUiInteractionPolicy.REVIEWED_ACTION, GenerativeUiStatePolicy.EPHEMERAL_ONLY, inline, "bounded integer scale; optional response action"),
+        spec(GenerativeUiComponentId.APPROVAL, GenerativeUiBlock.Approval::class, setOf(ResponseLane.WORKSPACE, ResponseLane.CONVERSATION), GenerativeUiInteractionPolicy.REVIEWED_ACTION, GenerativeUiStatePolicy.EPHEMERAL_ONLY, inlineExpanded, "task-bound review with durable identity; callbacks remain subject to the approval authority"),
         spec(GenerativeUiComponentId.DIFF_VIEWER, GenerativeUiBlock.DiffViewer::class, setOf(ResponseLane.CODE, ResponseLane.WORKSPACE, ResponseLane.ARTIFACT), GenerativeUiInteractionPolicy.NONE, GenerativeUiStatePolicy.NONE, inlineExpandedWorkspace, "two verified same-project text artifact IDs; bounded display-only diff"),
         spec(GenerativeUiComponentId.DATA_WORKSPACE, GenerativeUiBlock.DataWorkspace::class, setOf(ResponseLane.DATA, ResponseLane.WORKSPACE, ResponseLane.ARTIFACT), GenerativeUiInteractionPolicy.NONE, GenerativeUiStatePolicy.NONE, inlineExpandedWorkspace, "one verified same-project CSV/TSV/JSON artifact ID; bounded read-only view"),
     )

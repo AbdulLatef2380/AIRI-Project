@@ -38,4 +38,15 @@ class ToolResultPresentationPolicyTest {
         assertEquals(null, code)
         assertEquals("permission_denied", ToolResultPresentationPolicy.classifyErrorCode("permission_denied"))
     }
+
+    @Test
+    fun directPresentationSinkCannotExposeRawPermissionError() {
+        val visible = ToolResultPresentationPolicy.safeEvidence(
+            "permission_denied: provider response with internal details",
+        )
+
+        assertEquals("[TOOL_OUTPUT_REDACTED]", visible)
+        assertFalse(visible.contains("permission_denied"))
+        assertFalse(visible.contains("provider response"))
+    }
 }

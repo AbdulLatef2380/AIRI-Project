@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.size
+import com.airi.assistant.ui.viewmodel.ToolResultPresentationPolicy
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import com.airi.assistant.R
@@ -319,7 +320,9 @@ private fun ToolOutputCard(
             if (expanded) {
                 SelectionContainer {
                     Text(
-                        text = output.text,
+                        // Re-apply the boundary at the final presentation sink. Restored or
+                        // legacy messages may not have passed through the current producer.
+                        text = ToolResultPresentationPolicy.safeEvidence(output.text),
                         color = AiriTheme.onSurface,
                         fontSize = 12.sp,
                         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),

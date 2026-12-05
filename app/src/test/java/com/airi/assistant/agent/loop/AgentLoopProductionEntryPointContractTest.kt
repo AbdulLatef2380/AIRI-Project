@@ -46,6 +46,17 @@ class AgentLoopProductionEntryPointContractTest {
         assertFalse("approval decisions must not be inferred from user-facing text", loop.contains("startsWith(\"User confirmed\")"))
     }
 
+    @Test
+    fun externalContentApprovalKeepsTerminalAndFileWriteKindsDistinct() {
+        val loop = File(repoRoot(), "app/src/main/java/com/airi/assistant/agent/loop/AgentLoop.kt").readText()
+        val mappingStart = loop.indexOf("kind = when (toolName)")
+        assertTrue("external-content approval must use an explicit typed kind mapping", mappingStart >= 0)
+        val mapping = loop.substring(mappingStart, (mappingStart + 420).coerceAtMost(loop.length))
+        assertTrue("terminal_execute must remain a terminal approval", mapping.contains("\"terminal_execute\" ->"))
+        assertTrue("write_file must use the project-file approval domain", mapping.contains("\"write_file\" ->"))
+        assertTrue("write_file must not be represented as a terminal approval", !mapping.contains("\"write_file\" -> com.airi.assistant.agent.loop.tool.ApprovalKind.TERMINAL"))
+    }
+
     private fun repoRoot(): File {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         repeat(6) {

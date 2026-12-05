@@ -3,6 +3,7 @@ package com.airi.assistant.ui.activity
 import com.airi.assistant.core.UiProjectionOutcome
 import com.airi.assistant.core.UniversalRuntimeTraceEvent
 import com.airi.assistant.core.UniversalTraceEventType
+import com.airi.assistant.execution.privacy.PrivacyGuard
 
 /** Projects only user-meaningful, redacted runtime milestones into the live activity feed. */
 internal object RuntimeTraceActivityMapper {
@@ -154,7 +155,7 @@ internal object RuntimeTraceActivityMapper {
         keys.mapNotNull { key ->
             event.attributes[key]
                 ?.takeIf(String::isNotBlank)
-                ?.let { value -> "$key=$value" }
+                ?.let { value -> "$key=${PrivacyGuard.redactForTrace(value, maximumChars = 120)}" }
         }.joinToString("; ").ifBlank { null }
 
     private data class Presentation(

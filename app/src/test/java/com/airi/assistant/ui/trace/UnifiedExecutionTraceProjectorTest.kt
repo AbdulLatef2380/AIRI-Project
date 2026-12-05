@@ -867,6 +867,39 @@ class UnifiedExecutionTraceProjectorTest {
     }
 
     @Test
+    fun `user projection redacts trace fields and omits technical error code`() {
+        val result = project(
+            "run-private",
+            listOf(
+                trace("run-private", 1, 1_000, ExecutionTraceKind.TOOL_STARTED, "Running tool: write_file", "tool-1")
+                    .copy(inputParams = mapOf("filename" to "/home/user/private.txt", "token" to "sk-proj-123456789")),
+                trace(
+                    "run-private", 2, 1_100, ExecutionTraceKind.TOOL_FAILED,
+                    "Tool failed: write_file", "tool-1",
+                    errorCode = "provider_internal_error",
+                    detail = "provider stack /home/user/private.txt token=sk-proj-123456789",
+                    outputSummary = "internal provider response",
+                    provenance = "https://private.example.test/result",
+                ),
+            ),
+            emptyList(),
+        )
+
+        val event = result.single()
+        val rendered = listOfNotNull(
+            event.detailLog,
+            event.outputSummary,
+            event.provenance,
+            event.inputParams.values.joinToString(" "),
+            event.errorCode,
+        ).joinToString(" ")
+        assertTrue(!rendered.contains("/home/user/private.txt"))
+        assertTrue(!rendered.contains("sk-proj-123456789"))
+        assertTrue(!rendered.contains("provider_internal_error"))
+        assertEquals(null, event.errorCode)
+    }
+
+    @Test
     fun `projection exposes one synthetic execution root while retaining canonical children`() {
         val projection = UnifiedExecutionTraceProjector.projectProjection(
             executionId = "run-root",

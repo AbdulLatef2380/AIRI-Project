@@ -7,6 +7,7 @@ import com.airi.assistant.ui.trace.traceCardSurface
 import com.airi.assistant.ui.trace.traceFailureColor
 import com.airi.assistant.ui.trace.traceRunningColor
 import com.airi.assistant.ui.trace.traceSuccessColor
+import com.airi.assistant.execution.privacy.PrivacyGuard
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -495,7 +496,6 @@ private fun ActivityEventRow(
     val detailDescription = buildList {
         if (event.inputParams.isNotEmpty()) add("${event.inputParams.size} input parameters")
         event.durationMs?.let { add("${it.coerceAtLeast(0L)} ms") }
-        event.errorCode?.let(::add)
         event.provenance?.let(::add)
     }.joinToString(". ")
     val color = when (event.status) {
@@ -602,7 +602,7 @@ private fun ActivityEventRow(
                         style = MaterialTheme.typography.labelSmall,
                     )
                     Text(
-                        text = event.detailLog.orEmpty(),
+                        text = event.detailLog?.let { PrivacyGuard.redactForTrace(it, maximumChars = 1_000) }.orEmpty(),
                         color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                         style = MaterialTheme.typography.labelSmall.copy(
                             textDirection = if (technicalEvent) TextDirection.Ltr else TextDirection.Content,
@@ -621,7 +621,7 @@ private fun ActivityEventRow(
                     )
                     event.inputParams.entries.take(8).forEach { (key, value) ->
                         Text(
-                            text = "$key: $value",
+                            text = "$key: ${PrivacyGuard.redactTraceField(key, value)}",
                             color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                             style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
                             fontSize = 10.sp,
@@ -639,7 +639,7 @@ private fun ActivityEventRow(
                 }
                 event.outputSummary?.let { output ->
                     Text(
-                        text = stringResource(R.string.agent_trace_event_output, output),
+                        text = stringResource(R.string.agent_trace_event_output, PrivacyGuard.redactForTrace(output, maximumChars = 1_000)),
                         color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 4,
@@ -648,7 +648,7 @@ private fun ActivityEventRow(
                 }
                 event.provenance?.let { source ->
                     Text(
-                        text = stringResource(R.string.agent_trace_event_source, source),
+                        text = stringResource(R.string.agent_trace_event_source, PrivacyGuard.redactForTrace(source, maximumChars = 240)),
                         color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
@@ -657,10 +657,18 @@ private fun ActivityEventRow(
                 }
                 event.errorCode?.let { errorCode ->
                     Text(
-                        text = stringResource(R.string.agent_trace_event_reason, errorCode),
+                        // Error codes are machine-facing and may contain provider or internal
+                        // tokens. The human status is sufficient here; the raw code remains
+                        // available only to diagnostics, never to visual or accessibility UI.
+                        text = stringResource(
+                            R.string.agent_trace_event_reason,
+                            stringResource(
+                                if (event.status == TaskStatus.FAILED) R.string.agent_lifecycle_status_failed
+                                else R.string.agent_lifecycle_status_completed,
+                            ),
+                        ),
                         color = if (event.status == TaskStatus.FAILED) AiriTheme.colorScheme.error else AiriTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.semantics { contentDescription = errorCode },
                     )
                 }
             }

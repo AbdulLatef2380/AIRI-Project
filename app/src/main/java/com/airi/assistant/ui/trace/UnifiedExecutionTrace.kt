@@ -396,9 +396,8 @@ internal object UnifiedExecutionTraceProjector {
                     } else if (eventCategory != UnifiedTraceCategory.FILE) {
                         source.detail?.takeIf(String::isNotBlank)?.let(::add)
                     }
-                    source.outputSummary?.takeIf(String::isNotBlank)?.let { add("Output: $it") }
-                    source.provenance?.takeIf(String::isNotBlank)?.let { add("Source: $it") }
-                    source.errorCode?.let { add("Error code: ${normalizeErrorCode(it)}") }
+                    source.outputSummary?.takeIf(String::isNotBlank)?.let { add("Output: ${safeTraceText(it)}") }
+                    source.provenance?.takeIf(String::isNotBlank)?.let { add("Source: ${safeTraceText(it)}") }
                     source.durationMs?.let { add("${it.coerceAtLeast(0L)} ms") }
                 }.joinToString("\n").takeIf(String::isNotBlank)
                 result += ProjectionCandidate(
@@ -417,11 +416,11 @@ internal object UnifiedExecutionTraceProjector {
                         machineTag = if (key.family == ActionFamily.STEP) "agent_step" else source.machineTag,
                         phase = phaseForStructured(source.kind),
                         parentId = parentId,
-                        inputParams = first.inputParams.ifEmpty { source.inputParams },
-                        outputSummary = source.outputSummary,
-                        provenance = source.provenance,
+                        inputParams = safeInputParams(first.inputParams.ifEmpty { source.inputParams }),
+                        outputSummary = source.outputSummary?.takeIf(String::isNotBlank)?.let(::safeTraceText),
+                        provenance = source.provenance?.takeIf(String::isNotBlank)?.let(::safeTraceText),
                         durationMs = source.durationMs,
-                        errorCode = source.errorCode,
+                        errorCode = null,
                         taskId = source.taskId,
                         runId = source.runId,
                         stepId = source.stepId,
@@ -492,17 +491,16 @@ internal object UnifiedExecutionTraceProjector {
                     }
                     outputSummary?.takeIf(String::isNotBlank)?.let { add("Output: ${safeTraceText(it)}") }
                     provenance?.takeIf(String::isNotBlank)?.let { add("Source: ${safeTraceText(it)}") }
-                    errorCode?.let { add("Error code: ${normalizeErrorCode(it)}") }
                     durationMs?.let { add("Duration: ${it.coerceAtLeast(0L)} ms") }
                 }.joinToString("\n").takeIf(String::isNotBlank),
                 category = eventCategory,
                 machineTag = machineTag,
                 phase = phaseForStructured(kind),
-                outputSummary = outputSummary,
-                provenance = provenance,
-                inputParams = inputParams,
+                outputSummary = outputSummary?.takeIf(String::isNotBlank)?.let(::safeTraceText),
+                provenance = provenance?.takeIf(String::isNotBlank)?.let(::safeTraceText),
+                inputParams = safeInputParams(inputParams),
                 durationMs = durationMs,
-                errorCode = errorCode,
+                errorCode = null,
                 taskId = taskId,
                 runId = runId,
                 stepId = stepId,
@@ -735,6 +733,9 @@ internal object UnifiedExecutionTraceProjector {
 
     private fun safeTraceText(value: String): String =
         PrivacyGuard.redactForTrace(CommandRedactor.redact(value), maximumChars = 1_000)
+
+    private fun safeInputParams(values: Map<String, String>): Map<String, String> =
+        values.mapValues { (key, value) -> PrivacyGuard.redactTraceField(key, value) }
 
     private fun normalizeErrorCode(value: String): String = value.trim().lowercase().take(64)
 

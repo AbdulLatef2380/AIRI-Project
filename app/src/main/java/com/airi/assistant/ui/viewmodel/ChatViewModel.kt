@@ -2908,14 +2908,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 null  // no override — AgentLoop uses original result
             }
             val outputForPresentation = overrideResult ?: result
+            // The model needs the structured Error envelope to continue/recover, but the
+            // assistant surface must never disclose its provider prose, repair instructions,
+            // stack traces, paths, or internal error tokens. This is the presentation boundary:
+            // AgentLoop keeps `result`; the card/accessibility tree receives only the localized
+            // message (or the generic safe fallback for an unknown envelope).
+            val userFacingToolOutput = ToolErrorPresentationPolicy.toUserFacingText(
+                toolName = stepEvent.toolName,
+                toolResult = outputForPresentation,
+                localizedError = { presentation ->
+                    appContext.getString(
+                        presentation.messageResId,
+                        *presentation.formatArgs.toTypedArray(),
+                    )
+                },
+                genericError = appContext.getString(R.string.tool_error_generic),
+            )
             toolOutputs += AssistantToolOutput(
                 id = "tool-$generationId-${stepEvent.step}-${stepEvent.toolName}",
                 toolName = stepEvent.toolName,
                 step = stepEvent.step,
-                // The chat surface must not silently discard tool output.
-                // Runtime/provider safety limits remain upstream; this layer
-                // preserves the complete result for the user's inspection.
-                text = outputForPresentation,
+                // The chat surface receives the safe presentation projection. The complete
+                // model-facing result remains in AgentLoop history and is never copied here.
+                text = userFacingToolOutput,
                 truncated = false,
             )
             // Item 7: a successful write_file becomes a Save / Share card.
@@ -3733,7 +3748,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     estimatedOutputTokens = tokenCount.takeIf { it > 0 },
                     firstVisibleTokenLatencyMs = firstVisibleTokenLatencyMs,
                     terminalKind = kind,
-                    terminalSummary = summary,
+                    // Raw provider/exception prose is model-facing diagnostic data only. The
+                    // archived machine trace keeps its typed outcome; the user-facing terminal
+                    // event receives a stable summary and never exposes internal details.
+                    terminalSummary = when (kind) {
+                        ExecutionTraceKind.COMPLETED -> "Execution completed"
+                        ExecutionTraceKind.CANCELLED,
+                        ExecutionTraceKind.APPROVAL_CANCELLED -> "Execution cancelled"
+                        ExecutionTraceKind.TIMED_OUT,
+                        ExecutionTraceKind.APPROVAL_TIMEOUT -> "Execution timed out"
+                        else -> "Execution failed"
+                    },
                 )
             }
 

@@ -117,6 +117,7 @@ class LocalLlamaBackend(
     private sealed class LlamaEvent {
         data class Token(val value: String)                      : LlamaEvent()
         data class Complete(val text: String, val latency: Long) : LlamaEvent()
+        data class Cancelled(val text: String)                   : LlamaEvent()
         data class Error(val message: String)                    : LlamaEvent()
     }
 
@@ -196,8 +197,13 @@ class LocalLlamaBackend(
                 onComplete     = { _ ->
                     if (!request.cancellationToken.isCancelled()) {
                         events.trySend(LlamaEvent.Complete(fullText.toString(), System.currentTimeMillis() - startMs))
-                        events.close()
+                    } else {
+                        // Native cancellation is reported through this callback.
+                        // Close the bridge explicitly or the receiver can wait
+                        // forever for a token/error that will never arrive.
+                        events.trySend(LlamaEvent.Cancelled(fullText.toString()))
                     }
+                    events.close()
                 },
                 onError        = { error ->
                     Log.w(TAG, "generateStream error: $error")
@@ -251,6 +257,11 @@ class LocalLlamaBackend(
                             usageSource = CompletionMetadata.USAGE_ESTIMATED_LOCAL,
                         ),
                     )
+                }
+                is LlamaEvent.Cancelled -> {
+                    request.cancellationToken.throwIfCancelled()
+                    finished.set(true)
+                    onError("Local model cancelled")
                 }
                 is LlamaEvent.Error    -> {
                     finished.set(true)

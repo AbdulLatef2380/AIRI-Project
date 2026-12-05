@@ -141,6 +141,7 @@ import com.airi.assistant.execution.AttachmentRequirement
 import com.airi.assistant.execution.CompatibilityDecision
 import com.airi.assistant.execution.HybridOrchestrator
 import com.airi.assistant.execution.PrivacyLevel
+import com.airi.assistant.execution.privacy.PrivacyGuard
 import com.airi.assistant.execution.accounting.TokenAccountant
 import com.airi.assistant.execution.backend.CloudBackend
 import com.airi.assistant.execution.backend.LocalLlamaBackend
@@ -3012,11 +3013,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 id = "tool-$generationId-${stepEvent.step}-${stepEvent.toolName}",
                 toolName = stepEvent.toolName,
                 step = stepEvent.step,
-                // The chat surface must not silently discard tool output.
-                // Runtime/provider safety limits remain upstream; this layer
-                // preserves the complete result for the user's inspection.
-                text = outputForPresentation,
-                truncated = false,
+                // The AgentLoop keeps the original result in its own history. The
+                // chat surface receives only the typed, user-safe projection so a
+                // provider body or prompt-injection instruction cannot cross the
+                // presentation boundary when the card is expanded.
+                text = ToolResultPresentationPolicy.present(
+                    context = appContext,
+                    toolName = stepEvent.toolName,
+                    rawResult = outputForPresentation,
+                ),
+                truncated = outputForPresentation.length > 4_000,
             )
             // Item 7: a successful write_file becomes a Save / Share card.
             AgentFileCards.fromToolResult(
@@ -3605,9 +3611,27 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 bindRequestPlanUnderstanding(current, userMessage.id, requestPlan)
             }
             val activeTools = capabilityPreparation.activeTools
+            val admittedTools = if (durableTaskStarted) {
+                activeTools
+            } else {
+                // Fail closed: side-effecting tools must never be exposed to the
+                // model when the execution owner/run could not be created. This
+                // prevents a predictable permission failure after tool selection
+                // and guarantees the UI can finish with a normal answer/error.
+                activeTools.filter {
+                    it.sideEffectPolicy == com.airi.assistant.agent.loop.tool.ToolSchema.SideEffectPolicy.READ_ONLY
+                }
+            }
             val runtimeInventory = capabilityPreparation.runtimeInventory
             val platformSnapshotBlock = capabilityPreparation.platformSnapshotBlock
-            val fullSystemPrompt = capabilityPreparation.fullSystemPrompt
+            val fullSystemPrompt = if (durableTaskStarted || admittedTools.size == activeTools.size) {
+                capabilityPreparation.fullSystemPrompt
+            } else {
+                capabilityPreparation.fullSystemPrompt +
+                    "\n\n[EXECUTION CAPABILITY BLOCKED] Task-owned execution could not be established. " +
+                    "Do not call file, terminal, or artifact tools. Explain that the requested side effect " +
+                    "is unavailable in this session and do not claim that a file or artifact was created."
+            }
             val promptSizeReport = capabilityPreparation.promptSizeReport
 
             var tokenCount = 0
@@ -3917,7 +3941,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 val loopResult = runChatAgentLoop(
                     input = trimmedInput,
                     systemPrompt = fullSystemPrompt,
-                    tools = activeTools,
+                    tools = admittedTools,
                     queryType = requestPlan.queryType,
                     modelId = requestedModelIdAtDispatch,
                     providerId = requestedProviderIdAtDispatch,
@@ -4119,7 +4143,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         )
                         persistExecutionOutcome(
                             kind = ExecutionTraceKind.FAILED,
-                            summary = loopResult.failureMessage.orEmpty().ifBlank { "Agent execution failed" },
+                            summary = PrivacyGuard.redactForTrace(
+                                loopResult.failureMessage.orEmpty().ifBlank { "Agent execution failed" },
+                                MAX_TOOL_OUTPUT_TRACE_CHARS,
+                            ),
                             answer = streamedAnswer,
                         )
                         return@launch
@@ -4400,7 +4427,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     persistExecutionOutcome(
                         kind = ExecutionTraceKind.FAILED,
-                        summary = e.message?.take(240).orEmpty().ifBlank { "Agent execution failed" },
+                        summary = PrivacyGuard.redactForTrace(
+                            e.message.orEmpty().ifBlank { "Agent execution failed" },
+                            MAX_TOOL_OUTPUT_TRACE_CHARS,
+                        ),
                         answer = partial,
                     )
                 }

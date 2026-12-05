@@ -2466,6 +2466,7 @@
     <string name="tool_error_tool_not_found">هذه القدرة غير متاحة في جلسة AIRI الحالية.</string>
     <string name="tool_error_unsupported">هذه القدرة غير مدعومة في بيئة التشغيل الحالية.</string>
     <string name="tool_error_generic">تعذر على AIRI إكمال هذه القدرة. حاول مرة أخرى.</string>
+    <string name="tool_error_output_unavailable">أعادت الأداة تفاصيل داخلية لا يمكن عرضها.</string>
     <string name="connectors_access_profile_write_only">كتابة فقط</string>
     <string name="connectors_access_profile_none_description">لن يستخدم AIRI هذه الخدمة لتنفيذ أي إجراء للوكيل.</string>
     <string name="connectors_access_profile_read_only_description">يمكن لـAIRI عرض البيانات أو البحث فيها دون إنشائها أو تعديلها.</string>

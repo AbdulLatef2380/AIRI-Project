@@ -105,6 +105,7 @@ import com.airi.assistant.ui.viewmodel.ExecutionErrorProjection
 import com.airi.assistant.ui.viewmodel.ExecutionFailureStage
 import com.airi.assistant.ui.viewmodel.ExecutionStage
 import com.airi.assistant.ui.viewmodel.FinalAnswerUiState
+import com.airi.assistant.execution.privacy.PrivacyGuard
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.airi.assistant.ui.viewmodel.ModelUiState
@@ -3736,7 +3737,7 @@ private fun ExecutionErrorBubble(error: ExecutionErrorProjection) {
                 if (error.detail.isNotBlank()) {
                     // Sanitized provider reason (no keys/URLs), e.g. "HTTP 400: ...".
                     Text(
-                        text = error.detail,
+                        text = PrivacyGuard.redactForTrace(error.detail, 240),
                         color = AiriTheme.onSurfaceVariant,
                         fontSize = 10.sp,
                         lineHeight = 14.sp

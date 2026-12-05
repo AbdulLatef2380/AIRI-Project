@@ -2586,6 +2586,7 @@
     <string name="tool_error_tool_not_found">This capability is not available in the current AIRI session.</string>
     <string name="tool_error_unsupported">This capability is not supported in the current runtime.</string>
     <string name="tool_error_generic">AIRI could not complete this capability. Please try again.</string>
+    <string name="tool_error_output_unavailable">The tool returned internal details that cannot be displayed.</string>
     <string name="connectors_access_profile_write_only">Write only</string>
     <string name="connectors_access_profile_none_description">AIRI will not use this service through agent actions.</string>
     <string name="connectors_access_profile_read_only_description">AIRI may view or search data, but cannot create or change it.</string>

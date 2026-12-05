@@ -72,6 +72,7 @@ import com.airi.assistant.ui.trace.UnifiedExecutionTraceEvent
 import com.airi.assistant.ui.trace.UnifiedExecutionTraceProjection
 import com.airi.assistant.ui.trace.UnifiedExecutionTraceTaskNode
 import com.airi.assistant.ui.trace.UnifiedTraceCategory
+import com.airi.assistant.execution.privacy.PrivacyGuard
 
 /** Compact, borderless activity surface embedded in the assistant turn. */
 @Composable
@@ -479,6 +480,7 @@ private fun ActivityEventRow(
         event.outputSummary != null || event.provenance != null || event.durationMs != null || event.errorCode != null
     val accessibleStatus = statusLabel(event.status)
     val generativeUi = isGenerativeUiTag(event.machineTag)
+    val displayTitle = safeTraceText(event.title, 120)
     // Generative UI rows already carry a human title; the technical-name layout is for raw tools.
     val technicalEvent = !generativeUi && (event.category == UnifiedTraceCategory.TOOL ||
         event.category == UnifiedTraceCategory.CONNECTOR)
@@ -494,9 +496,8 @@ private fun ActivityEventRow(
     )
     val detailDescription = buildList {
         if (event.inputParams.isNotEmpty()) add("${event.inputParams.size} input parameters")
-        event.durationMs?.let { add("${it.coerceAtLeast(0L)} ms") }
-        event.errorCode?.let(::add)
-        event.provenance?.let(::add)
+        event.durationMs?.let { add("${it.coerceIn(0L, MAX_TRACE_DURATION_MS)} ms") }
+        if (event.errorCode != null) add("execution outcome recorded")
     }.joinToString(". ")
     val color = when (event.status) {
         TaskStatus.RUNNING -> AiriTheme.colorScheme.onSurface
@@ -505,7 +506,7 @@ private fun ActivityEventRow(
     }
     val accessibleEventDescription = buildList {
         if (technicalEvent) add(humanTitle)
-        add(event.title)
+        add(displayTitle)
         add(accessibleStatus)
         detailDescription.takeIf(String::isNotBlank)?.let(::add)
         add(detailToggleDescription)
@@ -519,9 +520,9 @@ private fun ActivityEventRow(
                     contentDescription = accessibleEventDescription
                 } else Modifier.semantics(mergeDescendants = true) {
                     contentDescription = if (technicalEvent) {
-                        "$humanTitle. ${event.title}. $accessibleStatus"
+                        "$humanTitle. $displayTitle. $accessibleStatus"
                     } else {
-                        "${event.title}. $accessibleStatus"
+                        "$displayTitle. $accessibleStatus"
                     }
                 })
                 .padding(start = (48 + depth * 18).dp, end = 6.dp, top = 3.dp, bottom = 3.dp),
@@ -549,7 +550,7 @@ private fun ActivityEventRow(
                         maxLines = 1,
                     )
                     Text(
-                        text = event.title,
+                        text = displayTitle,
                         modifier = Modifier.testTag("agent-trace-technical-token"),
                         color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f),
                         style = MaterialTheme.typography.labelSmall.copy(
@@ -562,7 +563,7 @@ private fun ActivityEventRow(
                 }
             } else {
                 Text(
-                    text = event.title,
+                    text = displayTitle,
                     modifier = Modifier.weight(1f),
                     color = color,
                     style = MaterialTheme.typography.bodySmall,
@@ -602,7 +603,7 @@ private fun ActivityEventRow(
                         style = MaterialTheme.typography.labelSmall,
                     )
                     Text(
-                        text = event.detailLog.orEmpty(),
+                        text = safeTraceText(event.detailLog.orEmpty()),
                         color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                         style = MaterialTheme.typography.labelSmall.copy(
                             textDirection = if (technicalEvent) TextDirection.Ltr else TextDirection.Content,
@@ -621,7 +622,7 @@ private fun ActivityEventRow(
                     )
                     event.inputParams.entries.take(8).forEach { (key, value) ->
                         Text(
-                            text = "$key: $value",
+                            text = "$key: ${PrivacyGuard.redactTraceField(key, value)}",
                             color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                             style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
                             fontSize = 10.sp,
@@ -632,14 +633,17 @@ private fun ActivityEventRow(
                 }
                 event.durationMs?.let { durationMs ->
                     Text(
-                        text = stringResource(R.string.agent_trace_event_duration, durationMs.coerceAtLeast(0L)),
+                        text = stringResource(
+                            R.string.agent_trace_event_duration,
+                            durationMs.coerceIn(0L, MAX_TRACE_DURATION_MS),
+                        ),
                         color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }
                 event.outputSummary?.let { output ->
                     Text(
-                        text = stringResource(R.string.agent_trace_event_output, output),
+                        text = stringResource(R.string.agent_trace_event_output, safeTraceText(output)),
                         color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 4,
@@ -648,19 +652,18 @@ private fun ActivityEventRow(
                 }
                 event.provenance?.let { source ->
                     Text(
-                        text = stringResource(R.string.agent_trace_event_source, source),
+                        text = stringResource(R.string.agent_trace_event_source, safeTraceText(source, 80)),
                         color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                event.errorCode?.let { errorCode ->
+                event.errorCode?.let {
                     Text(
-                        text = stringResource(R.string.agent_trace_event_reason, errorCode),
+                        text = stringResource(R.string.agent_trace_event_reason, "execution outcome recorded"),
                         color = if (event.status == TaskStatus.FAILED) AiriTheme.colorScheme.error else AiriTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.semantics { contentDescription = errorCode },
                     )
                 }
             }
@@ -668,10 +671,21 @@ private fun ActivityEventRow(
     }
 }
 
+private const val MAX_TRACE_DURATION_MS = 24L * 60L * 60L * 1_000L
+
+private fun safeTraceText(value: String, maximumChars: Int = 240): String {
+    val normalized = value.trim()
+    if (normalized.isBlank()) return ""
+    if (Regex("(?is)(tell\\s+the\\s+user|do\\s+not\\s+quote|permission_denied|stack\\s*trace|provider\\s+response)").containsMatchIn(normalized)) {
+        return "Execution details unavailable"
+    }
+    return PrivacyGuard.redactForTrace(normalized, maximumChars)
+}
+
 private fun formatTraceDuration(durationMs: Long): String = when {
-    durationMs < 1_000L -> "${durationMs}ms"
-    durationMs < 60_000L -> "${durationMs / 1_000L}s"
-    else -> "${durationMs / 60_000L}m ${(durationMs % 60_000L) / 1_000L}s"
+    durationMs.coerceIn(0L, MAX_TRACE_DURATION_MS) < 1_000L -> "${durationMs.coerceIn(0L, MAX_TRACE_DURATION_MS)}ms"
+    durationMs.coerceIn(0L, MAX_TRACE_DURATION_MS) < 60_000L -> "${durationMs.coerceIn(0L, MAX_TRACE_DURATION_MS) / 1_000L}s"
+    else -> "${durationMs.coerceIn(0L, MAX_TRACE_DURATION_MS) / 60_000L}m ${(durationMs.coerceIn(0L, MAX_TRACE_DURATION_MS) % 60_000L) / 1_000L}s"
 }
 
 @Composable

@@ -212,6 +212,24 @@ class RuntimeTraceActivityMapperTest {
     }
 
     @Test
+    fun userActivityDetailsRedactProviderSecretsAndPrivatePaths() {
+        val recorder = UniversalRuntimeTraceRecorder()
+        recorder.begin("runtime-redaction", "session-ui", "model", "provider", "test", "input", emptyList())
+        recorder.uiProjection(
+            "runtime-redaction",
+            "session-ui",
+            outcome = com.airi.assistant.core.UiProjectionOutcome.REJECTED,
+            reason = "provider failed token=secret-value path=/data/user/0/com.airi/private.log",
+        )
+
+        val event = recorder.events.last { it.eventType == UniversalTraceEventType.UI_PROJECTION_COMPLETED }
+        val activity = requireNotNull(RuntimeTraceActivityMapper.map(event))
+
+        assertFalse(activity.detail.orEmpty().contains("secret-value"))
+        assertFalse(activity.detail.orEmpty().contains("/data/user/0/com.airi/private.log"))
+    }
+
+    @Test
     fun acceptedGenUiProjectionIsInfoCompletedWithBlockCount() {
         val recorder = UniversalRuntimeTraceRecorder()
         recorder.begin("runtime-ui-a", "session-ui", "model", "provider", "test", "input", emptyList())

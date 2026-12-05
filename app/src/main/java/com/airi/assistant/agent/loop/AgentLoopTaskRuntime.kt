@@ -82,6 +82,9 @@ class AgentLoopTaskRuntime(
             )
         )
         if (!durableTaskManager.beginRun(taskId = taskId, runId = runId, stepId = toolName)) {
+            // Registration succeeded but ownership was not established. Do not leave a
+            // queued task behind: a failed owner creation must be terminal and auditable.
+            durableTaskManager.markFailed(taskId, "Task run could not be started")
             return null
         }
         return context.takeIf(::ownsRunningStep)

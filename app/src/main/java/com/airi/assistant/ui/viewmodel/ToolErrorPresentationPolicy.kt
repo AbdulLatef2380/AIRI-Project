@@ -2,6 +2,7 @@ package com.airi.assistant.ui.viewmodel
 
 import com.airi.assistant.R
 import com.airi.assistant.agent.loop.tool.ToolErrorCodes
+import com.airi.assistant.execution.privacy.PrivacyGuard
 import java.util.Locale
 
 /**
@@ -15,7 +16,28 @@ data class ToolErrorPresentation(
 )
 
 object ToolErrorPresentationPolicy {
-    private val envelope = Regex("^Error \\[([^,\\]]+)")
+    private val envelope = Regex("^\\s*Error\\s*\\[([^,\\]]+)", RegexOption.IGNORE_CASE)
+
+    /** True when [toolResult] is the model-facing error envelope, not user data. */
+    fun isErrorEnvelope(toolResult: String): Boolean = envelope.containsMatchIn(toolResult)
+
+    /**
+     * Projects the model-facing tool result into the user-facing card/accessibility contract.
+     * The model-facing error prose is deliberately never returned from this function.
+     */
+    fun toUserFacingText(
+        toolName: String,
+        toolResult: String,
+        localizedError: (ToolErrorPresentation) -> String,
+        genericError: String,
+    ): String {
+        val presentation = resolve(toolName, toolResult)
+        return when {
+            presentation != null -> localizedError(presentation)
+            isErrorEnvelope(toolResult) -> genericError
+            else -> PrivacyGuard.redactForTrace(toolResult, maximumChars = 4_000)
+        }
+    }
 
     fun resolve(toolName: String, toolResult: String): ToolErrorPresentation? {
         val code = envelope.find(toolResult)?.groupValues?.getOrNull(1)?.trim()

@@ -32,13 +32,29 @@ class AgentLoopTaskRuntimeTest {
         assertEquals("session-1", context.sourceSessionId)
     }
 
-    private class FakeTaskStore : AgentLoopTaskStore {
-        private val tasks = mutableMapOf<String, DurableTask>()
+    @Test
+    fun failedBeginRunMarksRegisteredTaskFailedInsteadOfLeavingQueuedOwner() {
+        val store = FakeTaskStore(beginRunSucceeds = false)
+        val runtime = AgentLoopTaskRuntime(
+            durableTaskManager = store,
+            projectId = "project-1",
+            sourceSessionId = "session-1",
+        )
+
+        assertEquals(null, runtime.createFor(AgentLoopTaskRuntime.WRITE_FILE))
+        assertEquals(1, store.markFailedCalls)
+        assertEquals(DurableTaskStatus.FAILED, store.tasks.values.single().status)
+    }
+
+    private class FakeTaskStore(private val beginRunSucceeds: Boolean = true) : AgentLoopTaskStore {
+        val tasks = mutableMapOf<String, DurableTask>()
+        var markFailedCalls = 0
         override fun registerInProcess(task: DurableTask): String {
             tasks[task.id] = task
             return task.id
         }
         override fun beginRun(taskId: String, runId: String, stepId: String?): Boolean {
+            if (!beginRunSucceeds) return false
             val current = tasks[taskId] ?: return false
             if (current.status != DurableTaskStatus.QUEUED) return false
             tasks[taskId] = current.beginRun(runId = runId, stepId = stepId)
@@ -46,6 +62,7 @@ class AgentLoopTaskRuntimeTest {
         }
         override fun getTask(taskId: String): DurableTask? = tasks[taskId]
         override fun markFailed(taskId: String, reason: String) {
+            markFailedCalls++
             tasks[taskId]?.let { tasks[taskId] = it.fail(reason) }
         }
     }

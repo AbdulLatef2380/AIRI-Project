@@ -82,7 +82,14 @@ class AgentRunScreensInstrumentedTest {
 
     @Test fun approvalChoicesCallBack() {
         val chosen = mutableListOf<ApprovalChoice>()
-        rule.setContent { Themed("en", dark = false) { ApprovalCardView(approval(destructive = false)) { chosen += it } } }
+        rule.setContent {
+            Themed("en", dark = false) {
+                ApprovalCardView(
+                    model = approval(destructive = false),
+                    onChoice = { chosen += it },
+                )
+            }
+        }
         val ctx = localized("en")
         rule.onNodeWithText(ctx.getString(R.string.run_approval_allow_once)).performClick()
         rule.onNodeWithText(ctx.getString(R.string.run_approval_allow_run)).performClick()
@@ -91,7 +98,11 @@ class AgentRunScreensInstrumentedTest {
     }
 
     @Test fun destructiveRequestNeverOffersAllowForThisRun() {
-        rule.setContent { Themed("en", dark = true) { ApprovalCardView(approval(destructive = true)) {} } }
+        rule.setContent {
+            Themed("en", dark = true) {
+                ApprovalCardView(model = approval(destructive = true), onChoice = {})
+            }
+        }
         val ctx = localized("en")
         rule.onNodeWithText(ctx.getString(R.string.run_approval_allow_once)).assertIsDisplayed()
         rule.onNodeWithText(ctx.getString(R.string.run_approval_deny)).assertIsDisplayed()
@@ -115,7 +126,7 @@ class AgentRunScreensInstrumentedTest {
         rule.setContent {
             Themed(tag, dark) {
                 androidx.compose.foundation.layout.Column {
-                    ApprovalCardView(approval(destructive = false)) {}
+                    ApprovalCardView(model = approval(destructive = false), onChoice = {})
                     CodeDiffViewer(LineDiff.view(old, new))
                 }
             }

@@ -9,13 +9,21 @@ class AgentLoopSideEffectPolicyTest {
 
     @Test
     fun readAndConversationToolsRemainAvailableWithoutDurableContext() {
-        listOf("read_screen", "web_search", "fetch_url", "memory_recall", "calendar_read", "ask_confirmation")
+        listOf("read_screen", "web_search", "fetch_url", "memory_recall", "calendar_read")
             .forEach { tool ->
                 assertEquals(
                     AgentLoopSideEffectPolicy.Decision.ALLOW_READ,
                     AgentLoopSideEffectPolicy.decide(tool, hasDurableExecutionContext = false)
                 )
             }
+    }
+
+    @Test
+    fun internalConfirmationProtocolIsNotModelReadableOrCallableAsAReadTool() {
+        assertEquals(
+            AgentLoopSideEffectPolicy.Decision.DURABLE_CONTEXT_REQUIRED,
+            AgentLoopSideEffectPolicy.decide("ask_confirmation", hasDurableExecutionContext = false),
+        )
     }
 
     @Test

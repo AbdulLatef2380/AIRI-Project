@@ -31,8 +31,14 @@ object ToolSpecAdapter {
         } else {
             ToolSpec.PrivacyBoundary.LOCAL_ONLY
         },
-        requiresConfirmation = schema.dangerous,
-        idempotent = !schema.dangerous,
+        // `dangerous` describes exposure risk, not consent. Private drafts,
+        // artifacts, and bounded workspace writes may be marked risky while
+        // still executing under durable sandbox admission without a generic
+        // confirmation dialog. Approval is derived from the action contract.
+        requiresConfirmation = schema.actionClass != ToolSchema.ActionClass.READ ||
+            schema.sideEffectPolicy == ToolSchema.SideEffectPolicy.REQUIRES_USER_CONFIRMATION,
+        idempotent = schema.actionClass == ToolSchema.ActionClass.READ &&
+            schema.sideEffectPolicy == ToolSchema.SideEffectPolicy.READ_ONLY,
         handlerKey = schema.name,
     )
 

@@ -2,6 +2,8 @@ package com.airi.assistant.domain.tool
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import com.airi.assistant.agent.loop.tool.ToolSchema
+import com.airi.assistant.agent.loop.tool.ToolSpecAdapter
 
 class ToolSpecContractTest {
     @Test
@@ -21,5 +23,30 @@ class ToolSpecContractTest {
             ),
         )
         assertEquals(listOf("date", "limit"), spec.arguments.map { it.name })
+    }
+
+    @Test
+    fun riskMarkerDoesNotBecomeAConfirmationGrant() {
+        val privateDraft = ToolSpecAdapter.fromSchema(
+            ToolSchema(
+                name = "write_file",
+                description = "Create a private draft",
+                dangerous = true,
+                sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
+                actionClass = ToolSchema.ActionClass.READ,
+            )
+        )
+        val externalMutation = ToolSpecAdapter.fromSchema(
+            ToolSchema(
+                name = "connector_send_message",
+                description = "Send a message",
+                dangerous = true,
+                sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_USER_CONFIRMATION,
+                actionClass = ToolSchema.ActionClass.HIGH_IMPACT,
+            )
+        )
+
+        assertEquals(false, privateDraft.requiresConfirmation)
+        assertEquals(true, externalMutation.requiresConfirmation)
     }
 }

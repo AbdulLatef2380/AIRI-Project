@@ -243,9 +243,6 @@ the tool returns an actual error.
     ): LoopResult {
         val startMs      = executionClock.nowMs()
         coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { cancellationToken.cancel() }
-        // One short-lived grant covers ordinary multi-step device navigation in this
-        // execution only. High-impact mutations still require a fresh approval.
-        var deviceApprovalGranted = false
         // Last sign of progress; see TIMEOUT_MS. Streaming tokens and finished tool calls bump it.
         val progressMs   = AtomicLong(startMs)
         val toolPromptBudget = com.airi.assistant.ai.prompt.budget.ContributorBudgetPolicy
@@ -357,8 +354,6 @@ the tool returns an actual error.
                 )
             }
         } else null
-        // Tools the user explicitly approved after external content was read in this request.
-        val approvedAfterUntrusted = mutableSetOf<String>()
         var forceToolNextTurn = false
         // Report 3, S8: set once third-party content has entered this loop's context.
         var untrustedContentSeen = false
@@ -1458,8 +1453,7 @@ the tool returns an actual error.
                 var untrustedRefusal: ToolDispatcher.ToolResult.Error? = null
                 if (
                     toolValidationError == null && !duplicateToolCall && untrustedContentSeen &&
-                    (toolName == "terminal_execute" || toolName == "write_file") &&
-                    toolName !in approvedAfterUntrusted
+                    (toolName == "terminal_execute" || toolName == "write_file")
                 ) {
                     val arabic = com.airi.assistant.agent.loop.verification.CodeTaskGate.looksArabic(input)
                     val target = when (toolName) {
@@ -1489,7 +1483,6 @@ the tool returns an actual error.
                     )
                     progressMs.set(executionClock.nowMs())
                     if (answer?.startsWith("User confirmed") == true) {
-                        approvedAfterUntrusted += toolName
                         LoggingService.info(TAG, "AIRI APPROVAL_GRANTED_AFTER_UNTRUSTED tool=$toolName")
                     } else {
                         LoggingService.warn(TAG, "AIRI TOOL_BLOCKED_AFTER_UNTRUSTED_CONTENT tool=$toolName approved=false")
@@ -1620,24 +1613,22 @@ the tool returns an actual error.
                             } else {
                                 "AIRI will create a durable task context, execute this action once, and verify the result."
                             }
-                            val perActionApproval = toolName in setOf("flashlight", "set_alarm", "create_note", "calendar_create")
-                            val answer = if (!deviceApprovalGranted || perActionApproval) {
-                                onStepComplete(
-                                    StepEvent.ToolExecuted(
-                                        "ask_confirmation",
-                                        mapOf("action" to action, "details" to details),
-                                        "CONFIRMATION_REQUIRED|$action|$details",
-                                        stepsUsed,
-                                    )
+                            // Approval is bound to this exact action. Never reuse a
+                            // task/execution-wide device grant for a later action.
+                            val answer = onStepComplete(
+                                StepEvent.ToolExecuted(
+                                    "ask_confirmation",
+                                    mapOf("action" to action, "details" to details),
+                                    "CONFIRMATION_REQUIRED|$action|$details",
+                                    stepsUsed,
                                 )
-                            } else "User confirmed (execution-scoped grant)"
+                            )
                             if (answer?.startsWith("User confirmed") != true) {
                                 ToolDispatcher.ToolResult.Error(
                                     if (arabic) "لم تتم الموافقة على الإجراء، فلم يُنفَّذ." else "The action was not approved, so it was not executed.",
                                     code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
                                 )
                             } else {
-                                if (!perActionApproval) deviceApprovalGranted = true
                                 dispatcher.execute(
                                     toolName = toolName,
                                     args = toolArgs,

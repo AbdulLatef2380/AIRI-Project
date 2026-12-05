@@ -12,7 +12,8 @@ data class ToolSchema(
     val name:        String,
     val description: String,
     val parameters:  Map<String, Param> = emptyMap(),
-    val dangerous:   Boolean = false,   // requires user confirmation before execution
+    /** Risk/capability marker used by exposure and sandbox policy; not itself an approval grant. */
+    val dangerous:   Boolean = false,
     val category:    Category = Category.SYSTEM,
     /** True when this capability is required to satisfy the current request. */
     val requiredForRequest: Boolean = false,
@@ -372,7 +373,7 @@ object BuiltinTools {
         READ_SCREEN, OPEN_APP, TAP, TYPE_TEXT, SCROLL_DOWN, GO_BACK,
         WEB_SEARCH, FETCH_URL, MEMORY_RECALL,
         CALENDAR_READ, CURRENT_TIME, FLASHLIGHT, CALENDAR_CREATE, SET_ALARM, CREATE_NOTE, TERMINAL_EXECUTE, WRITE_FILE,
-        ASK_CONFIRMATION, RENDER_UI, CREATE_SKILL_PROPOSAL, IMPORT_SKILL_PROPOSAL, LOAD_SKILL,
+        RENDER_UI, CREATE_SKILL_PROPOSAL, IMPORT_SKILL_PROPOSAL, LOAD_SKILL,
         GENERATE_PRESENTATION, GENERATE_DOCUMENT, GENERATE_TEXT_ARTIFACT, GENERATE_SPREADSHEET, GENERATE_PDF, PROCESS_IMAGE, GENERATE_IMAGE_FROM_PROMPT,
         PROCESS_AUDIO, GENERATE_MUSIC_FROM_PROMPT, PROCESS_VIDEO, GENERATE_VIDEO_FROM_PROMPT, COMPRESS_FILES
     )

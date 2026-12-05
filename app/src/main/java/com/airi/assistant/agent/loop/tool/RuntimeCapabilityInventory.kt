@@ -174,7 +174,10 @@ data class RuntimeCapabilityInventory(
     companion object {
         private const val MAX_DETAIL_CHARS = 180
         private val IMPORTANT_BUILTINS = setOf("terminal_execute", "current_time", "memory_recall", "web_search")
-        private val VERIFIED_BUILTINS = setOf("current_time", "ask_confirmation")
+        // Confirmation is a runtime/UI protocol, not a model capability. The
+        // AgentLoop may emit its internal marker for a typed high-impact gate,
+        // but the model must not be able to request approval for arbitrary text.
+        private val VERIFIED_BUILTINS = setOf("current_time")
 
         fun connectorAvailability(facts: ConnectorReadinessFacts): Availability = when {
             !facts.supported -> Availability.UNSUPPORTED

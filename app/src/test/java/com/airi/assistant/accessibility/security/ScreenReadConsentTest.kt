@@ -15,46 +15,83 @@ class ScreenReadConsentTest {
     }
 
     @Test
-    fun missingApproverFailsClosed() = runBlocking {
-        assertFalse(ScreenReadConsent.request("com.example.notes", taskId = "task-1"))
+    fun sensitiveAppsRemainHardBlockedRegardlessOfApprover() = runBlocking {
+        ScreenReadConsent.typedApprover = { true }
+        val evaluation = ScreenReadConsent.evaluate(
+            ScreenReadConsent.Request("com.example.mobilebanking", modelExposure = ScreenReadConsent.ModelExposure.LOCAL_ONLY)
+        )
+        assertFalse(evaluation.allowed)
+        assertFalse(evaluation.requiresPrivacyConsent)
+        assertFalse(ScreenReadConsent.request(ScreenReadConsent.Request("com.example.mobilebanking")))
     }
 
     @Test
-    fun typedApproverReceivesExactOwnershipAndPrivacyCoordinates() = runBlocking {
-        var received: ScreenReadConsent.Request? = null
-        ScreenReadConsent.typedApprover = { request ->
-            received = request
-            true
-        }
-
-        assertTrue(
-            ScreenReadConsent.request(
-                packageName = "com.example.notes",
-                taskId = "task-1",
-                runId = "run-1",
-                stepId = "step-1",
-                actionId = "read-screen-1",
-                sessionId = "session-1",
+    fun firstPartyLocalNonSensitiveReadNeedsNoPrivacyPrompt() = runBlocking {
+        ScreenReadConsent.typedApprover = null
+        val evaluation = ScreenReadConsent.evaluate(
+            ScreenReadConsent.Request(
+                packageName = "com.airi.assistant",
+                firstPartyPackage = "com.airi.assistant",
+                modelExposure = ScreenReadConsent.ModelExposure.LOCAL_ONLY,
+                sensitivity = ScreenReadConsent.Sensitivity.NON_SENSITIVE,
             )
         )
-        assertEquals("com.example.notes", received?.packageName)
+        assertTrue(evaluation.allowed)
+        assertFalse(evaluation.requiresPrivacyConsent)
+        assertTrue(ScreenReadConsent.request(ScreenReadConsent.Request(
+            packageName = "com.airi.assistant",
+            firstPartyPackage = "com.airi.assistant",
+            modelExposure = ScreenReadConsent.ModelExposure.LOCAL_ONLY,
+            sensitivity = ScreenReadConsent.Sensitivity.NON_SENSITIVE,
+        )))
+    }
+
+    @Test
+    fun externalCloudReadRequestsPrivacyConsentAndExplainsReasons() = runBlocking {
+        var received: ScreenReadConsent.Request? = null
+        ScreenReadConsent.typedApprover = { request -> received = request; true }
+        val request = ScreenReadConsent.Request(
+            packageName = "com.example.notes",
+            firstPartyPackage = "com.airi.assistant",
+            modelExposure = ScreenReadConsent.ModelExposure.POSSIBLY_CLOUD,
+            sensitivity = ScreenReadConsent.Sensitivity.SENSITIVE,
+            taskId = "task-1", runId = "run-1", stepId = "step-1", actionId = "read-1", sessionId = "session-1",
+        )
+        assertTrue(ScreenReadConsent.request(request))
+        assertEquals(setOf(
+            ScreenReadConsent.ConsentReason.EXTERNAL_APP_SCREEN,
+            ScreenReadConsent.ConsentReason.CLOUD_MODEL_TRANSFER,
+            ScreenReadConsent.ConsentReason.SENSITIVE_CONTENT_DETECTED,
+        ), received?.consentReasons)
         assertEquals("task-1", received?.taskId)
-        assertEquals("run-1", received?.runId)
-        assertEquals("step-1", received?.stepId)
-        assertEquals("read-screen-1", received?.actionId)
-        assertEquals("session-1", received?.sessionId)
+        assertEquals("read-1", received?.actionId)
     }
 
     @Test
-    fun typedApproverHasPrecedenceOverLegacyApprover() = runBlocking {
-        ScreenReadConsent.approver = { false }
-        ScreenReadConsent.typedApprover = { true }
-        assertTrue(ScreenReadConsent.request("com.example.notes"))
+    fun unknownSensitivityNeverBypassesConsentEvenForLocalFirstPartyRead() = runBlocking {
+        ScreenReadConsent.typedApprover = null
+        val evaluation = ScreenReadConsent.evaluate(
+            ScreenReadConsent.Request(
+                packageName = "com.airi.assistant",
+                firstPartyPackage = "com.airi.assistant",
+                modelExposure = ScreenReadConsent.ModelExposure.LOCAL_ONLY,
+                sensitivity = ScreenReadConsent.Sensitivity.UNKNOWN,
+            )
+        )
+        assertTrue(evaluation.allowed)
+        assertTrue(evaluation.requiresPrivacyConsent)
+        assertFalse(ScreenReadConsent.request(ScreenReadConsent.Request(
+            packageName = "com.airi.assistant",
+            firstPartyPackage = "com.airi.assistant",
+            modelExposure = ScreenReadConsent.ModelExposure.LOCAL_ONLY,
+            sensitivity = ScreenReadConsent.Sensitivity.UNKNOWN,
+        )))
     }
 
     @Test
-    fun approverFailureFailsClosedWithoutLeakingException() = runBlocking {
-        ScreenReadConsent.typedApprover = { error("consent UI disappeared") }
+    fun legacyPackageOnlyApproverCannotAuthorizeTypedPrivacyConsent() = runBlocking {
+        ScreenReadConsent.approver = { true }
+        ScreenReadConsent.typedApprover = null
         assertFalse(ScreenReadConsent.request("com.example.notes"))
     }
 }

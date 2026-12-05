@@ -15,6 +15,8 @@ data class TerminalExecutionRequest(
     val actionId: String,
     val traceId: String,
     val messageId: String,
+    /** Set only by a successfully claimed one-shot durable approval continuation. */
+    val mutationApproved: Boolean = false,
 ) {
     fun isStructurallyValid(): Boolean =
         command.isNotBlank() &&

@@ -6,6 +6,8 @@ import com.airi.assistant.agent.execution.command.AccessibilityCommandBridge
 import com.airi.assistant.agent.execution.node.NodeScanner
 import com.airi.assistant.accessibility.service.ScreenContextHolder
 import com.airi.assistant.accessibility.security.AccessibilityActionGateway
+import com.airi.assistant.accessibility.security.ScreenReadConsent
+import com.airi.assistant.accessibility.security.SensitiveScreenContentDetector
 import com.airi.assistant.memory.repository.MemoryManager
 import com.airi.assistant.tools.execution.AlarmTool
 import com.airi.assistant.tools.execution.CalendarTool
@@ -123,6 +125,7 @@ class ToolDispatcher(
         userApproved: Boolean = false,
         cancellationToken: CancellationToken = CancellationToken.NONE,
         skillRuntimeBridge: SkillRuntimeBridge? = null,
+        screenModelExposure: ScreenReadConsent.ModelExposure = ScreenReadConsent.ModelExposure.POSSIBLY_CLOUD,
     ): ToolResult = try {
         cancellationToken.throwIfCancelled()
         withTimeout(if (toolName in PROMPT_MEDIA_TOOLS) MEDIA_GENERATION_TIMEOUT_MS else TOOL_TIMEOUT_MS) {
@@ -140,6 +143,7 @@ class ToolDispatcher(
                 userApproved = userApproved,
                 cancellationToken = cancellationToken,
                 skillRuntimeBridge = skillRuntimeBridge,
+                screenModelExposure = screenModelExposure,
             )
         }
         .also { cancellationToken.throwIfCancelled() }
@@ -168,6 +172,7 @@ class ToolDispatcher(
         userApproved: Boolean = false,
         cancellationToken: CancellationToken = CancellationToken.NONE,
         skillRuntimeBridge: SkillRuntimeBridge? = null,
+        screenModelExposure: ScreenReadConsent.ModelExposure = ScreenReadConsent.ModelExposure.POSSIBLY_CLOUD,
     ): ToolResult {
         cancellationToken.throwIfCancelled()
         val schema = BuiltinTools.ALL.firstOrNull { it.name == toolName }
@@ -237,20 +242,6 @@ class ToolDispatcher(
                         is AccessibilityActionGateway.Decision.NeedsConfirmation -> return ToolResult.Error(gate.reason, code = ToolErrorCodes.UNSUPPORTED)
                         AccessibilityActionGateway.Decision.Allowed -> Unit
                     }
-                    // P4: explicit, per-read approval (fail-closed without a UI to ask on).
-                    if (!com.airi.assistant.accessibility.security.ScreenReadConsent.request(
-                            packageName = activePackage,
-                            taskId = durableExecutionContext?.taskId.orEmpty(),
-                            runId = durableExecutionContext?.runId.orEmpty(),
-                            stepId = durableExecutionContext?.stepId.orEmpty(),
-                            actionId = actionId.orEmpty(),
-                            sessionId = sessionId.orEmpty(),
-                        )) {
-                        return ToolResult.Error(
-                            "Reading the screen needs your approval and it was not given.",
-                            code = ToolErrorCodes.UNSUPPORTED,
-                        )
-                    }
                     val root = service.rootInActiveWindow
                     if (root == null) {
                         ToolResult.Error("No active window available", code = ToolErrorCodes.UNSUPPORTED)
@@ -260,6 +251,31 @@ class ToolDispatcher(
                             .distinct()
                             .take(40)
                         val pkg   = service.rootInActiveWindow?.packageName?.toString() ?: "unknown"
+                        val sensitivity = if (SensitiveScreenContentDetector.containsSensitiveData(texts.joinToString("\n"))) {
+                            ScreenReadConsent.Sensitivity.SENSITIVE
+                        } else {
+                            ScreenReadConsent.Sensitivity.NON_SENSITIVE
+                        }
+                        // Local classification precedes consent; screen contents are never returned
+                        // to the model unless the distinct privacy decision passes.
+                        if (!ScreenReadConsent.request(
+                                ScreenReadConsent.Request(
+                                    packageName = pkg,
+                                    taskId = durableExecutionContext?.taskId.orEmpty(),
+                                    runId = durableExecutionContext?.runId.orEmpty(),
+                                    stepId = durableExecutionContext?.stepId.orEmpty(),
+                                    actionId = actionId.orEmpty(),
+                                    sessionId = sessionId.orEmpty(),
+                                    firstPartyPackage = context.packageName,
+                                    modelExposure = screenModelExposure,
+                                    sensitivity = sensitivity,
+                                ),
+                            )) {
+                            return ToolResult.Error(
+                                "Screen privacy consent was not granted; no screen content was returned to the model.",
+                                code = ToolErrorCodes.PERMISSION_DENIED,
+                            )
+                        }
                         val summary = "App: $pkg\nVisible text:\n${texts.joinToString("\n").take(800)}"
                         LoggingService.info(TAG, "AIRI READ_SCREEN pkg=$pkg nodes=${nodes.size} textItems=${texts.size}")
                         ToolResult.Success(summary)
@@ -524,37 +540,14 @@ class ToolDispatcher(
                             actionId = terminalActionId,
                             traceId = terminalTraceId,
                             messageId = terminalMessageId,
+                            mutationApproved = userApproved,
                         ),
                         seedFilesFrom = java.io.File(context.filesDir, AgentFileWriter.DIRECTORY_NAME),
                     )) {
-                    is com.airi.assistant.terminal.TerminalExecutionGateway.Result.Disabled -> {
-                        if (!result.requiresApproval) {
-                            ToolResult.Error(result.reason, code = ToolErrorCodes.PERMISSION_DENIED)
-                        } else {
-                            val approvalId = com.airi.assistant.core.ServiceLocator.permissionGovernanceLayer.requestApproval(
-                                action = "terminal_expanded_session",
-                                description = "Approve expanded terminal command for this task run: ${com.airi.assistant.security.CommandRedactor.redact(command).take(240)}",
-                                riskLevel = com.airi.assistant.security.PermissionGovernanceLayer.RiskLevel.HIGH,
-                                sourceSessionId = execution.sourceSessionId,
-                                taskId = execution.taskId,
-                                runId = execution.runId,
-                                stepId = terminalActionId,
-                            )
-                            ToolResult.Error(
-                                result.reason,
-                                code = ToolErrorCodes.APPROVAL_REQUIRED,
-                                approval = ToolApprovalContext(
-                                    approvalId = approvalId,
-                                    taskId = execution.taskId,
-                                    runId = execution.runId,
-                                    stepId = terminalActionId,
-                                    expiresAtMs = System.currentTimeMillis() + 5 * 60_000L,
-                                    kind = ApprovalKind.TERMINAL,
-                                    actionId = "terminal_execute",
-                                ),
-                            )
-                        }
-                    }
+                    is com.airi.assistant.terminal.TerminalExecutionGateway.Result.Disabled -> ToolResult.Error(
+                        result.reason,
+                        code = if (result.requiresApproval) ToolErrorCodes.APPROVAL_REQUIRED else ToolErrorCodes.PERMISSION_DENIED,
+                    )
                     is com.airi.assistant.terminal.TerminalExecutionGateway.Result.Denied ->
                         ToolResult.Error(result.reason, code = ToolErrorCodes.PERMISSION_DENIED)
                     is com.airi.assistant.terminal.TerminalExecutionGateway.Result.Completed -> when (val execution = result.result) {

@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Device-level contract for the Android/accessibility consent boundary. */
+/** Device-level contract for the Android/accessibility privacy-consent boundary. */
 @RunWith(AndroidJUnit4::class)
 class ScreenReadConsentInstrumentedTest {
     @After
@@ -18,35 +18,57 @@ class ScreenReadConsentInstrumentedTest {
     }
 
     @Test
-    fun backgroundOrRecreatedUiCannotReadScreenWithoutTypedConsent() = runBlocking {
+    fun safeFirstPartyLocalContextDoesNotNeedAVisibleConsentUi() = runBlocking {
         ScreenReadConsent.typedApprover = null
-        ScreenReadConsent.approver = null
-        assertFalse(ScreenReadConsent.request("com.example.notes", taskId = "task-device"))
+        val request = ScreenReadConsent.Request(
+            packageName = "com.airi.assistant",
+            firstPartyPackage = "com.airi.assistant",
+            modelExposure = ScreenReadConsent.ModelExposure.LOCAL_ONLY,
+        )
+        assertTrue(ScreenReadConsent.request(request))
     }
 
     @Test
-    fun typedConsentIsBoundToTheReadRequest() = runBlocking {
+    fun externalOrCloudBoundReadFailsClosedWithoutTypedConsent() = runBlocking {
+        ScreenReadConsent.typedApprover = null
+        ScreenReadConsent.approver = null
+        val request = ScreenReadConsent.Request(
+            packageName = "com.example.notes",
+            firstPartyPackage = "com.airi.assistant",
+            modelExposure = ScreenReadConsent.ModelExposure.POSSIBLY_CLOUD,
+            taskId = "task-device",
+            runId = "run-device",
+            stepId = "step-device",
+            actionId = "read-screen-device",
+        )
+        assertFalse(ScreenReadConsent.request(request))
+    }
+
+    @Test
+    fun typedConsentIsBoundToTheReadAndExplainsCloudExposure() = runBlocking {
         var seenTask = ""
         var seenAction = ""
+        var explainedCloudExposure = false
         ScreenReadConsent.typedApprover = { request ->
             seenTask = request.taskId
             seenAction = request.actionId
-            request.packageName == "com.example.notes" &&
-                request.taskId == "task-device" &&
-                request.runId == "run-device" &&
-                request.stepId == "step-device"
+            explainedCloudExposure = ScreenReadConsent.ConsentReason.CLOUD_MODEL_TRANSFER in request.consentReasons
+            request.packageName == "com.example.notes" && request.runId == "run-device" && request.stepId == "step-device"
         }
-
-        assertTrue(
-            ScreenReadConsent.request(
+        val accepted = ScreenReadConsent.request(
+            ScreenReadConsent.Request(
                 packageName = "com.example.notes",
+                firstPartyPackage = "com.airi.assistant",
+                modelExposure = ScreenReadConsent.ModelExposure.POSSIBLY_CLOUD,
                 taskId = "task-device",
                 runId = "run-device",
                 stepId = "step-device",
                 actionId = "read-screen-device",
             )
         )
+        assertTrue(accepted)
         assertTrue(seenTask == "task-device")
         assertTrue(seenAction == "read-screen-device")
+        assertTrue(explainedCloudExposure)
     }
 }

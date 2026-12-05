@@ -508,6 +508,26 @@ class AgentLoopVerticalIntegrationTest {
         ExecutionStatusBus.reset()
     }
 
+    @Test
+    fun successfulContinuationIsConsumedAsResultAndNeverRequestsASecondDispatch() {
+        val completed = continuationOutcomeAsToolResult(
+            AgentLoop.ConfirmationOutcome(
+                decision = AgentLoop.ConfirmationDecision.APPROVED,
+                toolResult = "already executed",
+                toolSucceeded = true,
+            ),
+            toolName = "terminal_execute",
+            untrusted = true,
+        )
+        assertTrue(completed is ToolDispatcher.ToolResult.Success)
+        assertTrue((completed as ToolDispatcher.ToolResult.Success).evidence.untrusted)
+        assertEquals("already executed", completed.output)
+        assertEquals(null, continuationOutcomeAsToolResult(
+            AgentLoop.ConfirmationOutcome(AgentLoop.ConfirmationDecision.APPROVED),
+            "terminal_execute",
+        ))
+    }
+
     private fun fixture(connector: RecordingConnector, granted: Boolean = true): Fixture {
         val registry = ConnectorRegistry().apply { register(connector) }
         val profiles = InMemoryConnectorAccessProfileStore().apply {

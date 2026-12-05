@@ -66,7 +66,11 @@ class TerminalExecutionGateway(
         const val SEED_MAX_FILE_BYTES = 256L * 1024
     }
     sealed class Result {
-        data class Disabled(val reason: String, val requiresApproval: Boolean = false) : Result()
+        data class Disabled(
+            val reason: String,
+            val requiresApproval: Boolean = false,
+            val effect: TerminalExecutionPolicy.Effect = TerminalExecutionPolicy.Effect.READ_ONLY,
+        ) : Result()
         data class Denied(val reason: String) : Result()
         data class Completed(val result: SandboxExecutor.ExecutionResult) : Result()
     }
@@ -122,10 +126,11 @@ class TerminalExecutionGateway(
             return Result.Denied("Sandbox session is unavailable")
         }
         try {
-            val policy = TerminalExecutionPolicy.evaluate(request.command, allowApprovedMutation = expandedApproved)
+            val policy = TerminalExecutionPolicy.evaluate(request.command, allowApprovedMutation = expandedApproved || request.mutationApproved)
             if (!policy.allowed) return Result.Disabled(
-                reason = if (policy.requiresApproval) "Terminal mutations are currently disabled; approval cannot safely authorize this command yet." else policy.reason,
-                requiresApproval = false,
+                reason = policy.reason,
+                requiresApproval = policy.requiresApproval,
+                effect = policy.effect,
             )
 
             val decision = runCatching {
@@ -162,7 +167,7 @@ class TerminalExecutionGateway(
      */
     private suspend fun executeInReleaseIsolation(request: TerminalExecutionRequest, expandedApproved: Boolean): Result {
         val client = isolatedClient ?: return Result.Disabled(SandboxIsolationPolicy.RELEASE_BLOCK_REASON)
-        val policy = TerminalExecutionPolicy.evaluate(request.command, allowApprovedMutation = expandedApproved)
+        val policy = TerminalExecutionPolicy.evaluate(request.command, allowApprovedMutation = expandedApproved || request.mutationApproved)
         if (!policy.allowed) return Result.Disabled(
             reason = if (policy.requiresApproval) "Terminal mutations are currently disabled; approval cannot safely authorize this command yet." else policy.reason,
             requiresApproval = false,

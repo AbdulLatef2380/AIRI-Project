@@ -31,6 +31,40 @@ class ExternalContentContinuationContractTest {
     }
 
     @Test
+    fun deviceActionDescriptorIsHashOnlyExpiringAndSingleUseAcrossResume() {
+        val device = ResumableDeviceAction(
+            toolName = "tap",
+            packageName = "com.example.app",
+            targetFingerprint = hash,
+            argumentsHash = hash2,
+            idempotencyKey = "device-action-1",
+        )
+        val pending = ApprovalContinuation(
+            id = "device-continuation-1",
+            approvalId = "device-approval-1",
+            taskId = "task-1",
+            missionId = "mission-1",
+            projectId = "project-1",
+            runId = "run-1",
+            stepId = "step-1",
+            deviceAction = device,
+            expiresAtMs = 10_000L,
+        )
+
+        assertTrue(device.isSafeToPersist())
+        assertTrue(pending.isSafeToPersist())
+        assertFalse(pending.toString().contains("password"))
+        assertNull(pending.claim(nowMs = 10_000L))
+
+        val claimed = pending.claim(nowMs = 9_999L)!!
+        assertEquals(ApprovalContinuationStatus.CLAIMED, claimed.status)
+        assertEquals(null, claimed.claim(nowMs = 9_999L))
+        val completed = claimed.complete("device action completed", nowMs = 10_000L)!!
+        assertEquals(ApprovalContinuationStatus.COMPLETED, completed.status)
+        assertNull(completed.claim(nowMs = 9_999L))
+    }
+
+    @Test
     fun hybridDescriptorAndInvalidHashFailClosed() {
         val terminal = ResumableTerminalAction("terminal_execute", hash, "terminal-1")
         val file = ResumableFileWrite("write_file", hash, hash2, false, "file-1")

@@ -18,7 +18,7 @@ private const val TAG = "TypedPlanGraph"
 
 // ── Node state machine ────────────────────────────────────────────────────────
 
-enum class NodeStatus { PENDING, RUNNING, DONE, FAILED, SKIPPED, RECOVERING }
+enum class NodeStatus { PENDING, RUNNING, WAITING_APPROVAL, ALTERNATIVE_PLANNING, DENIED, DONE, FAILED, SKIPPED, RECOVERING }
 
 // ── Recovery strategies ───────────────────────────────────────────────────────
 
@@ -55,6 +55,7 @@ data class GoalNode(
     var attempts:     Int        = 0
     var failReason:   String?    = null
     var output:       String?    = null
+    var approvalNote: String?    = null
     var activeAction: String     = action
     var activeParams: Map<String, String> = params
 }
@@ -117,7 +118,67 @@ class TypedPlanGraph(
     /** True when every node is either DONE or SKIPPED (graph finished). */
     @Synchronized
     fun isComplete(): Boolean =
-        nodes.values.all { it.status == NodeStatus.DONE || it.status == NodeStatus.SKIPPED }
+        nodes.values.all { it.status == NodeStatus.DONE || it.status == NodeStatus.SKIPPED || it.status == NodeStatus.DENIED }
+
+    @Synchronized
+    fun awaitingApprovalNodeIds(): List<String> = nodes.values
+        .filter { it.status == NodeStatus.WAITING_APPROVAL }
+        .map { it.id }
+        .sorted()
+
+    /** A paused approval is not a failed node and does not prevent independent nodes from running. */
+    @Synchronized
+    fun markWaitingApproval(nodeId: String, reason: String) {
+        nodes[nodeId]?.let {
+            it.status = NodeStatus.WAITING_APPROVAL
+            it.failReason = reason.take(400)
+            it.output = null
+        }
+    }
+
+    /** Resume just the approved node; DONE nodes and their cached outputs remain untouched. */
+    @Synchronized
+    fun resumeApprovedNode(nodeId: String): Boolean {
+        val node = nodes[nodeId] ?: return false
+        if (node.status != NodeStatus.WAITING_APPROVAL) return false
+        node.status = NodeStatus.PENDING
+        node.failReason = null
+        node.approvalNote = null
+        return true
+    }
+
+    /** Deny the node, or stage only that node for an alternative based on the user's note. */
+    @Synchronized
+    fun denyApproval(nodeId: String, note: String, alternative: String? = null): Boolean {
+        val node = nodes[nodeId] ?: return false
+        if (node.status != NodeStatus.WAITING_APPROVAL) return false
+        node.approvalNote = note.take(400).ifBlank { null }
+        if (alternative.isNullOrBlank()) {
+            node.status = NodeStatus.DENIED
+            node.failReason = note.take(400).ifBlank { "Approval denied" }
+            skipDownstream(nodeId)
+        } else {
+            node.status = NodeStatus.ALTERNATIVE_PLANNING
+            node.activeParams = node.activeParams + mapOf(
+                "approval_denial_note" to note.take(400),
+                "approval_alternative" to alternative.take(400),
+            )
+        }
+        return true
+    }
+
+    /** Admit an alternative for this node only; no previous model/planner step is replayed. */
+    @Synchronized
+    fun activateAlternative(nodeId: String, action: String, params: Map<String, String>): Boolean {
+        val node = nodes[nodeId] ?: return false
+        if (node.status != NodeStatus.ALTERNATIVE_PLANNING || action.isBlank()) return false
+        node.activeAction = action
+        node.activeParams = params + node.activeParams.filterKeys { it.startsWith("approval_") }
+        node.status = NodeStatus.PENDING
+        node.attempts = 0
+        node.failReason = null
+        return true
+    }
 
     /** True when any critical node is permanently FAILED (no recovery left). */
     @Synchronized
@@ -257,7 +318,7 @@ class TypedPlanGraph(
         description  = description,
         totalNodes   = nodes.size,
         doneNodes    = nodes.values.count { it.status == NodeStatus.DONE },
-        failedNodes  = nodes.values.count { it.status == NodeStatus.FAILED },
+        failedNodes  = nodes.values.count { it.status == NodeStatus.FAILED || it.status == NodeStatus.DENIED },
         skippedNodes = nodes.values.count { it.status == NodeStatus.SKIPPED },
         nodes        = nodes.values.map { it.copy() }
     )

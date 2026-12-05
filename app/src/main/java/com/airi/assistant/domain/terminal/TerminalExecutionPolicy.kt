@@ -6,13 +6,16 @@ package com.airi.assistant.domain.terminal
  * advertised only when its argv shape is safe before ProcessBuilder starts.
  */
 object TerminalExecutionPolicy {
+    enum class Effect { READ_ONLY, CREATE_LOCAL_ARTIFACT, WRITE_OR_REPLACE, WORKSPACE_MUTATION, WORKSPACE_DELETE, EXTERNAL_EXPORT }
+
     const val DISABLED_REASON = "Terminal command is not available in the bounded workspace policy"
     const val APPROVAL_REQUIRED_REASON = "This workspace mutation requires explicit approval"
 
     data class Decision(
         val allowed: Boolean,
         val reason: String,
-        val requiresApproval: Boolean = false
+        val requiresApproval: Boolean = false,
+        val effect: Effect = Effect.READ_ONLY,
     )
 
     private val safeBinaries = setOf(
@@ -24,45 +27,61 @@ object TerminalExecutionPolicy {
     private val gitReadOnly = setOf("status", "log", "diff", "show", "ls-files", "rev-parse", "branch")
     private val shellMeta = setOf(';', '&', '|', '`', '$', '>', '<', '\n', '\r', '\u0000', '*', '?', '[', ']', '(', ')', '\\', '"', '\'')
 
+    fun classifyEffect(command: String): Effect {
+        val normalized = command.trim()
+        val argv = normalized.split(Regex("\\s+")).filter(String::isNotBlank)
+        if (argv.any { it.startsWith("/") || it.split('/').any { segment -> segment == ".." } }) {
+            return Effect.EXTERNAL_EXPORT
+        }
+        return when (argv.firstOrNull()) {
+            "mkdir" -> Effect.CREATE_LOCAL_ARTIFACT
+            "cp", "mv" -> Effect.WRITE_OR_REPLACE
+            "rm" -> Effect.WORKSPACE_DELETE
+            "zip", "unzip", "tar" -> Effect.WORKSPACE_MUTATION
+            else -> Effect.READ_ONLY
+        }
+    }
+
     fun evaluate(command: String, allowApprovedMutation: Boolean = false): Decision {
+        val effect = classifyEffect(command)
         // Reject raw input before trim()/split(Regex("\\s+")) can erase a
         // forbidden newline or carriage return and turn a compound command
         // into an apparently safe argv list.
         if (command.any(shellMeta::contains)) {
-            return Decision(false, "Shell metacharacters are not allowed")
+            return Decision(false, "Shell metacharacters are not allowed", effect = effect)
         }
         val normalized = command.trim()
-        if (normalized.isBlank()) return Decision(false, "Terminal command is empty")
-        if (normalized.length > MAX_COMMAND_CHARS) return Decision(false, "Terminal command exceeds the input limit")
+        if (normalized.isBlank()) return Decision(false, "Terminal command is empty", effect = effect)
+        if (normalized.length > MAX_COMMAND_CHARS) return Decision(false, "Terminal command exceeds the input limit", effect = effect)
         val argv = normalized.split(Regex("\\s+")).filter(String::isNotBlank)
         if (argv.any { token -> token.any(shellMeta::contains) }) {
-            return Decision(false, "Shell metacharacters are not allowed")
+            return Decision(false, "Shell metacharacters are not allowed", effect = effect)
         }
         val binary = argv.first()
         if (binary !in safeBinaries && binary !in destructiveBinaries) {
-            return Decision(false, "Binary is not available in the bounded workspace policy")
+            return Decision(false, "Binary is not available in the bounded workspace policy", effect = effect)
         }
         if (binary == "git" && argv.getOrNull(1) !in gitReadOnly) {
-            return Decision(false, "Only read-only git subcommands are available")
+            return Decision(false, "Only read-only git subcommands are available", effect = effect)
         }
         if (binary !in destructiveBinaries) {
-            optionViolation(binary, argv)?.let { return Decision(false, it) }
+            optionViolation(binary, argv)?.let { return Decision(false, it, effect = effect) }
         }
-        if (argv.any(::isUnsafePathToken)) return Decision(false, "Path must remain inside the workspace")
+        if (argv.any(::isUnsafePathToken)) return Decision(false, "External export or path escape is prohibited", effect = effect)
         if (argv.any { it in setOf("-exec", "-execdir", "-delete") }) {
-            return Decision(false, "Command option can escape the bounded executor")
+            return Decision(false, "Command option can escape the bounded executor", effect = effect)
         }
         if (argv.any { it.startsWith("--output") || it.startsWith("--work-tree") || it.startsWith("--git-dir") }) {
-            return Decision(false, "Command option can escape the bounded executor")
+            return Decision(false, "Command option can escape the bounded executor", effect = effect)
         }
         if (binary in destructiveBinaries) {
             return if (allowApprovedMutation) {
-                Decision(true, "approved mutation inside the isolated workspace")
+                Decision(true, "approved mutation inside the isolated workspace", effect = effect)
             } else {
-                Decision(false, APPROVAL_REQUIRED_REASON, requiresApproval = true)
+                Decision(false, APPROVAL_REQUIRED_REASON, requiresApproval = true, effect = effect)
             }
         }
-        return Decision(true, "allowed")
+        return Decision(true, "allowed", effect = effect)
     }
 
     // ── Per-tool option allowlist (Report 3, T1) ──────────────────────────────

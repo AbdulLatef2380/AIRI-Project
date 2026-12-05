@@ -59,6 +59,29 @@ import java.util.UUID
 import kotlinx.coroutines.isActive
 import kotlin.coroutines.coroutineContext
 
+/** Maps a durable continuation outcome to its already-executed tool result. Null means no effect was executed. */
+internal fun continuationOutcomeAsToolResult(
+    outcome: AgentLoop.ConfirmationOutcome,
+    toolName: String,
+    untrusted: Boolean = false,
+): ToolDispatcher.ToolResult? = when (outcome.toolSucceeded) {
+    true -> ToolDispatcher.ToolResult.Success(
+        output = outcome.toolResult ?: "Approved action completed through its durable continuation.",
+        evidence = ToolDispatcher.ToolResult.Evidence(
+            kind = if (toolName == "terminal_execute") ToolDispatcher.ToolResult.Evidence.Kind.TERMINAL
+                else ToolDispatcher.ToolResult.Evidence.Kind.FILE_DIFF,
+            untrusted = untrusted,
+            semanticVerified = true,
+            semanticReference = toolName,
+        ),
+    )
+    false -> ToolDispatcher.ToolResult.Error(
+        outcome.toolResult ?: "Approved continuation failed safely.",
+        code = outcome.errorCode ?: ToolErrorCodes.EXECUTION_FAILED,
+    )
+    null -> null
+}
+
 /**
  * AgentLoop — the real iterative LLM tool-calling loop.
  *
@@ -1490,6 +1513,7 @@ the tool returns an actual error.
                 // the existing confirmation dialog; without a yes the call is refused with a plain
                 // message in the user's language, and a yes covers only that tool for this request.
                 var untrustedRefusal: ToolDispatcher.ToolResult.Error? = null
+                var continuationToolResult: ToolDispatcher.ToolResult? = null
                 if (
                     toolValidationError == null && !duplicateToolCall && untrustedContentSeen &&
                     (toolName == "terminal_execute" || toolName == "write_file")
@@ -1532,7 +1556,15 @@ the tool returns an actual error.
                     )
                     progressMs.set(executionClock.nowMs())
                     if (decision.decision == ConfirmationDecision.APPROVED) {
-                        LoggingService.info(TAG, "AIRI APPROVAL_GRANTED_AFTER_UNTRUSTED tool=$toolName")
+                        continuationToolResult = continuationOutcomeAsToolResult(decision, toolName, untrusted = true)
+                        if (continuationToolResult == null) {
+                            untrustedRefusal = ToolDispatcher.ToolResult.Error(
+                                "Approval did not return an executed continuation result; the tool will not be replayed.",
+                                code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
+                            )
+                        } else {
+                            LoggingService.info(TAG, "AIRI APPROVAL_GRANTED_AFTER_UNTRUSTED tool=$toolName")
+                        }
                     } else {
                         LoggingService.warn(TAG, "AIRI TOOL_BLOCKED_AFTER_UNTRUSTED_CONTENT tool=$toolName approved=false")
                         untrustedRefusal = ToolDispatcher.ToolResult.Error(
@@ -1543,6 +1575,55 @@ the tool returns an actual error.
                             },
                             code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
                         )
+                    }
+                }
+                if (
+                    continuationToolResult == null && untrustedRefusal == null &&
+                    toolValidationError == null && !duplicateToolCall &&
+                    (sideEffectDecision == AgentLoopSideEffectPolicy.Decision.ALLOW_TYPED_TERMINAL ||
+                        sideEffectDecision == AgentLoopSideEffectPolicy.Decision.ALLOW_TYPED_FILE_WRITE)
+                ) {
+                    val terminalDecision = if (toolName == "terminal_execute") {
+                        com.airi.assistant.domain.terminal.TerminalExecutionPolicy.evaluate(toolArgs["command"].orEmpty())
+                    } else null
+                    val replacingFile = toolName == "write_file" && toolArgs["overwrite"]?.toBooleanStrictOrNull() == true
+                    if (terminalDecision?.requiresApproval == true || replacingFile) {
+                        val arabic = com.airi.assistant.agent.loop.verification.CodeTaskGate.looksArabic(input)
+                        val effect = terminalDecision?.effect?.name?.lowercase()?.replace('_', ' ')
+                            ?: "replace an existing workspace file"
+                        val action = if (arabic) "الموافقة على تعديل داخل مساحة العمل" else "Approve workspace mutation"
+                        val details = if (arabic) {
+                            "سيُطلب تنفيذ أثر محدد مرة واحدة بعد حفظ موافقة دائمة مرتبطة بهذه الخطوة. النوع: $effect."
+                        } else {
+                            "A one-shot approval continuation is required for this exact workspace effect: $effect."
+                        }
+                        val decision = onApprovalRequested(
+                            ConfirmationRequest(
+                                action = action,
+                                details = details,
+                                executionId = executionId,
+                                actionId = toolStepId,
+                                taskId = durableExecutionContext?.taskId.orEmpty(),
+                                runId = durableExecutionContext?.runId.orEmpty(),
+                                stepId = durableExecutionContext?.stepId.orEmpty().ifBlank { stepId },
+                                kind = if (toolName == "terminal_execute") com.airi.assistant.agent.loop.tool.ApprovalKind.TERMINAL
+                                    else com.airi.assistant.agent.loop.tool.ApprovalKind.PROJECT_FILE_WRITE,
+                                toolName = toolName,
+                                arguments = toolArgs.toMap(),
+                            ),
+                        )
+                        continuationToolResult = if (decision.decision == ConfirmationDecision.APPROVED) {
+                            continuationOutcomeAsToolResult(decision, toolName, untrusted = untrustedContentSeen)
+                                ?: ToolDispatcher.ToolResult.Error(
+                                    "Approval did not produce a claimed continuation result; mutation was not dispatched again.",
+                                    code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.APPROVAL_REQUIRED,
+                                )
+                        } else {
+                            ToolDispatcher.ToolResult.Error(
+                                "Workspace mutation was not approved; no mutation was executed.",
+                                code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
+                            )
+                        }
                     }
                 }
                 val refusalResult: ToolDispatcher.ToolResult.Error? = untrustedRefusal
@@ -1576,6 +1657,8 @@ the tool returns an actual error.
                     )
                 } else if (refusalResult != null) {
                     refusalResult
+                } else if (continuationToolResult != null) {
+                    continuationToolResult!!
                 } else when (sideEffectDecision) {
                     AgentLoopSideEffectPolicy.Decision.ALLOW_SKILL -> try {
                         if (agentSandbox == null) {
@@ -1847,7 +1930,16 @@ the tool returns an actual error.
                         if (agentSandbox != null) {
                             agentSandbox.execute(agentId = SANDBOX_AGENT_ID) { ctx ->
                                 ctx.guardTool(toolName)
-                                dispatcher.execute(toolName, toolArgs, appContext, executionId, actionId = toolStepId, traceId = traceId, sessionId = sessionId, messageId = messageId, cancellationToken = cancellationToken)
+                                dispatcher.execute(
+                                    toolName, toolArgs, appContext, executionId,
+                                    actionId = toolStepId, traceId = traceId, sessionId = sessionId,
+                                    messageId = messageId, cancellationToken = cancellationToken,
+                                    screenModelExposure = if (providerId.lowercase() in setOf("local", "llama.cpp", "llama_cpp")) {
+                                        com.airi.assistant.accessibility.security.ScreenReadConsent.ModelExposure.LOCAL_ONLY
+                                    } else {
+                                        com.airi.assistant.accessibility.security.ScreenReadConsent.ModelExposure.POSSIBLY_CLOUD
+                                    },
+                                )
                             }
                         } else {
                             ToolDispatcher.ToolResult.Error(
@@ -1874,6 +1966,9 @@ the tool returns an actual error.
                     }
                 }
 
+                if (untrustedContentSeen && toolName == "terminal_execute" && toolResult is ToolDispatcher.ToolResult.Success) {
+                    toolResult = toolResult.copy(evidence = toolResult.evidence.copy(untrusted = true))
+                }
                 val toolError = toolResult as? ToolDispatcher.ToolResult.Error
                 toolError?.approval?.let { approval ->
                     approvalPending = true

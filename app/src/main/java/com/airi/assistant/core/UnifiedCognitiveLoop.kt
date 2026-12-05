@@ -228,9 +228,11 @@ class UnifiedCognitiveLoop {
             executionId     = graph.goalId,
         )
 
-        val nodeResults     = mutableListOf<NodeExecutionRecord>()
-        val hub             = runCatching { ServiceLocator.observabilityHub }.getOrNull()
-        var nodesCompleted  = 0
+        // Preserve evidence from already-completed nodes when this same graph resumes after approval.
+        val priorCompleted = graph.allNodes().filter { it.status == com.airi.assistant.agent.planning.NodeStatus.DONE }
+        val nodeResults = priorCompleted.mapTo(mutableListOf()) { NodeExecutionRecord(it, true, it.output) }
+        val hub = runCatching { ServiceLocator.observabilityHub }.getOrNull()
+        var nodesCompleted = priorCompleted.size
 
         try {
             var abortFlag = false
@@ -308,6 +310,9 @@ class UnifiedCognitiveLoop {
                             ++nodesCompleted,
                             executionId = graph.goalId,
                         )
+                    } else if (result.needsConfirmation) {
+                        graph.markWaitingApproval(node.id, result.message ?: result.confirmationLabel ?: "Approval required")
+                        Log.i(TAG, "GRAPH_NODE_WAITING_APPROVAL id=${node.id}")
                     } else {
                         when (val recovery = graph.markFailed(node.id, result.message ?: "unknown")) {
                             is RecoveryDecision.Retry -> {
@@ -349,11 +354,29 @@ class UnifiedCognitiveLoop {
         } finally {
             // Always release — covers normal completion, early abort, and
             // coroutine cancellation (process death, ViewModel.onCleared, etc.)
-            WorkspaceRegistry.release(graph.goalId)
+            if (graph.awaitingApprovalNodeIds().isEmpty()) WorkspaceRegistry.release(graph.goalId)
         }
 
         val finalSnapshot = graph.snapshot()
         hub?.updateGraphSnapshot(finalSnapshot)
+
+        // An approval-paused graph is not a final execution attempt. Returning
+        // before reflection/verification prevents an incomplete graph from being
+        // reported as a failed final answer; the same graph can resume after the
+        // owner resolves the pending node.
+        val pendingApprovalNodes = graph.awaitingApprovalNodeIds()
+        if (pendingApprovalNodes.isNotEmpty()) {
+            return GraphExecutionResult(
+                goalId = graph.goalId,
+                success = false,
+                nodeResults = nodeResults,
+                graphSnapshot = finalSnapshot,
+                workspace = workspace,
+                reflection = null,
+                verification = null,
+                awaitingApprovalNodeIds = pendingApprovalNodes,
+            )
+        }
 
         // ── : Post-execution reflection ────────────────────────────────
         ExecutionStatusBus.onReflecting(executionId = graph.goalId)
@@ -382,7 +405,8 @@ class UnifiedCognitiveLoop {
             graphSnapshot = finalSnapshot,
             workspace     = workspace,
             reflection    = reflection,
-            verification  = finalVerification
+            verification  = finalVerification,
+            awaitingApprovalNodeIds = pendingApprovalNodes,
         )
     }
 
@@ -627,6 +651,18 @@ class UnifiedCognitiveLoop {
         PolicyDecision.Allow(9999, SkillOutcomeScorer.ToolPolicy.NORMAL)
     }
 
+    fun resolveGraphApproval(
+        graph: TypedPlanGraph,
+        nodeId: String,
+        approved: Boolean,
+        note: String = "",
+        alternative: String? = null,
+    ): Boolean = if (approved) {
+        graph.resumeApprovedNode(nodeId)
+    } else {
+        graph.denyApproval(nodeId, note, alternative)
+    }
+
     private fun repatchNode(graph: TypedPlanGraph, node: GoalNode, reason: String): Boolean {
         val replanCount = node.activeParams["replan_attempt"]?.toIntOrNull() ?: 0
         if (replanCount >= 2) {
@@ -673,7 +709,8 @@ data class GraphExecutionResult(
     val workspace:       SandboxWorkspace,
     val reflection:      com.airi.assistant.agent.reflection.ReflectionReport? = null,
     val verification:    com.airi.assistant.agent.reflection.FinalAnswerVerification? = null,
-    val rejectionReason: String? = null
+    val rejectionReason: String? = null,
+    val awaitingApprovalNodeIds: List<String> = emptyList(),
 )
 
 data class StepResult(val step: PlanStep, val result: CommandResult)

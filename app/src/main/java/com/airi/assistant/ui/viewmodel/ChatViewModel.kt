@@ -1736,12 +1736,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             ServiceLocator.voiceConfirmationGate = { actionName, description ->
                 awaitAccessibilityConfirmation(actionName, description)
             }
-            // P4: per-read approval for the read_screen tool.
+            // Privacy consent is a distinct per-read decision; it never authorizes a later mutation.
             com.airi.assistant.accessibility.security.ScreenReadConsent.typedApprover = { request ->
+                val exposure = if (com.airi.assistant.accessibility.security.ScreenReadConsent.ConsentReason.CLOUD_MODEL_TRANSFER in request.consentReasons) {
+                    "The visible text may be sent to a cloud AI provider."
+                } else {
+                    "The visible text will remain on this device for local processing."
+                }
+                val sensitivity = if (com.airi.assistant.accessibility.security.ScreenReadConsent.ConsentReason.SENSITIVE_CONTENT_DETECTED in request.consentReasons) {
+                    " Sensitive-looking content was detected locally; avoid sharing credentials or financial details."
+                } else if (com.airi.assistant.accessibility.security.ScreenReadConsent.ConsentReason.SENSITIVE_CONTENT_MAY_BE_PRESENT in request.consentReasons) {
+                    " Sensitive information may be present."
+                } else ""
                 awaitAccessibilityConfirmation(
-                    "Read your screen",
-                    "AIRI wants to read the text on your screen (app: ${request.packageName}). If you are using a cloud model, " +
-                        "this text is sent to the AI provider. Password fields are never read. " +
+                    "Privacy consent: read screen",
+                    "AIRI requests permission to read this screen from ${request.packageName}. $exposure$sensitivity " +
+                        "This consent applies only to this read and does not approve any later action. " +
                         "Action: ${request.actionId.ifBlank { "read_screen" }}."
                 )
             }

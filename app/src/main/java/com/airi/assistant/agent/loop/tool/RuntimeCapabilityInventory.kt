@@ -59,6 +59,10 @@ data class RuntimeCapabilityInventory(
         val nextAction: String? = null,
         /** Canonical execution route used after catalog admission. */
         val dispatcherRoute: String? = null,
+        /** OAuth scopes required by the projected connector surface, when known. */
+        val requiredOAuthScopes: Set<String> = emptySet(),
+        /** Granted scopes; null means the provider/runtime did not verify them. */
+        val grantedOAuthScopes: Set<String>? = null,
     ) {
         /**
          * The lifecycle is derived only from this immutable snapshot. A blocked
@@ -141,6 +145,10 @@ data class RuntimeCapabilityInventory(
                     append("  • ${entry.id}: registered=${entry.registered}, availability=${entry.availability.name.lowercase()}, in_request_catalog=${entry.inRequestCatalog}, exposed=${entry.exposedToAgent}, dispatcher_admitted=${entry.admittedToDispatcher}, lifecycle=${lifecycle.stages.joinToString(">") { it.name.lowercase() }}, current=${lifecycle.current.name.lowercase()}")
                     entry.detail?.takeIf(String::isNotBlank)?.let { append("; note=${it.take(MAX_DETAIL_CHARS)}") }
                     entry.nextAction?.takeIf(String::isNotBlank)?.let { append("; next_action=${it.take(MAX_DETAIL_CHARS)}") }
+                    if (entry.requiredOAuthScopes.isNotEmpty()) {
+                        append("; required_oauth_scopes=${entry.requiredOAuthScopes.sorted().joinToString(",")}")
+                        append("; granted_oauth_scopes=${entry.grantedOAuthScopes?.sorted()?.joinToString(",") ?: "unknown"}")
+                    }
                     lifecycle.reason?.takeIf(String::isNotBlank)?.let { append("; reason=${it.take(MAX_DETAIL_CHARS)}") }
                     appendLine()
                 }

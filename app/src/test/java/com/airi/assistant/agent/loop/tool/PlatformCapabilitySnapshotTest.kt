@@ -247,4 +247,32 @@ class PlatformCapabilitySnapshotTest {
         assertTrue(prompt.contains("status=blocked"))
         assertTrue(prompt.contains("permitted=false"))
     }
+
+    @Test
+    fun oauthScopesRemainTypedAndMissingGrantIsNotReady() {
+        val snapshot = PlatformCapabilitySnapshot.from(
+            RuntimeCapabilityInventory(
+                listOf(
+                    RuntimeCapabilityInventory.Entry(
+                        id = "connector_github_write",
+                        family = RuntimeCapabilityInventory.Family.CONNECTOR,
+                        registered = true,
+                        availability = RuntimeCapabilityInventory.Availability.AUTH_REQUIRED,
+                        inRequestCatalog = true,
+                        exposedToAgent = false,
+                        admittedToDispatcher = false,
+                        requiredOAuthScopes = setOf("repo"),
+                        grantedOAuthScopes = emptySet(),
+                    ),
+                ),
+            ),
+        )
+
+        val prompt = snapshot.promptBlock("اكتب إلى GitHub")
+        assertTrue(prompt.contains("required_oauth_scopes=repo"))
+        assertTrue(prompt.contains("granted_oauth_scopes="))
+        assertTrue(prompt.contains("status=auth_required"))
+        assertTrue(!prompt.contains("ghp_"))
+        assertTrue(!prompt.contains("api_key"))
+    }
 }

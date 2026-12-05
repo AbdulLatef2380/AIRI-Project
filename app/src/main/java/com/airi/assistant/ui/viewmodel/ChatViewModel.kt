@@ -5446,6 +5446,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val profile = profiles.get(meta.id)
             val permittedActions = actions.filter { profile.permits(it.permission) }
             val state = connector?.state()?.value
+            val requiredOAuthScopes = actions.flatMap { it.requiredOAuthScopes }.toSet()
+            val grantedOAuthScopes = state?.grantedScopes
             val actionStates = permittedActions.mapNotNull { action ->
                 connector?.stateForAction(action)
             }
@@ -5454,10 +5456,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 readinessStates.flatMap { listOf(it.statusLine, it.errorMessage.orEmpty()) }
             ).flatten().any { it.contains("authoriz", ignoreCase = true) || it.contains("consent", ignoreCase = true) || it.contains("sign in", ignoreCase = true) }
             val requiredProviderScopesGranted = meta.runtimeId != "google" ||
-                ServiceLocator.googleAuthService.hasAuthorizedDataScopes(
-                    meta.id,
-                    permittedActions.flatMap { it.requiredOAuthScopes }.toSet()
-                )
+                requiredOAuthScopes.isEmpty() ||
+                (grantedOAuthScopes != null && requiredOAuthScopes.all(grantedOAuthScopes::contains))
             val readiness = com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.connectorAvailability(
                 com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.ConnectorReadinessFacts(
                     supported = meta.availability != com.airi.assistant.connector.ConnectorAvailability.COMING_SOON,
@@ -5497,6 +5497,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.Availability.ERROR -> "The registered provider runtime is unhealthy."
                     else -> null
                 },
+                requiredOAuthScopes = requiredOAuthScopes,
+                grantedOAuthScopes = grantedOAuthScopes,
             )
         }
     }.getOrDefault(emptyList())

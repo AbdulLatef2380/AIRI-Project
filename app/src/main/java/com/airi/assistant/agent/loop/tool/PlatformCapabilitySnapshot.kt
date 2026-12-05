@@ -42,6 +42,8 @@ data class PlatformCapabilitySnapshot(
         val confidence: FactConfidence = FactConfidence.UNKNOWN,
         val freshness: FactFreshness = FactFreshness.UNKNOWN,
         val nextAction: String? = null,
+        val requiredOAuthScopes: Set<String> = emptySet(),
+        val grantedOAuthScopes: Set<String>? = null,
     )
 
     /** Typed, redacted facts from ModelCapabilityEngine. */
@@ -141,6 +143,10 @@ data class PlatformCapabilitySnapshot(
             entry.healthy?.let { append("; healthy=$it") }
             entry.permitted?.let { append("; permitted=$it") }
             entry.nextAction?.takeIf { it.isNotBlank() }?.let { append("; next_action=${safe(it.take(MAX_DETAIL_CHARS))}") }
+            if (entry.requiredOAuthScopes.isNotEmpty()) {
+                append("; required_oauth_scopes=${entry.requiredOAuthScopes.sorted().joinToString(",") { safe(it) }}")
+                append("; granted_oauth_scopes=${entry.grantedOAuthScopes?.sorted()?.joinToString(",") { safe(it) } ?: "unknown"}")
+            }
             entry.detail?.takeIf { it.isNotBlank() }?.let { append("; note=${safe(it.take(MAX_DETAIL_CHARS))}") }
             appendLine()
         }
@@ -278,6 +284,8 @@ data class PlatformCapabilitySnapshot(
                     confidence = if (availability == RuntimeCapabilityInventory.Availability.UNKNOWN) FactConfidence.UNKNOWN else FactConfidence.CONFIRMED,
                     freshness = FactFreshness.CURRENT,
                     nextAction = sourceEntry.nextAction,
+                    requiredOAuthScopes = sourceEntry.requiredOAuthScopes,
+                    grantedOAuthScopes = sourceEntry.grantedOAuthScopes,
                 )
             }
             val allEntries = (projected + agentEntries + memoryEntries).distinctBy { it.family to it.id }

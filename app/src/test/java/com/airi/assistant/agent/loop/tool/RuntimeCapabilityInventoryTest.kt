@@ -182,4 +182,28 @@ class RuntimeCapabilityInventoryTest {
         assertEquals(null, trace.executed)
         assertEquals(null, trace.resultReturned)
     }
+
+    @Test
+    fun promptShowsRequiredScopesAndUnknownWhenRuntimeDidNotVerifyGrants() {
+        val prompt = RuntimeCapabilityInventory(
+            listOf(
+                RuntimeCapabilityInventory.Entry(
+                    id = "google_gmail",
+                    family = RuntimeCapabilityInventory.Family.CONNECTOR,
+                    registered = true,
+                    availability = RuntimeCapabilityInventory.Availability.AUTH_REQUIRED,
+                    inRequestCatalog = true,
+                    exposedToAgent = false,
+                    admittedToDispatcher = false,
+                    requiredOAuthScopes = setOf("gmail.readonly", "gmail.modify"),
+                    grantedOAuthScopes = null,
+                ),
+            ),
+        ).promptBlock("تلخيص البريد")
+
+        assertTrue(prompt.contains("required_oauth_scopes=gmail.modify,gmail.readonly"))
+        assertTrue(prompt.contains("granted_oauth_scopes=unknown"))
+        assertTrue(!prompt.contains("access_token"))
+        assertTrue(!prompt.contains("refresh_token"))
+    }
 }

@@ -3114,4 +3114,8 @@
     <string name="attachment_state_missing">缺失</string>
     <string name="attachment_state_generic">附件</string>
     <string name="tool_error_output_unavailable">工具返回的内部详细信息无法显示。</string>
+    <string name="run_approval_deny_with_note">附带说明拒绝</string>
+    <string name="run_approval_alternative">选择替代方案</string>
+    <string name="run_approval_note_title">为什么拒绝此操作？</string>
+    <string name="run_approval_note_label">原因（必填）</string>
 </resources>

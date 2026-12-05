@@ -3131,4 +3131,8 @@
     <string name="attachment_state_missing">Falta</string>
     <string name="attachment_state_generic">Archivo adjunto</string>
     <string name="tool_error_output_unavailable">Los detalles internos de la herramienta no se pueden mostrar.</string>
+    <string name="run_approval_deny_with_note">Rechazar con nota</string>
+    <string name="run_approval_alternative">Elegir alternativa</string>
+    <string name="run_approval_note_title">¿Por qué rechazas esta acción?</string>
+    <string name="run_approval_note_label">Motivo (obligatorio)</string>
 </resources>

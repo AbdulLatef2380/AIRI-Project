@@ -426,6 +426,10 @@ class MemoryManager(
         sessionDao.updateSessionTitle(sessionId, title)
     }
 
+    /** Automatic title write guarded by Room's conditional update (race-safe). */
+    suspend fun renameSessionAutomatically(sessionId: String, title: String): Boolean =
+        sessionDao.updateSessionTitleAutomatically(sessionId, title) == 1
+
     suspend fun setSessionPinned(sessionId: String, isPinned: Boolean) {
         sessionDao.setSessionPinned(sessionId, isPinned)
     }

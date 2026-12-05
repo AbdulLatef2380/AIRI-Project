@@ -44,8 +44,17 @@ interface SessionDao {
     @Query("SELECT * FROM episodic_memory WHERE sessionId = :sessionId AND isMemory = 0 ORDER BY timestamp ASC")
     suspend fun getMessagesForSession(sessionId: String): List<ChatMessage>
 
-    @Query("UPDATE chat_sessions SET title = :title, updatedAt = :updatedAt WHERE id = :sessionId")
+    @Query("UPDATE chat_sessions SET title = :title, titleSource = 'MANUAL', updatedAt = :updatedAt WHERE id = :sessionId")
     suspend fun updateSessionTitle(sessionId: String, title: String, updatedAt: Long = System.currentTimeMillis())
+
+    /** Atomic automatic rename: succeeds only while the row still owns its default title. */
+    @Query("""
+        UPDATE chat_sessions SET title = :title, titleSource = 'AUTO', updatedAt = :updatedAt
+        WHERE id = :sessionId
+          AND titleSource = 'DEFAULT'
+          AND title IN ('New Chat', 'New chat', 'Chat', 'محادثة جديدة')
+    """)
+    suspend fun updateSessionTitleAutomatically(sessionId: String, title: String, updatedAt: Long = System.currentTimeMillis()): Int
 
     @Query("UPDATE chat_sessions SET updatedAt = :updatedAt WHERE id = :sessionId")
     suspend fun touchSession(sessionId: String, updatedAt: Long = System.currentTimeMillis())

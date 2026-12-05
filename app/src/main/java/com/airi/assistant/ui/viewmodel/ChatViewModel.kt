@@ -2635,7 +2635,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      * greeting-only opening is intentionally deferred until a later turn.
      */
     private suspend fun autoTitleAfterFirstUserMessage(sessionId: String, latestUserText: String) {
-        if (sessionId.isBlank() || latestUserText.isBlank()) return
+        if (sessionId.isBlank()) return
         val done = preferences.getStringSet(KEY_AUTO_TITLE_SESSIONS, emptySet()).orEmpty()
         val manuallyNamed = preferences.getStringSet(KEY_MANUAL_TITLE_SESSIONS, emptySet()).orEmpty()
         if (sessionId in done || sessionId in manuallyNamed) return
@@ -2643,15 +2643,32 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val session = withContext(Dispatchers.IO) { memoryManager.getAllSessions().firstOrNull { it.id == sessionId } } ?: return
             val defaultTitles = setOf("New Chat", "New chat", "Chat", "محادثة جديدة")
             if (session.title !in defaultTitles) return
-            val titleSource = withContext(Dispatchers.IO) { memoryManager.loadSession(sessionId) }
-                .asSequence()
-                .filter { it.role.equals("user", ignoreCase = true) }
-                .map { it.content }
-                .firstOrNull(ConversationTitlePolicy::isMeaningfulTitleSource)
-                ?: return
-            val title = ConversationTitlePolicy.generate(titleSource)
+            val messages = withContext(Dispatchers.IO) { memoryManager.loadSession(sessionId) }
+            val firstUserIndex = messages.indexOfFirst {
+                it.role.equals("user", ignoreCase = true) &&
+                    (ConversationTitlePolicy.isMeaningfulTitleSource(it.content) || !it.attachmentJson.isNullOrBlank())
+            }
+            if (firstUserIndex < 0) return
+            val firstUser = messages[firstUserIndex]
+            val firstAssistant = messages.drop(firstUserIndex + 1).firstOrNull {
+                it.role.equals("assistant", ignoreCase = true) && it.content.isNotBlank()
+            }
+            // Never substitute the vision-path fallback "تحليل صورة" here: an
+            // attachment-only turn is not evidence that the user requested analysis.
+            val titleSource = firstUser.content
+            val title = ConversationTitlePolicy.generate(
+                com.airi.assistant.domain.ConversationTitleContext(
+                    firstUserRequest = titleSource,
+                    firstAssistantResponse = firstAssistant?.content.orEmpty().take(400),
+                    attachments = attachmentSummaries(firstUser.attachmentJson),
+                )
+            )
             if (title.isBlank() || title in defaultTitles) return
-            withContext(Dispatchers.IO) { memoryManager.renameSession(sessionId, title) }
+            val renamed = withContext(Dispatchers.IO) { memoryManager.renameSessionAutomatically(sessionId, title) }
+            if (!renamed) {
+                Log.i("AIRI_HISTORY", "AUTO_TITLE_SKIPPED session=$sessionId reason=title_ownership_changed")
+                return
+            }
             val iconKeys = preferences.getStringSet(KEY_SESSION_ICON_KEYS, emptySet()).orEmpty().toMutableSet()
             iconKeys.removeAll { it.startsWith("$sessionId=") }
             iconKeys += "$sessionId=${ConversationTitlePolicy.iconKey(titleSource)}"
@@ -2660,10 +2677,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 .putStringSet(KEY_SESSION_ICON_KEYS, iconKeys)
                 .apply()
             refreshSessions()
-            Log.i("AIRI_HISTORY", "AUTO_TITLE_CREATED session=$sessionId source=meaningful_user_turn")
+            Log.i("AIRI_HISTORY", "AUTO_TITLE_CREATED session=$sessionId source=contextual_local_policy")
         }.onFailure { error ->
             Log.w("AIRI_HISTORY", "AUTO_TITLE_FAILED session=$sessionId type=${error.javaClass.simpleName}")
         }
+    }
+
+    /** Extracts only safe attachment metadata; file contents never enter title generation. */
+    private fun attachmentSummaries(metadata: String?): List<com.airi.assistant.domain.ConversationAttachmentSummary> {
+        if (metadata.isNullOrBlank()) return emptyList()
+        return Regex("\\{[^{}]*}").findAll(metadata).mapNotNull { match ->
+            val entry = match.value
+            val kind = Regex("\\\"(?:mime_type|mimeType|type)\\\"\\s*:\\s*\\\"([^\\\"]*)\\\"")
+                .find(entry)?.groupValues?.getOrNull(1).orEmpty()
+            val name = Regex("\\\"(?:file_name|fileName|name)\\\"\\s*:\\s*\\\"([^\\\"]*)\\\"")
+                .find(entry)?.groupValues?.getOrNull(1).orEmpty()
+            if (kind.isBlank() && name.isBlank()) null
+            else com.airi.assistant.domain.ConversationAttachmentSummary(kind = kind, name = name)
+        }.toList()
     }
 
     /** The icon key is independent from the editable title and survives renames. */

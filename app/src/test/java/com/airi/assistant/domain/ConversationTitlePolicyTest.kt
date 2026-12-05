@@ -6,12 +6,41 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationTitlePolicyTest {
-    @Test fun arabicTaskBecomesShortTaskTitle() {
-        assertEquals("إصلاح خطأ Kotlin أو Gradle", ConversationTitlePolicy.generate("أريد منك إصلاح مشكلة Gradle في AIRI"))
+    @Test fun arabicCodingFixUsesActionNotOnlyTechnologyKeyword() {
+        assertEquals("إصلاح خطأ برمجي", ConversationTitlePolicy.generate("أريد منك إصلاح مشكلة Gradle في AIRI"))
     }
 
     @Test fun englishWebsiteRequestKeepsTaskLanguage() {
         assertEquals("Create a website", ConversationTitlePolicy.generate("Please create a website for my portfolio"))
+    }
+
+    @Test fun createImageIsNotLabeledAsImageAnalysis() {
+        assertEquals("إنشاء صورة", ConversationTitlePolicy.generate("أنشئ صورة لشعار شركة"))
+    }
+
+    @Test fun analyzeImageKeepsAnalysisIntent() {
+        assertEquals("تحليل صورة", ConversationTitlePolicy.generate("حلل هذه الصورة"))
+    }
+
+    @Test fun createPdfIsNotLabeledAsFileAnalysis() {
+        assertEquals("إنشاء ملف PDF", ConversationTitlePolicy.generate("أنشئ فاتورة PDF"))
+    }
+
+    @Test fun explainGithubIsNotLabeledAsRepositoryTask() {
+        assertEquals("Explain GitHub", ConversationTitlePolicy.generate("Explain GitHub Actions to me"))
+    }
+
+    @Test fun codeReviewIsDistinctFromCodingFix() {
+        assertEquals("Review code", ConversationTitlePolicy.generate("Please review this Kotlin code"))
+    }
+
+    @Test fun attachmentMarkerDoesNotBecomeTheIntent() {
+        val context = ConversationTitleContext(
+            firstUserRequest = "[image: company-logo.png]",
+            attachments = listOf(ConversationAttachmentSummary("image/png", "company-logo.png")),
+        )
+        assertEquals("مرفق صورة", ConversationTitlePolicy.generate(context))
+        assertFalse(ConversationTitlePolicy.isMeaningfulTitleSource("[image: company-logo.png]"))
     }
 
     @Test fun urlHeavyPromptDoesNotPersistTheUrl() {

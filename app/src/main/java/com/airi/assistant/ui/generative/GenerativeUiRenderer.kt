@@ -71,6 +71,7 @@ import com.airi.assistant.ui.theme.AIRIShapes
 import com.airi.assistant.ui.theme.AiriTheme
 import com.airi.assistant.ui.components.UnifiedAttachmentItemCard
 import com.airi.assistant.ui.components.genUiMediaAttachmentPresentation
+import com.airi.assistant.ui.components.AttachmentPreviewData
 import com.airi.assistant.workspace.ArtifactManager
 
 @Composable
@@ -440,7 +441,7 @@ private fun ImageBlock(block: GenerativeUiBlock.Image) {
                         id = block.id,
                         displayName = block.title ?: block.alt,
                         mimeType = "image/*",
-                        previewData = block.source,
+                        previewData = AttachmentPreviewData.RemoteUrl(block.source),
                     ),
                     modifier = Modifier.fillMaxWidth(),
                     imageLoader = GenerativeUiImageLoader.get(context),

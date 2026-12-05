@@ -10,6 +10,19 @@ import org.junit.Test
 
 class AttachmentPresentationPolicyTest {
     @Test
+    fun presentationStateDerivesConsistentStatusAndProcessingState() {
+        AttachmentPresentationState.values().forEach { state ->
+            val item = AttachmentPresentationItem(
+                id = "state-${state.name}",
+                displayName = "state.bin",
+                state = state,
+            )
+            assertEquals(state.status, item.status)
+            assertEquals(state.processingState, item.processingState)
+        }
+    }
+
+    @Test
     fun policySelectsMediaAudioDocumentCodeAndGenericTemplates() {
         val image = ChatAttachment(
             kind = ChatAttachment.Kind.FILE,
@@ -44,8 +57,7 @@ class AttachmentPresentationPolicyTest {
         val item = AttachmentPresentationItem(
             id = "missing",
             displayName = "unknown.bin",
-            processingState = AttachmentProcessingState.MISSING,
-            status = AttachmentPresentationStatus.MISSING,
+            state = AttachmentPresentationState.MISSING,
         )
         assertEquals(AttachmentProcessingState.MISSING, AttachmentPresentationPolicy.effectiveState(item))
         assertNull(item.sourceReference)
@@ -60,8 +72,7 @@ class AttachmentPresentationPolicyTest {
             id = "large",
             displayName = "archive.zip",
             sizeBytes = 12L * 1024L * 1024L,
-            processingState = AttachmentProcessingState.UPLOADING,
-            status = AttachmentPresentationStatus.LOADING,
+            state = AttachmentPresentationState.UPLOADING,
         )
         assertEquals(AttachmentPresentationTemplate.LARGE_FILE_PROGRESS, AttachmentPresentationPolicy.templateFor(item, AttachmentPresentationContext.COMPOSER))
         assertFalse(item.capabilities.open)

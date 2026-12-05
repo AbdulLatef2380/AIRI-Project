@@ -30,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import com.airi.assistant.ui.theme.AiriTheme
 import com.airi.assistant.core.ServiceLocator
 import com.airi.assistant.ui.theme.AIRIShapes
+import com.airi.assistant.ui.components.AttachmentPreviewData
 import com.airi.assistant.R
 import com.airi.assistant.ui.components.AttachmentPresentationCapabilities
 import com.airi.assistant.ui.components.AttachmentPresentationItem
@@ -223,7 +224,7 @@ fun ArtifactPreviewScreen(
                                 mimeType = artifact?.let(::artifactMimeType).orEmpty(),
                                 sizeBytes = artifact?.sizeBytes,
                                 kind = AttachmentPresentationKind.IMAGE,
-                                previewData = source,
+                                previewData = AttachmentPreviewData.UriSource(source),
                                 capabilities = AttachmentPresentationCapabilities(open = true, share = true),
                             ),
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -243,7 +244,7 @@ fun ArtifactPreviewScreen(
                                 mimeType = artifact?.let(::artifactMimeType).orEmpty(),
                                 sizeBytes = artifact?.sizeBytes,
                                 kind = if (isVideo) AttachmentPresentationKind.VIDEO else AttachmentPresentationKind.AUDIO,
-                                previewData = source,
+                                previewData = AttachmentPreviewData.UriSource(source),
                                 capabilities = AttachmentPresentationCapabilities(open = true, play = true, share = true),
                             ),
                             modifier = Modifier.fillMaxWidth().padding(16.dp),

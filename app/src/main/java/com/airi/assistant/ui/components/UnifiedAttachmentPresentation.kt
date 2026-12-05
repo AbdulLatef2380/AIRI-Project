@@ -117,6 +117,22 @@ enum class AttachmentProcessingState {
     UNSUPPORTED,
 }
 
+/** Single source of truth for the lifecycle rendered by an attachment item. */
+enum class AttachmentPresentationState(
+    val status: AttachmentPresentationStatus,
+    val processingState: AttachmentProcessingState,
+) {
+    SELECTED(AttachmentPresentationStatus.READY, AttachmentProcessingState.SELECTED),
+    PREPARING(AttachmentPresentationStatus.LOADING, AttachmentProcessingState.PREPARING),
+    UPLOADING(AttachmentPresentationStatus.LOADING, AttachmentProcessingState.UPLOADING),
+    PROCESSING(AttachmentPresentationStatus.LOADING, AttachmentProcessingState.PROCESSING),
+    READY(AttachmentPresentationStatus.READY, AttachmentProcessingState.READY),
+    FAILED(AttachmentPresentationStatus.ERROR, AttachmentProcessingState.FAILED),
+    CANCELLED(AttachmentPresentationStatus.ERROR, AttachmentProcessingState.CANCELLED),
+    MISSING(AttachmentPresentationStatus.MISSING, AttachmentProcessingState.MISSING),
+    UNSUPPORTED(AttachmentPresentationStatus.UNSUPPORTED, AttachmentProcessingState.UNSUPPORTED),
+}
+
 enum class AttachmentPresentationContext { COMPOSER, MESSAGE, TOOL_OUTPUT, TRACE, ARTIFACT, WORKSPACE, GENUI }
 
 enum class AttachmentPresentationTemplate {
@@ -146,6 +162,23 @@ data class AttachmentSourceReference(
     val verified: Boolean = false,
 )
 
+/** Typed preview sources; presentation code must not accept arbitrary Any values. */
+sealed interface AttachmentPreviewData {
+    data class UriSource(val uri: Uri) : AttachmentPreviewData
+    data class FilePath(val path: String) : AttachmentPreviewData
+    data class BitmapSource(val bitmap: Bitmap) : AttachmentPreviewData
+    data class TextSnippet(val value: String) : AttachmentPreviewData
+    data class RemoteUrl(val url: String) : AttachmentPreviewData
+}
+
+private fun AttachmentPreviewData.toImageModel(): Any = when (this) {
+    is AttachmentPreviewData.UriSource -> uri
+    is AttachmentPreviewData.FilePath -> path
+    is AttachmentPreviewData.BitmapSource -> bitmap
+    is AttachmentPreviewData.RemoteUrl -> url
+    is AttachmentPreviewData.TextSnippet -> value
+}
+
 /** Decorative images may crop; screenshots, scans and documents remain fully visible. */
 enum class AttachmentImagePresentation { CONTAIN, CROP }
 
@@ -170,10 +203,9 @@ data class AttachmentPresentationItem(
     val kind: AttachmentPresentationKind = AttachmentPresentationKind.FILE,
     val extension: String = "",
     val imagePresentation: AttachmentImagePresentation = AttachmentImagePresentation.CONTAIN,
-    val previewData: Any? = null,
+    val previewData: AttachmentPreviewData? = null,
     val previewPolicy: AttachmentPreviewPolicy = AttachmentPreviewPolicy.NONE,
-    val status: AttachmentPresentationStatus = AttachmentPresentationStatus.READY,
-    val processingState: AttachmentProcessingState = status.toProcessingState(),
+    val state: AttachmentPresentationState = AttachmentPresentationState.READY,
     val statusMessage: String? = null,
     val lineCount: Int? = null,
     val codeLanguage: String? = null,
@@ -181,14 +213,9 @@ data class AttachmentPresentationItem(
     val sourceReference: AttachmentSourceReference? = null,
     val subtitle: String? = null,
     val context: AttachmentPresentationContext = AttachmentPresentationContext.MESSAGE,
-)
-
-private fun AttachmentPresentationStatus.toProcessingState(): AttachmentProcessingState = when (this) {
-    AttachmentPresentationStatus.READY -> AttachmentProcessingState.READY
-    AttachmentPresentationStatus.LOADING -> AttachmentProcessingState.PROCESSING
-    AttachmentPresentationStatus.ERROR -> AttachmentProcessingState.FAILED
-    AttachmentPresentationStatus.UNSUPPORTED -> AttachmentProcessingState.UNSUPPORTED
-    AttachmentPresentationStatus.MISSING -> AttachmentProcessingState.MISSING
+) {
+    val status: AttachmentPresentationStatus get() = state.status
+    val processingState: AttachmentProcessingState get() = state.processingState
 }
 
 fun ChatAttachment.toAttachmentPresentationItem(
@@ -212,7 +239,12 @@ fun ChatAttachment.toAttachmentPresentationItem(
         kind = kind,
         extension = safeDisplayName.substringAfterLast('.', "").lowercase(),
         codeLanguage = safeDisplayName.presentationCodeLanguage(),
-        previewData = uri ?: persistedPath ?: bitmap,
+        previewData = when {
+            uri != null -> AttachmentPreviewData.UriSource(uri)
+            !persistedPath.isNullOrBlank() -> AttachmentPreviewData.FilePath(persistedPath)
+            bitmap != null -> AttachmentPreviewData.BitmapSource(bitmap)
+            else -> null
+        },
         previewPolicy = when (kind) {
             AttachmentPresentationKind.IMAGE -> AttachmentPreviewPolicy.THUMBNAIL
             AttachmentPresentationKind.VIDEO -> AttachmentPreviewPolicy.POSTER_FRAME
@@ -223,14 +255,7 @@ fun ChatAttachment.toAttachmentPresentationItem(
             } else AttachmentPreviewPolicy.METADATA_ONLY
             AttachmentPresentationKind.FILE -> AttachmentPreviewPolicy.METADATA_ONLY
         },
-        processingState = when (status) {
-            AttachmentPresentationStatus.READY -> AttachmentProcessingState.READY
-            AttachmentPresentationStatus.LOADING -> AttachmentProcessingState.PREPARING
-            AttachmentPresentationStatus.ERROR -> AttachmentProcessingState.FAILED
-            AttachmentPresentationStatus.UNSUPPORTED -> AttachmentProcessingState.UNSUPPORTED
-            AttachmentPresentationStatus.MISSING -> AttachmentProcessingState.MISSING
-        },
-        status = status,
+        state = status.toPresentationState(),
         capabilities = capabilities ?: AttachmentPresentationCapabilities(
             open = true,
             play = kind in setOf(AttachmentPresentationKind.AUDIO, AttachmentPresentationKind.VIDEO) &&
@@ -257,6 +282,26 @@ private fun String.presentationCodeLanguage(): String? = when (substringAfterLas
     else -> null
 }
 
+internal fun AttachmentPresentationStatus.toPresentationState(): AttachmentPresentationState = when (this) {
+    AttachmentPresentationStatus.READY -> AttachmentPresentationState.READY
+    AttachmentPresentationStatus.LOADING -> AttachmentPresentationState.PROCESSING
+    AttachmentPresentationStatus.ERROR -> AttachmentPresentationState.FAILED
+    AttachmentPresentationStatus.UNSUPPORTED -> AttachmentPresentationState.UNSUPPORTED
+    AttachmentPresentationStatus.MISSING -> AttachmentPresentationState.MISSING
+}
+
+internal fun AttachmentProcessingState.toPresentationState(): AttachmentPresentationState = when (this) {
+    AttachmentProcessingState.SELECTED -> AttachmentPresentationState.SELECTED
+    AttachmentProcessingState.PREPARING -> AttachmentPresentationState.PREPARING
+    AttachmentProcessingState.UPLOADING -> AttachmentPresentationState.UPLOADING
+    AttachmentProcessingState.PROCESSING -> AttachmentPresentationState.PROCESSING
+    AttachmentProcessingState.READY -> AttachmentPresentationState.READY
+    AttachmentProcessingState.FAILED -> AttachmentPresentationState.FAILED
+    AttachmentProcessingState.CANCELLED -> AttachmentPresentationState.CANCELLED
+    AttachmentProcessingState.MISSING -> AttachmentPresentationState.MISSING
+    AttachmentProcessingState.UNSUPPORTED -> AttachmentPresentationState.UNSUPPORTED
+}
+
 @Composable
 fun UnifiedAttachmentCollection(
     attachments: List<ChatAttachment>,
@@ -270,8 +315,8 @@ fun UnifiedAttachmentCollection(
 ) {
     UnifiedAttachmentItemCollection(
         items = attachments.map {
-            it.toAttachmentPresentationItem(status = processingState.toPresentationStatus())
-                .copy(processingState = processingState, context = context)
+            it.toAttachmentPresentationItem(status = processingState.toPresentationState().status)
+                .copy(state = processingState.toPresentationState(), context = context)
         },
         modifier = modifier,
         compact = compact,
@@ -384,7 +429,7 @@ fun UnifiedAttachmentItemCard(
     val isVisual = template == AttachmentPresentationTemplate.MEDIA && item.kind == AttachmentPresentationKind.IMAGE
     val isVideo = item.kind == AttachmentPresentationKind.VIDEO
     val isAudio = item.kind == AttachmentPresentationKind.AUDIO
-    val hasVideoSource = item.previewData is Uri || (item.previewData as? String)?.isNotBlank() == true
+    val hasVideoSource = item.previewData != null
     val androidContext = LocalContext.current
     var videoPoster by remember(item.id, item.previewData) { mutableStateOf<Bitmap?>(null) }
     var showVideoPlayer by remember(item.id, item.previewData) { mutableStateOf(false) }
@@ -434,9 +479,10 @@ fun UnifiedAttachmentItemCard(
         audioError = false
         runCatching {
             when (val source = item.previewData) {
-                is Uri -> player.setDataSource(androidContext, source)
-                is String -> player.setDataSource(source)
-                else -> error("Audio source is not a URI or file path")
+                is AttachmentPreviewData.UriSource -> player.setDataSource(androidContext, source.uri)
+                is AttachmentPreviewData.FilePath -> player.setDataSource(source.path)
+                is AttachmentPreviewData.RemoteUrl -> player.setDataSource(source.url)
+                else -> error("Audio source is not a URI, file path, or remote URL")
             }
             player.setOnPreparedListener {
                 audioLoading = false
@@ -520,9 +566,10 @@ fun UnifiedAttachmentItemCard(
                         .background(AiriTheme.surface),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if ((template == AttachmentPresentationTemplate.CODE_PREVIEW || template == AttachmentPresentationTemplate.TEXT_CODE) && item.previewData is String) {
+                    val textPreview = item.previewData as? AttachmentPreviewData.TextSnippet
+                    if ((template == AttachmentPresentationTemplate.CODE_PREVIEW || template == AttachmentPresentationTemplate.TEXT_CODE) && textPreview != null) {
                         Text(
-                            text = item.previewData as String,
+                            text = textPreview.value,
                             modifier = Modifier.fillMaxWidth().padding(6.dp),
                             color = AiriTheme.onSurface,
                             fontFamily = FontFamily.Monospace,
@@ -532,7 +579,7 @@ fun UnifiedAttachmentItemCard(
                         )
                     } else if (isVisual && item.previewData != null) {
                         val imageRequest = ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
-                            .data(item.previewData)
+                            .data(item.previewData?.toImageModel())
                             .crossfade(true)
                             .build()
                         if (imageLoader != null) {
@@ -635,12 +682,9 @@ fun UnifiedAttachmentItemCard(
                                 controller.setAnchorView(this)
                                 setMediaController(controller)
                                 when (val source = item.previewData) {
-                                    is Uri -> setVideoURI(source)
-                                    is String -> if (source.startsWith("content://") || source.startsWith("file://") || source.startsWith("http://") || source.startsWith("https://")) {
-                                        setVideoURI(Uri.parse(source))
-                                    } else {
-                                        setVideoPath(source)
-                                    }
+                                    is AttachmentPreviewData.UriSource -> setVideoURI(source.uri)
+                                    is AttachmentPreviewData.FilePath -> setVideoPath(source.path)
+                                    is AttachmentPreviewData.RemoteUrl -> setVideoURI(Uri.parse(source.url))
                                     else -> videoPlaybackError = true
                                 }
                                 setOnPreparedListener { controller.show(0) }
@@ -668,16 +712,13 @@ fun UnifiedAttachmentItemCard(
 }
 
 /** Extract one downscaled sync frame away from the UI thread; unsupported or expired URIs fall back silently. */
-internal suspend fun extractVideoPoster(context: Context, source: Any?): Bitmap? = withContext(Dispatchers.IO) {
+internal suspend fun extractVideoPoster(context: Context, source: AttachmentPreviewData?): Bitmap? = withContext(Dispatchers.IO) {
     val retriever = MediaMetadataRetriever()
     try {
         when (source) {
-            is Uri -> retriever.setDataSource(context.applicationContext, source)
-            is String -> if (source.startsWith("content://") || source.startsWith("file://")) {
-                retriever.setDataSource(context.applicationContext, Uri.parse(source))
-            } else {
-                retriever.setDataSource(source)
-            }
+            is AttachmentPreviewData.UriSource -> retriever.setDataSource(context.applicationContext, source.uri)
+            is AttachmentPreviewData.FilePath -> retriever.setDataSource(source.path)
+            is AttachmentPreviewData.RemoteUrl -> retriever.setDataSource(source.url, emptyMap())
             else -> return@withContext null
         }
         var width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 640

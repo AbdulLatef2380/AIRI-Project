@@ -24,7 +24,7 @@ class AttachmentPresentationAdaptersTest {
         ).toAttachmentPresentationItem()
         assertEquals(AttachmentPresentationKind.AUDIO, item.kind)
         assertTrue(item.capabilities.play)
-        assertEquals("/data/user/0/com.airi/files/voice.mp3", item.previewData)
+        assertEquals(AttachmentPreviewData.FilePath("/data/user/0/com.airi/files/voice.mp3"), item.previewData)
     }
 
     @Test
@@ -37,7 +37,7 @@ class AttachmentPresentationAdaptersTest {
         ).toAttachmentPresentationItem()
 
         assertEquals(AttachmentPresentationKind.VIDEO, item.kind)
-        assertEquals("/data/user/0/com.airi/files/attachments/clip.mp4", item.previewData)
+        assertEquals(AttachmentPreviewData.FilePath("/data/user/0/com.airi/files/attachments/clip.mp4"), item.previewData)
         assertTrue(item.capabilities.play)
     }
 
@@ -186,7 +186,7 @@ class AttachmentPresentationAdaptersTest {
             id = "manifest:missing:0",
             displayName = "archive.zip",
             mimeType = "application/zip",
-            status = AttachmentPresentationStatus.MISSING,
+            state = AttachmentPresentationState.MISSING,
         )
 
         assertEquals(AttachmentPresentationTemplate.GENERIC, item.template())
@@ -199,7 +199,7 @@ class AttachmentPresentationAdaptersTest {
             id = "image-1",
             displayName = "A generated image",
             mimeType = "image/png",
-            previewData = "https://example.com/image.png",
+            previewData = AttachmentPreviewData.RemoteUrl("https://example.com/image.png"),
         )
 
         assertEquals(AttachmentPresentationContext.GENUI, item.context)

@@ -2977,6 +2977,8 @@ fun UserBubble(
                         attachments = attachments,
                         modifier = Modifier.widthIn(max = bubbleMaxWidth),
                         compact = false,
+                        context = com.airi.assistant.ui.components.AttachmentPresentationContext.MESSAGE,
+                        processingState = com.airi.assistant.ui.components.AttachmentProcessingState.READY,
                         onOpen = { previewAttachment = it },
                     )
                 }
@@ -4724,6 +4726,11 @@ fun AiriChatInputBar(
                     attachments = attachments,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                     compact = true,
+                    processingState = if (isDispatchingAttachment) {
+                        com.airi.assistant.ui.components.AttachmentProcessingState.PREPARING
+                    } else {
+                        com.airi.assistant.ui.components.AttachmentProcessingState.SELECTED
+                    },
                     removable = !isDispatchingAttachment,
                     onRemove = { onRemoveAttachment(it.uid) },
                     onOpen = { previewAttachment = it },

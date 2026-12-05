@@ -84,6 +84,7 @@ fun InlineExecutionTrace(
             UnifiedAttachmentItemCollection(
                 items = attachmentEvidence.map { it.toAttachmentPresentationItem() },
                 compact = true,
+                context = com.airi.assistant.ui.components.AttachmentPresentationContext.TRACE,
             )
         }
     }

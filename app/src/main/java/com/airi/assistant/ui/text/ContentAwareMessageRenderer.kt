@@ -281,6 +281,7 @@ fun ContentAwareMessageRenderer(
                 UnifiedAttachmentItemCollection(
                     items = listOf(output.toAttachmentPresentationItem()),
                     compact = true,
+                    context = com.airi.assistant.ui.components.AttachmentPresentationContext.MESSAGE,
                 )
                 ToolOutputCard(output = output)
             }

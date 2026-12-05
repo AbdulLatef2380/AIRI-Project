@@ -49,7 +49,9 @@ data class ChatMessage(
     /** Run created for this message; null for legacy/non-executing messages. */
     val taskRunId: String? = null,
     /** Versioned typed transcript parts; null means render the legacy [content] as text. */
-    val partsJson: String? = null
+    val partsJson: String? = null,
+    /** Versioned non-content execution evidence for this turn; null for legacy rows. */
+    val turnMetadataJson: String? = null
 ) {
     @Ignore
     val sender: String = role

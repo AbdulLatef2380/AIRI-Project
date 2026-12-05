@@ -84,7 +84,7 @@ import java.io.File
         DurableTaskEventEntity::class,
         DurableOperationEntity::class
     ],
-    version = 18,
+    version = 19,
     exportSchema = true
 )
 @TypeConverters(AuditLogTypeConverters::class)
@@ -493,6 +493,14 @@ abstract class AiriDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Nullable keeps all legacy transcript rows valid and makes the
+                // metadata contract additive for imports and synced memories.
+                db.execSQL("ALTER TABLE episodic_memory ADD COLUMN turnMetadataJson TEXT")
+            }
+        }
+
         internal fun migrations(): Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -510,7 +518,8 @@ abstract class AiriDatabase : RoomDatabase() {
             MIGRATION_14_15,
             MIGRATION_15_16,
             MIGRATION_16_17,
-            MIGRATION_17_18
+            MIGRATION_17_18,
+            MIGRATION_18_19
         )
 
         fun getDatabase(context: Context): AiriDatabase {

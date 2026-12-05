@@ -186,6 +186,7 @@ class MemoryManager(
         taskId: String? = null,
         taskRunId: String? = null,
         partsJson: String? = null,
+        turnMetadataJson: String? = null,
         partsJsonForMessageId: ((Long) -> String)? = null,
     ): ChatMessage {
         require(sessionId.isNotBlank()) { "Session id must not be blank" }
@@ -203,6 +204,7 @@ class MemoryManager(
             taskId = taskId,
             taskRunId = taskRunId,
             partsJson = safePartsJson,
+            turnMetadataJson = turnMetadataJson,
             projectId = projectId,
             memorySource = "CHAT_CONTEXT",
             provenance = "Conversation context",

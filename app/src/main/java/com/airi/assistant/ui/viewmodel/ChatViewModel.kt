@@ -3676,6 +3676,34 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             var lastPersistedAssistantMessageId: Long? = null
             var completionMetadata = com.airi.assistant.execution.CompletionMetadata()
 
+            fun turnMetadataJson(): String = com.airi.assistant.memory.entity.ChatTurnMetadataCodec.encode(
+                com.airi.assistant.memory.entity.ChatTurnMetadata(
+                    executionId = traceExecutionId,
+                    requestedProvider = completionMetadata.requestedProviderId
+                        .ifBlank { requestedProviderIdAtDispatch }.takeIf { it.isNotBlank() },
+                    requestedModel = completionMetadata.requestedModelId
+                        .ifBlank { requestedModelIdAtDispatch }.takeIf { it.isNotBlank() },
+                    resolvedProvider = completionMetadata.resolvedProviderId
+                        .ifBlank { completionMetadata.providerId }.takeIf { it.isNotBlank() },
+                    resolvedModel = completionMetadata.resolvedModelId
+                        .ifBlank { completionMetadata.requestedModelId }.takeIf { it.isNotBlank() },
+                    fallbackReason = completionMetadata.fallbackReason?.let {
+                        PrivacyGuard.redactForTrace(it, 160)
+                    },
+                    ragSource = when {
+                        ragContext.isNotBlank() && selectedKnowledge.orEmpty().isNotBlank() -> "rag+knowledge"
+                        ragContext.isNotBlank() -> if (memoryManager.isSemanticMemoryReady()) "semantic_rag" else "chronological_fallback"
+                        selectedKnowledge.orEmpty().isNotBlank() -> "selected_knowledge"
+                        else -> "none"
+                    },
+                    ragFallback = ragContext.isNotBlank() && !memoryManager.isSemanticMemoryReady(),
+                    ragResultCount = listOf(ragContext, selectedKnowledge.orEmpty()).count { it.isNotBlank() },
+                    ragChars = ragContext.length + selectedKnowledge.orEmpty().length,
+                    summaryCoverageThrough = summaryPlan.coverageThrough,
+                    privacyLevel = ragPrivacyLevel,
+                )
+            )
+
             fun assistantMessageParts(
                 messageKey: String,
                 content: String,
@@ -3868,6 +3896,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         projectId = activeProjectId,
                         taskId = messageTaskId,
                         taskRunId = messageTaskRunId,
+                        turnMetadataJson = turnMetadataJson(),
                         partsJsonForMessageId = { savedId ->
                             ChatMessagePartsCodec.encode(
                                 assistantMessageParts(
@@ -4239,6 +4268,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         projectId = activeProjectId,
                         taskId = messageTaskId,
                         taskRunId = messageTaskRunId,
+                        turnMetadataJson = turnMetadataJson(),
                         partsJson = ChatMessagePartsCodec.encode(assistantParts),
                         partsJsonForMessageId = { savedId ->
                             ChatMessagePartsCodec.encode(

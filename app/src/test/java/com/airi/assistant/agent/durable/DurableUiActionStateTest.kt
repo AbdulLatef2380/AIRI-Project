@@ -22,7 +22,7 @@ class DurableUiActionStateTest {
     private fun state(phase: DurableUiActionPhase = DurableUiActionPhase.STAGED) = DurableUiActionState(
         sourceTaskId = "task-1",
         sourceRunId = "run-1",
-        sourceMessageId = 42L,
+        sourceMessageId = "42",
         sourceExecutionId = "exec-1",
         actionId = "submit",
         source = DurableUiActionSource.GENERATIVE_UI,
@@ -67,5 +67,11 @@ class DurableUiActionStateTest {
         val claimed = DurableUiActionStateGate.transition(staged, state(DurableUiActionPhase.CLAIMED))!!
         assertNull(DurableUiActionStateGate.transition(claimed, state(DurableUiActionPhase.COMPLETED).copy(executionRunId = "run-3")))
         assertTrue(claimed.generativeUiActions.single().phase == DurableUiActionPhase.CLAIMED)
+    }
+
+    @Test fun uuidMessageIdentityIsAcceptedWithoutNumericConversion() {
+        val uuidState = state().copy(sourceMessageId = "550e8400-e29b-41d4-a716-446655440000")
+        val staged = DurableUiActionStateGate.stage(runningTask(), uuidState)
+        assertEquals(uuidState, staged?.generativeUiActions?.single())
     }
 }

@@ -17,7 +17,7 @@
 **الحالة: مكتمل على مستوى العقد والمسارات القابلة للاختبار؛ Android end-to-end يحتاج CI/device evidence.**
 
 - `recordUiProjection()` يسجل قبول projection ورفضها مع `reason`، ويمرر `sourceMessageId` و`executionId` و`sessionId` إلى `UniversalRuntimeTrace`.
-- `GenerativeUiMessageProjectionPolicy` يطابق schema/message/task/run/execution، ويستخدم IDs نصية، لذلك لا يعتمد عقد العرض على تحويل message ID إلى `Long`.
+- `GenerativeUiMessageProjectionPolicy` يطابق schema/message/task/run/execution، ويستخدم IDs نصية، كما أصبح `DurableUiActionState.sourceMessageId` نصياً؛ لذلك لا يعتمد عقد projection أو سجل الإجراء الدائم على تحويل message ID إلى `Long`.
 - `GenUiMessagePart` يحفظ `sourceMessageId`, `sourceTaskId`, `sourceRunId`, `sourceExecutionId`، وتوجد اختبارات persistence/reload وUUID correlation وduplicate projection وschema mismatch.
 - compiler يميز fence صالحاً، fence غير صالح، schema invalid، ورفض local/provider/correlation؛ الرفض يتحول إلى مسار نصي ولا يُعرض كـGenUI مقبول.
 - تمت إضافة regression لاختبار normalization وbounded cardinality في metrics حتى لا تختفي rejection statistics بسبب اختلاف مفتاح provider.

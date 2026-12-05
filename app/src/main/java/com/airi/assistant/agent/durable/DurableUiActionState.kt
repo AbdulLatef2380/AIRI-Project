@@ -12,7 +12,8 @@ enum class DurableUiActionPhase { STAGED, CLAIMED, COMPLETED, FAILED }
 data class DurableUiActionState(
     val sourceTaskId: String,
     val sourceRunId: String,
-    val sourceMessageId: Long,
+    /** Stable message identity; may be a Room Long rendered as text or a UUID. */
+    val sourceMessageId: String,
     val sourceExecutionId: String,
     val actionId: String,
     val source: DurableUiActionSource,
@@ -62,7 +63,7 @@ object DurableUiActionStateGate {
     private fun validSource(task: DurableTask, action: DurableUiActionState): Boolean =
         action.sourceTaskId == task.id &&
             action.sourceRunId.isNotBlank() && task.runs.any { it.id == action.sourceRunId } &&
-            action.sourceMessageId > 0L && action.sourceExecutionId.isNotBlank() &&
+            action.sourceMessageId.isNotBlank() && action.sourceExecutionId.isNotBlank() &&
             action.actionId.isNotBlank() && action.source == DurableUiActionSource.GENERATIVE_UI &&
             action.schemaVersion == SUPPORTED_SCHEMA_VERSION
 

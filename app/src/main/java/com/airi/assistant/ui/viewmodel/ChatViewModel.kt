@@ -2424,7 +2424,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             if (!msg.taskId.isNullOrBlank()) {
                 val actionStates = runCatching {
                     ServiceLocator.durableTaskManager.getTask(msg.taskId)?.generativeUiActions.orEmpty()
-                        .filter { it.sourceMessageId == msg.id && it.sourceRunId == msg.taskRunId }
+                        .filter { it.sourceMessageId == msg.id.toString() && it.sourceRunId == msg.taskRunId }
                 }.getOrDefault(emptyList())
                 actionStates.forEach { action ->
                     generativeUiStateStore.setActionPhase(
@@ -2737,12 +2737,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun stageGenerativeUiAction(action: com.airi.assistant.ui.generative.GenerativeUiAction): Boolean {
         val currentSession = _currentSessionId.value
-        val sourceId = action.sourceMessageId?.toLongOrNull()
-        if (sourceId == null || currentSession.isBlank()) {
+        val sourceKey = action.sourceMessageId?.takeIf { it.isNotBlank() }
+        if (sourceKey == null || currentSession.isBlank()) {
             recordRejectedGenerativeUiAction(action, null, currentSession)
             return false
         }
-        val source = _messages.value.firstOrNull { it.id == sourceId && !it.isUser }
+        val source = _messages.value.firstOrNull { it.id.toString() == sourceKey && !it.isUser }
             ?: run {
                 recordRejectedGenerativeUiAction(action, null, currentSession)
                 return false
@@ -2779,7 +2779,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val durableState = com.airi.assistant.agent.durable.DurableUiActionState(
             sourceTaskId = sourceIdentity.taskId!!,
             sourceRunId = sourceIdentity.runId!!,
-            sourceMessageId = source.id,
+            sourceMessageId = source.id.toString(),
             sourceExecutionId = sourceIdentity.executionId!!,
             actionId = verified.id,
             source = com.airi.assistant.agent.durable.DurableUiActionSource.GENERATIVE_UI,
@@ -3650,7 +3650,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     val claim = com.airi.assistant.agent.durable.DurableUiActionState(
                         sourceTaskId = action.sourceTaskId.orEmpty(),
                         sourceRunId = action.sourceRunId.orEmpty(),
-                        sourceMessageId = action.sourceMessageId?.toLongOrNull() ?: 0L,
+                        sourceMessageId = action.sourceMessageId.orEmpty(),
                         sourceExecutionId = action.sourceExecutionId.orEmpty(),
                         actionId = action.id,
                         source = com.airi.assistant.agent.durable.DurableUiActionSource.GENERATIVE_UI,
@@ -3746,7 +3746,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val taskId = sourceTaskId?.takeIf { it.isNotBlank() }
                 val taskRunId = sourceTaskRunId?.takeIf { it.isNotBlank() }
-                if (messageKey.toLongOrNull() != null &&
+                if (messageKey.isNotBlank() &&
                     traceExecutionId.isNotBlank() &&
                     taskId != null &&
                     taskRunId != null

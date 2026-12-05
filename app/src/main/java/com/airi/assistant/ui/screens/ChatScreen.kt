@@ -2726,6 +2726,31 @@ private fun InlineApprovalCard(
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
             )
+            if (request.riskSummary.isNotBlank() || request.targetSummary.isNotBlank()) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    request.riskSummary.takeIf { it.isNotBlank() }?.let {
+                        Text("Risk: $it", color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
+                    }
+                    request.targetSummary.takeIf { it.isNotBlank() }?.let {
+                        Text("Target: $it", color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    val coordinates = listOf(
+                        "task" to request.taskId,
+                        "run" to request.runId,
+                        "step" to request.stepId,
+                        "action" to request.actionId,
+                    ).filter { it.second.isNotBlank() }
+                    if (coordinates.isNotEmpty()) {
+                        Text(
+                            text = coordinates.joinToString(" · ") { "${it.first}=${it.second.take(24)}" },
+                            color = AiriTheme.onSurfaceVariant.copy(alpha = 0.65f),
+                            fontSize = 10.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
             if (request.isDestructive) {
                 Text(
                     text = stringResource(R.string.run_approval_irreversible),

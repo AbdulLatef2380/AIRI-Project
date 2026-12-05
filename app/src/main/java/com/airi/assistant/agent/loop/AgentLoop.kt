@@ -1479,6 +1479,11 @@ the tool returns an actual error.
                             mapOf("action" to action, "details" to details),
                             "CONFIRMATION_REQUIRED|$action|$details",
                             stepsUsed,
+                            executionId = executionId,
+                            actionId = toolStepId,
+                            taskId = durableExecutionContext?.taskId.orEmpty(),
+                            runId = durableExecutionContext?.runId.orEmpty(),
+                            durableStepId = durableExecutionContext?.stepId.orEmpty().ifBlank { stepId },
                         )
                     )
                     progressMs.set(executionClock.nowMs())
@@ -1621,6 +1626,11 @@ the tool returns an actual error.
                                     mapOf("action" to action, "details" to details),
                                     "CONFIRMATION_REQUIRED|$action|$details",
                                     stepsUsed,
+                                    executionId = executionId,
+                                    actionId = toolStepId,
+                                    taskId = execution.taskId,
+                                    runId = execution.runId,
+                                    durableStepId = execution.stepId,
                                 )
                             )
                             if (answer?.startsWith("User confirmed") != true) {
@@ -2546,7 +2556,13 @@ the tool returns an actual error.
             val toolName: String,
             val args:     Map<String, String>,
             val result:   String,
-            val step:     Int
+            val step:     Int,
+            /** Stable coordinates for interactive approval and execution trace joins. */
+            val executionId: String = "",
+            val actionId: String = "",
+            val taskId: String = "",
+            val runId: String = "",
+            val durableStepId: String = "",
         ) : StepEvent()
         data class FinalAnswer(val text: String, val steps: Int) : StepEvent()
     }

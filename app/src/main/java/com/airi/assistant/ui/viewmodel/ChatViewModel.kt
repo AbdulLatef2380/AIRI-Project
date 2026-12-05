@@ -321,6 +321,14 @@ data class AgentState(
         val isDestructive:     Boolean = true,
         /** Execution that owns this gate; the chat card must never approve another run. */
         val executionId:       String = "",
+        /** Exact durable ownership coordinates; never inferred from display text. */
+        val taskId:            String = "",
+        val runId:             String = "",
+        val stepId:            String = "",
+        val actionId:          String = "",
+        /** Bounded user-facing context for the approval card. */
+        val riskSummary:       String = "",
+        val targetSummary:     String = "",
         /** Stable identity shared by requested/waiting/decision trace events. */
         val approvalId:        String = java.util.UUID.randomUUID().toString(),
         /** Start of the approval window; the run screen draws its countdown from this. */
@@ -1797,6 +1805,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
         pendingConfirmation?.complete(approved)
         pendingConfirmation = null
+        request?.executionId?.takeIf { it.isNotBlank() }?.let { ownerExecutionId ->
+            val actionId = request.actionId.ifBlank { request.approvalId }
+            if (approved) {
+                ExecutionStatusBus.onApprovalResumed(ownerExecutionId, request.approvalId)
+            } else {
+                ExecutionStatusBus.onApprovalCancelled(
+                    executionId = ownerExecutionId,
+                    actionId = actionId,
+                    interruptId = request.approvalId,
+                    reason = "User denied approval",
+                )
+            }
+        }
         request?.let {
             emitAccessibilityApprovalAudit(
                 type = if (approved) GovernanceAuditType.APPROVAL_APPROVED else GovernanceAuditType.APPROVAL_REJECTED,
@@ -1821,9 +1842,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      */
     internal suspend fun awaitAccessibilityConfirmation(
         actionDisplayName: String,
-        actionDescription: String
+        actionDescription: String,
+        executionIdOverride: String = "",
+        taskId: String = "",
+        runId: String = "",
+        stepId: String = "",
+        actionId: String = "",
+        riskSummary: String = "",
+        targetSummary: String = "",
     ): Boolean {
-        val executionId = _agentState.value.executionId
+        val executionId = executionIdOverride.ifBlank { _agentState.value.executionId }
         if (executionId.isNotBlank() && runAllowanceKey(executionId, actionDisplayName) in runScopedAllowances) {
             return true
         }
@@ -1833,10 +1861,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             actionDisplayName = actionDisplayName,
             actionDescription = actionDescription,
             executionId = executionId,
+            taskId = taskId,
+            runId = runId,
+            stepId = stepId,
+            actionId = actionId,
+            riskSummary = riskSummary,
+            targetSummary = targetSummary,
         )
         _agentState.update {
             it.copy(
                 confirmationRequest = request
+            )
+        }
+        if (request.executionId.isNotBlank()) {
+            ExecutionStatusBus.onApprovalWaiting(
+                executionId = request.executionId,
+                actionId = request.actionId.ifBlank { request.approvalId },
+                interruptId = request.approvalId,
+                actionDescription = request.actionDescription,
+                expiresAtMs = request.requestedAtMs + 30_000L,
             )
         }
         emitAccessibilityApprovalAudit(
@@ -1862,6 +1905,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         return try {
             val decision = kotlinx.coroutines.withTimeoutOrNull(30_000L) { deferred.await() }
             if (decision == null) {
+                if (request.executionId.isNotBlank()) {
+                    ExecutionStatusBus.onApprovalTimedOut(
+                        executionId = request.executionId,
+                        actionId = request.actionId.ifBlank { request.approvalId },
+                        interruptId = request.approvalId,
+                    )
+                }
                 emitAccessibilityApprovalAudit(
                     type = GovernanceAuditType.APPROVAL_EXPIRED,
                     decision = "EXPIRED",
@@ -2982,7 +3032,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 // awaitAccessibilityConfirmation suspends until user responds
                 // or 30 s timeout (auto-cancel). It updates _agentState so
                 // ChatScreen shows the blocking dialog.
-                val approved = awaitAccessibilityConfirmation(action, details)
+                val approved = awaitAccessibilityConfirmation(
+                    actionDisplayName = action,
+                    actionDescription = details,
+                    executionIdOverride = stepEvent.executionId,
+                    taskId = stepEvent.taskId,
+                    runId = stepEvent.runId,
+                    stepId = stepEvent.durableStepId,
+                    actionId = stepEvent.actionId,
+                    riskSummary = if (stepEvent.toolName == "ask_confirmation") "High-impact action" else "Review required",
+                    targetSummary = stepEvent.args["target"].orEmpty().ifBlank { stepEvent.args["action"].orEmpty() },
+                )
                 // Return the decision as the effective tool result —
                 // AgentLoop will use this string in history instead of the marker.
                 if (approved) "User confirmed: proceed with $action"

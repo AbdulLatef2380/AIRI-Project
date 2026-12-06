@@ -346,6 +346,7 @@ fun UnifiedAttachmentItemCollection(
     items: List<AttachmentPresentationItem>,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    plainImage: Boolean = false,
     context: AttachmentPresentationContext = AttachmentPresentationContext.MESSAGE,
     removable: Boolean = false,
     onRemove: (AttachmentPresentationItem) -> Unit = {},
@@ -359,10 +360,11 @@ fun UnifiedAttachmentItemCollection(
             horizontalArrangement = Arrangement.spacedBy(AttachmentPresentationTokens.collectionSpacing),
         ) {
             items(items, key = { it.id }) { item ->
-                UnifiedAttachmentItemCard(
-                    item = item,
-                    compact = compact,
-                    context = context,
+                    UnifiedAttachmentItemCard(
+                        item = item,
+                        compact = compact,
+                        plainImage = plainImage,
+                        context = context,
                     removable = removable,
                     onRemove = { onRemove(item) },
                     onOpen = { onOpen(item) },
@@ -378,6 +380,7 @@ fun UnifiedAttachmentItemCollection(
             items.forEach { item ->
                 UnifiedAttachmentItemCard(
                     item = item,
+                    plainImage = plainImage,
                     context = context,
                     removable = removable,
                     onRemove = { onRemove(item) },
@@ -416,6 +419,7 @@ fun UnifiedAttachmentItemCard(
     item: AttachmentPresentationItem,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    plainImage: Boolean = false,
     context: AttachmentPresentationContext = AttachmentPresentationContext.MESSAGE,
     removable: Boolean = false,
     onRemove: () -> Unit = {},
@@ -537,6 +541,41 @@ fun UnifiedAttachmentItemCard(
         typeLabel,
         item.statusMessage?.let { ", $it" }.orEmpty(),
     )
+    if (plainImage && isVisual && item.previewData != null) {
+        Box(
+            modifier = modifier
+                .size(96.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .clickable(enabled = item.capabilities.open, onClick = onOpen)
+                .semantics {
+                    contentDescription = semanticsDescription
+                    role = if (item.capabilities.open) Role.Button else Role.Image
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            val imageRequest = ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                .data(item.previewData.toImageModel())
+                .crossfade(true)
+                .build()
+            if (imageLoader != null) {
+                AsyncImage(
+                    model = imageRequest,
+                    imageLoader = imageLoader,
+                    contentDescription = item.displayName,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = item.imagePresentation.toContentScale(),
+                )
+            } else {
+                AsyncImage(
+                    model = imageRequest,
+                    contentDescription = item.displayName,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = item.imagePresentation.toContentScale(),
+                )
+            }
+        }
+        return
+    }
     Surface(
         modifier = cardModifier
             .clip(RoundedCornerShape(AttachmentPresentationTokens.cardRadius))

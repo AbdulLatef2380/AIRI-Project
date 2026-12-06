@@ -2966,7 +2966,14 @@ fun UserBubble(
         if (!isLongMessage || isExpanded) displayText
         else LongTextAttachmentPolicy.collapsedPreview(displayText)
     }
-    val legacyImageAttachment = imageUri?.takeIf { it.isNotBlank() }?.let { source ->
+    // imageUri is the pre-attachment-model compatibility field. Once the
+    // canonical attachment list contains an image, rendering both projections
+    // creates two cards for one user-selected file (the legacy "صورة" card and
+    // the real filename card). Prefer the canonical attachment descriptor.
+    val legacyImageAttachment = imageUri
+        ?.takeIf { it.isNotBlank() }
+        ?.takeUnless { attachments.any(ChatAttachment::isVisualImage) }
+        ?.let { source ->
         ChatAttachment(
             id = "legacy-image:$source",
             uid = "legacy-image:$source",
@@ -3000,30 +3007,6 @@ fun UserBubble(
             val expansionDescription = stringResource(
                 if (isExpanded) R.string.show_less else R.string.show_more
             )
-            if (messageAttachments.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 6.dp),
-                    horizontalArrangement = ChatPresentationPolicy.userBubbleArrangement(),
-                ) {
-                    UnifiedAttachmentItemCollection(
-                        items = messageAttachments,
-                        modifier = Modifier.widthIn(max = bubbleMaxWidth),
-                        compact = false,
-                        context = com.airi.assistant.ui.components.AttachmentPresentationContext.MESSAGE,
-                        onOpen = { item ->
-                            val ref = item.sourceReference
-                            if (ref?.owner == "chat") {
-                                buildList {
-                                    legacyImageAttachment?.let(::add)
-                                    addAll(attachments)
-                                }.firstOrNull { it.uid == ref.referenceId }?.let { previewAttachment = it }
-                            }
-                        },
-                    )
-                }
-            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = ChatPresentationPolicy.userBubbleArrangement()
@@ -3220,6 +3203,31 @@ fun UserBubble(
                             Spacer(Modifier.height(8.dp))
                         }
                     }
+                }
+            }
+            if (messageAttachments.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    horizontalArrangement = ChatPresentationPolicy.userBubbleArrangement(),
+                ) {
+                    UnifiedAttachmentItemCollection(
+                        items = messageAttachments,
+                        modifier = Modifier.widthIn(max = bubbleMaxWidth),
+                        compact = false,
+                        plainImage = true,
+                        context = com.airi.assistant.ui.components.AttachmentPresentationContext.MESSAGE,
+                        onOpen = { item ->
+                            val ref = item.sourceReference
+                            if (ref?.owner == "chat") {
+                                buildList {
+                                    legacyImageAttachment?.let(::add)
+                                    addAll(attachments)
+                                }.firstOrNull { it.uid == ref.referenceId }?.let { previewAttachment = it }
+                            }
+                        },
+                    )
                 }
             }
         }

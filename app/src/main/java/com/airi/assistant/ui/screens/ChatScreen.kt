@@ -1335,6 +1335,7 @@ fun ChatScreen(
                 finalAnswerVerification = agentState.finalAnswerVerification.takeIf { generationBelongsToCurrentSession || !agentState.isWorking },
                 sessionLoadState = sessionLoadState,
                 onRetrySession = { id -> id?.let(viewModel::loadSession) },
+                onRetryMessage = { text -> viewModel.sendMessage(text) },
                 onLoadOlderMessages = viewModel::loadOlderMessages,
                 focusRequest = messageFocus,
                 onFocusHandled = { request -> viewModel.consumeMessageFocus(request) },
@@ -2278,6 +2279,7 @@ fun ChatMessageList(
     onApproval: (approved: Boolean, rememberForRun: Boolean) -> Unit = { _, _ -> },
     sessionLoadState: com.airi.assistant.ui.viewmodel.SessionLoadState = com.airi.assistant.ui.viewmodel.SessionLoadState.NotStarted,
     onRetrySession: (String?) -> Unit = {},
+    onRetryMessage: (String) -> Unit = {},
     onLoadOlderMessages: () -> Unit = {},
     focusRequest: com.airi.assistant.ui.viewmodel.MessageFocusRequest? = null,
     onFocusHandled: (com.airi.assistant.ui.viewmodel.MessageFocusRequest) -> Unit = {},
@@ -2583,7 +2585,7 @@ fun ChatMessageList(
                                 }
                                 if (failure != null) ExecutionErrorBubble(
                                     error = failure,
-                                    onRetry = { viewModel.sendMessage(msg.text) },
+                                    onRetry = { onRetryMessage(msg.text) },
                                 )
                             }
                         } else {

@@ -32,6 +32,8 @@ internal object CloudExecutionFailureMapper {
             CloudErrorType.INVALID_REQUEST, CloudErrorType.TOOL_SCHEMA_INVALID ->
                 ExecutionFailure.Type.PROVIDER_REJECTED
             CloudErrorType.CANCELLED -> ExecutionFailure.Type.CANCELLED
+            CloudErrorType.AGENT_TIMEOUT -> ExecutionFailure.Type.AGENT_TIMEOUT
+            CloudErrorType.INTERNAL_ERROR -> ExecutionFailure.Type.INTERNAL_ERROR
             CloudErrorType.UNKNOWN -> ExecutionFailure.Type.UNKNOWN
         }
         val recoveryAction = when (failureType) {

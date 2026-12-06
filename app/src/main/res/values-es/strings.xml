@@ -1403,6 +1403,9 @@
     <string name="err_cloud_timeout">El proveedor seleccionado o el servidor local no respondió a tiempo. Comprueba que esté en ejecución y accesible e inténtalo de nuevo.</string>
     <string name="err_cloud_unavailable">No se puede acceder al proveedor seleccionado o al servidor local. Comprueba su dirección y la conexión e inténtalo de nuevo.</string>
     <string name="err_agent_loop_failed">AIRI no pudo completar los pasos de ejecución de la solicitud y no generó una respuesta.</string>
+    <string name="chat_execution_error_code">Código de error: %1$s</string>
+    <string name="chat_execution_copy_details">Copiar detalles del error</string>
+    <string name="chat_execution_retry">Reintentar solicitud</string>
     <string name="chat_execution_stopped_at">Se detuvo en: %1$s</string>
     <string name="chat_execution_stage_preparation">Preparación de la solicitud</string>
     <string name="chat_execution_stage_agent">Flujo del agente</string>

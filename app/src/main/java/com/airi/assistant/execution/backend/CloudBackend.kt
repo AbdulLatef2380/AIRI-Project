@@ -22,6 +22,7 @@ import com.airi.assistant.execution.cloud.CloudContinuationPolicy
 import com.airi.assistant.execution.cloud.CloudErrorType
 import com.airi.assistant.execution.cloud.CloudProviderAdapter
 import com.airi.assistant.execution.cloud.ProviderCircuitBreaker
+import com.airi.assistant.execution.cloud.ProviderRateLimiter
 import com.airi.assistant.execution.cloud.RetryPolicy
 import com.airi.assistant.execution.cloud.StructuredOutputJson
 import com.airi.assistant.execution.network.AndroidConnectivityGate
@@ -362,6 +363,13 @@ class CloudBackend(
                             retryable = false,
                         )
                     }
+                }
+                val waitedMs = ProviderRateLimiter.shared.acquire(provider)
+                if (waitedMs > 0L) {
+                    RuntimeEventLog.post(
+                        "CLOUD_BACKEND", EventSeverity.INFO,
+                        "RATE_LIMIT_WAIT provider=${provider.name.lowercase()} waitedMs=$waitedMs"
+                    )
                 }
                 promptTok = 0
                 compTok = 0
@@ -859,7 +867,15 @@ class CloudBackend(
                         estimatedPromptTokens = request.estimatedPromptTokens,
                         configuredMaxAttempts = MAX_RETRIES,
                     )
-                    val result = RetryPolicy.withRetry(requestMaxAttempts) {
+                    val result = RetryPolicy.withRetry(requestMaxAttempts) { attempt ->
+                        request.cancellationToken.throwIfCancelled()
+                        val waitedMs = ProviderRateLimiter.shared.acquire(provider)
+                        if (waitedMs > 0L) {
+                            RuntimeEventLog.post(
+                                "CLOUD_BACKEND", EventSeverity.INFO,
+                                "RATE_LIMIT_WAIT provider=${provider.name.lowercase()} waitedMs=$waitedMs",
+                            )
+                        }
                         var attemptEmittedAnyToken = false
                         val attemptResult = adapter.streamGenerate(targetRequest, onToken = {
                             attemptEmittedAnyToken = attemptEmittedAnyToken || it.isNotEmpty()

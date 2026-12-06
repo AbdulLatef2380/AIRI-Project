@@ -49,7 +49,7 @@ enum class ConnectorAuthFailureReason(
                 "broker_response_malformed",
             )
             add(CANCELLED, "authorization_cancelled", "access_denied")
-            add(SCOPE_REJECTED, "oauth_scope_rejected", "insufficient_permissions")
+            add(SCOPE_REJECTED, "oauth_scope_rejected", "insufficient_permissions", "oauth_consent_required")
             add(PROVIDER_UNAVAILABLE, "oauth_provider_unavailable", "provider_unavailable")
             add(PROVIDER_ERROR, "oauth_provider_error", "http_failure", "http_invalid_request", "http_not_found", "http_conflict")
             add(

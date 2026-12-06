@@ -41,11 +41,12 @@ object OAuthCallbackCodes {
     const val CANCELLED = "authorization_cancelled"
     const val PROVIDER_ERROR = "oauth_provider_error"
     const val SCOPE_REJECTED = "oauth_scope_rejected"
+    const val CONSENT_REQUIRED = "oauth_consent_required"
     const val PROVIDER_UNAVAILABLE = "oauth_provider_unavailable"
 
     private val fixed = setOf(
         UNKNOWN, STATE_MISSING, STATE_INVALID, CODE_MISSING, CANCELLED,
-        PROVIDER_ERROR, SCOPE_REJECTED, PROVIDER_UNAVAILABLE,
+        PROVIDER_ERROR, SCOPE_REJECTED, CONSENT_REQUIRED, PROVIDER_UNAVAILABLE,
         "secure_storage_unavailable", "integration_unavailable", "oauth_scope_set_changed",
         "oauth_provider_unsupported", "token_exchange_failed", "oauth_broker_exchange_failed",
         "oauth_broker_required", "not_registered", "health_check_failed", "health_check_timeout",

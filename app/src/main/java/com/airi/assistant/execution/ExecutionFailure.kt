@@ -33,6 +33,7 @@ data class ExecutionFailure(
         PROVIDER_RATE_LIMIT,
         PROVIDER_TIMEOUT,
         PROVIDER_UNAVAILABLE,
+        PROVIDER_OVERLOADED,
         LOCAL_MODEL_ERROR,
         LOCAL_MODEL_CANCELLED,
         TOOL_FAILED,

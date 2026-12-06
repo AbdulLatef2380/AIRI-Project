@@ -221,7 +221,9 @@ class MainActivity : ComponentActivity() {
                         is com.airi.assistant.connector.ConnectorAuthorizationManager.CompletionResult.Failed ->
                             OAuthCallbackOutcome.failure(completion.code)
                         is com.airi.assistant.connector.ConnectorAuthorizationManager.CompletionResult.ConsentRequired ->
-                            OAuthCallbackOutcome.failure(OAuthCallbackCodes.UNKNOWN)
+                            // Preserve the typed state so the integration UI can explain
+                            // the next consent/access-profile action instead of UNKNOWN.
+                            OAuthCallbackOutcome.failure(OAuthCallbackCodes.CONSENT_REQUIRED)
                     }
                 }
             } catch (cancelled: CancellationException) {

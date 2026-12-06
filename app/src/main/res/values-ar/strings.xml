@@ -1738,6 +1738,9 @@
     <string name="err_cloud_timeout">لم يستجب الموفّر المحدد أو الخادم المحلي في الوقت المحدد. تحقّق من تشغيله وإمكانية الوصول إليه ثم حاول مجددًا.</string>
     <string name="err_cloud_unavailable">تعذّر الوصول إلى الموفّر المحدد أو الخادم المحلي. تحقّق من عنوانه والاتصال ثم حاول مجددًا.</string>
     <string name="err_agent_loop_failed">تعذّر على AIRI إكمال خطوات تنفيذ الطلب، لذلك لم يُنشأ رد.</string>
+    <string name="chat_execution_error_code">رمز الخطأ: %1$s</string>
+    <string name="chat_execution_copy_details">نسخ تفاصيل الخطأ</string>
+    <string name="chat_execution_retry">إعادة المحاولة</string>
     <string name="chat_execution_stopped_at">توقفت العملية عند: %1$s</string>
     <string name="chat_execution_stage_preparation">تهيئة الطلب</string>
     <string name="chat_execution_stage_agent">مسار الوكيل</string>

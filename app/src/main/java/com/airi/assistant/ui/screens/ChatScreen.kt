@@ -134,6 +134,7 @@ import com.airi.assistant.ui.text.AdaptiveContentPolicy
 import com.airi.assistant.ui.text.ContentTarget
 import com.airi.assistant.ui.text.ContentPlatformActions
 import com.airi.assistant.ui.text.ContentUnitAction
+import com.airi.assistant.ui.text.AssistantLink
 import com.airi.assistant.ui.text.canPerform
 import com.airi.assistant.ui.text.AssistantToolOutput
 import com.airi.assistant.ui.text.AssistantConversationContext
@@ -3434,6 +3435,26 @@ fun AiBubble(
     var traceExpanded by remember { mutableStateOf(false) }
     var showContextMenu by remember { mutableStateOf(false) }
     var isSelectingText by remember { mutableStateOf(false) }
+    var pendingExternalLink by remember { mutableStateOf<AssistantLink?>(null) }
+    fun handleAssistantLink(link: AssistantLink) {
+        when {
+            link.isExternal -> pendingExternalLink = link
+            link.kind == AssistantLink.Kind.LOCAL_CONTENT || link.kind == AssistantLink.Kind.LOCAL_FILE -> {
+                if (!ContentPlatformActions.launchLocalLink(context, link)) {
+                    android.widget.Toast.makeText(context, R.string.assistant_link_local_unavailable, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            link.kind == AssistantLink.Kind.INTERNAL_AIRI -> {
+                when (link.uri.host?.lowercase()) {
+                    "artifact" -> link.uri.pathSegments.lastOrNull()?.let { onPreviewArtifact(android.net.Uri.decode(it)) }
+                    "agent" -> if (link.uri.pathSegments.firstOrNull() == "run") {
+                        link.uri.pathSegments.getOrNull(1)?.let { onOpenRun?.invoke(android.net.Uri.decode(it)) }
+                    }
+                    else -> android.widget.Toast.makeText(context, R.string.assistant_link_open_failed, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
     val handleContentAction = rememberContentUnitActionHandler(
         onShare = onShare,
         onFullscreen = {},
@@ -3568,6 +3589,7 @@ fun AiBubble(
                                     messageParts = messageParts,
                                     conversationContext = conversationContext,
                                     onContentAction = handleContentAction,
+                                    onLinkClick = ::handleAssistantLink,
                                     onCopyResult = { payload ->
                                         val copied = ContentPlatformActions.copyPlainText(context, "AIRI", payload)
                                         android.widget.Toast.makeText(
@@ -3758,6 +3780,66 @@ fun AiBubble(
                 }
             }
         }
+    }
+    pendingExternalLink?.let { link ->
+        ExternalLinkWarningDialog(
+            link = link,
+            onDismiss = { pendingExternalLink = null },
+            onContinue = {
+                pendingExternalLink = null
+                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, link.uri).apply {
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                val opened = runCatching {
+                    if (intent.resolveActivity(context.packageManager) == null) false
+                    else { context.startActivity(intent); true }
+                }.getOrDefault(false)
+                if (!opened) {
+                    android.widget.Toast.makeText(context, R.string.assistant_link_open_failed, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun ExternalLinkWarningDialog(
+    link: AssistantLink,
+    onDismiss: () -> Unit,
+    onContinue: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = AIRIShapes.xl,
+            color = AiriTheme.surface,
+            border = BorderStroke(1.dp, Color(0xFFFFB74D).copy(alpha = 0.55f)),
+            tonalElevation = 8.dp,
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(shape = CircleShape, color = Color(0xFFFFB74D).copy(alpha = 0.16f)) {
+                        Icon(Icons.Outlined.OpenInNew, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.padding(9.dp).size(22.dp))
+                    }
+                    Text(stringResource(R.string.assistant_link_warning_title), color = AiriTheme.onBackground, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                }
+                Text(stringResource(R.string.assistant_link_warning_body), color = AiriTheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 20.sp)
+                Surface(shape = AIRIShapes.md, color = AiriTheme.surfaceVariant, border = BorderStroke(1.dp, AiriTheme.outline.copy(alpha = 0.35f))) {
+                    Text(stringResource(R.string.assistant_link_warning_destination, link.displayValue), color = AiriTheme.onBackground, fontSize = 13.sp, modifier = Modifier.padding(12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f), shape = AIRIShapes.md) {
+                        Text(stringResource(R.string.assistant_link_cancel))
+                    }
+                    Button(onClick = onContinue, modifier = Modifier.weight(1f), shape = AIRIShapes.md, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFB74D), contentColor = Color.Black)) {
+                        Text(stringResource(R.string.assistant_link_continue), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -3897,6 +3979,7 @@ fun AiStreamingBubble(
     messageId: String = "streaming-active",
     conversationContext: AssistantConversationContext = AssistantConversationContext(),
     onShare: (String) -> Unit = {},
+    onLinkClick: ((AssistantLink) -> Unit)? = null,
 ) {
     val handleContentAction = rememberContentUnitActionHandler(onShare)
     Row(
@@ -3924,6 +4007,7 @@ fun AiStreamingBubble(
                             messageId = messageId,
                             conversationContext = conversationContext,
                             onContentAction = handleContentAction,
+                            onLinkClick = onLinkClick,
                         )
                     }
                     BlinkingCursor()

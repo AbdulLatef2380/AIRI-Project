@@ -42,6 +42,7 @@ fun BidiAwareMarkdownRenderer(
     onCopyCodeResult: ((String) -> Boolean)? = null,
     codeTargets: List<ContentTarget.Block> = emptyList(),
     onContentAction: ((ContentTarget, ContentUnitAction) -> Unit)? = null,
+    onLinkClick: ((AssistantLink) -> Unit)? = null,
 ) {
     val direction = remember(text) {
         LanguageRuntimeManager.analyseDirection(text)
@@ -66,6 +67,7 @@ fun BidiAwareMarkdownRenderer(
             onCopyCodeResult = onCopyCodeResult,
             codeTargets = codeTargets,
             onContentAction = onContentAction,
+            onLinkClick = onLinkClick,
         )
     }
 }

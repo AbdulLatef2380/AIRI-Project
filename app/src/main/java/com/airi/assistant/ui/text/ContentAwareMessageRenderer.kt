@@ -23,8 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.size
@@ -59,6 +57,7 @@ fun ContentAwareMessageRenderer(
     messageParts: List<ChatMessagePart> = emptyList(),
     conversationContext: AssistantConversationContext = AssistantConversationContext(),
     onContentAction: (ContentTarget, ContentUnitAction) -> Unit,
+    onLinkClick: ((AssistantLink) -> Unit)? = null,
     onCopyResult: ((String) -> Boolean)? = null,
     onGenerativeUiAction: (GenerativeUiAction) -> Unit = {},
     onLocalGenerativeUiAction: (GenerativeUiAction) -> Unit = {},
@@ -93,6 +92,7 @@ fun ContentAwareMessageRenderer(
                     messageParts = emptyList(),
                     conversationContext = conversationContext,
                     onContentAction = onContentAction,
+                    onLinkClick = onLinkClick,
                     onCopyResult = onCopyResult,
                     onGenerativeUiAction = onGenerativeUiAction,
                     onLocalGenerativeUiAction = onLocalGenerativeUiAction,
@@ -117,6 +117,7 @@ fun ContentAwareMessageRenderer(
                     isStreaming = false,
                     messageId = messageId,
                     onContentAction = onContentAction,
+                    onLinkClick = onLinkClick,
                     onCopyResult = onCopyResult,
                     onGenerativeUiAction = onGenerativeUiAction,
                     onLocalGenerativeUiAction = onLocalGenerativeUiAction,
@@ -231,7 +232,12 @@ fun ContentAwareMessageRenderer(
     Column(modifier = modifier.fillMaxWidth()) {
         if (compiledUi != null) {
             compiledUi.surroundingText.takeIf(String::isNotBlank)?.let { surrounding ->
-                BidiAwareMarkdownRenderer(text = surrounding, modifier = Modifier.fillMaxWidth(), isStreaming = isStreaming)
+                BidiAwareMarkdownRenderer(
+                    text = surrounding,
+                    modifier = Modifier.fillMaxWidth(),
+                    isStreaming = isStreaming,
+                    onLinkClick = onLinkClick,
+                )
             }
             GenerativeUiRenderer(
                 compiled = compiledUi,
@@ -256,6 +262,7 @@ fun ContentAwareMessageRenderer(
                             text = unit.source,
                             modifier = Modifier.fillMaxWidth(),
                             isStreaming = isStreaming,
+                            onLinkClick = onLinkClick,
                         )
                         ContentUnitKind.CODE,
                         ContentUnitKind.STRUCTURED_DATA -> BidiAwareMarkdownRenderer(
@@ -265,12 +272,14 @@ fun ContentAwareMessageRenderer(
                             codeTargets = listOf(target),
                             onCopyCodeResult = onCopyResult,
                             onContentAction = onContentAction,
+                            onLinkClick = onLinkClick,
                         )
                         ContentUnitKind.TABLE -> MarkdownTableRenderer(
                             text = unit.source,
                             modifier = Modifier.fillMaxWidth(),
                             tableTarget = target,
                             onContentAction = onContentAction,
+                            onLinkClick = onLinkClick,
                         )
                     }
                 }
@@ -346,12 +355,18 @@ private fun MarkdownTableRenderer(
     modifier: Modifier = Modifier,
     tableTarget: ContentTarget.Block,
     onContentAction: (ContentTarget, ContentUnitAction) -> Unit,
+    onLinkClick: ((AssistantLink) -> Unit)? = null,
 ) {
     val tableBounds = remember(text) { findTableBounds(text) }
     val rows = remember(tableBounds.table) { AdaptiveContentPolicy.parseMarkdownTable(tableBounds.table) }
     Column(modifier.fillMaxWidth()) {
         tableBounds.before.takeIf(String::isNotBlank)?.let { prose ->
-            BidiAwareMarkdownRenderer(text = prose, fillWidth = false, onCopyCode = null)
+            BidiAwareMarkdownRenderer(
+                text = prose,
+                fillWidth = false,
+                onCopyCode = null,
+                onLinkClick = onLinkClick,
+            )
         }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Column(Modifier.fillMaxWidth()) {
@@ -379,12 +394,12 @@ private fun MarkdownTableRenderer(
                                                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                                                 modifier = Modifier.weight(0.38f),
                                             )
-                                            Text(
+                                            BidiAwareMarkdownRenderer(
                                                 text = cell,
-                                                color = AiriTheme.onSurface,
-                                                fontSize = 12.sp,
-                                                style = TextStyle(textDirection = TextDirection.Content),
-                                                softWrap = true,
+                                                fillWidth = false,
+                                                textColor = AiriTheme.onSurface,
+                                                onCopyCode = null,
+                                                onLinkClick = onLinkClick,
                                                 modifier = Modifier.weight(0.62f),
                                             )
                                         }
@@ -403,12 +418,12 @@ private fun MarkdownTableRenderer(
                             ) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp)) {
                                     cells.forEach { cell ->
-                                        Text(
+                                        BidiAwareMarkdownRenderer(
                                             text = cell,
-                                            color = AiriTheme.onSurface,
-                                            fontSize = if (index == 0) 12.sp else 11.sp,
-                                            style = TextStyle(textDirection = TextDirection.Content),
-                                            softWrap = true,
+                                            fillWidth = false,
+                                            textColor = AiriTheme.onSurface,
+                                            onCopyCode = null,
+                                            onLinkClick = onLinkClick,
                                             modifier = Modifier.weight(1f).padding(end = 8.dp),
                                         )
                                     }
@@ -432,7 +447,12 @@ private fun MarkdownTableRenderer(
             }
         }
         tableBounds.after.takeIf(String::isNotBlank)?.let { prose ->
-            BidiAwareMarkdownRenderer(text = prose, fillWidth = false, onCopyCode = null)
+            BidiAwareMarkdownRenderer(
+                text = prose,
+                fillWidth = false,
+                onCopyCode = null,
+                onLinkClick = onLinkClick,
+            )
         }
     }
 }

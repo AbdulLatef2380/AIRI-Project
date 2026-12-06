@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.ClickableText
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -26,6 +27,8 @@ import androidx.compose.ui.unit.sp
 import com.airi.assistant.R
 import com.airi.assistant.ui.text.ContentTarget
 import com.airi.assistant.ui.text.ContentUnitAction
+import com.airi.assistant.ui.text.AssistantLink
+import com.airi.assistant.ui.text.AssistantLinkPolicy
 import com.airi.assistant.ui.theme.AiriTheme
 
 /**
@@ -56,6 +59,7 @@ fun MarkdownText(
     onCopyCodeResult: ((String) -> Boolean)? = null,
     codeTargets : List<ContentTarget.Block> = emptyList(),
     onContentAction: ((ContentTarget, ContentUnitAction) -> Unit)? = null,
+    onLinkClick: ((AssistantLink) -> Unit)? = null,
 ) {
     // Theme roles keep the card readable in dark, light, and AMOLED modes.
     // The parent chat remains the only scrolling surface; this card never adds
@@ -74,12 +78,25 @@ fun MarkdownText(
             when (block) {
                 is RenderBlock.Prose -> {
                     if (block.topPad && idx > 0) Spacer(Modifier.height(6.dp))
-                    Text(
-                        text       = block.annotated,
-                        fontSize   = block.fontSizeSp.sp,
+                    val textStyle = androidx.compose.ui.text.TextStyle(
+                        fontSize = block.fontSizeSp.sp,
                         lineHeight = (block.fontSizeSp * (lineHeightSp / baseFontSp)).sp,
-                        fontWeight = block.fontWeight ?: FontWeight.Normal
+                        fontWeight = block.fontWeight ?: FontWeight.Normal,
                     )
+                    if (onLinkClick == null) {
+                        Text(text = block.annotated, style = textStyle)
+                    } else {
+                        ClickableText(
+                            text = block.annotated,
+                            style = textStyle,
+                            onClick = { offset ->
+                                block.annotated.getStringAnnotations(AssistantLinkAnnotationTag, offset, offset)
+                                    .firstOrNull()?.item
+                                    ?.let(AssistantLinkPolicy::classify)
+                                    ?.let(onLinkClick)
+                            },
+                        )
+                    }
                 }
                 is RenderBlock.Code -> {
                     Spacer(Modifier.height(6.dp))
@@ -230,6 +247,8 @@ private fun buildRenderBlocks(
     return out
 }
 
+private const val AssistantLinkAnnotationTag = "AIRI_ASSISTANT_LINK"
+
 private fun inlineAnnotated(text: String, textColor: Color, codeFore: Color): AnnotatedString =
     buildAnnotatedString {
         withStyle(SpanStyle(color = textColor)) {
@@ -240,6 +259,10 @@ private fun inlineAnnotated(text: String, textColor: Color, codeFore: Color): An
 private val boldSpan   = SpanStyle(fontWeight = FontWeight.Bold)
 private val italicSpan = SpanStyle(fontStyle  = FontStyle.Italic)
 private val strikeSpan = SpanStyle(textDecoration = TextDecoration.LineThrough)
+private val linkSpan = SpanStyle(
+    color = Color(0xFF72B7FF),
+    textDecoration = TextDecoration.Underline,
+)
 
 private fun parseInline(text: String, out: AnnotatedString.Builder, codeFore: Color) {
     val codeSpan = SpanStyle(
@@ -250,6 +273,45 @@ private fun parseInline(text: String, out: AnnotatedString.Builder, codeFore: Co
     )
     var i = 0
     while (i < text.length) {
+
+        // Inline code wins over every other token, including link-looking text.
+        if (text[i] == '`') {
+            val end = text.indexOf('`', i + 1)
+            if (end > i) {
+                out.withStyle(codeSpan) { append(text.substring(i + 1, end)) }
+                i = end + 1; continue
+            }
+        }
+
+        // Markdown links: [label](https://…, airi://…, content://…).
+        if (text[i] == '[') {
+            val closeLabel = text.indexOf("](", i + 1)
+            if (closeLabel > i + 1) {
+                val closeUrl = text.indexOf(')', closeLabel + 2)
+                if (closeUrl > closeLabel + 2) {
+                    val label = text.substring(i + 1, closeLabel)
+                    val rawUrl = text.substring(closeLabel + 2, closeUrl)
+                    if (AssistantLinkPolicy.classify(rawUrl) != null) {
+                        val start = out.length
+                        out.withStyle(linkSpan) { append(label) }
+                        out.addStringAnnotation(AssistantLinkAnnotationTag, rawUrl, start, out.length)
+                        i = closeUrl + 1; continue
+                    }
+                }
+            }
+        }
+
+        // Bare websites are links too, while punctuation remains ordinary prose.
+        if (text[i] == 'h' || text[i] == 'w') {
+            val rawUrl = AssistantLinkPolicy.bareLinkAt(text, i)
+            val normalized = rawUrl?.let { if (it.startsWith("www.", ignoreCase = true)) "https://$it" else it }
+            if (normalized != null && AssistantLinkPolicy.classify(normalized) != null) {
+                val start = out.length
+                out.withStyle(linkSpan) { append(rawUrl) }
+                out.addStringAnnotation(AssistantLinkAnnotationTag, normalized, start, out.length)
+                i += rawUrl.length; continue
+            }
+        }
 
         // Bold: **text** or __text__
         if (i + 1 < text.length &&
@@ -274,15 +336,6 @@ private fun parseInline(text: String, out: AnnotatedString.Builder, codeFore: Co
                 out.withStyle(italicSpan) {
                     parseInline(text.substring(i + 1, end), this, codeFore)
                 }
-                i = end + 1; continue
-            }
-        }
-
-        // Inline code: `code`
-        if (text[i] == '`') {
-            val end = text.indexOf('`', i + 1)
-            if (end > i) {
-                out.withStyle(codeSpan) { append(text.substring(i + 1, end)) }
                 i = end + 1; continue
             }
         }

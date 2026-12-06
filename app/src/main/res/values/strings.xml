@@ -3479,4 +3479,11 @@
     <string name="capabilities_empty">No capability snapshot is available yet. Send a message to collect current runtime facts.</string>
     <string name="capabilities_disclaimer">These are read-only runtime facts. They do not grant permissions or start network checks.</string>
     <string name="capabilities_source">Source: %1$s</string>
+    <string name="assistant_link_warning_title">You are leaving AIRI</string>
+    <string name="assistant_link_warning_body">This link opens outside AIRI. Only continue if you trust the destination.</string>
+    <string name="assistant_link_warning_destination">Destination: %1$s</string>
+    <string name="assistant_link_continue">Continue</string>
+    <string name="assistant_link_cancel">Stay in AIRI</string>
+    <string name="assistant_link_open_failed">AIRI could not find an app to open this link.</string>
+    <string name="assistant_link_local_unavailable">This local file is unavailable or is outside AIRI storage.</string>
 </resources>

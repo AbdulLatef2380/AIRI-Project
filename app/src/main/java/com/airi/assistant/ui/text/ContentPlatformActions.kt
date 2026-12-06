@@ -4,6 +4,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
+import java.io.File
 import android.os.Handler
 import android.os.Looper
 import java.util.concurrent.CountDownLatch
@@ -42,5 +46,43 @@ object ContentPlatformActions {
 
     fun launchShare(context: Context, text: String, chooserTitle: String) {
         context.startActivity(Intent.createChooser(createShareIntent(text), chooserTitle))
+    }
+
+    /** Opens a local assistant link without granting write access or exposing raw file paths. */
+    fun launchLocalLink(context: Context, link: AssistantLink): Boolean {
+        val uri = when (link.kind) {
+            AssistantLink.Kind.LOCAL_CONTENT -> link.uri
+            AssistantLink.Kind.LOCAL_FILE -> secureFileUri(context, link.uri) ?: return false
+            else -> return false
+        }
+        val mime = context.contentResolver.getType(uri)
+            ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(
+                uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase().orEmpty()
+            )
+            ?: "*/*"
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        return runCatching {
+            if (intent.resolveActivity(context.packageManager) == null) return false
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun secureFileUri(context: Context, uri: Uri): Uri? {
+        val path = uri.path ?: return null
+        val file = runCatching { File(path).canonicalFile }.getOrNull() ?: return null
+        val roots = listOfNotNull(
+            context.filesDir,
+            context.cacheDir,
+            context.getExternalFilesDir(null),
+            context.externalCacheDir,
+        ).mapNotNull { runCatching { it.canonicalFile }.getOrNull() }
+        if (roots.none { file.path == it.path || file.path.startsWith(it.path + File.separator) }) return null
+        return runCatching {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        }.getOrNull()
     }
 }

@@ -3414,4 +3414,11 @@
     <string name="capabilities_empty">لا تتوفر لقطة قدرات بعد. أرسل رسالة لجمع حقائق التشغيل الحالية.</string>
     <string name="capabilities_disclaimer">هذه حقائق تشغيل للقراءة فقط؛ لا تمنح صلاحيات ولا تبدأ فحوصًا شبكية.</string>
     <string name="capabilities_source">المصدر: %1$s</string>
+    <string name="assistant_link_warning_title">أنت على وشك مغادرة AIRI</string>
+    <string name="assistant_link_warning_body">هذا الرابط سيفتح خارج AIRI. تابع فقط إذا كنت تثق بالوجهة.</string>
+    <string name="assistant_link_warning_destination">الوجهة: %1$s</string>
+    <string name="assistant_link_continue">متابعة</string>
+    <string name="assistant_link_cancel">البقاء داخل AIRI</string>
+    <string name="assistant_link_open_failed">تعذر العثور على تطبيق لفتح هذا الرابط.</string>
+    <string name="assistant_link_local_unavailable">الملف المحلي غير متاح أو يقع خارج مساحة تخزين AIRI.</string>
 </resources>

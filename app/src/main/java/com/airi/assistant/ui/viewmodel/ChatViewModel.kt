@@ -5366,8 +5366,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         ?.takeIf { it.isNotBlank() }
                         ?.let { "\n\n[CAPABILITY_SOURCES_DEGRADED]\nSome non-required capability sources failed during assembly: $it. Do not claim those sources were executed or verified." }
                         .orEmpty()
+                    val inventoryPrompt = runtimeInventory.promptBlock(
+                        userInput = trimmedInput,
+                        // Capability questions need a truthful inventory projection, not only
+                        // the 16 most relevant entries. This is still bounded and does not
+                        // grant execution permission or expose unavailable tool schemas.
+                        maxEntries = if (inventoryQuestion) 64 else 16,
+                    )
                     val fullSystemPrompt = com.airi.assistant.ai.prompt.DynamicPromptEngine.appendPlatformCapabilitySnapshot(
-                        systemPrompt + "\n\n" + runtimeInventory.promptBlock(trimmedInput) +
+                        systemPrompt + "\n\n" + inventoryPrompt +
                             admissionDecisionBlock + degradedCapabilityNotice + requiredToolBudgetNotice + identitySnapshotBlock,
                         platformSnapshotBlock,
                     )

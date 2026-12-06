@@ -106,6 +106,11 @@ data class RuntimeCapabilityInventory(
         val requiredProviderScopesGranted: Boolean = true,
     )
 
+    /**
+     * Builds the model-facing inventory. Discovery questions intentionally receive a larger,
+     * still bounded projection so the model cannot mistake the small relevant subset for the
+     * complete AIRI capability surface. This changes description only; it never grants access.
+     */
     fun promptBlock(userInput: String, maxEntries: Int = 16): String {
         if (entries.isEmpty()) return "APPLICATION CAPABILITY INVENTORY: no runtime entries were verified."
 

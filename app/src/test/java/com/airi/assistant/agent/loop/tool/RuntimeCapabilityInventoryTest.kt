@@ -206,4 +206,24 @@ class RuntimeCapabilityInventoryTest {
         assertTrue(!prompt.contains("access_token"))
         assertTrue(!prompt.contains("refresh_token"))
     }
+
+    @Test
+    fun discoveryProjectionCanShowMoreThanTheNormalRelevantSubsetWithoutGrantingAccess() {
+        val entries = (1..24).map { index ->
+            RuntimeCapabilityInventory.Entry(
+                id = "connector_action_$index",
+                family = RuntimeCapabilityInventory.Family.CONNECTOR,
+                registered = true,
+                availability = RuntimeCapabilityInventory.Availability.READY,
+                inRequestCatalog = true,
+                exposedToAgent = index == 1,
+                admittedToDispatcher = index == 1,
+            )
+        }
+
+        val prompt = RuntimeCapabilityInventory(entries).promptBlock("ما هي الموصلات؟", maxEntries = 64)
+
+        assertTrue(prompt.contains("connector_action_24"))
+        assertTrue(prompt.contains("exposed=false"))
+    }
 }

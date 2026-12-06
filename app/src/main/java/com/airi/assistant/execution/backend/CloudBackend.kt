@@ -17,6 +17,7 @@ import com.airi.assistant.execution.cloud.CloudAdapterProvider
 import com.airi.assistant.execution.cloud.DefaultCloudAdapterProvider
 import com.airi.assistant.execution.cloud.CloudHttpTransport
 import com.airi.assistant.execution.cloud.DefaultCloudHttpTransport
+import com.airi.assistant.execution.cloud.CloudRequestBudget
 import com.airi.assistant.execution.cloud.CloudContinuationPolicy
 import com.airi.assistant.execution.cloud.CloudErrorType
 import com.airi.assistant.execution.cloud.CloudProviderAdapter
@@ -73,6 +74,14 @@ class CloudBackend(
     override val origin: ExecOrigin = ExecOrigin.CLOUD
     @Volatile private var successfulProviderLabel: String = "Cloud provider (unresolved)"
     override val sourceLabel: String get() = successfulProviderLabel
+
+    private fun canFitRequest(request: ExecutionRequest): Boolean {
+        val budgetRequest = if (request.requestedProviderId.isBlank()) {
+            request.copy(requestedProviderId = (prefs.preferredProvider
+                .takeUnless { it == CloudProvider.BRAVE } ?: CloudProvider.GEMINI).name.lowercase())
+        } else request
+        return CloudRequestBudget.canFit(budgetRequest, capabilities)
+    }
 
     
     private val _requestCount  = java.util.concurrent.atomic.AtomicInteger(0)
@@ -151,7 +160,7 @@ class CloudBackend(
             ))
             return
         }
-        if (!capabilities.canFit(request)) {
+        if (!canFitRequest(request)) {
             onFailure(ExecutionFailure(
                 type = ExecutionFailure.Type.PROVIDER_CONTEXT_LIMIT,
                 stage = ExecutionFailure.Stage.PREPARATION,
@@ -675,7 +684,7 @@ class CloudBackend(
                     inlineDataParts = emptyList(),
                     attachmentTrace = null,
                 )
-                if (!capabilities.canFit(nextRequest)) {
+                if (!canFitRequest(nextRequest)) {
                     RuntimeEventLog.post(
                         "CLOUD_BACKEND",
                         EventSeverity.WARN,
@@ -762,7 +771,7 @@ class CloudBackend(
                 inlineDataParts = emptyList(),
                 attachmentTrace = null,
             )
-            if (!capabilities.canFit(nextRequest)) {
+            if (!canFitRequest(nextRequest)) {
                 RuntimeEventLog.post(
                     "CLOUD_BACKEND",
                     EventSeverity.WARN,
@@ -795,7 +804,7 @@ class CloudBackend(
                     code = "cancelled",
                 )
             }
-            if (!capabilities.canFit(request)) {
+            if (!canFitRequest(request)) {
                 return@withContext ExecutionResult.Failure(
                     error = "Cloud context budget exceeded before request dispatch",
                     origin = ExecOrigin.CLOUD,

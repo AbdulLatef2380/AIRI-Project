@@ -66,15 +66,17 @@ data class CapabilityProfile(
      *
      * The estimate includes prompt/history/tools supplied by the caller,
      * requested output, a safety reserve for templates/markers, and a
-     * conservative image allowance when vision data is present. Image token
-     * pricing is provider-specific; this deliberately fails closed for small
-     * local contexts instead of pretending that base64 is free.
+     * conservative image allowance when vision data is present. Callers with
+     * provider-aware media accounting can supply [ExecutionRequest.estimatedMultimodalTokens];
+     * otherwise the conservative legacy allowance remains in force, especially
+     * for local backends with small fixed context windows.
      */
     fun canFit(request: ExecutionRequest, reserveTokens: Int = 128): Boolean {
         if (request.estimatedPromptTokens <= 0) return true
-        val imageTokens = (request.imageParts.map { it.base64Data } + request.inlineDataParts.map { it.base64Data }).sumOf { data ->
-            (data.length / 16).coerceAtLeast(256)
-        }
+        val imageTokens = request.estimatedMultimodalTokens?.coerceAtLeast(0) ?:
+            (request.imageParts.map { it.base64Data } + request.inlineDataParts.map { it.base64Data }).sumOf { data ->
+                (data.length / 16).coerceAtLeast(256)
+            }
         val total = request.estimatedPromptTokens.toLong() +
             request.maxTokens.coerceAtLeast(0).toLong() +
             reserveTokens.coerceAtLeast(0).toLong() + imageTokens

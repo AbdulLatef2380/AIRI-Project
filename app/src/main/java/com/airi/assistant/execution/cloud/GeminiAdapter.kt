@@ -363,7 +363,7 @@ class GeminiAdapter(
         // `maxOutputTokens` on thinking models (Gemini 2.5/3) is shared with the model's hidden
         // reasoning. A 384/2048 cap sized for visible text is exhausted by thinking and the answer
         // stops mid-word (finishReason MAX_TOKENS). Use a floor; brevity is requested in the prompt.
-        val outputBudget = maxOf(req.maxTokens, MIN_OUTPUT_BUDGET)
+        val outputBudget = CloudRequestBudget.geminiOutputBudget(req.maxTokens)
         append("\"generationConfig\":{\"maxOutputTokens\":$outputBudget,\"temperature\":${req.temperature}")
         // JSON-mode/responseSchema together with function declarations is rejected by Gemini
         // (HTTP 400). When tools are present the UI document travels through the render_ui
@@ -402,9 +402,6 @@ class GeminiAdapter(
 
         /** Documented bypass value for function calls that carry no provider signature. */
         private const val SKIP_SIGNATURE_VALIDATOR = "skip_thought_signature_validator"
-
-        /** Floor for maxOutputTokens: thinking tokens share this budget with the visible answer. */
-        private const val MIN_OUTPUT_BUDGET = 8192
 
         /**
          * Gemini 3+ validates thought signatures on function calls. `-latest` aliases move to the

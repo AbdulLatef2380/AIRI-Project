@@ -62,7 +62,9 @@ data class ExecutionRequest(
     /** Cooperative cancellation shared by adapters and tool runtimes. */
     val cancellationToken:        CancellationToken = CancellationToken.NONE,
     /** Explicit privacy/routing boundary for this request. */
-    val allowCloud:               Boolean = true,
+    val allowCloud:               Boolean    = true,
+    /** Optional provider-aware media-token estimate; null retains conservative legacy estimation. */
+    val estimatedMultimodalTokens: Int?      = null,
 ) {
     enum class ToolChoice { AUTO, REQUIRED, NONE, SPECIFIC }
 

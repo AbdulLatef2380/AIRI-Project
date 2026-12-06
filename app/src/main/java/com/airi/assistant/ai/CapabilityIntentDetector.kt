@@ -31,6 +31,8 @@ object CapabilityIntentDetector {
         /** "Create a PDF/Word/Excel file ...": delivered by the generate_* artifact tools. */
         DOCUMENT_GENERATE,
         PRESENTATION_GENERATE,
+        WEBSITE_GENERATE,
+        APP_GENERATE,
     }
 
     data class Intent(
@@ -407,6 +409,8 @@ object CapabilityIntentDetector {
     ).toSet()
     private val documentPhrases = normalizedTerms("جدول بيانات", "ملف اكسل", "ملف وورد", "ملف pdf")
     private val presentationNouns = normalizedTerms("presentation", "presentations", "slides", "slide deck", "عرض تقديمي", "عروض تقديمية", "شرائح", "بوربوينت", "powerpoint", "odp").toSet()
+    private val websiteNouns = normalizedTerms("website", "web site", "webpage", "landing page", "موقع", "صفحة ويب", "صفحة هبوط").toSet()
+    private val appNouns = normalizedTerms("app", "application", "mobile app", "تطبيق", "تطبيق جوال", "برنامج").toSet()
 
     /** A first word that makes the message a question or an analysis request, not a build order. */
     private val generationNonRequestOpeners = normalizedTerms(
@@ -454,7 +458,7 @@ object CapabilityIntentDetector {
                     .any { index ->
                         val noun = variants[index]
                         noun.any { it in imageNouns || it in videoNouns || it in musicNouns ||
-                            it in documentNouns || it in presentationNouns }
+                            it in documentNouns || it in presentationNouns || it in websiteNouns || it in appNouns }
                     }
             }
             if (!politeAction) return emptySet()
@@ -474,6 +478,8 @@ object CapabilityIntentDetector {
                 if (nounIn(videoNouns)) found += Capability.VIDEO_GENERATE
                 if (nounIn(musicNouns)) found += Capability.MUSIC_GENERATE
                 if (nounIn(presentationNouns)) found += Capability.PRESENTATION_GENERATE
+                if (nounIn(websiteNouns)) found += Capability.WEBSITE_GENERATE
+                if (nounIn(appNouns)) found += Capability.APP_GENERATE
             }
             if (nounIn(documentNouns) || documentPhrases.any { normalizedText.contains(it) }) {
                 found += Capability.DOCUMENT_GENERATE

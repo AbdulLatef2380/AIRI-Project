@@ -425,4 +425,14 @@ class CapabilityIntentDetectorTest {
         assertEquals(setOf(CapabilityIntentDetector.Capability.PRESENTATION_GENERATE),
             CapabilityIntentDetector.detect("هل يمكنك إنشاء عرض تقديمي عن الطاقة الشمسية؟").capabilities)
     }
+
+    @Test
+    fun websiteAndAppIntentAreDetectedAndNotConfusedWithCodeTasks() {
+        assertEquals(setOf(CapabilityIntentDetector.Capability.WEBSITE_GENERATE),
+            CapabilityIntentDetector.detect("create a website for a bakery").capabilities)
+        assertEquals(setOf(CapabilityIntentDetector.Capability.APP_GENERATE),
+            CapabilityIntentDetector.detect("انشئ تطبيق جوال لإدارة المصروفات").capabilities)
+        assertTrue(CapabilityIntentDetector.detect("build an app that generates images").capabilities
+            .none { it == CapabilityIntentDetector.Capability.APP_GENERATE })
+    }
 }

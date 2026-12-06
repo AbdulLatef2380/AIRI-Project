@@ -344,6 +344,29 @@ class RuntimeToolCatalogTest {
     }
 
     @Test
+    fun websiteAndAppGenerationAreExposedOnlyForTheirExplicitIntent() {
+        val website = "create a website for a bakery"
+        val websiteResult = RuntimeToolCatalog.assemble(
+            builtins = listOf(BuiltinTools.GENERATE_WEBSITE, BuiltinTools.GENERATE_APP),
+            skills = emptyList(), connectors = emptyList(),
+            intent = CapabilityIntentDetector.detect(website), requestText = website,
+        )
+        assertTrue(websiteResult.schemas.any { it.name == "generate_website" })
+        assertFalse(websiteResult.schemas.any { it.name == "generate_app" })
+        assertTrue(websiteResult.requiredToolNames.contains("generate_website"))
+
+        val app = "انشئ تطبيق جوال لإدارة المصروفات"
+        val appResult = RuntimeToolCatalog.assemble(
+            builtins = listOf(BuiltinTools.GENERATE_WEBSITE, BuiltinTools.GENERATE_APP),
+            skills = emptyList(), connectors = emptyList(),
+            intent = CapabilityIntentDetector.detect(app), requestText = app,
+        )
+        assertTrue(appResult.schemas.any { it.name == "generate_app" })
+        assertFalse(appResult.schemas.any { it.name == "generate_website" })
+        assertTrue(appResult.requiredToolNames.contains("generate_app"))
+    }
+
+    @Test
     fun plainChatDoesNotRequireWriteFile() {
         val result = RuntimeToolCatalog.assemble(
             builtins = listOf(BuiltinTools.WRITE_FILE),

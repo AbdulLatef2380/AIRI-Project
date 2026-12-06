@@ -658,7 +658,7 @@ class ToolDispatcher(
             }
 
             // ── Unified verified artifact generation ───────────────────────────
-            "generate_presentation", "generate_document", "generate_text_artifact", "generate_spreadsheet", "generate_pdf", "compress_files", "process_image", "generate_image", "generate_image_from_prompt", "process_audio", "generate_audio", "process_video", "generate_video", "generate_music_from_prompt", "generate_video_from_prompt" -> {
+            "generate_presentation", "generate_document", "generate_text_artifact", "generate_spreadsheet", "generate_pdf", "generate_website", "generate_app", "compress_files", "process_image", "generate_image", "generate_image_from_prompt", "process_audio", "generate_audio", "process_video", "generate_video", "generate_music_from_prompt", "generate_video_from_prompt" -> {
                 val manager = artifactManager ?: return ToolResult.Error("Artifact workspace is not available", code = ToolErrorCodes.NOT_CONNECTED)
                 val ownerSession = sessionId?.takeIf { it.isNotBlank() } ?: args["session_id"]?.takeIf { it.isNotBlank() }
                     ?: return ToolResult.Error("Missing artifact session scope", code = ToolErrorCodes.PERMISSION_DENIED)
@@ -672,6 +672,8 @@ class ToolDispatcher(
                         "generate_text_artifact" -> GeneratedArtifactService(manager).generateTextArtifact(ownerSession, filename ?: "airi-artifact.txt", args.getValue("content"), run, trace)
                         "generate_spreadsheet" -> GeneratedArtifactService(manager).generateSpreadsheet(ownerSession, filename ?: "airi-spreadsheet.xlsx", args.getValue("content"), run, trace)
                         "generate_pdf" -> GeneratedArtifactService(manager).generatePdf(ownerSession, filename ?: "airi-report.pdf", args.getValue("content"), run, trace)
+                        "generate_website" -> GeneratedArtifactService(manager).generateWebsite(ownerSession, filename ?: "airi-website.html", args.getValue("content"), run, trace)
+                        "generate_app" -> GeneratedArtifactService(manager).generateApp(ownerSession, filename ?: "airi-app-source.zip", args.getValue("content"), run, trace)
                         "compress_files" -> GeneratedArtifactService(manager).compressFiles(ownerSession, args.getValue("artifact_ids").split(',').map(String::trim).filter(String::isNotBlank), args["filename"] ?: "airi-artifacts.zip", run, trace)
                         "process_image", "generate_image" -> MediaArtifactService(context, manager).processImage(ownerSession, Uri.parse(args.getValue("uri")), args["filename"] ?: "airi-image.jpg", runId = run, traceId = trace)
                             .also { check(manager.verifyArtifact(it.artifactId)) { "Image artifact was not verified on disk" } }

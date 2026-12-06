@@ -45,6 +45,45 @@ class GeneratedArtifactService(private val artifactManager: ArtifactManager) {
     suspend fun generatePdf(sessionId: String, fileName: String, content: String, runId: String? = null, traceId: String? = null) =
         generate(sessionId, ensureExtension(fileName, "pdf"), content, "Generated PDF", "pdf_generator", runId, traceId)
 
+    /** Creates a self-contained HTML site and refuses content that is not an HTML document. */
+    suspend fun generateWebsite(sessionId: String, fileName: String, content: String, runId: String? = null, traceId: String? = null): GeneratedArtifactLink {
+        require(content.isNotBlank()) { "Website content must not be blank" }
+        require(Regex("(?is)<(?:!doctype\\s+html|html\\b|head\\b|body\\b|main\\b|section\\b|article\\b)").containsMatchIn(content)) {
+            "Website content must contain an HTML document or semantic content element"
+        }
+        return generateText(sessionId, ensureExtension(fileName, "html"), content, runId, traceId)
+    }
+
+    /**
+     * Creates a project archive from a JSON object of safe relative paths to text contents.
+     * This deliberately returns a source project ZIP, never an APK or a claim of compilation.
+     */
+    suspend fun generateApp(sessionId: String, fileName: String, content: String, runId: String? = null, traceId: String? = null): GeneratedArtifactLink {
+        val files = JSONObject(content)
+        val names = files.keys().asSequence().toList()
+        require(names.isNotEmpty()) { "App project must contain at least one file" }
+        require(names.size <= 500) { "App project contains too many files" }
+        val bytes = ByteArrayOutputStream().use { output ->
+            ZipOutputStream(output).use { zip ->
+                names.sorted().forEach { name ->
+                    require(name.isNotBlank() && name.length <= 240 &&
+                        !name.startsWith("/") && !name.contains('\\') &&
+                        name.split('/').none { it.isBlank() || it == "." || it == ".." }) {
+                        "Unsafe app project path"
+                    }
+                    val value = files.optString(name, "")
+                    require(value.length <= 1_000_000) { "App project file is too large" }
+                    zip.putNextEntry(ZipEntry(name))
+                    value.toByteArray(Charsets.UTF_8).inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+            }
+            output.toByteArray()
+        }
+        return store(sessionId, ensureExtension(fileName, "zip"), "application/zip", ArtifactManager.ArtifactType.ARCHIVE, bytes,
+            "Generated app source project (not compiled)", "app_project_generator", runId, traceId)
+    }
+
     private suspend fun generate(sessionId: String, fileName: String, content: String, description: String, agentId: String, runId: String?, traceId: String?): GeneratedArtifactLink {
         val generated = DocumentGenerator.generate(fileName, content)
         val type = when (generated.fileName.substringAfterLast('.', "").lowercase()) {

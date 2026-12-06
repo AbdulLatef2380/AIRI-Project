@@ -219,6 +219,8 @@ object RuntimeToolCatalog {
         if (intent.requires(CapabilityIntentDetector.Capability.VIDEO_GENERATE)) add("generate_video_from_prompt")
         if (intent.requires(CapabilityIntentDetector.Capability.MUSIC_GENERATE)) add("generate_music_from_prompt")
         if (intent.requires(CapabilityIntentDetector.Capability.PRESENTATION_GENERATE)) add("generate_presentation")
+        if (intent.requires(CapabilityIntentDetector.Capability.WEBSITE_GENERATE)) add("generate_website")
+        if (intent.requires(CapabilityIntentDetector.Capability.APP_GENERATE)) add("generate_app")
         if (intent.requires(CapabilityIntentDetector.Capability.DOCUMENT_GENERATE)) {
             addAll(listOf("generate_document", "generate_pdf", "generate_spreadsheet", "generate_text_artifact"))
         }

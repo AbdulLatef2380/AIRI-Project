@@ -258,6 +258,18 @@ object BuiltinTools {
         parameters = mapOf("filename" to ARTIFACT_NAME, "content" to ARTIFACT_CONTENT), category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
     )
+    val GENERATE_WEBSITE = ToolSchema(
+        name = "generate_website",
+        description = "Create and register one self-contained, verified HTML website file. Return complete HTML/CSS/JS in content; external network dependencies are not assumed.",
+        parameters = mapOf("filename" to ARTIFACT_NAME, "content" to ARTIFACT_CONTENT), category = ToolSchema.Category.PRODUCTIVITY,
+        dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
+    )
+    val GENERATE_APP = ToolSchema(
+        name = "generate_app",
+        description = "Create and register a verified app project ZIP. Pass content as a JSON object mapping safe relative file paths to UTF-8 text contents; this is not silently presented as a compiled APK.",
+        parameters = mapOf("filename" to ARTIFACT_NAME, "content" to ARTIFACT_CONTENT), category = ToolSchema.Category.PRODUCTIVITY,
+        dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
+    )
     val PROCESS_IMAGE = ToolSchema(
         name = "process_image", description = "Process a supplied image URI and save a verified AIRI image artifact. This does not generate an image from a prompt.",
         parameters = mapOf("uri" to ToolSchema.Param("string", "Android content URI", minLength = 1, maxLength = 4096), "filename" to ARTIFACT_NAME), category = ToolSchema.Category.PRODUCTIVITY,
@@ -387,7 +399,7 @@ object BuiltinTools {
         WEB_SEARCH, FETCH_URL, MEMORY_RECALL,
         CALENDAR_READ, CURRENT_TIME, FLASHLIGHT, CALENDAR_CREATE, SET_ALARM, CREATE_NOTE, TERMINAL_EXECUTE, WRITE_FILE,
         RENDER_UI, CREATE_SKILL_PROPOSAL, IMPORT_SKILL_PROPOSAL, LOAD_SKILL,
-        GENERATE_PRESENTATION, GENERATE_DOCUMENT, GENERATE_TEXT_ARTIFACT, GENERATE_SPREADSHEET, GENERATE_PDF, PROCESS_IMAGE, GENERATE_IMAGE_FROM_PROMPT,
+        GENERATE_PRESENTATION, GENERATE_DOCUMENT, GENERATE_TEXT_ARTIFACT, GENERATE_SPREADSHEET, GENERATE_PDF, GENERATE_WEBSITE, GENERATE_APP, PROCESS_IMAGE, GENERATE_IMAGE_FROM_PROMPT,
         PROCESS_AUDIO, GENERATE_MUSIC_FROM_PROMPT, PROCESS_VIDEO, GENERATE_VIDEO_FROM_PROMPT, COMPRESS_FILES
     )
 
@@ -395,7 +407,7 @@ object BuiltinTools {
     val CHAT_ONLY: List<ToolSchema> = listOf(
         WEB_SEARCH, FETCH_URL, MEMORY_RECALL, CALENDAR_READ, CURRENT_TIME, CREATE_NOTE, TERMINAL_EXECUTE, WRITE_FILE,
         RENDER_UI, CREATE_SKILL_PROPOSAL, IMPORT_SKILL_PROPOSAL, LOAD_SKILL,
-        GENERATE_PRESENTATION, GENERATE_DOCUMENT, GENERATE_TEXT_ARTIFACT, GENERATE_SPREADSHEET, GENERATE_PDF, PROCESS_IMAGE, GENERATE_IMAGE_FROM_PROMPT,
+        GENERATE_PRESENTATION, GENERATE_DOCUMENT, GENERATE_TEXT_ARTIFACT, GENERATE_SPREADSHEET, GENERATE_PDF, GENERATE_WEBSITE, GENERATE_APP, PROCESS_IMAGE, GENERATE_IMAGE_FROM_PROMPT,
         PROCESS_AUDIO, GENERATE_MUSIC_FROM_PROMPT, PROCESS_VIDEO, GENERATE_VIDEO_FROM_PROMPT, COMPRESS_FILES
     )
 }

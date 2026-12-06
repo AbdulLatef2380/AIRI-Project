@@ -50,9 +50,10 @@ object ContentPlatformActions {
 
     /** Opens a local assistant link without granting write access or exposing raw file paths. */
     fun launchLocalLink(context: Context, link: AssistantLink): Boolean {
+        val androidUri = Uri.parse(link.uri.toString())
         val uri = when (link.kind) {
-            AssistantLink.Kind.LOCAL_CONTENT -> link.uri
-            AssistantLink.Kind.LOCAL_FILE -> secureFileUri(context, link.uri) ?: return false
+            AssistantLink.Kind.LOCAL_CONTENT -> androidUri
+            AssistantLink.Kind.LOCAL_FILE -> secureFileUri(context, androidUri) ?: return false
             else -> return false
         }
         val mime = context.contentResolver.getType(uri)

@@ -105,7 +105,7 @@ data class PlatformCapabilitySnapshot(
         companion object {
             fun from(entries: List<Entry>): EnvironmentFacts {
                 fun statusFor(predicate: (Entry) -> Boolean): String =
-                    entries.filter(predicate).joinToString(",") { "${it.id}:${it.status}" }
+                    entries.filter(predicate).map { it.status }.distinct().sorted().joinToString(",")
                         .ifBlank { "unknown" }
                 return EnvironmentFacts(
                     terminalStatus = statusFor { it.id == "terminal_execute" || it.id.contains("terminal") },

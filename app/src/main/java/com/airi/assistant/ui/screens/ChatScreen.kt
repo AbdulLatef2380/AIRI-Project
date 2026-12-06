@@ -3446,9 +3446,9 @@ fun AiBubble(
             }
             link.kind == AssistantLink.Kind.INTERNAL_AIRI -> {
                 when (link.uri.host?.lowercase()) {
-                    "artifact" -> link.uri.pathSegments.lastOrNull()?.let { onPreviewArtifact(android.net.Uri.decode(it)) }
-                    "agent" -> if (link.uri.pathSegments.firstOrNull() == "run") {
-                        link.uri.pathSegments.getOrNull(1)?.let { onOpenRun?.invoke(android.net.Uri.decode(it)) }
+                    "artifact" -> link.uri.path.orEmpty().split('/').filter(String::isNotBlank).lastOrNull()?.let { onPreviewArtifact(java.net.URLDecoder.decode(it, Charsets.UTF_8.name())) }
+                    "agent" -> if (link.uri.path.orEmpty().split('/').filter(String::isNotBlank).firstOrNull() == "run") {
+                        link.uri.path.orEmpty().split('/').filter(String::isNotBlank).getOrNull(1)?.let { onOpenRun?.invoke(java.net.URLDecoder.decode(it, Charsets.UTF_8.name())) }
                     }
                     else -> android.widget.Toast.makeText(context, R.string.assistant_link_open_failed, android.widget.Toast.LENGTH_SHORT).show()
                 }
@@ -3793,7 +3793,7 @@ fun AiBubble(
             onDismiss = { pendingExternalLink = null },
             onContinue = {
                 pendingExternalLink = null
-                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, link.uri).apply {
+                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link.uri.toString())).apply {
                     addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 val opened = runCatching {

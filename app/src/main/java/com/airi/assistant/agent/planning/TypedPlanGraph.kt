@@ -204,7 +204,7 @@ class TypedPlanGraph(
         nodes[nodeId]?.let {
             it.status = NodeStatus.DONE
             it.output = output
-            Log.i(TAG, "GRAPH_NODE_DONE nodeId=$nodeId outputChars=${output?.length ?: 0}")
+            safeGraphLog { Log.i(TAG, "GRAPH_NODE_DONE nodeId=$nodeId outputChars=${output?.length ?: 0}") }
         }
     }
 
@@ -221,13 +221,13 @@ class TypedPlanGraph(
             ?: return RecoveryDecision.Abort("Unknown node: $nodeId")
 
         node.failReason = reason
-        Log.w(TAG, "AIRI GRAPH_NODE_FAILED id=$nodeId reason=$reason attempts=${node.attempts}")
+        safeGraphLog { Log.w(TAG, "AIRI GRAPH_NODE_FAILED id=$nodeId reason=$reason attempts=${node.attempts}") }
 
         return when (val branch = node.recoveryBranch) {
             is RecoveryBranch.Retry -> {
                 if (node.attempts < branch.maxAttempts) {
                     node.status = NodeStatus.RECOVERING
-                    Log.i(TAG, "GRAPH_RECOVER_RETRY id=$nodeId attempt=${node.attempts}/${branch.maxAttempts}")
+                    safeGraphLog { Log.i(TAG, "GRAPH_RECOVER_RETRY id=$nodeId attempt=${node.attempts}/${branch.maxAttempts}") }
                     RecoveryDecision.Retry(node)
                 } else {
                     node.status = NodeStatus.FAILED
@@ -242,7 +242,7 @@ class TypedPlanGraph(
                     node.status = NodeStatus.RECOVERING
                     node.activeAction = branch.fallbackAction
                     node.activeParams = branch.fallbackParams
-                    Log.i(TAG, "GRAPH_RECOVER_FALLBACK id=$nodeId action=${branch.fallbackAction}")
+                    safeGraphLog { Log.i(TAG, "GRAPH_RECOVER_FALLBACK id=$nodeId action=${branch.fallbackAction}") }
                     RecoveryDecision.Retry(node)
                 } else {
                     node.status = NodeStatus.FAILED
@@ -254,7 +254,7 @@ class TypedPlanGraph(
             RecoveryBranch.Skip -> {
                 node.status = NodeStatus.SKIPPED
                 skipDownstream(nodeId)
-                Log.i(TAG, "GRAPH_RECOVER_SKIP id=$nodeId")
+                safeGraphLog { Log.i(TAG, "GRAPH_RECOVER_SKIP id=$nodeId") }
                 RecoveryDecision.Skip(node)
             }
 
@@ -266,7 +266,7 @@ class TypedPlanGraph(
 
             RecoveryBranch.Replan -> {
                 node.status = NodeStatus.RECOVERING
-                Log.i(TAG, "GRAPH_RECOVER_REPLAN id=$nodeId")
+                safeGraphLog { Log.i(TAG, "GRAPH_RECOVER_REPLAN id=$nodeId") }
                 RecoveryDecision.RequestReplan(node, reason)
             }
         }
@@ -292,7 +292,7 @@ class TypedPlanGraph(
         nodes[nodeId]?.let { node ->
             if (node.status == NodeStatus.RECOVERING) {
                 node.status = NodeStatus.PENDING
-                Log.i(TAG, "AIRI GRAPH_RETRY_RESET id=$nodeId attempts=${node.attempts}")
+                safeGraphLog { Log.i(TAG, "AIRI GRAPH_RETRY_RESET id=$nodeId attempts=${node.attempts}") }
             }
         }
     }
@@ -306,7 +306,7 @@ class TypedPlanGraph(
             it.activeParams = newParams
             it.status = NodeStatus.PENDING
             it.attempts = 0
-            Log.i(TAG, "AIRI GRAPH_NODE_PATCHED id=$nodeId newAction=$newAction")
+            safeGraphLog { Log.i(TAG, "AIRI GRAPH_NODE_PATCHED id=$nodeId newAction=$newAction") }
         }
     }
 
@@ -377,3 +377,13 @@ fun TypedPlanGraph.node(
     isCritical:     Boolean               = true,
     expectedOutcome: String?              = null
 ) = addNode(GoalNode(id, description, action, params, dependsOn, recovery, expectedOutcome, isCritical))
+
+
+private inline fun safeGraphLog(log: () -> Unit) {
+    try {
+        log()
+    } catch (_: RuntimeException) {
+        // Android's mockable Log methods throw in local JVM tests; graph behavior
+        // must not depend on the presence of a platform logger.
+    }
+}

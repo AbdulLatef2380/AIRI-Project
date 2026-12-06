@@ -262,7 +262,9 @@ fun ChatAttachment.toAttachmentPresentationItem(
                 (uri != null || !persistedPath.isNullOrBlank()),
         ),
         context = context,
-        sourceReference = AttachmentSourceReference("chat", uid, verified = true),
+        sourceReference = if (uri != null || !persistedPath.isNullOrBlank() || bitmap != null) {
+            AttachmentSourceReference("chat", uid, verified = true)
+        } else null,
     )
 }
 

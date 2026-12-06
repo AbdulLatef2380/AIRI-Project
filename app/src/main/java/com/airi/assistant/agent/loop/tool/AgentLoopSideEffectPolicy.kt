@@ -27,35 +27,33 @@ internal object AgentLoopSideEffectPolicy {
         schema: ToolSchema,
         hasDurableExecutionContext: Boolean,
         explicitlyRequested: Boolean = false,
-    ): Decision = when {
-        // Memory persistence is not made safe by a durable task context alone: the
-        // user's current message must explicitly request saving, and only the
-        // canonical memory-manager save route receives this exception.
-        schema.name == ToolSchema.MEMORY_SAVE_TOOL_NAME ->
-            if (schema.sideEffectPolicy == ToolSchema.SideEffectPolicy.REQUIRES_EXPLICIT_REQUEST && explicitlyRequested) {
-                Decision.ALLOW_EXPLICIT_MEMORY_SAVE
-            } else {
-                Decision.DURABLE_CONTEXT_REQUIRED
-            }
-        schema.name.startsWith("skill_") &&
-            (schema.sideEffectPolicy == ToolSchema.SideEffectPolicy.READ_ONLY || hasDurableExecutionContext) ->
-            Decision.ALLOW_SKILL
-        schema.sideEffectPolicy == ToolSchema.SideEffectPolicy.READ_ONLY -> Decision.ALLOW_READ
-        schema.actionClass != ToolSchema.ActionClass.READ && hasDurableExecutionContext &&
-            schema.name !in setOf("calendar_create", "terminal_execute", "write_file") ->
-            Decision.ALLOW_TYPED_DEVICE_ACTION
-        schema.sideEffectPolicy == ToolSchema.SideEffectPolicy.REQUIRES_USER_CONFIRMATION &&
-            schema.name == "calendar_create" && hasDurableExecutionContext -> Decision.ALLOW_TYPED_CALENDAR_CREATE
-        schema.sideEffectPolicy == ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT &&
-            schema.name == "terminal_execute" && hasDurableExecutionContext -> Decision.ALLOW_TYPED_TERMINAL
-        schema.sideEffectPolicy == ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT &&
-            schema.name == "write_file" && hasDurableExecutionContext -> Decision.ALLOW_TYPED_FILE_WRITE
-        schema.sideEffectPolicy == ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT &&
-            schema.name in AgentLoopTaskRuntime.ARTIFACT_TOOLS && hasDurableExecutionContext ->
-            Decision.ALLOW_TYPED_ARTIFACT_WRITE
-        schema.sideEffectPolicy != ToolSchema.SideEffectPolicy.READ_ONLY ->
-            Decision.DURABLE_CONTEXT_REQUIRED
-        else -> Decision.ALLOW_READ
+    ): Decision {
+        // A caller cannot downgrade a protected built-in by supplying an ad-hoc
+        // READ_ONLY schema with the same name.
+        val effective = BuiltinTools.ALL.firstOrNull { it.name == schema.name } ?: schema
+        return when {
+            effective.name == ToolSchema.MEMORY_SAVE_TOOL_NAME ->
+                if (effective.sideEffectPolicy == ToolSchema.SideEffectPolicy.REQUIRES_EXPLICIT_REQUEST && explicitlyRequested) {
+                    Decision.ALLOW_EXPLICIT_MEMORY_SAVE
+                } else Decision.DURABLE_CONTEXT_REQUIRED
+            effective.name.startsWith("skill_") &&
+                (effective.sideEffectPolicy == ToolSchema.SideEffectPolicy.READ_ONLY || hasDurableExecutionContext) ->
+                Decision.ALLOW_SKILL
+            effective.sideEffectPolicy == ToolSchema.SideEffectPolicy.READ_ONLY -> Decision.ALLOW_READ
+            effective.actionClass != ToolSchema.ActionClass.READ && hasDurableExecutionContext &&
+                effective.name !in setOf("calendar_create", "terminal_execute", "write_file") -> Decision.ALLOW_TYPED_DEVICE_ACTION
+            effective.sideEffectPolicy == ToolSchema.SideEffectPolicy.REQUIRES_USER_CONFIRMATION &&
+                effective.name == "calendar_create" && hasDurableExecutionContext -> Decision.ALLOW_TYPED_CALENDAR_CREATE
+            effective.sideEffectPolicy == ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT &&
+                effective.name == "terminal_execute" && hasDurableExecutionContext -> Decision.ALLOW_TYPED_TERMINAL
+            effective.sideEffectPolicy == ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT &&
+                effective.name == "write_file" && hasDurableExecutionContext -> Decision.ALLOW_TYPED_FILE_WRITE
+            effective.sideEffectPolicy == ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT &&
+                effective.name in AgentLoopTaskRuntime.ARTIFACT_TOOLS && hasDurableExecutionContext ->
+                Decision.ALLOW_TYPED_ARTIFACT_WRITE
+            effective.sideEffectPolicy != ToolSchema.SideEffectPolicy.READ_ONLY -> Decision.DURABLE_CONTEXT_REQUIRED
+            else -> Decision.ALLOW_READ
+        }
     }
 
     /** Compatibility adapter resolves the name through the canonical schema registry. */

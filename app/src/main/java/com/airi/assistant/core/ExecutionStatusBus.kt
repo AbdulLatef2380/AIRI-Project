@@ -668,29 +668,32 @@ object ExecutionStatusBus {
         executionId: String,
         reason: String = "Execution timed out",
     ) {
-        val traceAccepted = synchronized(traceLock) {
-            if (!isOpenExecution(executionId)) false else {
-                terminalExecutions += executionId
-                true
-            }
-        }
+        var traceAccepted = false
         var statusAccepted = false
-        statusUpdate { current ->
-            if (!acceptsEvent(current.executionId, executionId) ||
-                current.executionStage in TERMINAL_STAGES ||
-                executionId in terminalExecutions
-            ) return@statusUpdate current
-            statusAccepted = true
-            current.copy(
-                isWorking = false,
-                executionStage = ExecutionStage.FAILED,
-                currentAction = "Execution timed out",
-                activeNodeId = "",
-                activeNodeAction = "",
-                cancellationRequested = false,
-                waitingForApproval = false,
-                approvalInterruptId = "",
-            )
+        synchronized(traceLock) {
+            if (isOpenExecution(executionId)) {
+                // Transition UI state before marking terminal, in the same lock.
+                // statusUpdate is reentrant on traceLock, preventing a late callback
+                // from interleaving between the two operations.
+                statusUpdate { current ->
+                    if (!acceptsEvent(current.executionId, executionId) ||
+                        current.executionStage in TERMINAL_STAGES
+                    ) return@statusUpdate current
+                    statusAccepted = true
+                    current.copy(
+                        isWorking = false,
+                        executionStage = ExecutionStage.FAILED,
+                        currentAction = "Execution timed out",
+                        activeNodeId = "",
+                        activeNodeAction = "",
+                        cancellationRequested = false,
+                        waitingForApproval = false,
+                        approvalInterruptId = "",
+                    )
+                }
+                terminalExecutions += executionId
+                traceAccepted = true
+            }
         }
         if (traceAccepted || statusAccepted) {
             appendTrace(
@@ -860,29 +863,31 @@ object ExecutionStatusBus {
 
     /** Signal explicit user or lifecycle cancellation of the active graph. */
     fun onGraphCancelled(executionId: String) {
-        val traceAccepted = synchronized(traceLock) {
-            if (!isOpenExecution(executionId)) false else {
-                terminalExecutions += executionId
-                true
-            }
-        }
+        var traceAccepted = false
         var statusAccepted = false
-        statusUpdate { current ->
-            if (!acceptsEvent(current.executionId, executionId) ||
-                current.executionStage in TERMINAL_STAGES ||
-                executionId in terminalExecutions
-            ) return@statusUpdate current
-            statusAccepted = true
-            current.copy(
-                isWorking = false,
-                executionStage = ExecutionStage.CANCELLED,
-                currentAction = "Cancelled",
-                activeNodeId = "",
-                activeNodeAction = "",
-                cancellationRequested = false,
-                waitingForApproval = false,
-                approvalInterruptId = "",
-            )
+        synchronized(traceLock) {
+            if (isOpenExecution(executionId)) {
+                // Keep terminal admission and UI status atomic; the terminal marker
+                // must not make the status transition reject itself.
+                statusUpdate { current ->
+                    if (!acceptsEvent(current.executionId, executionId) ||
+                        current.executionStage in TERMINAL_STAGES
+                    ) return@statusUpdate current
+                    statusAccepted = true
+                    current.copy(
+                        isWorking = false,
+                        executionStage = ExecutionStage.CANCELLED,
+                        currentAction = "Cancelled",
+                        activeNodeId = "",
+                        activeNodeAction = "",
+                        cancellationRequested = false,
+                        waitingForApproval = false,
+                        approvalInterruptId = "",
+                    )
+                }
+                terminalExecutions += executionId
+                traceAccepted = true
+            }
         }
         if (traceAccepted || statusAccepted) {
             appendTrace(executionId, ExecutionTraceKind.CANCELLED, "Execution cancelled", machineTag = "execution_cancelled", allowTerminal = true)

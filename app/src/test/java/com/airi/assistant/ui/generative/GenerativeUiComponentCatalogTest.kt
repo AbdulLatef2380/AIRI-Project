@@ -49,6 +49,7 @@ class GenerativeUiComponentCatalogTest {
             """{"type":"table","id":"tb","headers":["A","B"],"rows":[["1","2"]]}""",
             """{"type":"checklist","id":"cl","items":[{"id":"chi","label":"X"}]}""",
             """{"type":"rating","id":"ra","label":"Rate"}""",
+            """{"type":"approval","id":"ap","approvalId":"approval-1","taskId":"task-1","executionId":"execution-1","runId":"run-1","stepId":"step-1","actionId":"action-1","phase":"WAITING","expiresAt":1700000000000,"approveActionId":"approve-1","denyActionId":"deny-1","denyWithNoteActionId":"deny-note-1","alternativeActionId":"alternative-1"}""",
             """{"type":"diff_viewer","id":"diff","beforeArtifactId":"a1","afterArtifactId":"a2"}""",
             """{"type":"data_workspace","id":"data","artifactId":"a1","format":"csv"}""",
         )

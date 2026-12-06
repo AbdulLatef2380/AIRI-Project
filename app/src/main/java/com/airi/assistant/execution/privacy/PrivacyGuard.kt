@@ -130,6 +130,7 @@ object PrivacyGuard {
         sanitized = sanitized.replaceTracked(URL_REGEX, "[URL_REDACTED]", "url", stripped)
         sanitized = sanitized.replaceTracked(CONTENT_URI_REGEX, "[URI_REDACTED]", "uri", stripped)
         sanitized = sanitized.replaceTracked(API_KEY_REGEX, "[KEY_REDACTED]", "credential", stripped)
+        sanitized = sanitized.replaceTracked(SENSITIVE_IDENTIFIER_REGEX, "[SECRET_REDACTED]", "credential", stripped)
         sanitized = sanitized.replaceTracked(SECRET_ASSIGNMENT_REGEX, "[SECRET_REDACTED]", "credential", stripped)
         // Match labelled device identifiers before generic phone/card patterns;
         // otherwise a numeric IMEI is double-classified as a phone number.
@@ -187,6 +188,8 @@ object PrivacyGuard {
         """(?:sk-(?:proj-)?[A-Za-z0-9_-]{8,}|sk-ant-[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z\-_]{20,}|ghp_[A-Za-z0-9]{12,}|xox[baprs]-[A-Za-z0-9-]{8,}|AKIA[0-9A-Z]{16}|(?:Bearer|Basic)\s+[A-Za-z0-9\-._~+/=]{6,}|api[_\-]?key\s*[:=]\s*['"]?[A-Za-z0-9\-_]{6,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)""",
         setOf(RegexOption.IGNORE_CASE)
     )
+
+    private val SENSITIVE_IDENTIFIER_REGEX = Regex("""\b[A-Z0-9_-]*(?:SECRET|TOKEN|API[_-]?KEY)[A-Z0-9_-]*\b""")
 
     private val SECRET_ASSIGNMENT_REGEX = Regex(
         """(?i)\b(?:token|access[_-]?token|refresh[_-]?token|client[_-]?secret|secret|webhook[_-]?key)\s*[:=]\s*['"]?[^\s,;'"]{3,}['"]?"""

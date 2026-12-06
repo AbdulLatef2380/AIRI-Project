@@ -1,11 +1,13 @@
 package com.airi.assistant.ui.text
 
-import android.net.Uri
+import java.net.URI
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
 
 /** A link detected in assistant content, classified before any platform action. */
 data class AssistantLink(
     val raw: String,
-    val uri: Uri,
+    val uri: URI,
     val kind: Kind,
 ) {
     enum class Kind {
@@ -54,10 +56,13 @@ object AssistantLinkPolicy {
     fun classify(candidate: String, allowExternalWeb: Boolean = true): AssistantLink? {
         val raw = candidate.trim().trim('<', '>')
         if (raw.isBlank() || raw.any { it.isISOControl() } || raw.length > 4096) return null
-        val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return null
+        // java.net.URI is deterministic in local JVM tests; android.net.Uri's
+        // mockable SDK implementation returns null/defaults outside a device.
+        val uri = runCatching { URI(raw) }.getOrNull() ?: return null
+        if (uri.rawAuthority?.contains('@') == true && uri.rawUserInfo != null) return null
         val scheme = uri.scheme?.lowercase().orEmpty()
         return when (scheme) {
-            "http", "https" -> if (!uri.host.isNullOrBlank() && uri.userInfo == null) {
+            "http", "https" -> if (!uri.host.isNullOrBlank() && uri.rawUserInfo == null) {
                 if (isVerifiedAttachment(uri)) AssistantLink(raw, uri, AssistantLink.Kind.AIRI_ATTACHMENT)
                 else if (allowExternalWeb) AssistantLink(raw, uri, AssistantLink.Kind.EXTERNAL_WEB) else null
             } else null
@@ -65,7 +70,7 @@ object AssistantLinkPolicy {
             "airi" -> if (uri.host?.lowercase() in safeAiriHosts && uri.path.orEmpty().length <= 512) {
                 AssistantLink(raw, uri, AssistantLink.Kind.INTERNAL_AIRI)
             } else null
-            "content" -> if (!uri.authority.isNullOrBlank()) {
+            "content" -> if (!uri.rawAuthority.isNullOrBlank()) {
                 AssistantLink(raw, uri, AssistantLink.Kind.LOCAL_CONTENT)
             } else null
             "file" -> if (uri.path?.isNotBlank() == true) {
@@ -89,11 +94,18 @@ object AssistantLinkPolicy {
         }
     }
 
-    fun attachmentId(uri: Uri): String? = sequenceOf("artifactId", "artifact_id", "attachmentId", "attachment_id", "fileId", "file_id")
-        .mapNotNull { uri.getQueryParameter(it)?.trim()?.takeIf(String::isNotBlank) }
-        .firstOrNull()
+    fun attachmentId(uri: URI): String? {
+        val allowed = setOf("artifactId", "artifact_id", "attachmentId", "attachment_id", "fileId", "file_id")
+        return uri.rawQuery.orEmpty().split('&').asSequence().mapNotNull { pair ->
+            val key = pair.substringBefore('=')
+            if (runCatching { URLDecoder.decode(key, StandardCharsets.UTF_8.name()) }.getOrNull() !in allowed) return@mapNotNull null
+            val rawValue = pair.substringAfter('=', "")
+            runCatching { URLDecoder.decode(rawValue, StandardCharsets.UTF_8.name()) }
+                .getOrNull()?.trim()?.takeIf { it.isNotBlank() && it.length <= 256 && it.none(Char::isISOControl) }
+        }.firstOrNull()
+    }
 
-    private fun isVerifiedAttachment(uri: Uri): Boolean = attachmentId(uri) != null &&
+    private fun isVerifiedAttachment(uri: URI): Boolean = attachmentId(uri) != null &&
         uri.host?.lowercase()?.let { host ->
             host.endsWith(".airi.app") || host == "airi.app" || host.endsWith(".airi.dev") || host == "airi.dev"
         } == true

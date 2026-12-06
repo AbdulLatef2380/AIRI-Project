@@ -44,7 +44,7 @@ object ConversationTitlePolicy {
         if (request.isBlank() && attachment == null) return "محادثة جديدة"
 
         val arabic = context.language.equals("ar", true) ||
-            (context.language == null && request.any { it in '\u0600'..'\u06FF' })
+            (context.language == null && (request.any { it in '\u0600'..'\u06FF' } || request.isBlank() && attachment != null))
         val lower = request.lowercase()
         val action = detectAction(lower, request)
         val subject = detectSubject(lower, request, attachment)

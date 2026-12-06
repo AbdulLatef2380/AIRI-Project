@@ -123,7 +123,7 @@ data class RuntimeCapabilityInventory(
         val asksSkills = "skill" in normalizedInput || "مهار" in normalizedInput
         val asksConnectors = "connector" in normalizedInput || "موصل" in normalizedInput ||
             entries.any { entry -> entry.family == Family.CONNECTOR && mentions(entry.id, normalizedInput) }
-        val mentioned = entries.filter { entry -> mentions(entry.id, normalizedInput) }
+        val mentioned = entries.filter { entry -> mentions(entry.id, normalizedInput) || mentionsByDomain(entry, normalizedInput) }
         val familyRequested = entries.filter { entry ->
             (asksSkills && entry.family == Family.SKILL) ||
                 (asksConnectors && entry.family == Family.CONNECTOR && entry.registered)
@@ -207,6 +207,18 @@ data class RuntimeCapabilityInventory(
             !facts.healthy -> Availability.ERROR
             !facts.requiredProviderScopesGranted -> Availability.AUTH_REQUIRED
             else -> Availability.READY
+        }
+
+        private fun mentionsByDomain(entry: Entry, input: String): Boolean {
+            if (entry.family != Family.CONNECTOR) return false
+            val id = entry.id.lowercase()
+            val requestedDomains = when {
+                listOf("email", "e-mail", "gmail", "inbox", "بريد", "ايميل", "إيميل", "البريد").any(input::contains) -> setOf("gmail", "email", "mail")
+                listOf("calendar", "meeting", "event", "تقويم", "موعد", "اجتماع").any(input::contains) -> setOf("calendar")
+                listOf("drive", "file", "document", "ملف", "مستند", "درايف").any(input::contains) -> setOf("drive")
+                else -> emptySet()
+            }
+            return requestedDomains.any { domain -> id.contains(domain) || entry.requiredOAuthScopes.any { it.contains(domain, true) } }
         }
 
         private fun mentions(id: String, input: String): Boolean {

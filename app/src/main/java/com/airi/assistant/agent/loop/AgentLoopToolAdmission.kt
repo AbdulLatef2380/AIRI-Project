@@ -29,12 +29,16 @@ object AgentLoopToolAdmission {
             // durable sandbox route.
             else -> hasExecutionContext && schema.name.startsWith("skill_")
         }
-        val sideEffectAllowed = AgentLoopSideEffectPolicy.decide(
-            schema = schema,
-            hasDurableExecutionContext = typedContextAvailable,
-            explicitlyRequested = schema.name in explicitlyRequestedToolNames,
-        ) !=
-            AgentLoopSideEffectPolicy.Decision.DURABLE_CONTEXT_REQUIRED
+        val explicitMemorySaveOnly = explicitlyRequestedToolNames.any {
+            it == ToolSchema.MEMORY_SAVE_TOOL_NAME
+        }
+        val memorySaveIsExplicit = schema.name == ToolSchema.MEMORY_SAVE_TOOL_NAME && explicitMemorySaveOnly
+        val sideEffectAllowed = !(explicitMemorySaveOnly && schema.name.startsWith("skill_") && !memorySaveIsExplicit) &&
+            AgentLoopSideEffectPolicy.decide(
+                schema = schema,
+                hasDurableExecutionContext = typedContextAvailable,
+                explicitlyRequested = schema.name in explicitlyRequestedToolNames,
+            ) != AgentLoopSideEffectPolicy.Decision.DURABLE_CONTEXT_REQUIRED
         val terminalAllowed = schema.name != "terminal_execute" || terminalEnabled
         sideEffectAllowed && terminalAllowed
     }

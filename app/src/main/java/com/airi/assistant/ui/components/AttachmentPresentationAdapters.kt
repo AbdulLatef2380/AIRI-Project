@@ -173,7 +173,7 @@ fun AttachmentDeliveryEvidence.toAttachmentPresentationItem(): AttachmentPresent
         state = when {
             isProvenDelivery() -> AttachmentProcessingState.READY
             status == AttachmentDeliveryStatus.REJECTED_WITH_REASON -> AttachmentProcessingState.FAILED
-            status.name.startsWith("PREPARED") -> AttachmentProcessingState.PROCESSING
+            status.name.startsWith("PREPARED") -> AttachmentProcessingState.FAILED
             else -> AttachmentProcessingState.FAILED
         }.toPresentationState(),
         statusMessage = failureReason.takeIf { it.isNotBlank() }

@@ -432,30 +432,29 @@ private fun ImageBlock(block: GenerativeUiBlock.Image) {
     // so nothing is fetched until the person agrees, and only from a host shown to them.
     val host = remember(block.source) { GenerativeUiImageSourcePolicy.displayHost(block.source) }
     var approved by rememberSaveable(block.source) { mutableStateOf(false) }
-    Card(colors = CardDefaults.cardColors(containerColor = AiriTheme.surface.copy(alpha = 0.72f)), shape = AIRIShapes.md) {
-        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            block.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
-            if (host != null && approved) {
-                UnifiedAttachmentItemCard(
-                    item = genUiMediaAttachmentPresentation(
-                        id = block.id,
-                        displayName = block.title ?: block.alt,
-                        mimeType = "image/*",
-                        previewData = AttachmentPreviewData.RemoteUrl(block.source),
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                    imageLoader = GenerativeUiImageLoader.get(context),
-                )
-            } else if (host != null) {
-                OutlinedButton(onClick = { approved = true }, modifier = Modifier.fillMaxWidth(), shape = AIRIShapes.md) {
-                    Text(stringResource(R.string.generative_ui_image_load, host))
-                }
-                Text(stringResource(R.string.generative_ui_image_privacy_notice), color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
-            } else {
-                Text(stringResource(R.string.generative_ui_image_unavailable), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
+    // UnifiedAttachmentItemCard already supplies the canonical image-card chrome. Avoid
+    // wrapping it in a second Card with a different background and padding.
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        block.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
+        if (host != null && approved) {
+            UnifiedAttachmentItemCard(
+                item = genUiMediaAttachmentPresentation(
+                    id = block.id,
+                    displayName = block.title ?: block.alt,
+                    mimeType = "image/*",
+                    previewData = AttachmentPreviewData.RemoteUrl(block.source),
+                ),
+                imageLoader = GenerativeUiImageLoader.get(context),
+            )
+        } else if (host != null) {
+            OutlinedButton(onClick = { approved = true }, modifier = Modifier.fillMaxWidth(), shape = AIRIShapes.md) {
+                Text(stringResource(R.string.generative_ui_image_load, host))
             }
-            Text(block.alt, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
+            Text(stringResource(R.string.generative_ui_image_privacy_notice), color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+        } else {
+            Text(stringResource(R.string.generative_ui_image_unavailable), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
         }
+        Text(block.alt, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
     }
 }
 

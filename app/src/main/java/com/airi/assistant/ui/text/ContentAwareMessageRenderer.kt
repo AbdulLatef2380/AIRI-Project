@@ -42,8 +42,6 @@ import com.airi.assistant.ui.generative.GenerativeUiLayoutDecision
 import com.airi.assistant.ui.generative.GenerativeUiLayoutDecisionPolicy
 import com.airi.assistant.memory.entity.ChatMessagePart
 import com.airi.assistant.memory.entity.ChatMessagePartsCodec
-import com.airi.assistant.ui.components.UnifiedAttachmentItemCollection
-import com.airi.assistant.ui.components.toAttachmentPresentationItem
 import com.airi.assistant.workspace.ArtifactManager
 
 /** Routes assistant content to shared presentation primitives across all providers. */
@@ -294,11 +292,9 @@ fun ContentAwareMessageRenderer(
         }
         distinctAssistantToolOutputs(plan.toolOutputs).forEach { output ->
             key(output.id) {
-                UnifiedAttachmentItemCollection(
-                    items = listOf(output.toAttachmentPresentationItem()),
-                    compact = true,
-                    context = com.airi.assistant.ui.components.AttachmentPresentationContext.MESSAGE,
-                )
+                // ToolOutputCard is the canonical rendering for raw tool results. Rendering
+                // an additional generic attachment chip duplicated file-producing results
+                // beside AgentFileCards and added no information for text/data results.
                 ToolOutputCard(output = output)
             }
         }

@@ -32,7 +32,7 @@ data class AssistantLink(
         get() = when (kind) {
             Kind.EXTERNAL_WEB -> uri.host?.ifBlank { uri.toString() } ?: uri.toString()
             Kind.EXTERNAL_APP -> uri.scheme?.uppercase() ?: uri.toString()
-            Kind.AIRI_ATTACHMENT -> attachmentId(uri)?.let { "AIRI attachment · $it" } ?: uri.host.orEmpty()
+            Kind.AIRI_ATTACHMENT -> AssistantLinkPolicy.attachmentId(uri)?.let { "AIRI attachment · $it" } ?: uri.host.orEmpty()
             Kind.INTERNAL_AIRI, Kind.INTERNAL_ANCHOR, Kind.LOCAL_CONTENT, Kind.LOCAL_FILE -> uri.path?.takeIf { it.isNotBlank() } ?: uri.toString()
         }
 }

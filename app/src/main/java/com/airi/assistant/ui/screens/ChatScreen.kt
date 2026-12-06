@@ -3787,7 +3787,6 @@ fun AiBubble(
                 }
             }
         }
-    }
     pendingExternalLink?.let { link ->
         ExternalLinkWarningDialog(
             link = link,

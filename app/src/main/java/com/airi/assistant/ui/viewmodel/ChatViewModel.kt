@@ -5481,19 +5481,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             ),
             entry(
                 "network.validated_internet",
-                com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.Family.RUNTIME,
+                com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.Family.OTHER,
                 online,
                 if (online) "Validated internet connectivity is currently observed." else "No validated internet connectivity is currently observed.",
             ),
             entry(
                 "memory.semantic_retrieval",
-                com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.Family.MEMORY,
+                com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.Family.OTHER,
                 semanticReady,
                 if (semanticReady) "On-device semantic retrieval is available." else "Semantic retrieval is unavailable; bounded chronological recent-memory retrieval remains the fallback.",
             ),
             entry(
                 "memory.chronological_fallback",
-                com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.Family.MEMORY,
+                com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.Family.OTHER,
                 true,
                 "Bounded chronological recent-memory retrieval is available independently of semantic indexing.",
             ),

@@ -3156,4 +3156,12 @@
     <string name="capabilities_empty">Aún no hay una instantánea de capacidades. Envía un mensaje para recopilar el estado actual.</string>
     <string name="capabilities_disclaimer">Estos son datos de solo lectura; no conceden permisos ni inician comprobaciones de red.</string>
     <string name="capabilities_source">Fuente: %1$s</string>
+    <string name="assistant_link_warning_title">Estás saliendo de AIRI</string>
+    <string name="assistant_link_warning_body">Este enlace se abrirá fuera de AIRI. Continúa solo si confías en el destino.</string>
+    <string name="assistant_link_warning_destination">Destino: %1$s</string>
+    <string name="assistant_link_continue">Continuar</string>
+    <string name="assistant_link_cancel">Seguir en AIRI</string>
+    <string name="assistant_link_open_failed">AIRI no pudo encontrar una aplicación para abrir este enlace.</string>
+    <string name="assistant_link_local_unavailable">Este archivo local no está disponible o se encuentra fuera del almacenamiento de AIRI.</string>
+    <string name="assistant_link_anchor_target">Sección interna: %1$s</string>
 </resources>

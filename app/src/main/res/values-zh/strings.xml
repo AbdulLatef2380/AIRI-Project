@@ -3139,4 +3139,12 @@
     <string name="capabilities_empty">暂时没有能力快照。发送一条消息以收集当前运行事实。</string>
     <string name="capabilities_disclaimer">这些是只读运行事实；不会授予权限，也不会启动网络检查。</string>
     <string name="capabilities_source">来源：%1$s</string>
+    <string name="assistant_link_warning_title">即将离开 AIRI</string>
+    <string name="assistant_link_warning_body">此链接将在 AIRI 外部打开。请仅在信任目标位置时继续。</string>
+    <string name="assistant_link_warning_destination">目标位置：%1$s</string>
+    <string name="assistant_link_continue">继续</string>
+    <string name="assistant_link_cancel">留在 AIRI</string>
+    <string name="assistant_link_open_failed">AIRI 找不到可用于打开此链接的应用。</string>
+    <string name="assistant_link_local_unavailable">此本地文件不可用，或位于 AIRI 存储空间之外。</string>
+    <string name="assistant_link_anchor_target">内部章节：%1$s</string>
 </resources>

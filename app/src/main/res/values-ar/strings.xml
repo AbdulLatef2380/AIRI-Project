@@ -372,8 +372,8 @@
     <!-- Take photo / camera -->
     <string name="take_photo">التقاط صورة</string>
     <string name="photo_captured">تم التقاط الصورة</string>
-    <string name="camera_permission_denied">تم رفض إذن الكاميرا</string>
-    <string name="camera_permission_retry">إعادة المحاولة</string>
+    <string name="camera_capture_failed">تعذر على تطبيق الكاميرا حفظ الصورة. حاول مرة أخرى.</string>
+    <string name="camera_app_unavailable">لا يوجد تطبيق كاميرا متاح على هذا الجهاز.</string>
     <string name="no_recent_files">لا توجد ملفات حديثة</string>
     <!-- Sign in / account -->
     <string name="sign_in">تسجيل الدخول</string>
@@ -979,18 +979,6 @@
     <!-- Generic actions / shared -->
     <string name="done">تم</string>
     <string name="close">إغلاق</string>
-    <string name="airi_camera_title">كاميرا AIRI</string>
-    <string name="airi_camera_close">إغلاق الكاميرا</string>
-    <string name="airi_camera_flash_on">إيقاف الفلاش</string>
-    <string name="airi_camera_flash_off">تشغيل الفلاش</string>
-    <string name="airi_camera_switch">تبديل الكاميرا</string>
-    <string name="airi_camera_capture">التقاط صورة</string>
-    <string name="airi_camera_permission_required">يلزم السماح باستخدام الكاميرا</string>
-    <string name="airi_camera_unavailable">لا توجد كاميرا متاحة</string>
-    <string name="airi_camera_open_failed">تعذر فتح الكاميرا</string>
-    <string name="airi_camera_capture_failed">تعذر التقاط الصورة</string>
-    <string name="airi_camera_preview_failed">تعذرت معاينة الكاميرا</string>
-    <string name="airi_camera_error">حدث خطأ في الكاميرا</string>
     <string name="refresh">تحديث</string>
     <string name="run">تشغيل</string>
     <string name="remove">إزالة</string>
@@ -1128,8 +1116,8 @@
     <string name="permissions_notifications_rationale">يعرض تنبيهات لنتائج المهام المجدولة وغيرها من الإشعارات التي تختار تمكينها.</string>
     <string name="permissions_notifications_why_needed">في Android 13 والإصدارات الأحدث تحتاج الإشعارات إلى إذنك. لا تطلب الإصدارات الأقدم هذا الإذن وقت التشغيل.</string>
     <string name="permissions_camera_label">الكاميرا</string>
-    <string name="permissions_camera_rationale">تتيح لك التقاط صورة لإرفاقها بدردشة تطلبها أنت.</string>
-    <string name="permissions_camera_why_needed">لا تستخدم الكاميرا إلا عند اختيار إجراء إرفاق الكاميرا في الدردشة.</string>
+    <string name="permissions_camera_rationale">يتيح هذا الإذن استخدام الكشاف وميزات الكاميرا على الجهاز. لإرفاق صورة، يفتح AIRI تطبيق الكاميرا ولا يحتاج إلى هذا الإذن.</string>
+    <string name="permissions_camera_why_needed">يطلب AIRI الوصول المباشر للكاميرا فقط لميزات الجهاز مثل الكشاف. أما إرفاق الصور فيستخدم تطبيق الكاميرا عبر URI مؤقت ومحدد للتطبيق.</string>
     <string name="permissions_read_calendar_label">قراءة التقويم</string>
     <string name="permissions_read_calendar_rationale">تتيح لـAIRI قراءة إدخالات التقويم عندما تطلب منه صراحة استخدام جدولك.</string>
     <string name="permissions_read_calendar_why_needed">لا يُطلب الوصول إلى التقويم إلا لمهمة تقويم تبدأها أنت، ويظل خاضعاً لمسار الموافقة على المهمة.</string>

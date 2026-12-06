@@ -176,8 +176,8 @@
     <string name="pick_file">Pick file</string>
     <string name="take_photo">Take photo</string>
     <string name="photo_captured">Photo captured</string>
-    <string name="camera_permission_denied">Camera permission was denied</string>
-    <string name="camera_permission_retry">Try again</string>
+    <string name="camera_capture_failed">The camera could not save a photo. Please try again.</string>
+    <string name="camera_app_unavailable">No camera app is available on this device.</string>
     <string name="no_recent_files">No recent files</string>
     <string name="menu">Menu</string>
     <string name="app_agent_title">AIRI • Assistant</string>
@@ -988,18 +988,6 @@
     <!-- Generic actions / shared -->
     <string name="done">Done</string>
     <string name="close">Close</string>
-    <string name="airi_camera_title">AIRI Camera</string>
-    <string name="airi_camera_close">Close camera</string>
-    <string name="airi_camera_flash_on">Turn flash off</string>
-    <string name="airi_camera_flash_off">Turn flash on</string>
-    <string name="airi_camera_switch">Switch camera</string>
-    <string name="airi_camera_capture">Take photo</string>
-    <string name="airi_camera_permission_required">Camera permission is required</string>
-    <string name="airi_camera_unavailable">No camera is available</string>
-    <string name="airi_camera_open_failed">Unable to open camera</string>
-    <string name="airi_camera_capture_failed">Unable to capture photo</string>
-    <string name="airi_camera_preview_failed">Camera preview failed</string>
-    <string name="airi_camera_error">Camera error</string>
     <string name="refresh">Refresh</string>
     <string name="run">Run</string>
     <string name="remove">Remove</string>
@@ -1173,8 +1161,8 @@
     <string name="permissions_notifications_rationale">Shows alerts for scheduled-task results and other notifications you choose to enable.</string>
     <string name="permissions_notifications_why_needed">On Android 13 and later, notifications require your permission. Earlier Android versions do not request it at runtime.</string>
     <string name="permissions_camera_label">Camera</string>
-    <string name="permissions_camera_rationale">Lets you take a photo to attach to a chat for a request you initiate.</string>
-    <string name="permissions_camera_why_needed">The camera is used only when you choose the camera attachment action in chat.</string>
+    <string name="permissions_camera_rationale">Enables the torch and on-device camera features. To attach a photo, AIRI opens your camera app and does not need this permission.</string>
+    <string name="permissions_camera_why_needed">AIRI requests camera access only for native features such as the torch. Photo attachments use the device camera app through a temporary, app-scoped file URI.</string>
     <string name="permissions_read_calendar_label">Read calendar</string>
     <string name="permissions_read_calendar_rationale">Lets AIRI read calendar entries when you explicitly ask it to use your schedule.</string>
     <string name="permissions_read_calendar_why_needed">Calendar access is requested only for a calendar task you start and remains subject to the task approval flow.</string>

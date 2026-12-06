@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.compose.foundation.layout.WindowInsets
 import android.content.pm.PackageManager
@@ -13,7 +14,6 @@ import android.os.Build
 import android.os.CancellationSignal
 import android.os.SystemClock
 import android.provider.OpenableColumns
-import android.provider.Settings
 import android.util.Size as AndroidSize
 import android.media.projection.MediaProjectionManager
 import androidx.compose.runtime.DisposableEffect
@@ -21,6 +21,7 @@ import com.airi.assistant.voice.VoskEngine
 import com.airi.assistant.voice.VoskModelManager
 import com.airi.assistant.voice.VoicePreferencesStore
 import android.util.Log
+import java.io.File
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -77,6 +78,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.airi.assistant.R
 import com.airi.assistant.core.ExecutionStatusBus
 import com.airi.assistant.core.ExecutionTraceEvent
@@ -776,7 +778,7 @@ fun ChatScreen(
         viewModel.updateComposerAttachments(pendingAttachments.filterNot { it.id == id || it.uid == id })
     }
 
-    fun stageUriAttachment(uri: Uri, kind: ChatAttachment.Kind, fallbackName: String) {
+    fun stageUriAttachment(uri: Uri, kind: ChatAttachment.Kind, fallbackName: String): Boolean {
         val isAppComposerUri = uri.authority == "${context.packageName}.fileprovider"
         if (kind == ChatAttachment.Kind.FILE && !isAppComposerUri) {
             runCatching {
@@ -801,6 +803,7 @@ fun ChatScreen(
             recentFileUri = uri.toString()
             recentAttachmentPrefs.edit().putString("uri", recentFileUri).apply()
         }
+        return added
     }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -817,66 +820,61 @@ fun ChatScreen(
     val textPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri?.let { stageUriAttachment(it, ChatAttachment.Kind.FILE, "text.txt") }
     }
-    var showAiriCamera by rememberSaveable { mutableStateOf(false) }
-    var retryCameraPermission by rememberSaveable { mutableStateOf(false) }
-    val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) showAiriCamera = true
-        else {
-            val permanentlyDenied = context is Activity &&
-                !context.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
-            scope.launch {
-                val result = snackbarHost.showSnackbar(
-                    message = context.getString(R.string.camera_permission_denied),
-                    actionLabel = if (permanentlyDenied) {
-                        context.getString(R.string.open_app_settings)
-                    } else {
-                        context.getString(R.string.camera_permission_retry)
-                    },
-                    withDismissAction = true,
-                )
-                if (result == SnackbarResult.ActionPerformed) {
-                    if (permanentlyDenied) {
-                        context.startActivity(
-                            Intent(
-                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.parse("package:${context.packageName}"),
-                            ),
-                        )
-                    } else {
-                        retryCameraPermission = true
-                    }
+    var pendingCameraCapturePath by rememberSaveable { mutableStateOf<String?>(null) }
+    // Let Android's camera app own capture and camera permissions; AIRI only grants it
+    // temporary write access to this FileProvider-scoped destination.
+    val cameraCaptureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val captureFile = pendingCameraCapturePath?.let { path -> File(path) }
+        pendingCameraCapturePath = null
+        if (CameraCaptureSupport.isUsableResult(success, captureFile)) {
+            val outputFile = requireNotNull(captureFile)
+            val outputUri = runCatching {
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outputFile)
+            }.getOrNull()
+            if (outputUri == null) {
+                outputFile.delete()
+                scope.launch { snackbarHost.showSnackbar(context.getString(R.string.camera_capture_failed)) }
+            } else {
+                val added = stageUriAttachment(outputUri, ChatAttachment.Kind.CAMERA, outputFile.name)
+                if (added) {
+                    scope.launch { snackbarHost.showSnackbar(context.getString(R.string.photo_captured)) }
+                } else {
+                    outputFile.delete()
                 }
+            }
+        } else {
+            captureFile?.delete()
+            if (success) {
+                scope.launch { snackbarHost.showSnackbar(context.getString(R.string.camera_capture_failed)) }
             }
         }
     }
-
-    LaunchedEffect(retryCameraPermission) {
-        if (retryCameraPermission) {
-            retryCameraPermission = false
-            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+    fun launchCameraCapture() {
+        if (pendingCameraCapturePath != null) return
+        val outputFile = CameraCaptureSupport.createOutputFile(context.cacheDir)
+        if (outputFile == null) {
+            scope.launch { snackbarHost.showSnackbar(context.getString(R.string.camera_capture_failed)) }
+            return
         }
-    }
-
-    if (showAiriCamera) {
-        AiriCameraCaptureDialog(
-            onDismiss = { showAiriCamera = false },
-            onCaptured = { bitmap ->
-                val added = addAttachment(
-                    ChatAttachment(
-                        kind = ChatAttachment.Kind.CAMERA,
-                        bitmap = bitmap,
-                        displayName = "camera_${System.currentTimeMillis()}.jpg",
-                        mimeType = "image/jpeg",
-                    )
-                )
-                if (added) {
-                    showAiriCamera = false
-                    scope.launch { snackbarHost.showSnackbar(context.getString(R.string.photo_captured)) }
-                } else if (!bitmap.isRecycled) {
-                    bitmap.recycle()
+        val outputUri = runCatching {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outputFile)
+        }.getOrElse {
+            outputFile.delete()
+            scope.launch { snackbarHost.showSnackbar(context.getString(R.string.camera_capture_failed)) }
+            return
+        }
+        pendingCameraCapturePath = outputFile.absolutePath
+        runCatching { cameraCaptureLauncher.launch(outputUri) }
+            .onFailure { error ->
+                pendingCameraCapturePath = null
+                outputFile.delete()
+                val message = if (error is ActivityNotFoundException) {
+                    R.string.camera_app_unavailable
+                } else {
+                    R.string.camera_capture_failed
                 }
-            },
-        )
+                scope.launch { snackbarHost.showSnackbar(context.getString(message)) }
+            }
     }
 
     // Converted long prompts arrive from the ViewModel as a URI and must be
@@ -903,14 +901,7 @@ fun ChatScreen(
     LaunchedEffect(plusPickerRequest) {
         when (plusPickerRequest) {
             ChatViewModel.PlusPickerRequest.IMAGE     -> { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)); viewModel.consumePlusPickerRequest() }
-            ChatViewModel.PlusPickerRequest.CAMERA    -> {
-                if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                    showAiriCamera = true
-                } else {
-                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                }
-                viewModel.consumePlusPickerRequest()
-            }
+            ChatViewModel.PlusPickerRequest.CAMERA    -> { launchCameraCapture(); viewModel.consumePlusPickerRequest() }
             ChatViewModel.PlusPickerRequest.FILE      -> { filePicker.launch(arrayOf("*/*"));        viewModel.consumePlusPickerRequest() }
             ChatViewModel.PlusPickerRequest.SKILLS    -> { onNavigate(AiriRoute.SKILL_MANAGER);     viewModel.consumePlusPickerRequest() }
             ChatViewModel.PlusPickerRequest.SANDBOX   -> { onNavigate(AiriRoute.SANDBOX_WORKSPACE); viewModel.consumePlusPickerRequest() }
@@ -1164,13 +1155,7 @@ fun ChatScreen(
                         }
                     },
                     onOpenPromptBuilder = { onNavigate(AiriRoute.PROMPT_BUILDER) },
-                    onTakePhoto   = {
-                        when {
-                            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED ->
-                                showAiriCamera = true
-                            else -> cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                        }
-                    },
+                    onTakePhoto   = { launchCameraCapture() },
                     voiceState        = voiceState,
                     isVadInterrupting = isVadInterrupting.value,
                     onMicClick        = mic@{

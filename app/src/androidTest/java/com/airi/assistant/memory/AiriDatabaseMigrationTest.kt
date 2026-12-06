@@ -55,6 +55,7 @@ class AiriDatabaseMigrationTest {
         val defaultSession = database!!.sessionDao().getSession("default")
         assertNotNull(defaultSession)
         assertEquals("Previous Chat", defaultSession!!.title)
+        assertEquals("DEFAULT", defaultSession.titleSource)
         assertEquals(false, defaultSession.isPinned)
 
         val tables = database!!.openHelper.writableDatabase.query(
@@ -75,7 +76,7 @@ class AiriDatabaseMigrationTest {
         assertTrue("durable_task_events" in tables)
         assertTrue("durable_task_outbox" in tables)
         assertTrue("durable_task_imports" in tables)
-        assertEquals(18, database!!.openHelper.writableDatabase.version)
+        assertEquals(20, database!!.openHelper.writableDatabase.version)
         val messageColumns = database!!.openHelper.writableDatabase.query(
             "PRAGMA table_info('episodic_memory')"
         ).use { cursor -> buildSet { while (cursor.moveToNext()) add(cursor.getString(cursor.getColumnIndexOrThrow("name"))) } }

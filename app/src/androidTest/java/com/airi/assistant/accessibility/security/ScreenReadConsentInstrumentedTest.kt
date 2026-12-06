@@ -24,6 +24,7 @@ class ScreenReadConsentInstrumentedTest {
             packageName = "com.airi.assistant",
             firstPartyPackage = "com.airi.assistant",
             modelExposure = ScreenReadConsent.ModelExposure.LOCAL_ONLY,
+            sensitivity = ScreenReadConsent.Sensitivity.NON_SENSITIVE,
         )
         assertTrue(ScreenReadConsent.request(request))
     }

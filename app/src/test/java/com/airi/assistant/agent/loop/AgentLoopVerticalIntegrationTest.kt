@@ -3,6 +3,7 @@ package com.airi.assistant.agent.loop
 import android.content.Context
 import android.content.ContextWrapper
 import com.airi.assistant.ai.QueryType
+import com.airi.assistant.agent.loop.tool.BuiltinTools
 import com.airi.assistant.agent.loop.tool.ToolDispatcher
 import com.airi.assistant.agent.loop.tool.ToolSchema
 import com.airi.assistant.connector.Connector
@@ -541,7 +542,7 @@ class AgentLoopVerticalIntegrationTest {
         val result = fixture.loop(orchestrator).run(
             input = "Generate an image of a blue flower",
             systemPrompt = "You are AIRI.",
-            tools = listOf(ToolSchema.GENERATE_IMAGE_FROM_PROMPT),
+            tools = listOf(BuiltinTools.GENERATE_IMAGE_FROM_PROMPT),
             sessionId = sessionId,
             requestedExecutionId = "execution-artifact-failure",
             messageId = "message-artifact-failure",

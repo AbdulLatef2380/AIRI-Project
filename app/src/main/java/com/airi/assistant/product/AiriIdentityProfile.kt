@@ -91,7 +91,9 @@ object AiriIdentityProfile {
      * characters entirely.
      */
     private fun generativeUiContract(descriptor: ModelCapabilityDescriptor, userInput: String?): String {
-        if (descriptor.providerId.equals("local", ignoreCase = true)) return ""
+        if (!com.airi.assistant.ui.generative.GenerativeUiStructuredOutput
+                .supportedProvider(descriptor.providerId)
+        ) return ""
         if (userInput != null && !GenerativeUiIntent.suggestsStructuredOutput(userInput)) return ""
         val l = GenerativeUiLimits
         return """

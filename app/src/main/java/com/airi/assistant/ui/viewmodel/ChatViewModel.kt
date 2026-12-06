@@ -5311,7 +5311,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         ) + sandboxCapabilityInventoryEntries(
                             input = trimmedInput,
                             dispatcherAdmittedNames = dispatcherAdmittedNames,
-                        ),
+                        ) + platformRuntimeCapabilityInventoryEntries(),
                     )
                     val platformSnapshot = com.airi.assistant.agent.loop.tool.PlatformCapabilitySnapshot.from(
                         inventory = runtimeInventory,
@@ -5337,17 +5337,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 )
                             }
                         }.getOrDefault(emptyList()),
-                        memoryEntries = listOf(
-                            com.airi.assistant.agent.loop.tool.PlatformCapabilitySnapshot.Entry(
-                                id = "memory.semantic_retrieval",
-                                family = com.airi.assistant.agent.loop.tool.PlatformCapabilitySnapshot.Family.MEMORY,
-                                status = if (memoryManager.isSemanticMemoryReady()) "ready" else "not_ready",
-                                registered = true,
-                                exposed = true,
-                                admitted = true,
-                                detail = if (memoryManager.isSemanticMemoryReady()) "On-device semantic retrieval is available." else "Falls back to bounded recent-memory retrieval; no embedding model is loaded.",
-                            ),
-                        ),
+                        memoryEntries = emptyList(),
                     )
                     _latestPlatformCapabilitySnapshot.value = platformSnapshot
                     val platformSnapshotBlock = platformSnapshot.promptBlock(trimmedInput)
@@ -5432,6 +5422,75 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         return result
+    }
+
+    /**
+     * Read-only projections of already-observed platform state. This deliberately does not
+     * start a network check, request permission, load a model, or contact a provider.
+     */
+    private fun platformRuntimeCapabilityInventoryEntries(): List<com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.Entry> {
+        val voice = voiceCapability.value
+        val online = _isOnline.value
+        val semanticReady = runCatching { memoryManager.isSemanticMemoryReady() }.getOrDefault(false)
+        val now = System.currentTimeMillis()
+        fun entry(
+            id: String,
+            family: com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.Family,
+            ready: Boolean,
+            detail: String,
+        ) = com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.Entry(
+            id = id,
+            family = family,
+            registered = true,
+            availability = if (ready) com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.Availability.READY
+            else com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.Availability.CONFIGURATION_REQUIRED,
+            inRequestCatalog = false,
+            exposedToAgent = false,
+            admittedToDispatcher = false,
+            detail = detail,
+            source = "observed_runtime_state",
+            verifiedAtEpochMs = now,
+            confidence = "confirmed",
+            freshness = "current",
+        )
+        return listOf(
+            entry(
+                "voice.speech_recognition",
+                com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.Family.OTHER,
+                voice.speechRecognitionReady,
+                if (voice.speechRecognitionReady) "Observed local speech model is ready." else "Local speech model is not ready.",
+            ),
+            entry(
+                "voice.text_to_speech",
+                com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.Family.OTHER,
+                voice.textToSpeechReady,
+                if (voice.textToSpeechReady) "Text-to-speech readiness is observed." else "Text-to-speech readiness is not observed.",
+            ),
+            entry(
+                "voice.live_duplex",
+                com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.Family.OTHER,
+                voice.liveDuplexReady,
+                if (voice.liveDuplexReady) "Full-duplex transport prerequisites are observed." else "Full-duplex voice transport is not ready; local voice components alone do not imply live duplex.",
+            ),
+            entry(
+                "network.validated_internet",
+                com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.Family.RUNTIME,
+                online,
+                if (online) "Validated internet connectivity is currently observed." else "No validated internet connectivity is currently observed.",
+            ),
+            entry(
+                "memory.semantic_retrieval",
+                com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.Family.MEMORY,
+                semanticReady,
+                if (semanticReady) "On-device semantic retrieval is available." else "Semantic retrieval is unavailable; bounded chronological recent-memory retrieval remains the fallback.",
+            ),
+            entry(
+                "memory.chronological_fallback",
+                com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.Family.MEMORY,
+                true,
+                "Bounded chronological recent-memory retrieval is available independently of semantic indexing.",
+            ),
+        )
     }
 
     /** Snapshot only: reads existing runtime/catalog/profile stores; never starts OAuth or connects a provider. */
@@ -5573,6 +5632,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             requested = terminalRequested,
             exposed = "terminal_execute" in dispatcherAdmittedNames,
             admitted = "terminal_execute" in dispatcherAdmittedNames,
+            isDebugBuild = com.airi.assistant.BuildConfig.DEBUG,
+            osIsolationAvailable = com.airi.assistant.agent.sandbox.SandboxIsolationPolicy.OS_SANDBOX_AVAILABLE,
         )
         return listOf(
             com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.Entry(
@@ -5600,12 +5661,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 id = "sandbox_process_execution",
                 family = com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.Family.OTHER,
                 registered = terminalRuntimeRegistered && sandboxManagerRegistered,
-                availability = if (terminalRuntimeRegistered && sandboxManagerRegistered)
+                availability = if (!com.airi.assistant.BuildConfig.DEBUG &&
+                    !com.airi.assistant.agent.sandbox.SandboxIsolationPolicy.OS_SANDBOX_AVAILABLE
+                ) com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.Availability.BLOCKED
+                else if (terminalRuntimeRegistered && sandboxManagerRegistered)
                     com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.Availability.READY else com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.Availability.CONFIGURATION_REQUIRED,
                 inRequestCatalog = false,
                 exposedToAgent = false,
                 admittedToDispatcher = false,
-                detail = "Read-only argv execution is bounded to an ephemeral workspace; mutations require approval.",
+                detail = if (!com.airi.assistant.BuildConfig.DEBUG &&
+                    !com.airi.assistant.agent.sandbox.SandboxIsolationPolicy.OS_SANDBOX_AVAILABLE
+                ) "Release execution is blocked until OS-level process isolation is verified."
+                else "Read-only argv execution is bounded to an ephemeral workspace; mutations require approval.",
             ),
         )
     }
@@ -7043,6 +7110,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             )
         } else if (state.isCloudReady && state.activeCloudProvider != null) {
             ModelCapabilityEngine.fromCloud(state.activeCloudProvider, state.cloudModelName)
+        } else if (local != null) {
+            // A selected local model is a real product state even before it is loaded.
+            // Keep it as unavailable rather than falling back to a cloud/custom descriptor
+            // that would make the selected model appear ready or unidentified.
+            ModelCapabilityEngine.fromLocal(
+                model = local,
+                capabilities = state.capabilities,
+                mmprojLoaded = false,
+                availableRamMb = runCatching { DeviceProfiler.profile(appContext).availableRamMb }.getOrNull(),
+                modelAvailable = false,
+            )
+        } else if (state.selectedModelId.isNotBlank()) {
+            ModelCapabilityEngine.fromProvider("local", state.selectedModelId).copy(
+                displayName = state.selectedModelName,
+                readiness = com.airi.assistant.execution.ModelReadiness(
+                    availability = com.airi.assistant.execution.ModelAvailability.UNAVAILABLE,
+                    feasibility = com.airi.assistant.execution.ModelFeasibility.UNKNOWN,
+                    reason = "The selected local model is not present in the verified model registry.",
+                ),
+            )
         } else {
             ModelCapabilityEngine.fromCloud(CloudProvider.CUSTOM, "")
         }

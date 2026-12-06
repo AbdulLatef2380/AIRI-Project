@@ -67,6 +67,15 @@ class AiriIdentityProfileTest {
     }
 
     @Test
+    fun generativeUiContractIsOmittedForUnverifiedCloudProvider() {
+        val prompt = AiriIdentityProfile.runtimeContext(
+            descriptor(CapabilityStatus.SUPPORTED, "custom-cloud"),
+            "قارن بين الخيارين",
+        )
+        assertFalse(prompt.contains("Allowed block types and exact fields"))
+    }
+
+    @Test
     fun contractStatesLimitsAndIsGatedByRequestIntent() {
         val cloud = descriptor(CapabilityStatus.SUPPORTED, "openai")
         val unknownRequest = AiriIdentityProfile.runtimeContext(cloud)

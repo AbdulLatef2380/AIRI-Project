@@ -28,9 +28,12 @@ object TerminalCapabilityNegotiation {
         requested: Boolean,
         exposed: Boolean,
         admitted: Boolean,
+        isDebugBuild: Boolean = true,
+        osIsolationAvailable: Boolean = com.airi.assistant.agent.sandbox.SandboxIsolationPolicy.OS_SANDBOX_AVAILABLE,
     ): Projection {
         val registrationState = when {
             !registered || !sandboxReady -> RegistrationState.NOT_READY
+            !isDebugBuild && !osIsolationAvailable -> RegistrationState.BLOCKED
             !policyAllowed -> RegistrationState.BLOCKED
             else -> RegistrationState.REGISTERED
         }
@@ -43,7 +46,9 @@ object TerminalCapabilityNegotiation {
             RuntimeCapabilityInventory.Availability.CONFIGURATION_REQUIRED ->
                 "Terminal is registered but no task-owned ephemeral workspace is available. Create a sandbox session before execution."
             RuntimeCapabilityInventory.Availability.BLOCKED ->
-                "The terminal command is blocked by terminal governance; no process may be started."
+                if (!isDebugBuild && !osIsolationAvailable) {
+                    "Terminal is disabled in release builds until OS-level process isolation is verified."
+                } else "The terminal command is blocked by terminal governance; no process may be started."
             else ->
                 "Terminal uses a task-owned ephemeral workspace and remains subject to gateway governance and output limits."
         }

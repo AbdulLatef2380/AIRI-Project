@@ -42,4 +42,23 @@ class TerminalCapabilityNegotiationTest {
         assertTrue(projection.exposedToAgent)
         assertTrue(projection.admittedToDispatcher)
     }
+
+    @Test
+    fun releaseWithoutOsIsolationIsBlockedEvenWhenServicesAreRegistered() {
+        val projection = TerminalCapabilityNegotiation.project(
+            registered = true,
+            sandboxReady = true,
+            policyAllowed = true,
+            requested = true,
+            exposed = true,
+            admitted = true,
+            isDebugBuild = false,
+            osIsolationAvailable = false,
+        )
+
+        assertEquals(RuntimeCapabilityInventory.Availability.BLOCKED, projection.availability)
+        assertFalse(projection.exposedToAgent)
+        assertFalse(projection.admittedToDispatcher)
+        assertTrue(projection.detail.contains("OS-level process isolation"))
+    }
 }

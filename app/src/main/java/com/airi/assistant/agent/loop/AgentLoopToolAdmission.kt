@@ -32,11 +32,15 @@ object AgentLoopToolAdmission {
         val explicitMemorySaveOnly = explicitlyRequestedToolNames.any {
             it == ToolSchema.MEMORY_SAVE_TOOL_NAME
         }
-        // Every skill invocation must enter through the task-owned skill route,
-        // except the narrowly scoped memory-save contract which is explicitly
-        // requested by the current user turn.
+        val memorySavePresent = tools.any { it.name == ToolSchema.MEMORY_SAVE_TOOL_NAME }
+        // A standalone read-only skill can use its sandbox route without a
+        // durable task. When memory-save is also in the candidate set, isolate
+        // it so explicit memory admission never broadens to another skill.
         val skillRouteAvailable = !schema.name.startsWith("skill_") ||
             hasExecutionContext ||
+            (schema.name.startsWith("skill_") &&
+                schema.sideEffectPolicy == ToolSchema.SideEffectPolicy.READ_ONLY &&
+                !memorySavePresent) ||
             (schema.name == ToolSchema.MEMORY_SAVE_TOOL_NAME && explicitMemorySaveOnly)
         val memorySaveIsExplicit = schema.name == ToolSchema.MEMORY_SAVE_TOOL_NAME && explicitMemorySaveOnly
         val sideEffectAllowed = !(explicitMemorySaveOnly && schema.name.startsWith("skill_") && !memorySaveIsExplicit) &&

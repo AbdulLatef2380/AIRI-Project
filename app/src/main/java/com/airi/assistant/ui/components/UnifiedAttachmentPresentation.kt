@@ -70,6 +70,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -98,6 +100,7 @@ object AttachmentPresentationTokens {
     val messageMediaMaxWidth = 320.dp
     val messageMediaMinHeight = 96.dp
     val messageMediaMaxHeight = 280.dp
+    val messageImagePreviewSize = 120.dp
 }
 
 enum class AttachmentPresentationStatus { READY, LOADING, ERROR, UNSUPPORTED, MISSING }
@@ -354,7 +357,7 @@ fun UnifiedAttachmentItemCollection(
     onPlay: (AttachmentPresentationItem) -> Unit = {},
 ) {
     if (items.isEmpty()) return
-    if (items.size == 1 || compact) {
+    if (items.size == 1 || compact || plainImage) {
         LazyRow(
             modifier = modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(AttachmentPresentationTokens.collectionSpacing),
@@ -544,7 +547,7 @@ fun UnifiedAttachmentItemCard(
     if (plainImage && isVisual && item.previewData != null) {
         Box(
             modifier = modifier
-                .size(96.dp)
+                .size(AttachmentPresentationTokens.messageImagePreviewSize)
                 .clip(RoundedCornerShape(16.dp))
                 .clickable(enabled = item.capabilities.open, onClick = onOpen)
                 .semantics {
@@ -561,17 +564,65 @@ fun UnifiedAttachmentItemCard(
                 AsyncImage(
                     model = imageRequest,
                     imageLoader = imageLoader,
-                    contentDescription = item.displayName,
+                    contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = item.imagePresentation.toContentScale(),
                 )
             } else {
                 AsyncImage(
                     model = imageRequest,
-                    contentDescription = item.displayName,
+                    contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = item.imagePresentation.toContentScale(),
                 )
+            }
+        }
+        return
+    }
+    if (plainImage && isVisual && item.previewData == null) {
+        val missingMetadata = listOfNotNull(
+            item.extension.takeIf { it.isNotBlank() },
+            item.sizeBytes?.let(::formatSize),
+            stringResource(R.string.attachment_state_missing).takeIf { item.status == AttachmentPresentationStatus.MISSING },
+        ).joinToString(" · ").ifBlank { stringResource(R.string.attachment_state_missing) }
+        Surface(
+            modifier = modifier
+                .sizeIn(minWidth = 160.dp, maxWidth = 320.dp, minHeight = 64.dp, maxHeight = 72.dp)
+                .clickable(enabled = item.capabilities.open, onClick = onOpen)
+                .semantics {
+                    contentDescription = semanticsDescription
+                    role = if (item.capabilities.open) Role.Button else Role.Image
+                },
+            shape = RoundedCornerShape(16.dp),
+            color = AiriTheme.surfaceVariant,
+            border = BorderStroke(1.dp, AiriTheme.outline.copy(alpha = 0.45f)),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(item.icon(), contentDescription = null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        item.displayName,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = AiriTheme.onSurface,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        style = TextStyle(textDirection = if (item.extension.isNotBlank() || '.' in item.displayName) TextDirection.Ltr else TextDirection.Content),
+                    )
+                    Text(
+                        if (item.status == AttachmentPresentationStatus.MISSING) missingMetadata else metadataLine(item),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = AiriTheme.onSurfaceVariant,
+                        fontSize = 10.sp,
+                        style = TextStyle(textDirection = TextDirection.Ltr),
+                    )
+                }
+                if (item.status.isFailure) Text("!", color = AiriTheme.error, fontWeight = FontWeight.Bold)
             }
         }
         return
@@ -677,8 +728,23 @@ fun UnifiedAttachmentItemCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(item.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis, color = AiriTheme.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                        Text(metadataLine(item), maxLines = 1, overflow = TextOverflow.Ellipsis, color = AiriTheme.onSurfaceVariant, fontSize = 10.sp)
+                        Text(
+                            item.displayName,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = AiriTheme.onSurface,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            style = TextStyle(textDirection = if (item.extension.isNotBlank() || '.' in item.displayName) TextDirection.Ltr else TextDirection.Content),
+                        )
+                        Text(
+                            metadataLine(item),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = AiriTheme.onSurfaceVariant,
+                            fontSize = 10.sp,
+                            style = TextStyle(textDirection = TextDirection.Ltr),
+                        )
                     }
                     if (item.status.isFailure) Text("!", color = AiriTheme.error, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
                 }

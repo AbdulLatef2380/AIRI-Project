@@ -2450,6 +2450,7 @@
     <string name="connectors_capabilities">القدرات</string>
     <string name="resource_summary">التخزين · الذاكرة · المعالج</string>
     <string name="attachment_preview_title">معاينة المرفق</string>
+    <string name="attachment_detail_name">اسم الملف</string>
     <string name="attachment_detail_type">النوع</string>
     <string name="attachment_detail_mime">نوع MIME</string>
     <string name="attachment_detail_size">الحجم</string>

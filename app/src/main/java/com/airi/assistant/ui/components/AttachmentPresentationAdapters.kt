@@ -162,6 +162,41 @@ fun attachmentManifestPresentationItems(json: String?): List<AttachmentPresentat
     }.getOrDefault(emptyList())
 }
 
+internal data class ManifestImagePreviewMerge(
+    val items: List<AttachmentPresentationItem>,
+    val legacyPreviewConsumed: Boolean,
+)
+
+/** Reattaches an available legacy image source to its richer manifest row instead of rendering it twice. */
+internal fun mergeLegacyImagePreviewIntoManifest(
+    manifestItems: List<AttachmentPresentationItem>,
+    legacyImage: AttachmentPresentationItem?,
+): ManifestImagePreviewMerge {
+    if (legacyImage?.kind != AttachmentPresentationKind.IMAGE) {
+        return ManifestImagePreviewMerge(manifestItems, legacyPreviewConsumed = false)
+    }
+    val imageIndex = manifestItems.indexOfFirst { it.kind == AttachmentPresentationKind.IMAGE }
+    if (imageIndex < 0) return ManifestImagePreviewMerge(manifestItems, legacyPreviewConsumed = false)
+
+    val manifestImage = manifestItems[imageIndex]
+    val mergedImage = if (manifestImage.previewData == null && legacyImage.previewData != null) {
+        manifestImage.copy(
+            previewData = legacyImage.previewData,
+            previewPolicy = AttachmentPreviewPolicy.THUMBNAIL,
+            state = AttachmentPresentationState.READY,
+            statusMessage = null,
+            subtitle = null,
+            capabilities = legacyImage.capabilities,
+            sourceReference = legacyImage.sourceReference,
+            imagePresentation = legacyImage.imagePresentation,
+        )
+    } else {
+        manifestImage
+    }
+    val mergedItems = manifestItems.toMutableList().apply { this[imageIndex] = mergedImage }
+    return ManifestImagePreviewMerge(mergedItems, legacyPreviewConsumed = true)
+}
+
 /** Compact evidence projection. It contains metadata only and never reads or renders payload bytes. */
 fun AttachmentDeliveryEvidence.toAttachmentPresentationItem(): AttachmentPresentationItem =
     AttachmentPresentationItem(

@@ -2580,6 +2580,7 @@
     <string name="connectors_capabilities">Capabilities</string>
     <string name="resource_summary">Storage · RAM · CPU</string>
     <string name="attachment_preview_title">Attachment preview</string>
+    <string name="attachment_detail_name">File name</string>
     <string name="attachment_detail_type">Type</string>
     <string name="attachment_detail_mime">MIME type</string>
     <string name="attachment_detail_size">Size</string>

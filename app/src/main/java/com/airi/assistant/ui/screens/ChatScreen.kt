@@ -150,6 +150,7 @@ import com.airi.assistant.ui.components.UnifiedAttachmentCollection
 import com.airi.assistant.ui.components.UnifiedAttachmentItemCollection
 import com.airi.assistant.ui.components.toAttachmentPresentationItem
 import com.airi.assistant.ui.components.deduplicateAttachmentPresentationItems
+import com.airi.assistant.ui.components.mergeLegacyImagePreviewIntoManifest
 import com.airi.assistant.agent.loop.tool.AgentFileCard
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.draw.drawWithContent
@@ -2966,10 +2967,10 @@ fun UserBubble(
         if (!isLongMessage || isExpanded) displayText
         else LongTextAttachmentPolicy.collapsedPreview(displayText)
     }
-    // imageUri is the pre-attachment-model compatibility field. Once the
-    // canonical attachment list contains an image, rendering both projections
-    // creates two cards for one user-selected file (the legacy "صورة" card and
-    // the real filename card). Prefer the canonical attachment descriptor.
+    // imageUri is the pre-attachment-model compatibility field. Historical
+    // messages may expose the same file in the metadata-only manifest, so merge
+    // its safe preview source into that richer descriptor instead of rendering
+    // a generic legacy card beside the actual filename.
     val legacyImageAttachment = imageUri
         ?.takeIf { it.isNotBlank() }
         ?.takeUnless { attachments.any(ChatAttachment::isVisualImage) }
@@ -2984,11 +2985,17 @@ fun UserBubble(
         )
     }
     val messageAttachments = remember(attachments, attachmentManifestItems, legacyImageAttachment) {
+        val manifestMerge = mergeLegacyImagePreviewIntoManifest(
+            manifestItems = attachmentManifestItems,
+            legacyImage = legacyImageAttachment?.toAttachmentPresentationItem(
+                context = com.airi.assistant.ui.components.AttachmentPresentationContext.MESSAGE,
+            ),
+        )
         val projected = buildList {
-            legacyImageAttachment?.let(::add)
+            if (!manifestMerge.legacyPreviewConsumed) legacyImageAttachment?.let(::add)
             addAll(attachments)
         }.map { it.toAttachmentPresentationItem(context = com.airi.assistant.ui.components.AttachmentPresentationContext.MESSAGE) }
-        deduplicateAttachmentPresentationItems(projected + attachmentManifestItems)
+        deduplicateAttachmentPresentationItems(projected + manifestMerge.items)
     }
     val bubbleGesture = if (isSelectingText) {
         Modifier
@@ -3224,7 +3231,9 @@ fun UserBubble(
                                 buildList {
                                     legacyImageAttachment?.let(::add)
                                     addAll(attachments)
-                                }.firstOrNull { it.uid == ref.referenceId }?.let { previewAttachment = it }
+                                }.firstOrNull { it.uid == ref.referenceId }?.let {
+                                    previewAttachment = it.copy(displayName = item.displayName)
+                                }
                             }
                         },
                     )
@@ -4281,7 +4290,12 @@ private fun AttachmentPreviewDialog(attachment: ChatAttachment, onDismiss: () ->
                     if (attachment.isVisualImage && thumbModel != null) {
                         AsyncImage(
                             model = ImageRequest.Builder(context).data(thumbModel).crossfade(true).build(),
-                            contentDescription = typeLabel,
+                            contentDescription = stringResource(
+                                R.string.attachment_content_description,
+                                attachment.safeDisplayName,
+                                typeLabel,
+                                "",
+                            ),
                             modifier = Modifier.fillMaxSize(),
                             contentScale = androidx.compose.ui.layout.ContentScale.Fit
                         )
@@ -4302,6 +4316,7 @@ private fun AttachmentPreviewDialog(attachment: ChatAttachment, onDismiss: () ->
                     border = BorderStroke(1.dp, AiriTheme.outline.copy(alpha = 0.45f))
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        AttachmentDetailRow(stringResource(R.string.attachment_detail_name), attachment.safeDisplayName)
                         AttachmentDetailRow(stringResource(R.string.attachment_detail_type), detailType)
                         AttachmentDetailRow(stringResource(R.string.attachment_detail_mime), attachment.normalizedMimeType.ifBlank { "*/*" })
                         AttachmentDetailRow(stringResource(R.string.attachment_detail_size), formatAttachmentBytes(exactSizeBytes) ?: stringResource(R.string.attachment_size_unknown))
@@ -4333,7 +4348,16 @@ private fun AttachmentPreviewDialog(attachment: ChatAttachment, onDismiss: () ->
 private fun AttachmentDetailRow(label: String, value: String) {
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.weight(0.38f))
-        Text(value, color = AiriTheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(0.62f))
+        Text(
+            value,
+            color = AiriTheme.onSurface,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
+            modifier = Modifier.weight(0.62f),
+        )
     }
 }
 

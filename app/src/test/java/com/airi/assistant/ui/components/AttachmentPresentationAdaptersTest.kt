@@ -10,6 +10,7 @@ import com.airi.assistant.ui.text.AssistantToolOutput
 import com.airi.assistant.ui.text.distinctAssistantToolOutputs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -101,6 +102,51 @@ class AttachmentPresentationAdaptersTest {
         assertFalse(item.capabilities.play)
         assertFalse(item.capabilities.download)
         assertFalse(item.capabilities.share)
+    }
+
+    @Test
+    fun legacyPreviewEnrichesManifestImageAndIsConsumedInsteadOfRenderingADuplicate() {
+        val manifestImage = attachmentManifestPresentationItems(
+            """[{"uid":"image-1","file_name":"130972.jpg","display_name":"130972.jpg","mime_type":"image/jpeg","size_bytes":1024,"kind":"IMAGE"}]""",
+        ).single()
+        val legacyPreview = AttachmentPresentationItem(
+            id = "legacy-image:content://private/image-1",
+            displayName = "Image",
+            mimeType = "image/*",
+            kind = AttachmentPresentationKind.IMAGE,
+            previewPolicy = AttachmentPreviewPolicy.THUMBNAIL,
+            previewData = AttachmentPreviewData.FilePath("/private/attachments/130972.jpg"),
+            capabilities = AttachmentPresentationCapabilities(open = true),
+            sourceReference = AttachmentSourceReference("chat", "legacy-image:content://private/image-1", verified = true),
+        )
+
+        val merged = mergeLegacyImagePreviewIntoManifest(listOf(manifestImage), legacyPreview)
+
+        assertTrue(merged.legacyPreviewConsumed)
+        assertEquals(1, merged.items.size)
+        val result = merged.items.single()
+        assertEquals("130972.jpg", result.displayName)
+        assertEquals("image/jpeg", result.mimeType)
+        assertEquals(1024L, result.sizeBytes)
+        assertEquals(AttachmentPreviewData.FilePath("/private/attachments/130972.jpg"), result.previewData)
+        assertEquals(AttachmentPresentationState.READY, result.state)
+        assertNull(result.subtitle)
+        assertTrue(result.capabilities.open)
+        assertEquals(legacyPreview.sourceReference, result.sourceReference)
+    }
+
+    @Test
+    fun metadataOnlyImageWithoutLegacyPreviewRemainsMissingAndDoesNotInventOpenAccess() {
+        val manifestImage = attachmentManifestPresentationItems(
+            """[{"uid":"image-2","file_name":"scan.png","display_name":"scan.png","mime_type":"image/png","size_bytes":2048,"kind":"IMAGE"}]""",
+        ).single()
+
+        val merged = mergeLegacyImagePreviewIntoManifest(listOf(manifestImage), legacyImage = null)
+
+        assertFalse(merged.legacyPreviewConsumed)
+        assertEquals(listOf(manifestImage), merged.items)
+        assertEquals(AttachmentPresentationStatus.MISSING, merged.items.single().status)
+        assertFalse(merged.items.single().capabilities.open)
     }
 
     @Test

@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +34,7 @@ import com.airi.assistant.ui.theme.AiriTheme
 import com.airi.assistant.ui.viewmodel.ChatViewModel
 
 /** Read-only diagnostic surface; it never performs probes, authorization, or execution. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CapabilitiesScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
     val snapshot by viewModel.latestPlatformCapabilitySnapshot.collectAsStateWithLifecycle()

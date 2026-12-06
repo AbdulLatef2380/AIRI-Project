@@ -2842,9 +2842,14 @@ the tool returns an actual error.
      */
     private fun untrustedAwareToolText(toolName: String, text: String, success: Boolean): String =
         if (success && AccessibilityPolicyGuard.isExternalContentTool(toolName)) {
-            AccessibilityPolicyGuard.wrapUntrustedToolOutput(toolName, text)
+            AccessibilityPolicyGuard.wrapUntrustedToolOutput(
+                toolName,
+                com.airi.assistant.security.UntrustedContentEnvelope.redactSensitiveValues(text),
+            )
         } else {
-            text
+            // Built-in outputs and error messages can contain provider URLs or
+            // exception payloads. Keep credential-shaped values out of the next turn.
+            com.airi.assistant.security.UntrustedContentEnvelope.redactSensitiveValues(text)
         }
 
     private fun nativeToolCallId(rawResponse: String): String = runCatching {

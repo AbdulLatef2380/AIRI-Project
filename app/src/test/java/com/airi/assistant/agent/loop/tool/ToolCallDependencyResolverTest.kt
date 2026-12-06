@@ -30,6 +30,21 @@ class ToolCallDependencyResolverTest {
     }
 
     @Test
+    fun registeredResultIsRedactedBeforeDependencySubstitution() {
+        val resolver = ToolCallDependencyResolver()
+        val secret = "Bearer super-secret-token"
+        resolver.registerResult("call-secret", secret)
+
+        val result = resolver.resolve(mapOf("authorization" to "${'$'}call-secret"))
+
+        assertTrue(result is ToolCallDependencyResolver.Resolution.Resolved)
+        val substituted = (result as ToolCallDependencyResolver.Resolution.Resolved)
+            .arguments["authorization"]
+        assertTrue(substituted != secret)
+        assertTrue(substituted?.contains("super-secret-token") != true)
+    }
+
+    @Test
     fun unknownReferenceIsRejectedWithDependencyUnresolvedContract() {
         val resolver = ToolCallDependencyResolver()
         val result = resolver.resolve(mapOf("file" to "{{call-unknown}}"))

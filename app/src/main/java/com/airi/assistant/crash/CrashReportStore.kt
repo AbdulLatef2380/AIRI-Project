@@ -3,6 +3,7 @@ package com.airi.assistant.crash
 import android.content.Context
 import android.util.Log
 import com.airi.assistant.domain.logging.LoggingService
+import com.airi.assistant.execution.privacy.PrivacyGuard
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -70,11 +71,13 @@ class CrashReportStore(private val context: Context) {
         nodeId:     String? = null,
         agentId:    String? = null
     ): CrashReport {
+        val safeMessage = PrivacyGuard.redactForTrace(throwable.message ?: "no message", 200)
+        val safeStack = PrivacyGuard.redactForTrace(throwable.stackTraceToString(), 800)
         val report = CrashReport(
             component    = component,
             errorClass   = throwable.javaClass.simpleName,
-            errorMessage = throwable.message?.take(200) ?: "no message",
-            stackDigest  = throwable.stackTraceToString().take(800),
+            errorMessage = safeMessage,
+            stackDigest  = safeStack,
             planId       = planId,
             nodeId       = nodeId,
             agentId      = agentId
@@ -96,9 +99,9 @@ class CrashReportStore(private val context: Context) {
         agentId:    String? = null
     ): CrashReport {
         val report = CrashReport(
-            component    = component,
-            errorClass   = errorClass,
-            errorMessage = message.take(200),
+            component  = component,
+            errorClass = errorClass,
+            errorMessage = PrivacyGuard.redactForTrace(message, 200),
             stackDigest  = "",
             planId       = planId,
             nodeId       = nodeId,

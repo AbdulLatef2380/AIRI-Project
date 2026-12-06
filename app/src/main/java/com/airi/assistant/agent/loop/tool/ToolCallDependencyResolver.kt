@@ -1,5 +1,7 @@
 package com.airi.assistant.agent.loop.tool
 
+import com.airi.assistant.security.UntrustedContentEnvelope
+
 /**
  * Materializes references to results of earlier tool calls.
  *
@@ -39,7 +41,11 @@ class ToolCallDependencyResolver {
     /** Registers a completed tool result for subsequent calls in this execution. */
     fun registerResult(toolCallId: String, result: String) {
         val id = toolCallId.trim()
-        if (id.isNotEmpty()) results[id] = result
+        if (id.isNotEmpty()) {
+            // Dependency substitution is an argument boundary, not a trusted cache.
+            // Never retain provider/user secrets for a later tool to materialize.
+            results[id] = UntrustedContentEnvelope.redactSensitiveValues(result)
+        }
     }
 
     fun knownToolCallIds(): Set<String> = results.keys.toSet()

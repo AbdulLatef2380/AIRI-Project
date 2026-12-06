@@ -19,6 +19,7 @@ import com.airi.assistant.agent.subagent.SubAgentRegistry
 import com.airi.assistant.agent.subagent.SubAgentTraceAdapter
 import com.airi.assistant.agent.workspace.AgentWorkspace
 import com.airi.assistant.core.ExecutionStatusBus
+import com.airi.assistant.execution.privacy.PrivacyGuard
 import com.airi.assistant.workspace.ArtifactManager
 import com.airi.assistant.workspace.ArtifactProvenance
 import kotlinx.coroutines.CancellationException
@@ -618,12 +619,14 @@ class ProductionAgentOrchestrator(
                 agent.execute(task.input, context)
                     .onCompletion { throwable ->
                         if (throwable != null && throwable !is CancellationException) {
-                            Log.e(TAG, "Agent flow error: ${throwable.message}")
+                            val safeMessage = PrivacyGuard.redactForTrace(throwable.message ?: "no message", 240)
+                            Log.e(TAG, "Agent flow error: $safeMessage")
                         }
                     }
                     .catch { throwable ->
                         if (throwable !is CancellationException) {
-                            emit(AgentEvent.Failed("Agent threw exception: ${throwable.message}", false))
+                            val safeMessage = PrivacyGuard.redactForTrace(throwable.message ?: "no message", 240)
+                            emit(AgentEvent.Failed("Agent threw exception: $safeMessage", false))
                         }
                     }
                     .collect { event ->

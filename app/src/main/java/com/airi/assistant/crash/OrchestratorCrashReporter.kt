@@ -1,6 +1,7 @@
 package com.airi.assistant.crash
 
 import com.airi.assistant.domain.logging.LoggingService
+import com.airi.assistant.execution.privacy.PrivacyGuard
 import com.airi.assistant.telemetry.AgentTelemetryEvent
 import com.airi.assistant.telemetry.PrivacyTelemetryReporter
 
@@ -47,7 +48,8 @@ class OrchestratorCrashReporter(
         // in structured output. The original throwable.message may be long; we log
         // the sanitized goal separately in the AIRI line so operators can
         // correlate crashes with user intent without capturing the full input.
-        val sanitizedGoal = goalDescription?.take(GOAL_SNIPPET_CHARS)
+        val sanitizedGoal = goalDescription?.let { PrivacyGuard.redactForTrace(it, GOAL_SNIPPET_CHARS) }
+        val sanitizedError = PrivacyGuard.redactForTrace(throwable.message ?: "no message", 240)
         val report = crashStore.record(
             component = "agent:$agentId",
             throwable = throwable,
@@ -68,7 +70,7 @@ class OrchestratorCrashReporter(
         // while giving operators a short context marker in log analysis.
         LoggingService.error(TAG, "AIRI AGENT_CRASH agent=$agentId id=${report.id} " +
             "goal_snippet=${sanitizedGoal ?: "<none>"} " +
-            "error=${throwable.javaClass.simpleName}: ${throwable.message}")
+            "error=${throwable.javaClass.simpleName}: $sanitizedError")
     }
 
     companion object {

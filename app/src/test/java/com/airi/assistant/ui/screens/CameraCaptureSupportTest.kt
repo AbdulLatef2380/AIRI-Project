@@ -49,4 +49,17 @@ class CameraCaptureSupportTest {
         assertFalse(CameraCaptureSupport.isUsableResult(resultOk = true, outputFile = File(temporaryFolder.root, "missing.jpg")))
         assertFalse(CameraCaptureSupport.isUsableResult(resultOk = true, outputFile = emptyOutput))
     }
+
+    @Test
+    fun captureCannotOpenAgainWhileBusyOrWithoutCameraHardware() {
+        assertTrue(CameraCaptureSupport.canStartCapture(isBusy = false, hasCameraFeature = true))
+        assertFalse(CameraCaptureSupport.canStartCapture(isBusy = true, hasCameraFeature = true))
+        assertFalse(CameraCaptureSupport.canStartCapture(isBusy = false, hasCameraFeature = false))
+    }
+
+    @Test
+    fun lensSwitchAlternatesBetweenBackAndFront() {
+        assertEquals(CameraCaptureSupport.Lens.FRONT, CameraCaptureSupport.nextLens(CameraCaptureSupport.Lens.BACK))
+        assertEquals(CameraCaptureSupport.Lens.BACK, CameraCaptureSupport.nextLens(CameraCaptureSupport.Lens.FRONT))
+    }
 }

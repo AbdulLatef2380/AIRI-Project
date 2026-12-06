@@ -178,6 +178,13 @@
     <string name="photo_captured">Photo captured</string>
     <string name="camera_capture_failed">The camera could not save a photo. Please try again.</string>
     <string name="camera_app_unavailable">No camera app is available on this device.</string>
+    <string name="camera_capture_title">Take a photo</string>
+    <string name="camera_capture_flash_on">Turn flash on</string>
+    <string name="camera_capture_flash_off">Turn flash off</string>
+    <string name="camera_capture_switch_lens">Switch camera</string>
+    <string name="camera_capture_retake">Retake</string>
+    <string name="camera_capture_use_photo">Use photo</string>
+    <string name="camera_capture_unavailable">Camera preview is unavailable on this device.</string>
     <string name="no_recent_files">No recent files</string>
     <string name="menu">Menu</string>
     <string name="app_agent_title">AIRI • Assistant</string>

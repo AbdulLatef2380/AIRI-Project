@@ -438,6 +438,12 @@ dependencies {
     // UI shows the user how to enable it. See PorcupineEngine.kt.
     implementation(libs.porcupineAndroid)
 
+    // CameraX capture UI; all modules use one pinned compatible release.
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
+
     // ── TensorFlow Lite (OpenWakeWord — P0-V2) ───────────────────────────
     // TFLite runtime for OpenWakeWord on-device wake-word inference.
     // OpenWakeWord is Apache 2.0 — no account or API key required.

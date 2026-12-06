@@ -17,6 +17,7 @@ vosk = "0.3.47"
 material = "1.11.0"
 coil = "2.6.0"
 porcupine = "3.0.1"
+camerax = "1.4.2"
 
 # Pinned direct dependencies previously declared as literals in app/build.gradle.kts.
 junit = "4.13.2"
@@ -81,6 +82,10 @@ voskAndroid = { group = "com.alphacephei", name = "vosk-android", version.ref = 
 google-material = { group = "com.google.android.material", name = "material", version.ref = "material" }
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
 porcupineAndroid = { group = "ai.picovoice", name = "porcupine-android", version.ref = "porcupine" }
+androidx-camera-core = { group = "androidx.camera", name = "camera-core", version.ref = "camerax" }
+androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
+androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
+androidx-camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
 # Pinned test and runtime libraries
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 json-jvm = { group = "org.json", name = "json", version.ref = "jsonJvm" }

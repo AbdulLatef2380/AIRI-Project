@@ -16,6 +16,12 @@ import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Size as AndroidSize
 import android.media.projection.MediaProjectionManager
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
 import androidx.compose.runtime.DisposableEffect
 import com.airi.assistant.voice.VoskEngine
 import com.airi.assistant.voice.VoskModelManager
@@ -54,6 +60,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -71,6 +78,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -821,6 +829,20 @@ fun ChatScreen(
     val textPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri?.let { stageUriAttachment(it, ChatAttachment.Kind.FILE, "text.txt") }
     }
+    var showCameraXCapture by rememberSaveable { mutableStateOf(false) }
+    var cameraXCapturePath by rememberSaveable { mutableStateOf<String?>(null) }
+    var cameraPermissionRequestInFlight by rememberSaveable { mutableStateOf(false) }
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        cameraPermissionRequestInFlight = false
+        if (granted) {
+            showCameraXCapture = true
+        } else {
+            cameraXCapturePath?.let { File(it).delete() }
+            cameraXCapturePath = null
+        }
+    }
     var pendingCameraCapturePath by rememberSaveable { mutableStateOf<String?>(null) }
     // Let Android's camera app own capture and camera permissions; AIRI only grants it
     // temporary write access to this FileProvider-scoped destination.
@@ -851,6 +873,29 @@ fun ChatScreen(
         }
     }
     fun launchCameraCapture() {
+        val hasCameraFeature = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+        if (!hasCameraFeature) {
+            launchSystemCameraFallback()
+            return
+        }
+        if (!CameraCaptureSupport.canStartCapture(
+                isBusy = pendingCameraCapturePath != null || showCameraXCapture || cameraPermissionRequestInFlight,
+                hasCameraFeature = hasCameraFeature,
+            )) return
+        val outputFile = CameraCaptureSupport.createOutputFile(context.cacheDir)
+        if (outputFile == null) {
+            scope.launch { snackbarHost.showSnackbar(context.getString(R.string.camera_capture_failed)) }
+            return
+        }
+        cameraXCapturePath = outputFile.absolutePath
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            cameraPermissionRequestInFlight = true
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            return
+        }
+        showCameraXCapture = true
+    }
+    fun launchSystemCameraFallback() {
         if (pendingCameraCapturePath != null) return
         val outputFile = CameraCaptureSupport.createOutputFile(context.cacheDir)
         if (outputFile == null) {
@@ -3817,6 +3862,83 @@ fun AiBubble(
 }
 
 @Composable
+private fun CameraXCaptureDialog(
+    outputFile: File,
+    onUsePhoto: (Uri) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val previewView = remember { PreviewView(context) }
+    val imageCapture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build() }
+    var lens by rememberSaveable { mutableStateOf(CameraCaptureSupport.Lens.BACK) }
+    var torchEnabled by rememberSaveable { mutableStateOf(false) }
+    var captured by rememberSaveable { mutableStateOf(false) }
+    var boundCamera by remember { mutableStateOf<androidx.camera.core.Camera?>(null) }
+    val outputUri = remember(outputFile) {
+        runCatching { FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outputFile) }.getOrNull()
+    }
+
+    DisposableEffect(lifecycleOwner, lens) {
+        val providerFuture = ProcessCameraProvider.getInstance(context)
+        val executor = ContextCompat.getMainExecutor(context)
+        val listener = Runnable {
+            runCatching {
+                val provider = providerFuture.get()
+                provider.unbindAll()
+                val selector = if (lens == CameraCaptureSupport.Lens.FRONT) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+                val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                boundCamera = provider.bindToLifecycle(lifecycleOwner, selector, preview, imageCapture)
+                boundCamera?.cameraControl?.enableTorch(torchEnabled)
+            }
+        }
+        providerFuture.addListener(listener, executor)
+        onDispose { runCatching { providerFuture.get().unbindAll() }; boundCamera = null }
+    }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(modifier = Modifier.fillMaxSize(), color = Color.Black) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.camera_capture_title), color = Color.White, fontWeight = FontWeight.SemiBold)
+                    IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.cancel), tint = Color.White) }
+                }
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    if (captured && outputUri != null) {
+                        AsyncImage(model = outputUri, contentDescription = stringResource(R.string.camera_capture_title), modifier = Modifier.fillMaxSize())
+                    } else {
+                        AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                    if (!captured) {
+                        IconButton(onClick = {
+                            torchEnabled = !torchEnabled
+                            boundCamera?.cameraControl?.enableTorch(torchEnabled)
+                        }) {
+                            Icon(Icons.Outlined.FlashOn, contentDescription = stringResource(if (torchEnabled) R.string.camera_capture_flash_off else R.string.camera_capture_flash_on), tint = if (torchEnabled) Color.Yellow else Color.White)
+                        }
+                        FloatingActionButton(onClick = {
+                            val options = ImageCapture.OutputFileOptions.Builder(outputFile).build()
+                            imageCapture.takePicture(options, ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
+                                override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) { captured = CameraCaptureSupport.isUsableResult(true, outputFile) }
+                                override fun onError(exception: ImageCaptureException) { outputFile.delete() }
+                            })
+                        }) { Icon(Icons.Default.CameraAlt, contentDescription = stringResource(R.string.take_photo)) }
+                        IconButton(onClick = { lens = CameraCaptureSupport.nextLens(lens) }) {
+                            Icon(Icons.Outlined.Cameraswitch, contentDescription = stringResource(R.string.camera_capture_switch_lens), tint = Color.White)
+                        }
+                    } else {
+                        TextButton(onClick = { outputFile.delete(); captured = false }) { Text(stringResource(R.string.camera_capture_retake), color = Color.White) }
+                        Button(onClick = { outputUri?.let(onUsePhoto) ?: onDismiss() }) { Text(stringResource(R.string.camera_capture_use_photo)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ExternalLinkWarningDialog(
     link: AssistantLink,
     onDismiss: () -> Unit,
@@ -5358,6 +5480,27 @@ fun AiriChatInputBar(
             attachment = attachment,
             onDismiss = { previewAttachment = null }
         )
+    }
+    if (showCameraXCapture) {
+        cameraXCapturePath?.let { path ->
+            CameraXCaptureDialog(
+                outputFile = File(path),
+                onUsePhoto = { uri ->
+                    showCameraXCapture = false
+                    cameraXCapturePath = null
+                    if (stageUriAttachment(uri, ChatAttachment.Kind.CAMERA, File(path).name)) {
+                        scope.launch { snackbarHost.showSnackbar(context.getString(R.string.photo_captured)) }
+                    } else {
+                        File(path).delete()
+                    }
+                },
+                onDismiss = {
+                    showCameraXCapture = false
+                    cameraXCapturePath?.let { File(it).delete() }
+                    cameraXCapturePath = null
+                },
+            )
+        }
     }
     if (showAttachPopup) {
         ModalBottomSheet(

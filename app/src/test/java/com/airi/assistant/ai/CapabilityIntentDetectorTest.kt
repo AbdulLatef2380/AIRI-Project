@@ -411,7 +411,8 @@ class CapabilityIntentDetectorTest {
     @Test
     fun questionsAnalysisAndCodeRequestsDoNotTriggerGeneration() {
         assertTrue(generation("حلل الصورة").isEmpty())
-        assertTrue(generation("هل يمكنك انشاء صورة").isEmpty())
+        assertEquals(setOf(CapabilityIntentDetector.Capability.IMAGE_GENERATE), generation("هل يمكنك انشاء صورة"))
+        assertEquals(setOf(CapabilityIntentDetector.Capability.IMAGE_GENERATE), generation("Can you create a logo"))
         assertTrue(generation("ماذا حدث").isEmpty())
         assertTrue(generation("what can you do with images").isEmpty())
         assertTrue(generation("انشئ كود لآلة حاسبة بلغة python").isEmpty())
@@ -421,5 +422,7 @@ class CapabilityIntentDetectorTest {
     fun presentationIntentIsDetected() {
         assertEquals(setOf(CapabilityIntentDetector.Capability.PRESENTATION_GENERATE),
             CapabilityIntentDetector.detect("Create a presentation about renewable energy").capabilities)
+        assertEquals(setOf(CapabilityIntentDetector.Capability.PRESENTATION_GENERATE),
+            CapabilityIntentDetector.detect("هل يمكنك إنشاء عرض تقديمي عن الطاقة الشمسية؟").capabilities)
     }
 }

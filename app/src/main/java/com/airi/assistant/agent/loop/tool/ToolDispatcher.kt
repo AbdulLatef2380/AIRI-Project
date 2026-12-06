@@ -664,13 +664,14 @@ class ToolDispatcher(
                     ?: return ToolResult.Error("Missing artifact session scope", code = ToolErrorCodes.PERMISSION_DENIED)
                 val run = executionId ?: durableExecutionContext?.runId
                 val trace = traceId
+                val filename = args["filename"]?.trim()?.takeIf { it.isNotBlank() }
                 val result = try {
                     when (toolName) {
-                        "generate_presentation" -> GeneratedArtifactService(manager).generatePresentation(ownerSession, args.getValue("filename"), args.getValue("content"), run, trace)
-                        "generate_document" -> GeneratedArtifactService(manager).generateDocument(ownerSession, args.getValue("filename"), args.getValue("content"), runId = run, traceId = trace)
-                        "generate_text_artifact" -> GeneratedArtifactService(manager).generateTextArtifact(ownerSession, args.getValue("filename"), args.getValue("content"), run, trace)
-                        "generate_spreadsheet" -> GeneratedArtifactService(manager).generateSpreadsheet(ownerSession, args.getValue("filename"), args.getValue("content"), run, trace)
-                        "generate_pdf" -> GeneratedArtifactService(manager).generatePdf(ownerSession, args.getValue("filename"), args.getValue("content"), run, trace)
+                        "generate_presentation" -> GeneratedArtifactService(manager).generatePresentation(ownerSession, filename ?: "airi-presentation.odp", args.getValue("content"), run, trace)
+                        "generate_document" -> GeneratedArtifactService(manager).generateDocument(ownerSession, filename ?: "airi-document.md", args.getValue("content"), runId = run, traceId = trace)
+                        "generate_text_artifact" -> GeneratedArtifactService(manager).generateTextArtifact(ownerSession, filename ?: "airi-artifact.txt", args.getValue("content"), run, trace)
+                        "generate_spreadsheet" -> GeneratedArtifactService(manager).generateSpreadsheet(ownerSession, filename ?: "airi-spreadsheet.xlsx", args.getValue("content"), run, trace)
+                        "generate_pdf" -> GeneratedArtifactService(manager).generatePdf(ownerSession, filename ?: "airi-report.pdf", args.getValue("content"), run, trace)
                         "compress_files" -> GeneratedArtifactService(manager).compressFiles(ownerSession, args.getValue("artifact_ids").split(',').map(String::trim).filter(String::isNotBlank), args["filename"] ?: "airi-artifacts.zip", run, trace)
                         "process_image", "generate_image" -> MediaArtifactService(context, manager).processImage(ownerSession, Uri.parse(args.getValue("uri")), args["filename"] ?: "airi-image.jpg", runId = run, traceId = trace)
                             .also { check(manager.verifyArtifact(it.artifactId)) { "Image artifact was not verified on disk" } }

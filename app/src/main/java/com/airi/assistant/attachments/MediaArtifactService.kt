@@ -35,6 +35,13 @@ import java.nio.ByteBuffer
 import org.json.JSONObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
+import kotlinx.coroutines.suspendCancellableCoroutine
+import java.io.IOException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import java.util.concurrent.TimeUnit
 
 /** Local, bounded image/audio transforms. No media bytes are logged or uploaded. */
@@ -111,7 +118,7 @@ class PollinationsImageGenerationProvider(
         val encodedModel = java.net.URLEncoder.encode(modelId, "UTF-8")
         val url = "https://gen.pollinations.ai/image/$encoded?model=$encodedModel&width=$width&height=$height&nologo=true"
         val request = Request.Builder().url(url).get().build()
-        return client.newCall(request).execute().use { response ->
+        return client.newCall(request).awaitCancellable().use { response ->
             require(response.isSuccessful) { "Image provider returned HTTP ${response.code}" }
             val body = response.body ?: throw IllegalStateException("Image provider returned no body")
             val mime = body.contentType()?.toString()?.substringBefore(';').orEmpty().lowercase()
@@ -135,6 +142,19 @@ class PollinationsImageGenerationProvider(
             }
             GeneratedImagePayload(bytes, mime)
         }
+    }
+
+    private suspend fun Call.awaitCancellable(): Response = suspendCancellableCoroutine { continuation ->
+        enqueue(object : Callback {
+            override fun onFailure(call: Call, error: IOException) {
+                if (continuation.isActive) continuation.resumeWithException(error)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                if (continuation.isActive) continuation.resume(response) else response.close()
+            }
+        })
+        continuation.invokeOnCancellation { cancel() }
     }
 }
 

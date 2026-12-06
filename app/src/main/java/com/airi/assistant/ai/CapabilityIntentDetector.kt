@@ -442,7 +442,23 @@ object CapabilityIntentDetector {
         val tokens = generationTokenRegex.findAll(normalizedText).map { it.value }.toList()
         if (tokens.size < 2) return emptySet()
         val variants = tokens.map(::tokenVariants)
-        if (variants.first().any { it in generationNonRequestOpeners }) return emptySet()
+        if (variants.first().any { it in generationNonRequestOpeners }) {
+            // A polite question is still an action request when it contains a
+            // creation verb followed by an explicit output noun: "Can you
+            // create a logo?" / "هل يمكنك إنشاء صورة؟". Explanatory and
+            // capability questions remain non-generative.
+            val politeAction = variants.drop(1).indices.any { offset ->
+                val verbIndex = offset + 1
+                val isCreationVerb = variants[verbIndex].any { it in generationVerbs }
+                isCreationVerb && (verbIndex + 1..minOf(tokens.lastIndex, verbIndex + MAX_VERB_TO_NOUN_DISTANCE))
+                    .any { index ->
+                        val noun = variants[index]
+                        noun.any { it in imageNouns || it in videoNouns || it in musicNouns ||
+                            it in documentNouns || it in presentationNouns }
+                    }
+            }
+            if (!politeAction) return emptySet()
+        }
         // "build a program that draws images" is a code task whose deliverable is a file.
         if (CodingTaskDetector.isCodingTask(normalizedText)) return emptySet()
 

@@ -54,7 +54,7 @@ object CloudErrorMapper {
             else -> error(CloudErrorType.UNKNOWN, false, "Provider request failed (HTTP $httpCode)")
         }
         return mapped.copy(
-            retryAfterMs = if (mapped.retryable) retryAfter else null,
+            retryAfterMs = if (mapped.retryable) retryAfter ?: parseProviderRetryDelayMs(body) else null,
             provider = provider,
             safeCode = mapped.type.name,
             needsUserAction = mapped.needsUserAction,
@@ -100,7 +100,9 @@ object CloudErrorMapper {
             else -> error(CloudErrorType.UNKNOWN, false, "Provider returned an unrecognized error")
         }
         return mapped.copy(
-            retryAfterMs = if (mapped.retryable) parseRetryAfterMs(retryAfterHeader, nowMs) else null,
+            retryAfterMs = if (mapped.retryable) {
+                parseRetryAfterMs(retryAfterHeader, nowMs)
+            } else null,
             provider = provider,
             safeCode = mapped.type.name,
         )
@@ -127,6 +129,21 @@ object CloudErrorMapper {
         } catch (_: DateTimeParseException) {
             null
         }
+    }
+
+    /** Gemini returns retryInfo.retryDelay in the JSON body when no header is present. */
+    private fun parseProviderRetryDelayMs(body: String): Long? {
+        val quoted = Regex("\\\"retryDelay\\\"\\s*:\\s*\\\"(\\d+)(?:\\.(\\d+))?s\\\"")
+            .find(body)
+        if (quoted != null) {
+            val seconds = quoted.groupValues[1].toLongOrNull() ?: return null
+            val fraction = quoted.groupValues.getOrNull(2).orEmpty().padEnd(3, '0').take(3)
+                .toLongOrNull() ?: 0L
+            return (seconds * 1_000L + fraction).coerceAtLeast(0L)
+        }
+        val seconds = Regex("\\\"retryDelay\\\"\\s*:\\s*\\{[^}]*\\\"seconds\\\"\\s*:\\s*\\\"?(\\d+)\\\"?")
+            .find(body)?.groupValues?.getOrNull(1)?.toLongOrNull()
+        return seconds?.times(1_000L)?.coerceAtLeast(0L)
     }
 
     private val String.hasContextErr: Boolean

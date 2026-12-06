@@ -221,7 +221,13 @@ object BuiltinTools {
     )
 
     private val ARTIFACT_CONTENT = ToolSchema.Param("string", "Content or CSV/TSV rows", minLength = 1, maxLength = 200_000)
-    private val ARTIFACT_NAME = ToolSchema.Param("string", "Output file name", minLength = 1, maxLength = 96)
+    private val ARTIFACT_NAME = ToolSchema.Param(
+        "string",
+        "Optional output file name; AIRI derives a safe name when omitted",
+        required = false,
+        minLength = 1,
+        maxLength = 96,
+    )
 
     val GENERATE_PRESENTATION = ToolSchema(
         name = "generate_presentation",

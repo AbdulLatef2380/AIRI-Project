@@ -137,4 +137,16 @@ class CloudErrorMapperTest {
         assertEquals(2_000L, mapped.retryAfterMs)
         assertEquals(CloudErrorType.TEMPORARY_OVERLOAD, mapped.type)
     }
+
+    @Test
+    fun geminiRetryInfoBodyIsUsedWhenHeaderIsAbsent() {
+        val mapped = CloudErrorMapper.map(
+            httpCode = 429,
+            body = "{\"error\":{\"status\":\"RESOURCE_EXHAUSTED\",\"details\":[{" +
+                "\"@type\":\"type.googleapis.com/google.rpc.RetryInfo\",\"retryDelay\":\"7.5s\"}]}}",
+        )
+
+        assertEquals(CloudErrorType.RATE_LIMITED, mapped.type)
+        assertEquals(7_500L, mapped.retryAfterMs)
+    }
 }

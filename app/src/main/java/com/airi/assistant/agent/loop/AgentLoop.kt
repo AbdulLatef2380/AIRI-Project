@@ -201,6 +201,10 @@ the tool returns an actual error.
         val toolsInvoked: List<String>,
         val terminalState: TerminalState = TerminalState.SUCCESS,
         val failureMessage: String? = null,
+        /** Stable machine code for diagnostics; never derived from localized prose. */
+        val failureCode: String? = null,
+        /** Safe exception identity and bounded message; stack trace remains in Logcat only. */
+        val failureCause: String? = null,
         val completionMetadata: CompletionMetadata = CompletionMetadata(),
         val executionFailure: ExecutionFailure? = null,
         val toolFailures: List<ToolFailureDetails> = emptyList(),
@@ -2419,6 +2423,8 @@ the tool returns an actual error.
                     else -> TerminalState.FAILURE
                 },
                 failureMessage = failure.safeMessage ?: failure.code ?: failure.type.name,
+                failureCode = failure.code ?: failure.type.name,
+                failureCause = failure.safeMessage?.take(200),
                 completionMetadata = completionMetadata,
                 executionFailure = failure,
                 toolFailures = toolFailures.toList(),
@@ -2450,6 +2456,8 @@ the tool returns an actual error.
                 toolsInvoked = toolsInvoked,
                 terminalState = TerminalState.TIMEOUT,
                 failureMessage = failure.code,
+                failureCode = failure.code,
+                failureCause = e.message?.take(200),
                 completionMetadata = completionMetadata,
                 executionFailure = failure,
             )
@@ -2480,6 +2488,8 @@ the tool returns an actual error.
                 toolsInvoked = toolsInvoked,
                 terminalState = TerminalState.TIMEOUT,
                 failureMessage = failure.code,
+                failureCode = failure.code,
+                failureCause = e.message?.take(200),
                 completionMetadata = completionMetadata,
                 executionFailure = failure,
             )
@@ -2499,13 +2509,17 @@ the tool returns an actual error.
             return LoopResult("", stepsUsed, toolsInvoked, terminalState = TerminalState.CANCELLED, completionMetadata = completionMetadata)
         } catch (e: Exception) {
             terminal.publish(TerminalStatus.FAILURE)
-            LoggingService.error(TAG, "AgentLoop failed type=${e.javaClass.simpleName}")
+            val cause = e.message?.replace(Regex("\\s+"), " ")?.trim()?.take(200)
+            val code = "INTERNAL_ERROR"
+            LoggingService.error(TAG, "AgentLoop failed code=$code type=${e.javaClass.simpleName}", e)
             return LoopResult(
                 finalAnswer = "",
                 stepsUsed = stepsUsed,
                 toolsInvoked = toolsInvoked,
                 terminalState = TerminalState.FAILURE,
                 failureMessage = e.message,
+                failureCode = code,
+                failureCause = listOfNotNull(e.javaClass.name, cause).joinToString(": ").take(240),
                 completionMetadata = completionMetadata,
             )
         }

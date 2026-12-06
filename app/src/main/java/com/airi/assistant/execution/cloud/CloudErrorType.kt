@@ -29,6 +29,7 @@ enum class CloudErrorType {
     MODEL_NOT_FOUND,    // 404 — model or endpoint does not exist
     SERVER_ERROR,       // 5xx — transient provider failure
     TEMPORARY_OVERLOAD, // Provider is overloaded/unavailable
+    PROVIDER_OVERLOADED, // Provider explicitly reports overload
     TIMEOUT,            // Network or read timeout
     CONNECTION_LOST,    // Mid-stream TCP disconnect (httpCode = -2)
     NETWORK_INTERRUPTION, // Structured transport/network interruption
@@ -37,5 +38,7 @@ enum class CloudErrorType {
     TOOL_SCHEMA_INVALID, // 400 — provider rejected a serialized tool schema
     CONTEXT_LENGTH,     // 400 — prompt exceeds the model's context window
     CANCELLED,          // Coroutine was cancelled before / during the request
+    AGENT_TIMEOUT,      // AIRI execution deadline, not a provider request timeout
+    INTERNAL_ERROR,     // AIRI runtime failure outside provider/user input
     UNKNOWN             // Unrecognized error — treat as non-retryable
 }

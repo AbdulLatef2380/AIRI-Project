@@ -110,17 +110,6 @@ android {
             abiFilters += listOf("arm64-v8a")
         }
 
-        // ── Picovoice Porcupine AccessKey ────────────────────────────────
-        // Read from (in order): -PpicovoiceAccessKey=… gradle prop, then
-        // PICOVOICE_ACCESS_KEY env var. When empty the wake-word service
-        // refuses to start and the Voice Settings screen tells the user
-        // exactly what to do. The user can ALSO paste a key at runtime
-        // (stored in EncryptedSharedPreferences) without a rebuild.
-        val picovoiceKey: String =
-            (project.findProperty("picovoiceAccessKey") as? String).orEmpty()
-                .ifBlank { System.getenv("PICOVOICE_ACCESS_KEY").orEmpty() }
-        buildConfigField("String", "PICOVOICE_ACCESS_KEY", "\"" + picovoiceKey.replace("\"", "\\\"") + "\"")
-
         // Microsoft is a public OAuth client: client id is not a secret, while
         // the flow remains disabled until a real Entra app registration and
         // exact redirect URI are supplied by the build environment.
@@ -441,8 +430,7 @@ dependencies {
     implementation(libs.accompanist.permissions)
 
     // Picovoice Porcupine = on-device wake-word ("Hey AIRI"). Requires
-    // (a) a Picovoice AccessKey supplied via PICOVOICE_ACCESS_KEY (gradle
-    //     property, environment variable, or runtime via Settings) and
+    // (a) a Picovoice AccessKey supplied at runtime via encrypted Settings and
     // (b) a custom .ppn keyword file dropped at:
     //         app/src/main/res/raw/hey_airi.ppn      (preferred)
     //     or  app/src/main/assets/voice/hey_airi.ppn (fallback)

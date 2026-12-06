@@ -28,6 +28,8 @@ enum class ExecutionFailureKind {
     PROVIDER_RATE_LIMIT,
     PROVIDER_TIMEOUT,
     PROVIDER_UNAVAILABLE,
+    PROVIDER_OVERLOADED,
+    INTERNAL_ERROR,
     AGENT_LOOP_FAILED,
     AGENT_TIMEOUT,
     RESPONSE_FAILED,
@@ -69,7 +71,9 @@ object ExecutionFailurePolicy {
         ExecutionFailureKind.AGENT_LOOP_FAILED -> R.string.err_agent_loop_failed
         ExecutionFailureKind.NETWORK_UNAVAILABLE,
         ExecutionFailureKind.NETWORK_INTERRUPTED,
-        ExecutionFailureKind.PROVIDER_UNAVAILABLE -> R.string.err_cloud_unavailable
+        ExecutionFailureKind.PROVIDER_UNAVAILABLE,
+        ExecutionFailureKind.PROVIDER_OVERLOADED -> R.string.err_cloud_unavailable
+        ExecutionFailureKind.INTERNAL_ERROR -> R.string.err_agent_loop_failed
         ExecutionFailureKind.LOCAL_MODEL_ERROR,
         ExecutionFailureKind.RESPONSE_FAILED -> R.string.err_generation_failed
         ExecutionFailureKind.LOCAL_MODEL_CANCELLED,
@@ -143,6 +147,8 @@ object ExecutionFailurePolicy {
         ExecutionFailure.Type.PROVIDER_RATE_LIMIT -> ExecutionFailureKind.PROVIDER_RATE_LIMIT
         ExecutionFailure.Type.PROVIDER_TIMEOUT -> ExecutionFailureKind.PROVIDER_TIMEOUT
         ExecutionFailure.Type.PROVIDER_UNAVAILABLE -> ExecutionFailureKind.PROVIDER_UNAVAILABLE
+        ExecutionFailure.Type.PROVIDER_OVERLOADED -> ExecutionFailureKind.PROVIDER_OVERLOADED
+        ExecutionFailure.Type.INTERNAL_ERROR -> ExecutionFailureKind.INTERNAL_ERROR
         ExecutionFailure.Type.LOCAL_MODEL_ERROR -> ExecutionFailureKind.LOCAL_MODEL_ERROR
         ExecutionFailure.Type.LOCAL_MODEL_CANCELLED -> ExecutionFailureKind.LOCAL_MODEL_CANCELLED
         ExecutionFailure.Type.TOOL_FAILED -> ExecutionFailureKind.TOOL_FAILED

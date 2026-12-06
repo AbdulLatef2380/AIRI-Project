@@ -23,6 +23,7 @@ internal object CloudExecutionFailureMapper {
             CloudErrorType.MODEL_NOT_FOUND -> ExecutionFailure.Type.PROVIDER_MODEL_UNAVAILABLE
             CloudErrorType.SERVER_ERROR, CloudErrorType.TEMPORARY_OVERLOAD ->
                 ExecutionFailure.Type.PROVIDER_UNAVAILABLE
+            CloudErrorType.PROVIDER_OVERLOADED -> ExecutionFailure.Type.PROVIDER_OVERLOADED
             CloudErrorType.TIMEOUT -> ExecutionFailure.Type.PROVIDER_TIMEOUT
             CloudErrorType.CONNECTION_LOST, CloudErrorType.NETWORK_INTERRUPTION ->
                 ExecutionFailure.Type.NETWORK_INTERRUPTED
@@ -40,7 +41,8 @@ internal object CloudExecutionFailureMapper {
             ExecutionFailure.Type.PROVIDER_RATE_LIMIT,
             ExecutionFailure.Type.PROVIDER_TIMEOUT,
             ExecutionFailure.Type.NETWORK_INTERRUPTED,
-            ExecutionFailure.Type.PROVIDER_UNAVAILABLE -> ExecutionFailure.RecoveryAction.RETRY_AFTER_DELAY
+            ExecutionFailure.Type.PROVIDER_UNAVAILABLE,
+            ExecutionFailure.Type.PROVIDER_OVERLOADED -> ExecutionFailure.RecoveryAction.RETRY_AFTER_DELAY
             ExecutionFailure.Type.CANCELLED -> ExecutionFailure.RecoveryAction.NONE
             else -> ExecutionFailure.RecoveryAction.CHANGE_PROVIDER
         }

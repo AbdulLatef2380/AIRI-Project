@@ -33,6 +33,7 @@ object ExecutionErrorProjectionFactory {
             requestId = requestId,
             message = resolveMessage(messageResId),
             messageResId = messageResId,
+            failureCode = failure.code ?: failure.type.name,
             stage = classification.stage,
             sessionId = sessionId,
             replyToMessageId = replyToMessageId,

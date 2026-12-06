@@ -31,6 +31,7 @@ import com.airi.assistant.ai.PromptDraftInput
 import com.airi.assistant.ai.PromptDraftKind
 import com.airi.assistant.ai.PromptDraftTemplates
 import com.airi.assistant.ui.theme.*
+import java.security.MessageDigest
 import java.util.UUID
 
 private data class PromptCandidate(
@@ -49,6 +50,11 @@ private data class SavedPrompt(
 
 private const val PROMPT_LIBRARY_PREFS = "airi_prompt_library"
 private const val SAVED_PROMPT_PREFIX = "saved_prompt_"
+
+private fun stablePromptId(kind: PromptDraftKind, body: String): String =
+    "${kind.name}_" + MessageDigest.getInstance("SHA-256")
+        .digest("${kind.name}|$body".toByteArray())
+        .joinToString("") { "%02x".format(it) }
 
 private fun loadSavedPrompts(context: Context): List<SavedPrompt> =
     context.getSharedPreferences(PROMPT_LIBRARY_PREFS, Context.MODE_PRIVATE)
@@ -172,7 +178,7 @@ fun PromptBuilderScreen(
                 PromptDraftKind.AGENT_WORKFLOW -> agentTitle to agentDescription
             }
             PromptCandidate(
-                id = "${draft.kind.name}_${draft.body.hashCode()}",
+                id = stablePromptId(draft.kind, draft.body),
                 title = title,
                 description = description,
                 body = draft.body,

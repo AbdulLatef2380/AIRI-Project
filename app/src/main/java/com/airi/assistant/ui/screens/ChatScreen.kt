@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -2580,7 +2581,10 @@ fun ChatMessageList(
                                         latestUserMessageId = messages.lastOrNull { message -> message.isUser }?.id,
                                     )
                                 }
-                                if (failure != null) ExecutionErrorBubble(failure)
+                                if (failure != null) ExecutionErrorBubble(
+                                    error = failure,
+                                    onRetry = { viewModel.sendMessage(msg.text) },
+                                )
                             }
                         } else {
                             val artifactResolution = remember(msg.text, currentSessionId) {
@@ -3851,7 +3855,11 @@ private fun ExternalLinkWarningDialog(
 }
 
 @Composable
-private fun ExecutionErrorBubble(error: ExecutionErrorProjection) {
+private fun ExecutionErrorBubble(
+    error: ExecutionErrorProjection,
+    onRetry: () -> Unit,
+) {
+    val clipboard = LocalClipboardManager.current
     val message = error.messageResId?.let { stringResource(it) } ?: error.message
     val stageLabel = stringResource(
         when (error.stage) {
@@ -3935,6 +3943,13 @@ private fun ExecutionErrorBubble(error: ExecutionErrorProjection) {
                     fontSize = 11.sp,
                     lineHeight = 15.sp
                 )
+                val code = error.failureCode ?: error.failureType?.name ?: "INTERNAL_ERROR"
+                Text(
+                    text = stringResource(R.string.chat_execution_error_code, code),
+                    color = AiriTheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                )
                 if (error.detail.isNotBlank()) {
                     // Sanitized provider reason (no keys/URLs), e.g. "HTTP 400: ...".
                     Text(
@@ -3975,6 +3990,16 @@ private fun ExecutionErrorBubble(error: ExecutionErrorProjection) {
                         fontSize = 11.sp,
                         lineHeight = 15.sp
                     )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString("$code\n$message\n${error.detail}"))
+                    }) {
+                        Text(stringResource(R.string.chat_execution_copy_details))
+                    }
+                    TextButton(onClick = onRetry) {
+                        Text(stringResource(R.string.chat_execution_retry))
+                    }
                 }
             }
         }

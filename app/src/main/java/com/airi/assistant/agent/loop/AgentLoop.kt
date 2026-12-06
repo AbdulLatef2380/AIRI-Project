@@ -456,7 +456,7 @@ the tool returns an actual error.
             runtimeTrace?.terminalOutcome(executionId, sessionId, outcome.status.name, outcome.reason)
             when (outcome.status) {
                 TerminalStatus.SUCCESS -> ExecutionStatusBus.onGraphCompleted(true, executionId)
-                TerminalStatus.FAILURE -> ExecutionStatusBus.onGraphCompleted(false, executionId)
+                TerminalStatus.FAILURE -> ExecutionStatusBus.onGraphCompleted(false, executionId, outcome.reason ?: "INTERNAL_ERROR")
                 TerminalStatus.TIMEOUT -> ExecutionStatusBus.onGraphTimedOut(executionId, outcome.reason ?: "Agent execution timed out.")
                 TerminalStatus.CANCELLED -> ExecutionStatusBus.onGraphCancelled(executionId)
             }
@@ -2508,19 +2508,27 @@ the tool returns an actual error.
             terminal.publish(TerminalStatus.CANCELLED)
             return LoopResult("", stepsUsed, toolsInvoked, terminalState = TerminalState.CANCELLED, completionMetadata = completionMetadata)
         } catch (e: Exception) {
-            terminal.publish(TerminalStatus.FAILURE)
+            terminal.publish(TerminalStatus.FAILURE, "INTERNAL_ERROR")
             val cause = e.message?.replace(Regex("\\s+"), " ")?.trim()?.take(200)
             val code = "INTERNAL_ERROR"
             LoggingService.error(TAG, "AgentLoop failed code=$code type=${e.javaClass.simpleName}", e)
+            val failure = ExecutionFailure(
+                type = ExecutionFailure.Type.INTERNAL_ERROR,
+                stage = ExecutionFailure.Stage.AGENT_LOOP,
+                code = code,
+                recoveryAction = ExecutionFailure.RecoveryAction.REOPEN_APP,
+                safeMessage = "AIRI could not complete this execution.",
+            )
             return LoopResult(
                 finalAnswer = "",
                 stepsUsed = stepsUsed,
                 toolsInvoked = toolsInvoked,
                 terminalState = TerminalState.FAILURE,
-                failureMessage = e.message,
+                failureMessage = failure.safeMessage,
                 failureCode = code,
                 failureCause = listOfNotNull(e.javaClass.name, cause).joinToString(": ").take(240),
                 completionMetadata = completionMetadata,
+                executionFailure = failure,
             )
         }
     }

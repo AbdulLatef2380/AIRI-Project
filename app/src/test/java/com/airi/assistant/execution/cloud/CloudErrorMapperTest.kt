@@ -149,4 +149,19 @@ class CloudErrorMapperTest {
         assertEquals(CloudErrorType.RATE_LIMITED, mapped.type)
         assertEquals(7_500L, mapped.retryAfterMs)
     }
+
+    @Test
+    fun structuredOverloadAndInternalCodesRemainTypedAndSafe() {
+        val overload = CloudErrorMapper.mapStructuredProviderError(code = "provider_overloaded")
+        val internal = CloudErrorMapper.mapStructuredProviderError(code = "internal")
+
+        assertEquals(CloudErrorType.PROVIDER_OVERLOADED, overload.type)
+        assertTrue(overload.retryable)
+        assertEquals(CloudErrorType.TEMPORARY_OVERLOAD, internal.type)
+        assertTrue(internal.retryable)
+        listOf(overload, internal).forEach { mapped ->
+            assertEquals(mapped.type.name, mapped.safeCode)
+            assertFalse(mapped.message.contains("provider_overloaded"))
+        }
+    }
 }

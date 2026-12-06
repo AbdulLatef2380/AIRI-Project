@@ -118,4 +118,27 @@ class ExecutionFailurePolicyTest {
         assertEquals(12_000L, mappedFirst.retryAfterMs)
         assertEquals(ExecutionFailure.RecoveryAction.RETRY_AFTER_DELAY, mappedFirst.recoveryAction)
     }
+
+    @Test
+    fun everyTypedFailureHasAStableUiCategoryAndNeverFallsBackToAgentLoopFailed() {
+        ExecutionFailure.Type.entries.forEach { type ->
+            val failure = ExecutionFailure(
+                type = type,
+                stage = if (type.name.startsWith("PROVIDER_")) ExecutionFailure.Stage.PROVIDER else ExecutionFailure.Stage.AGENT_LOOP,
+                code = "contract_${type.name.lowercase()}",
+            )
+
+            val classification = ExecutionFailurePolicy.classify(failure)
+            org.junit.Assert.assertNotEquals(
+                "Typed $type must not be rendered as the legacy generic loop failure",
+                ExecutionFailureKind.AGENT_LOOP_FAILED,
+                classification.kind,
+            )
+            assertEquals(
+                "Every typed failure must have a real localized message",
+                true,
+                ExecutionFailurePolicy.messageResId(classification.kind) != 0,
+            )
+        }
+    }
 }

@@ -140,6 +140,7 @@ class ProviderCircuitBreaker(
             CloudErrorType.RATE_LIMITED,
             CloudErrorType.SERVER_ERROR,
             CloudErrorType.TEMPORARY_OVERLOAD,
+            CloudErrorType.PROVIDER_OVERLOADED,
             CloudErrorType.TIMEOUT,
             CloudErrorType.CONNECTION_LOST,
             CloudErrorType.NETWORK_INTERRUPTION -> true

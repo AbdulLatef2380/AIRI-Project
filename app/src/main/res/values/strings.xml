@@ -1847,6 +1847,9 @@
     <string name="err_cloud_timeout">The selected provider or local server did not respond in time. Check that it is running and reachable, then try again.</string>
     <string name="err_cloud_unavailable">The selected provider or local server is unreachable. Check its address and connection, then try again.</string>
     <string name="err_agent_loop_failed">AIRI could not pass the request through its execution steps. No response was produced.</string>
+    <string name="chat_execution_error_code">Error code: %1$s</string>
+    <string name="chat_execution_copy_details">Copy error details</string>
+    <string name="chat_execution_retry">Retry request</string>
     <string name="chat_execution_stopped_at">Stopped at: %1$s</string>
     <string name="chat_execution_stage_preparation">Request preparation</string>
     <string name="chat_execution_stage_agent">Agent workflow</string>

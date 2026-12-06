@@ -2,7 +2,6 @@ package com.airi.assistant.voice
 
 import android.content.Context
 import android.util.Log
-import com.airi.assistant.BuildConfig
 import com.airi.assistant.core.ServiceLocator
 import java.io.File
 
@@ -17,7 +16,6 @@ import java.io.File
  *
  * Resolution order for the AccessKey:
  *   1. value the user pasted at runtime via Voice Settings (EncryptedSharedPreferences)
- *   2. [BuildConfig.PICOVOICE_ACCESS_KEY] (set at build time via gradle prop / env)
  *
  * When either of (.ppn) or (AccessKey) is missing the wake-word service
  * refuses to start and the UI explains exactly what's missing.
@@ -108,14 +106,11 @@ object PorcupineEngine {
         }
     }
 
-    /** Returns (key, "runtime"|"build") or ("", null) when nothing is set. */
+    /** Returns (key, "runtime") or ("", null) when nothing is set. */
     private fun resolveAccessKey(context: Context): Pair<String, String?> {
         // 1. Runtime key from EncryptedSharedPreferences via singleton
         val runtime = secureStorage.getLlmKey(SECURE_KEY_NAME).orEmpty().trim()
         if (runtime.isNotEmpty()) return runtime to "runtime"
-        // 2. Build-time key from BuildConfig
-        val build = BuildConfig.PICOVOICE_ACCESS_KEY.trim()
-        if (build.isNotEmpty()) return build to "build"
         return "" to null
     }
 

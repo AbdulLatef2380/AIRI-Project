@@ -39,6 +39,8 @@ data class ExecutionFailure(
         ARTIFACT_FAILED,
         PROCESS_INTERRUPTED,
         AGENT_TIMEOUT,
+        /** An AIRI runtime failure not attributable to the provider or user input. */
+        INTERNAL_ERROR,
         RESPONSE_FAILED,
         EMPTY_RESPONSE,
         CANCELLED,

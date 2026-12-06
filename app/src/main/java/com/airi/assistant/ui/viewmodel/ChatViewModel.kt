@@ -353,6 +353,8 @@ data class ExecutionErrorProjection(
     val detail: String = "",
     val occurredAtMs: Long = System.currentTimeMillis(),
     val messageResId: Int? = null,
+    /** Stable machine-readable code shown separately from localized copy. */
+    val failureCode: String? = null,
     val stage: ExecutionFailureStage = ExecutionFailureStage.RESPONSE,
     val sessionId: String? = null,
     val replyToMessageId: Long? = null,
@@ -4511,6 +4513,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             detail = com.airi.assistant.execution.cloud.ProviderFailureDiagnostics.consume()
                                 .takeIf { classification.kind.name.startsWith("PROVIDER_") }.orEmpty(),
                             messageResId = failureResId,
+                            failureCode = loopResult.failureCode ?: loopResult.executionFailure?.code ?: loopResult.executionFailure?.type?.name,
                             stage = classification.stage,
                             sessionId = sessionId,
                             replyToMessageId = userMessage.id,
@@ -4719,6 +4722,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         executionId = "generation-$generationId",
                         message = appContext.getString(R.string.err_agent_loop_timeout),
                         messageResId = R.string.err_agent_loop_timeout,
+                        failureCode = "task_deadline_exceeded",
                         stage = ExecutionFailureStage.AGENT_LOOP,
                         sessionId = sessionId,
                         replyToMessageId = userMessage.id,

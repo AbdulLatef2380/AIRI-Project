@@ -610,6 +610,7 @@ object ExecutionStatusBus {
     fun onGraphCompleted(
         success: Boolean,
         executionId: String = "",
+        failureCode: String? = null,
     ) {
         val stage = if (success) ExecutionStage.COMPLETED else ExecutionStage.FAILED
         var accepted = false
@@ -651,6 +652,7 @@ object ExecutionStatusBus {
                 executionId,
                 if (success) ExecutionTraceKind.COMPLETED else ExecutionTraceKind.FAILED,
                 if (success) "Execution completed" else "Execution failed",
+                errorCode = if (success) null else failureCode?.ifBlank { "INTERNAL_ERROR" } ?: "INTERNAL_ERROR",
                 machineTag = if (success) "execution_completed" else "execution_failed",
                 allowTerminal = true,
             )

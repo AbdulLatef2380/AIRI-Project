@@ -912,9 +912,12 @@ class CloudBackend(
             CloudErrorType.NETWORK_INTERRUPTION -> "Connection to ${provider.displayName} was interrupted."
             CloudErrorType.CANCELLED        -> "Request cancelled."
             CloudErrorType.SERVER_ERROR,
-            CloudErrorType.TEMPORARY_OVERLOAD -> "${provider.displayName} is experiencing temporary issues. Try again."
+            CloudErrorType.TEMPORARY_OVERLOAD,
+            CloudErrorType.PROVIDER_OVERLOADED -> "${provider.displayName} is experiencing temporary issues. Try again."
             CloudErrorType.INVALID_REQUEST  -> "The cloud provider rejected this request. Review the model settings and try again."
             CloudErrorType.TOOL_SCHEMA_INVALID -> "${provider.displayName} rejected AIRI's tool schema. Update AIRI or disable tools for this request."
+            CloudErrorType.AGENT_TIMEOUT -> "AIRI execution timed out before the request completed."
+            CloudErrorType.INTERNAL_ERROR -> "AIRI encountered an internal execution error. Please try again."
             CloudErrorType.UNKNOWN          -> "The cloud provider returned an unexpected error. Please try again."
         }
 

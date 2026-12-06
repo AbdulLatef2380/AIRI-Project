@@ -91,7 +91,9 @@ object CloudErrorMapper {
                 error(CloudErrorType.CONTENT_FILTERED, false, "Content policy violation")
             values.any { it in setOf("timeout", "deadline_exceeded", "504") } ->
                 error(CloudErrorType.TIMEOUT, true, "Provider request timed out")
-            values.any { it in setOf("unavailable", "overloaded", "internal", "server_error", "500", "503") } ->
+            values.any { it in setOf("overloaded", "provider_overloaded") } ->
+                error(CloudErrorType.PROVIDER_OVERLOADED, true, "Provider is temporarily overloaded")
+            values.any { it in setOf("unavailable", "internal", "server_error", "500", "503") } ->
                 error(CloudErrorType.TEMPORARY_OVERLOAD, true, "Provider is temporarily unavailable")
             values.any { it in setOf("network_interruption", "connection_lost", "transport_error") } ->
                 error(CloudErrorType.NETWORK_INTERRUPTION, true, "Network connection was interrupted")

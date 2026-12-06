@@ -158,7 +158,7 @@ data class PlatformCapabilitySnapshot(
     fun promptBlock(maxEntries: Int): String = promptBlock(userInput = null, maxEntries = maxEntries)
 
     /** Compact identity-safe view used only when AIRI is asked about itself. */
-    fun identityPromptBlock(maxEntries: Int = 48): String = promptBlock(userInput = "what can airi do", maxEntries = maxEntries)
+    fun identityPromptBlock(maxEntries: Int = 48): String = promptBlock(userInput = null, maxEntries = maxEntries)
 
     private fun selectEntries(userInput: String?, maxEntries: Int): List<Entry> {
         val limit = maxEntries.coerceAtLeast(1)

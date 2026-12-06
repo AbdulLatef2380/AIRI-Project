@@ -742,8 +742,17 @@ internal object UnifiedExecutionTraceProjector {
         values.entries
             .take(ExecutionTraceBuffer.MAX_INPUT_FIELDS)
             .associate { entry ->
-                safeTraceText(entry.key) to safeTraceText(entry.value)
+                val safeKey = safeTraceText(entry.key)
+                safeKey to if (safeKey.lowercase() in SENSITIVE_INPUT_KEYS) {
+                    "[OMITTED]"
+                } else {
+                    safeTraceText(entry.value)
+                }
             }
+
+    private val SENSITIVE_INPUT_KEYS = setOf(
+        "path", "file", "filename", "directory", "dirname", "cwd", "working_directory",
+    )
 
     private fun normalizeErrorCode(value: String): String = value.trim().lowercase().take(64)
 

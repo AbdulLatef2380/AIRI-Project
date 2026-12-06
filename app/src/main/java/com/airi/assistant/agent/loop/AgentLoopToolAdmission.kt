@@ -32,6 +32,12 @@ object AgentLoopToolAdmission {
         val explicitMemorySaveOnly = explicitlyRequestedToolNames.any {
             it == ToolSchema.MEMORY_SAVE_TOOL_NAME
         }
+        // Every skill invocation must enter through the task-owned skill route,
+        // except the narrowly scoped memory-save contract which is explicitly
+        // requested by the current user turn.
+        val skillRouteAvailable = !schema.name.startsWith("skill_") ||
+            hasExecutionContext ||
+            (schema.name == ToolSchema.MEMORY_SAVE_TOOL_NAME && explicitMemorySaveOnly)
         val memorySaveIsExplicit = schema.name == ToolSchema.MEMORY_SAVE_TOOL_NAME && explicitMemorySaveOnly
         val sideEffectAllowed = !(explicitMemorySaveOnly && schema.name.startsWith("skill_") && !memorySaveIsExplicit) &&
             AgentLoopSideEffectPolicy.decide(
@@ -40,6 +46,6 @@ object AgentLoopToolAdmission {
                 explicitlyRequested = schema.name in explicitlyRequestedToolNames,
             ) != AgentLoopSideEffectPolicy.Decision.DURABLE_CONTEXT_REQUIRED
         val terminalAllowed = schema.name != "terminal_execute" || terminalEnabled
-        sideEffectAllowed && terminalAllowed
+        skillRouteAvailable && sideEffectAllowed && terminalAllowed
     }
 }

@@ -3486,4 +3486,5 @@
     <string name="assistant_link_cancel">Stay in AIRI</string>
     <string name="assistant_link_open_failed">AIRI could not find an app to open this link.</string>
     <string name="assistant_link_local_unavailable">This local file is unavailable or is outside AIRI storage.</string>
+    <string name="assistant_link_anchor_target">Internal section: %1$s</string>
 </resources>

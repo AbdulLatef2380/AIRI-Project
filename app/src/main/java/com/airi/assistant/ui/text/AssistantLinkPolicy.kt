@@ -11,10 +11,14 @@ data class AssistantLink(
     enum class Kind {
         /** AIRI-owned routes such as artifacts, runs, documents, and shortcuts. */
         INTERNAL_AIRI,
+        /** An in-message anchor; it never leaves the AIRI surface. */
+        INTERNAL_ANCHOR,
         /** Android content-provider documents/attachments. */
         LOCAL_CONTENT,
         /** A private local file reference; it is never sent to a browser. */
         LOCAL_FILE,
+        /** A verified cloud artifact URL carrying an AIRI file identifier. */
+        AIRI_ATTACHMENT,
         /** http(s) website; always requires the external-link review surface. */
         EXTERNAL_WEB,
         /** mailto/tel/geo/market/intent and other app-dispatch links. */
@@ -22,13 +26,14 @@ data class AssistantLink(
     }
 
     val isExternal: Boolean
-        get() = kind == Kind.EXTERNAL_WEB || kind == Kind.EXTERNAL_APP
+        get() = kind == Kind.EXTERNAL_WEB || kind == Kind.EXTERNAL_APP || kind == Kind.AIRI_ATTACHMENT
 
     val displayValue: String
         get() = when (kind) {
             Kind.EXTERNAL_WEB -> uri.host?.ifBlank { uri.toString() } ?: uri.toString()
             Kind.EXTERNAL_APP -> uri.scheme?.uppercase() ?: uri.toString()
-            Kind.INTERNAL_AIRI, Kind.LOCAL_CONTENT, Kind.LOCAL_FILE -> uri.path?.takeIf { it.isNotBlank() } ?: uri.toString()
+            Kind.AIRI_ATTACHMENT -> attachmentId(uri)?.let { "AIRI attachment · $it" } ?: uri.host.orEmpty()
+            Kind.INTERNAL_AIRI, Kind.INTERNAL_ANCHOR, Kind.LOCAL_CONTENT, Kind.LOCAL_FILE -> uri.path?.takeIf { it.isNotBlank() } ?: uri.toString()
         }
 }
 
@@ -38,17 +43,25 @@ data class AssistantLink(
  */
 object AssistantLinkPolicy {
     private val safeAiriHosts = setOf("artifact", "agent", "document", "attachment", "shortcut", "referral")
-    private val externalAppSchemes = setOf("mailto", "tel", "sms", "geo", "market", "intent", "zoommtg", "slack", "whatsapp")
+    private val externalAppSchemes = setOf(
+        "mailto", "tel", "sms", "geo", "market", "intent",
+        "zoommtg", "slack", "whatsapp", "telegram", "tg", "signal",
+        "discord", "skype", "msteams", "teams", "line", "viber",
+        "spotify", "youtube", "googlechrome", "fb", "instagram",
+        "github", "twitter", "x", "weixin", "smb",
+    )
 
-    fun classify(candidate: String): AssistantLink? {
+    fun classify(candidate: String, allowExternalWeb: Boolean = true): AssistantLink? {
         val raw = candidate.trim().trim('<', '>')
         if (raw.isBlank() || raw.any { it.isISOControl() } || raw.length > 4096) return null
         val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return null
-        val scheme = uri.scheme?.lowercase() ?: return null
+        val scheme = uri.scheme?.lowercase().orEmpty()
         return when (scheme) {
             "http", "https" -> if (!uri.host.isNullOrBlank() && uri.userInfo == null) {
-                AssistantLink(raw, uri, AssistantLink.Kind.EXTERNAL_WEB)
+                if (isVerifiedAttachment(uri)) AssistantLink(raw, uri, AssistantLink.Kind.AIRI_ATTACHMENT)
+                else if (allowExternalWeb) AssistantLink(raw, uri, AssistantLink.Kind.EXTERNAL_WEB) else null
             } else null
+            "" -> if (isAnchor(raw)) AssistantLink(raw, uri, AssistantLink.Kind.INTERNAL_ANCHOR) else null
             "airi" -> if (uri.host?.lowercase() in safeAiriHosts && uri.path.orEmpty().length <= 512) {
                 AssistantLink(raw, uri, AssistantLink.Kind.INTERNAL_AIRI)
             } else null
@@ -62,6 +75,28 @@ object AssistantLinkPolicy {
             else -> null
         }
     }
+
+    private fun isAnchor(raw: String): Boolean = raw.startsWith("#") &&
+        raw.length <= 256 && raw.substring(1).matches(Regex("[A-Za-z0-9_-]+"))
+
+    /** Extracts only public URLs that a tool result actually returned. */
+    fun verifiedExternalLinksFromToolText(text: String): Set<String> = buildSet {
+        Regex("https?://[^\\s<>\\\"]+").findAll(text).forEach { match ->
+            val candidate = trimTrailingPunctuation(match.value)
+            classify(candidate, allowExternalWeb = true)
+                ?.takeIf { it.kind == AssistantLink.Kind.EXTERNAL_WEB }
+                ?.let { add(it.raw) }
+        }
+    }
+
+    fun attachmentId(uri: Uri): String? = sequenceOf("artifactId", "artifact_id", "attachmentId", "attachment_id", "fileId", "file_id")
+        .mapNotNull { uri.getQueryParameter(it)?.trim()?.takeIf(String::isNotBlank) }
+        .firstOrNull()
+
+    private fun isVerifiedAttachment(uri: Uri): Boolean = attachmentId(uri) != null &&
+        uri.host?.lowercase()?.let { host ->
+            host.endsWith(".airi.app") || host == "airi.app" || host.endsWith(".airi.dev") || host == "airi.dev"
+        } == true
 
     fun isMarkdownLinkStart(text: String, start: Int): Boolean =
         start < text.length && text[start] == '['

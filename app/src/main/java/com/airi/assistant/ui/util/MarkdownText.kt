@@ -60,6 +60,7 @@ fun MarkdownText(
     codeTargets : List<ContentTarget.Block> = emptyList(),
     onContentAction: ((ContentTarget, ContentUnitAction) -> Unit)? = null,
     onLinkClick: ((AssistantLink) -> Unit)? = null,
+    verifiedExternalLinks: Set<String> = emptySet(),
 ) {
     // Theme roles keep the card readable in dark, light, and AMOLED modes.
     // The parent chat remains the only scrolling surface; this card never adds
@@ -68,8 +69,8 @@ fun MarkdownText(
     val codeFore  = AiriTheme.onSurface
     val ruleColor = textColor.copy(alpha = 0.12f)
 
-    val blocks = remember(rawText) {
-        buildRenderBlocks(rawText, textColor, codeFore, baseFontSp)
+    val blocks = remember(rawText, verifiedExternalLinks) {
+        buildRenderBlocks(rawText, textColor, codeFore, baseFontSp, verifiedExternalLinks)
     }
 
     var codeIndex = 0
@@ -156,7 +157,8 @@ private fun buildRenderBlocks(
     text     : String,
     textColor: Color,
     codeFore : Color,
-    baseFsp  : Float
+    baseFsp  : Float,
+    verifiedExternalLinks: Set<String>,
 ): List<RenderBlock> {
     val out   = mutableListOf<RenderBlock>()
     val lines = text.split('\n')
@@ -197,7 +199,7 @@ private fun buildRenderBlocks(
             val fsp    = when (level) { 1 -> baseFsp + 7f; 2 -> baseFsp + 4f; else -> baseFsp + 2f }
             val weight = if (level <= 2) FontWeight.Bold else FontWeight.SemiBold
             out += RenderBlock.Prose(
-                annotated  = inlineAnnotated(hm.groupValues[2], textColor, codeFore),
+                annotated  = inlineAnnotated(hm.groupValues[2], textColor, codeFore, verifiedExternalLinks),
                 topPad     = out.isNotEmpty(),
                 fontSizeSp = fsp,
                 fontWeight = weight
@@ -215,7 +217,7 @@ private fun buildRenderBlocks(
                     withStyle(SpanStyle(color = textColor.copy(alpha = 0.42f))) {
                         append("${"  ".repeat(indent)}• ")
                     }
-                    append(inlineAnnotated(bm.groupValues[2], textColor, codeFore))
+                    append(inlineAnnotated(bm.groupValues[2], textColor, codeFore, verifiedExternalLinks))
                 }
             )
             i++; continue
@@ -231,7 +233,7 @@ private fun buildRenderBlocks(
                     withStyle(SpanStyle(color = textColor.copy(alpha = 0.42f))) {
                         append("${"  ".repeat(indent)}$num. ")
                     }
-                    append(inlineAnnotated(nm.groupValues[3], textColor, codeFore))
+                    append(inlineAnnotated(nm.groupValues[3], textColor, codeFore, verifiedExternalLinks))
                 }
             )
             i++; continue
@@ -241,7 +243,7 @@ private fun buildRenderBlocks(
         if (line.isBlank()) { i++; continue }
 
         // Regular paragraph
-        out += RenderBlock.Prose(annotated = inlineAnnotated(line, textColor, codeFore))
+        out += RenderBlock.Prose(annotated = inlineAnnotated(line, textColor, codeFore, verifiedExternalLinks))
         i++
     }
     return out
@@ -249,10 +251,10 @@ private fun buildRenderBlocks(
 
 private const val AssistantLinkAnnotationTag = "AIRI_ASSISTANT_LINK"
 
-private fun inlineAnnotated(text: String, textColor: Color, codeFore: Color): AnnotatedString =
+private fun inlineAnnotated(text: String, textColor: Color, codeFore: Color, verifiedExternalLinks: Set<String>): AnnotatedString =
     buildAnnotatedString {
         withStyle(SpanStyle(color = textColor)) {
-            parseInline(text, this, codeFore)
+            parseInline(text, this, codeFore, verifiedExternalLinks)
         }
     }
 
@@ -264,7 +266,7 @@ private val linkSpan = SpanStyle(
     textDecoration = TextDecoration.Underline,
 )
 
-private fun parseInline(text: String, out: AnnotatedString.Builder, codeFore: Color) {
+private fun parseInline(text: String, out: AnnotatedString.Builder, codeFore: Color, verifiedExternalLinks: Set<String>) {
     val codeSpan = SpanStyle(
         fontFamily = FontFamily.Monospace,
         background = Color(0xFF1A1F2E),
@@ -291,7 +293,7 @@ private fun parseInline(text: String, out: AnnotatedString.Builder, codeFore: Co
                 if (closeUrl > closeLabel + 2) {
                     val label = text.substring(i + 1, closeLabel)
                     val rawUrl = text.substring(closeLabel + 2, closeUrl)
-                    if (AssistantLinkPolicy.classify(rawUrl) != null) {
+                    if (AssistantLinkPolicy.classify(rawUrl, allowExternalWeb = verifiedExternalLinks.contains(rawUrl)) != null) {
                         val start = out.length
                         out.withStyle(linkSpan) { append(label) }
                         out.addStringAnnotation(AssistantLinkAnnotationTag, rawUrl, start, out.length)
@@ -305,7 +307,7 @@ private fun parseInline(text: String, out: AnnotatedString.Builder, codeFore: Co
         if (text[i] == 'h' || text[i] == 'w') {
             val rawUrl = AssistantLinkPolicy.bareLinkAt(text, i)
             val normalized = rawUrl?.let { if (it.startsWith("www.", ignoreCase = true)) "https://$it" else it }
-            if (normalized != null && AssistantLinkPolicy.classify(normalized) != null) {
+            if (normalized != null && AssistantLinkPolicy.classify(normalized, allowExternalWeb = verifiedExternalLinks.contains(normalized)) != null) {
                 val start = out.length
                 out.withStyle(linkSpan) { append(rawUrl) }
                 out.addStringAnnotation(AssistantLinkAnnotationTag, normalized, start, out.length)
@@ -320,7 +322,7 @@ private fun parseInline(text: String, out: AnnotatedString.Builder, codeFore: Co
             val end   = text.indexOf(delim, i + 2)
             if (end > i + 2) {
                 out.withStyle(boldSpan) {
-                    parseInline(text.substring(i + 2, end), this, codeFore)
+                    parseInline(text.substring(i + 2, end), this, codeFore, verifiedExternalLinks)
                 }
                 i = end + 2; continue
             }
@@ -334,7 +336,7 @@ private fun parseInline(text: String, out: AnnotatedString.Builder, codeFore: Co
             val end   = text.indexOf(delim, i + 1)
             if (end > i + 1 && (end + 1 >= text.length || text[end + 1] != text[i])) {
                 out.withStyle(italicSpan) {
-                    parseInline(text.substring(i + 1, end), this, codeFore)
+                    parseInline(text.substring(i + 1, end), this, codeFore, verifiedExternalLinks)
                 }
                 i = end + 1; continue
             }
@@ -345,7 +347,7 @@ private fun parseInline(text: String, out: AnnotatedString.Builder, codeFore: Co
             val end = text.indexOf("~~", i + 2)
             if (end > i + 2) {
                 out.withStyle(strikeSpan) {
-                    parseInline(text.substring(i + 2, end), this, codeFore)
+                    parseInline(text.substring(i + 2, end), this, codeFore, verifiedExternalLinks)
                 }
                 i = end + 2; continue
             }

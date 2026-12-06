@@ -3453,6 +3453,13 @@ fun AiBubble(
                     else -> android.widget.Toast.makeText(context, R.string.assistant_link_open_failed, android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
+            link.kind == AssistantLink.Kind.INTERNAL_ANCHOR -> {
+                android.widget.Toast.makeText(
+                    context,
+                    context.getString(R.string.assistant_link_anchor_target, link.raw.removePrefix("#")),
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
         }
     }
     val handleContentAction = rememberContentUnitActionHandler(

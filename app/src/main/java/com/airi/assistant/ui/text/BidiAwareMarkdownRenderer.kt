@@ -43,6 +43,7 @@ fun BidiAwareMarkdownRenderer(
     codeTargets: List<ContentTarget.Block> = emptyList(),
     onContentAction: ((ContentTarget, ContentUnitAction) -> Unit)? = null,
     onLinkClick: ((AssistantLink) -> Unit)? = null,
+    verifiedExternalLinks: Set<String> = emptySet(),
 ) {
     val direction = remember(text) {
         LanguageRuntimeManager.analyseDirection(text)
@@ -68,6 +69,7 @@ fun BidiAwareMarkdownRenderer(
             codeTargets = codeTargets,
             onContentAction = onContentAction,
             onLinkClick = onLinkClick,
+            verifiedExternalLinks = verifiedExternalLinks,
         )
     }
 }

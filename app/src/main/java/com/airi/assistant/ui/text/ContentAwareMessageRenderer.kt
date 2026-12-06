@@ -139,6 +139,9 @@ fun ContentAwareMessageRenderer(
         remember { "message-${text.hashCode().toUInt().toString(16)}" }
     }
     val rendererText = ChatMessagePartsCodec.textForRenderer(messageParts, text)
+    val verifiedExternalLinks = remember(toolOutputs) {
+        toolOutputs.flatMap { AssistantLinkPolicy.verifiedExternalLinksFromToolText(it.text) }.toSet()
+    }
     val contentSession = remember(resolvedMessageId) { AdaptiveContentSession(resolvedMessageId) }
     val plan = remember(rendererText, isStreaming, resolvedMessageId, toolOutputs) {
         contentSession.plan(rendererText, isStreaming, toolOutputs)
@@ -237,6 +240,7 @@ fun ContentAwareMessageRenderer(
                     modifier = Modifier.fillMaxWidth(),
                     isStreaming = isStreaming,
                     onLinkClick = onLinkClick,
+                    verifiedExternalLinks = verifiedExternalLinks,
                 )
             }
             GenerativeUiRenderer(
@@ -263,6 +267,7 @@ fun ContentAwareMessageRenderer(
                             modifier = Modifier.fillMaxWidth(),
                             isStreaming = isStreaming,
                             onLinkClick = onLinkClick,
+                            verifiedExternalLinks = verifiedExternalLinks,
                         )
                         ContentUnitKind.CODE,
                         ContentUnitKind.STRUCTURED_DATA -> BidiAwareMarkdownRenderer(
@@ -273,6 +278,7 @@ fun ContentAwareMessageRenderer(
                             onCopyCodeResult = onCopyResult,
                             onContentAction = onContentAction,
                             onLinkClick = onLinkClick,
+                            verifiedExternalLinks = verifiedExternalLinks,
                         )
                         ContentUnitKind.TABLE -> MarkdownTableRenderer(
                             text = unit.source,
@@ -280,6 +286,7 @@ fun ContentAwareMessageRenderer(
                             tableTarget = target,
                             onContentAction = onContentAction,
                             onLinkClick = onLinkClick,
+                            verifiedExternalLinks = verifiedExternalLinks,
                         )
                     }
                 }
@@ -356,6 +363,7 @@ private fun MarkdownTableRenderer(
     tableTarget: ContentTarget.Block,
     onContentAction: (ContentTarget, ContentUnitAction) -> Unit,
     onLinkClick: ((AssistantLink) -> Unit)? = null,
+    verifiedExternalLinks: Set<String> = emptySet(),
 ) {
     val tableBounds = remember(text) { findTableBounds(text) }
     val rows = remember(tableBounds.table) { AdaptiveContentPolicy.parseMarkdownTable(tableBounds.table) }
@@ -366,6 +374,7 @@ private fun MarkdownTableRenderer(
                 fillWidth = false,
                 onCopyCode = null,
                 onLinkClick = onLinkClick,
+                verifiedExternalLinks = verifiedExternalLinks,
             )
         }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -400,6 +409,7 @@ private fun MarkdownTableRenderer(
                                                 textColor = AiriTheme.onSurface,
                                                 onCopyCode = null,
                                                 onLinkClick = onLinkClick,
+                                                verifiedExternalLinks = verifiedExternalLinks,
                                                 modifier = Modifier.weight(0.62f),
                                             )
                                         }
@@ -424,6 +434,7 @@ private fun MarkdownTableRenderer(
                                             textColor = AiriTheme.onSurface,
                                             onCopyCode = null,
                                             onLinkClick = onLinkClick,
+                                            verifiedExternalLinks = verifiedExternalLinks,
                                             modifier = Modifier.weight(1f).padding(end = 8.dp),
                                         )
                                     }
@@ -452,6 +463,7 @@ private fun MarkdownTableRenderer(
                 fillWidth = false,
                 onCopyCode = null,
                 onLinkClick = onLinkClick,
+                verifiedExternalLinks = verifiedExternalLinks,
             )
         }
     }

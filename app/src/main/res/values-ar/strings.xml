@@ -3421,4 +3421,5 @@
     <string name="assistant_link_cancel">البقاء داخل AIRI</string>
     <string name="assistant_link_open_failed">تعذر العثور على تطبيق لفتح هذا الرابط.</string>
     <string name="assistant_link_local_unavailable">الملف المحلي غير متاح أو يقع خارج مساحة تخزين AIRI.</string>
+    <string name="assistant_link_anchor_target">القسم الداخلي: %1$s</string>
 </resources>

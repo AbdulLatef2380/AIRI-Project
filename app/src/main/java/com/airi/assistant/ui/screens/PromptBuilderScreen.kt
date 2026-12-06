@@ -364,7 +364,13 @@ fun PromptBuilderScreen(
                         Button(
                             onClick = {
                                 chosen?.let {
-                                    onDelegateToAgent(context.getString(R.string.prompt_builder_agent_review_request, it.body))
+                                    // This is a meta request, not a request to execute the
+                                    // generated prompt. The tag is consumed by ChatViewModel's
+                                    // intent boundary so review cannot accidentally invoke tools.
+                                    onDelegateToAgent(
+                                        "[meta_prompt_review]\n" +
+                                            context.getString(R.string.prompt_builder_agent_review_request, it.body),
+                                    )
                                 }
                             },
                             modifier = Modifier.weight(1f),

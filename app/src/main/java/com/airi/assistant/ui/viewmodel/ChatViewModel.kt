@@ -3364,8 +3364,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // One request-boundary classification is shared by diagnostics, capability assembly and
         // planning. Re-running the detector later made it possible for those layers to observe
         // different projections and, notably, dropped connector targets from the resolved record.
-        val detectedCapabilityIntent = com.airi.assistant.ai.CapabilityIntentDetector.detect(trimmedInput)
-        val chatIntent = com.airi.assistant.domain.intent.CanonicalIntentClassifier.classify(trimmedInput)
+        val isMetaPromptReview = trimmedInput.startsWith("[meta_prompt_review]", ignoreCase = true)
+        val classificationInput = if (isMetaPromptReview) trimmedInput.substringAfter(']').trimStart() else trimmedInput
+        val detectedCapabilityIntent = if (isMetaPromptReview) {
+            // Prompt Builder asks for critique, not execution of the generated prompt.
+            com.airi.assistant.ai.CapabilityIntentDetector.Intent()
+        } else {
+            com.airi.assistant.ai.CapabilityIntentDetector.detect(classificationInput)
+        }
+        val chatIntent = com.airi.assistant.domain.intent.CanonicalIntentClassifier.classify(classificationInput)
         val resolvedIntent = com.airi.assistant.domain.intent.ResolvedIntent.from(
             trimmedInput,
             chatIntent,

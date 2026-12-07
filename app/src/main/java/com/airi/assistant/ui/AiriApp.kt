@@ -212,6 +212,9 @@ fun AiriApp() {
     val planViewModel: AgentPlanViewModel = viewModel()
     val browserHandoff by BrowserUserTakeoverCoordinator.pending.collectAsStateWithLifecycle()
     var browserHandoffUnavailable by remember { mutableStateOf(false) }
+    // Prompt Builder handoff is consumed only after the Chat destination is composed.
+    // This avoids dispatching a generation while Navigation is still switching screens.
+    var pendingChatRequest by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(authService.currentUserId) {
         ServiceLocator.userProfileRepository.activateAccount(authService.currentUserId)
@@ -414,6 +417,12 @@ fun AiriApp() {
                     }
 
                     composable(AiriRoute.CHAT) {
+                        LaunchedEffect(pendingChatRequest) {
+                            val request = pendingChatRequest?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+                            pendingChatRequest = null
+                            runCatching { chatViewModel.sendMessage(request) }
+                                .onFailure { pendingChatRequest = request }
+                        }
                         ChatScreen(
                             viewModel = chatViewModel,
                             onChatActiveChanged = { active -> chatIsActive = active },
@@ -703,8 +712,12 @@ fun AiriApp() {
                                 navController.navigate(AiriRoute.CHAT) { launchSingleTop = true }
                             },
                             onDelegateToAgent = { request ->
-                                navController.navigate(AiriRoute.CHAT) { launchSingleTop = true }
-                                chatViewModel.sendMessage(request)
+                                pendingChatRequest = request
+                                runCatching {
+                                    navController.navigate(AiriRoute.CHAT) { launchSingleTop = true }
+                                }.onFailure {
+                                    pendingChatRequest = request
+                                }
                             }
                         )
                     }

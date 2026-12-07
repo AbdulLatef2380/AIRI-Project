@@ -313,6 +313,14 @@ fun ChatScreen(
         if (query.isBlank()) messages
         else messages.filter { it.text.contains(query, ignoreCase = true) }
     }
+    // AgentState is intentionally cleared after a run. The completed assistant
+    // message is the durable UI owner of the final trace, so TaskInfo must fall
+    // back to it instead of showing zero metrics after finishGeneration().
+    val latestCompletedExecutionId = remember(messages) {
+        messages.asReversed()
+            .firstOrNull { !it.isUser && !it.executionTraceId.isNullOrBlank() }
+            ?.executionTraceId
+    }
 
     val sessionActions = ChatSessionActionPolicy.availability(
         hasPersistedSession = currentSession?.id == currentSessionId,
@@ -1557,7 +1565,7 @@ fun ChatScreen(
     if (showTaskInfo) {
         TaskInfoBottomSheet(
             isWorking = agentState.isWorking,
-            executionId = agentState.executionId.takeIf { it.isNotBlank() },
+            executionId = agentState.executionId.takeIf { it.isNotBlank() } ?: latestCompletedExecutionId,
             onDismiss = { showTaskInfo = false }
         )
     }

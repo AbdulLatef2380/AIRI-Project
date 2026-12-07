@@ -387,7 +387,8 @@ object CapabilityIntentDetector {
 
     private val generationVerbs = normalizedTerms(
         "انشئ", "انشاء", "انشي", "ولد", "توليد", "اصنع", "ارسم", "صمم", "تصميم", "اعمل", "سوي",
-        "generate", "create", "make", "draw", "design", "produce", "render", "compose", "paint",
+        "اريد", "ابني", "طور", "جهز", "حضر", "اطلب", "ابغي",
+        "generate", "create", "make", "build", "draw", "design", "produce", "render", "compose", "paint",
     ).toSet()
 
     /** Verbs that only make sense for files ("write a PDF", "export to Excel"). */
@@ -405,12 +406,13 @@ object CapabilityIntentDetector {
         "موسيقى", "موسيقا", "اغنية", "اغنيه", "لحن", "music", "song", "melody", "soundtrack",
     ).toSet()
     private val documentNouns = normalizedTerms(
-        "pdf", "docx", "word", "مستند", "وثيقة", "spreadsheet", "excel", "xlsx", "اكسل", "csv",
+        "pdf", "docx", "word", "document", "report", "file", "note", "resume", "cv",
+        "مستند", "وثيقة", "تقرير", "ملف", "مذكرة", "سيرة ذاتية", "spreadsheet", "excel", "xlsx", "اكسل", "csv",
     ).toSet()
     private val documentPhrases = normalizedTerms("جدول بيانات", "ملف اكسل", "ملف وورد", "ملف pdf")
     private val presentationNouns = normalizedTerms("presentation", "presentations", "slides", "slide deck", "عرض تقديمي", "عروض تقديمية", "شرائح", "بوربوينت", "powerpoint", "odp").toSet()
-    private val websiteNouns = normalizedTerms("website", "web site", "webpage", "landing page", "موقع", "صفحة ويب", "صفحة هبوط").toSet()
-    private val appNouns = normalizedTerms("app", "application", "mobile app", "تطبيق", "تطبيق جوال", "برنامج").toSet()
+    private val websiteNouns = normalizedTerms("website", "web site", "webpage", "landing page", "site", "موقع", "صفحة ويب", "صفحة هبوط").toSet()
+    private val appNouns = normalizedTerms("app", "application", "mobile app", "program", "تطبيق", "تطبيق جوال", "برنامج").toSet()
 
     /** A first word that makes the message a question or an analysis request, not a build order. */
     private val generationNonRequestOpeners = normalizedTerms(

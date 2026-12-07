@@ -108,14 +108,14 @@ object AiriIdentityProfile {
 /** Cheap intent check that decides whether the airi-ui contract is worth its prompt tokens. */
 internal object GenerativeUiIntent {
     private val latin = Regex(
-        "(?<![a-z])(?:compar(?:e|es|ing|ison|isons)|versus|vs|charts?|graphs?|diagrams?|tables?|routes?|reports?|presentations?|summar(?:y|ies)|" +
+        "(?<![a-z])(?:compar(?:e|es|ing|ison|isons)|versus|vs|charts?|graphs?|diagrams?|tables?|routes?|reports?|presentations?|visual summaries?|visual outputs?|summar(?:y|ies)|" +
             "itinerar(?:y|ies)|checklists?|calculat(?:e|es|or|ors|ion|ions)|statistics?|stats|metrics?|" +
             "roadmaps?|schedules?|steps|forms?|plans?|lists?|options|breakdowns?|dashboards?|pros and cons)(?![a-z])",
     )
     private val arabic = listOf(
         "قارن", "مقارنة", "الفرق بين", "جدول", "مخطط", "رسم بياني", "خطة", "خطوات", "قائمة",
         "مسار", "رحلة", "نموذج", "استمارة", "احسب", "حاسبة", "حساب", "إحصائ", "بيانات",
-        "مؤشرات", "خيارات", "ترتيب", "جدولة", "قارنلي", "تقرير", "تقارير", "عرض تقديمي", "ملخص", "تلخيص",
+        "مؤشرات", "خيارات", "ترتيب", "جدولة", "قارنلي", "تقرير", "تقارير", "عرض تقديمي", "ملخص", "ملخص بصري", "مخرج بصري", "تلخيص",
     )
 
     /**

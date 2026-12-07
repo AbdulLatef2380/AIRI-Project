@@ -1,6 +1,9 @@
 package com.airi.assistant.agent.loop.tool
 
 import com.airi.assistant.ui.generative.GenerativeUiStructuredOutput
+import com.airi.assistant.execution.Capability
+import com.airi.assistant.execution.CapabilityStatus
+import com.airi.assistant.execution.ModelCapabilityEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -52,5 +55,18 @@ class RenderUiToolTest {
         assertTrue(GenerativeUiStructuredOutput.supportedProvider("anthropic"))
         assertTrue(!GenerativeUiStructuredOutput.supportedProvider("openrouter"))
         assertTrue(!GenerativeUiStructuredOutput.supportedProvider("local"))
+    }
+
+    @Test
+    fun structuredOutputUsesModelCapabilityNotProviderName() {
+        val customNative = ModelCapabilityEngine.fromProvider(
+            providerId = "custom",
+            modelId = "ui-model",
+            runtimeEvidence = mapOf(Capability.STRUCTURED_OUTPUT to CapabilityStatus.SUPPORTED),
+        )
+        val unknownCustom = ModelCapabilityEngine.fromProvider("custom", "plain-model")
+        assertTrue(GenerativeUiStructuredOutput.supportsModel(customNative))
+        assertTrue(!GenerativeUiStructuredOutput.supportsModel(unknownCustom))
+        assertTrue(GenerativeUiStructuredOutput.supportsModel("custom", "ui-model"))
     }
 }

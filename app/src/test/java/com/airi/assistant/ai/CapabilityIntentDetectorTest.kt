@@ -435,4 +435,28 @@ class CapabilityIntentDetectorTest {
         assertTrue(CapabilityIntentDetector.detect("build an app that generates images").capabilities
             .none { it == CapabilityIntentDetector.Capability.APP_GENERATE })
     }
+
+    @Test
+    fun m4GenerationLanguageMatrixKeepsOutputContractsDistinct() {
+        val cases = listOf(
+            "أريد تقريراً عن المبيعات" to CapabilityIntentDetector.Capability.DOCUMENT_GENERATE,
+            "ابغى مستند وورد عن المشروع" to CapabilityIntentDetector.Capability.DOCUMENT_GENERATE,
+            "جهز لي ملف اكسل للميزانية" to CapabilityIntentDetector.Capability.DOCUMENT_GENERATE,
+            "سوّي عرض تقديمي عن الطاقة" to CapabilityIntentDetector.Capability.PRESENTATION_GENERATE,
+            "هل يمكنك إنشاء صورة لشعار AIRI" to CapabilityIntentDetector.Capability.IMAGE_GENERATE,
+            "Can you create a logo for AIRI" to CapabilityIntentDetector.Capability.IMAGE_GENERATE,
+            "build me a landing page for a bakery" to CapabilityIntentDetector.Capability.WEBSITE_GENERATE,
+            "طوّر تطبيقاً لإدارة المهام" to CapabilityIntentDetector.Capability.APP_GENERATE,
+        )
+        cases.forEach { (input, expected) ->
+            assertTrue(input, CapabilityIntentDetector.detect(input).requires(expected))
+        }
+    }
+
+    @Test
+    fun singleCreativeNounDoesNotAccidentallyOpenGenerationTools() {
+        assertTrue(CapabilityIntentDetector.detect("logo").capabilities.isEmpty())
+        assertTrue(CapabilityIntentDetector.detect("صورة").capabilities.isEmpty())
+        assertTrue(CapabilityIntentDetector.detect("what is a presentation").capabilities.isEmpty())
+    }
 }

@@ -235,3 +235,6 @@ Object.assign(exports, require('./github-app'));
 Object.assign(exports, require('./membership/callables'));
 // Section 6: server-owned local workspace linking and resumable migration.
 Object.assign(exports, require('./migration/callables'));
+// M5: image generation crosses an authenticated/App Check boundary; the
+// provider key is held by Secret Manager and never shipped to Android.
+Object.assign(exports, require('./image-generation'));

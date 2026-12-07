@@ -5294,14 +5294,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     val candidateToolsWithGenUi = if (
                         requestMode != com.airi.assistant.agent.request.AgentRequestPlanner.RequestMode.PROMPT_REVIEW &&
                         genUiRequested &&
-                        com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportedProvider(requestedProviderIdAtDispatch)
+                        com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportsModel(requestedProviderIdAtDispatch, requestedModelIdAtDispatch)
                     ) {
                         (candidateTools + allActiveTools.filter { it.name == "render_ui" }).distinctBy { it.name }
                     } else candidateTools
                     val requiredToolsWithGenUi = requestPlan.requiredTools + if (
                         requestMode != com.airi.assistant.agent.request.AgentRequestPlanner.RequestMode.PROMPT_REVIEW &&
                         genUiRequested &&
-                        com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportedProvider(requestedProviderIdAtDispatch)
+                        com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportsModel(requestedProviderIdAtDispatch, requestedModelIdAtDispatch)
                     ) setOf("render_ui") else emptySet()
                     val toolPromptBudget = com.airi.assistant.ai.prompt.budget.ContributorBudgetPolicy
                         .toolCharsCapFor(requestedProviderIdAtDispatch, llamaManager.contextBudget.availableForContent)

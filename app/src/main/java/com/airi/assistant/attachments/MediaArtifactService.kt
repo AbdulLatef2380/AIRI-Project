@@ -29,6 +29,9 @@ import com.airi.assistant.execution.ExecutionMode
 import com.airi.assistant.execution.prefs.ExecModePreferences
 import com.airi.assistant.execution.security.SecureApiKeyStore
 import com.airi.assistant.R
+import com.google.firebase.functions.FirebaseFunctions
+import kotlinx.coroutines.tasks.await
+import android.util.Base64
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -158,10 +161,42 @@ class PollinationsImageGenerationProvider(
     }
 }
 
+/** Production image boundary: key, quota and upstream request stay server-side. */
+class AiriImageGenerationProvider(
+    private val functions: Lazy<FirebaseFunctions> = lazy { FirebaseFunctions.getInstance() },
+) : ImageGenerationProvider {
+    override val providerId: String = "airi"
+    override val modelId: String = "flux"
+
+    override suspend fun generate(prompt: String, width: Int, height: Int): GeneratedImagePayload {
+        require(prompt.isNotBlank() && prompt.length <= MAX_GENERATION_PROMPT_CHARS)
+        require(width in 256..2048 && height in 256..2048)
+        val result = functions.value.getHttpsCallable("generateImageArtifact").call(
+            mapOf(
+                "prompt" to ImagePromptEnhancer.enhance(prompt),
+                "width" to width,
+                "height" to height,
+            ),
+        ).await()
+        val data = result.getData() as? Map<*, *>
+            ?: throw IOException("Image mediator returned an invalid response")
+        val mime = data["mimeType"]?.toString()?.lowercase()
+            ?.takeIf { it in OUTPUT_MIME_TYPES }
+            ?: throw IOException("Image mediator returned an unsupported content type")
+        val encoded = data["bytesBase64"]?.toString().orEmpty()
+        val bytes = runCatching { Base64.decode(encoded, Base64.DEFAULT) }
+            .getOrElse { throw IOException("Image mediator returned invalid image data") }
+        require(bytes.isNotEmpty() && bytes.size <= ArtifactManager.MAX_BINARY_ARTIFACT_BYTES) {
+            "Generated image exceeds the binary artifact safety limit"
+        }
+        return GeneratedImagePayload(bytes, mime)
+    }
+}
+
 class MediaArtifactService(
     private val context: Context,
     private val artifactManager: ArtifactManager,
-    private val imageGenerationProvider: ImageGenerationProvider = PollinationsImageGenerationProvider(),
+    private val imageGenerationProvider: ImageGenerationProvider = AiriImageGenerationProvider(),
 ) {
     init {
         GenerationRouteCatalog.register(

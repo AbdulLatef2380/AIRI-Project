@@ -367,6 +367,7 @@ dependencies {
     // only after the user grants telemetry consent in OnboardingScreen.
     implementation(platform(libs.firebase.bom))
     implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-functions")
     // P3 Broker: App Check (Play Integrity) is the app/device-authenticity layer, independent of Auth.
     implementation("com.google.firebase:firebase-appcheck-playintegrity")
     // P3 Broker: HPKE (RFC 9180) to open the server-sealed token result with a one-time device key.

@@ -2,6 +2,7 @@ package com.airi.assistant.ui.generative
 
 import com.airi.assistant.execution.ExecutionRequest
 import com.airi.assistant.execution.Capability
+import com.airi.assistant.execution.ModelCapabilityEngine
 import com.airi.assistant.execution.ModelCapabilityDescriptor
 import com.airi.assistant.agent.request.ModelToolSupport
 
@@ -52,9 +53,14 @@ object GenerativeUiStructuredOutput {
             ModelToolSupport.resolve(descriptor.providerId).canCallTools
     }
 
+    /** Capability-first lookup for call sites that have model identity but no cached descriptor. */
+    fun supportsModel(providerId: String, modelId: String): Boolean =
+        supportsModel(ModelCapabilityEngine.fromProvider(providerId, modelId))
+
     /** Legacy boundary for callers that have not yet assembled a descriptor. */
     @Deprecated("Pass ModelCapabilityDescriptor when available")
-    fun supportedProvider(providerId: String): Boolean = providerId.isNotBlank()
+    fun supportedProvider(providerId: String): Boolean =
+        providerId.trim().lowercase() in setOf("openai", "anthropic", "gemini")
 
     /** Converts a provider's native JSON response into AIRI's canonical renderable form. */
     fun toFence(response: String): String? {

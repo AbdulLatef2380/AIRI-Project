@@ -94,6 +94,22 @@ class ToolResultContractTest {
     }
 
     @Test
+    fun mediaProviderFailuresMapToStableImageCodes() {
+        assertEquals(
+            ToolErrorCodes.IMAGE_PROVIDER_AUTH,
+            ToolErrorCodes.generationFailureCode("generate_image_from_prompt", "provider authentication failed"),
+        )
+        assertEquals(
+            ToolErrorCodes.IMAGE_QUOTA,
+            ToolErrorCodes.generationFailureCode("generate_image_from_prompt", "daily quota exhausted"),
+        )
+        assertEquals(
+            ToolErrorCodes.GENERATION_TIMEOUT,
+            ToolErrorCodes.generationFailureCode("generate_video_from_prompt", "request timed out"),
+        )
+    }
+
+    @Test
     fun artifactPermissionFailureIsTerminalForThisExecution() {
         val result = ToolDispatcher.ToolResult.Error(
             message = "This artifact operation requires a task-owned context.",

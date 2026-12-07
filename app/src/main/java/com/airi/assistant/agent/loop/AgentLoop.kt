@@ -333,7 +333,7 @@ the tool returns an actual error.
             requestMode,
             com.airi.assistant.product.GenerativeUiIntent.suggestsStructuredOutput(input),
         ) &&
-            com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportedProvider(providerId)
+            com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportsModel(providerId, modelId)
         val canonicalCodeTask = !promptReviewOnly &&
             (requestPlan?.kind == RequestPlan.Kind.CODE_TASK || effectiveRequireToolOnFirstStep)
         val effectiveRequiredTools = if (promptReviewOnly) emptySet() else (canonicalRequiredTools.orEmpty() +
@@ -911,7 +911,7 @@ the tool returns an actual error.
                 )
 
                 if (!promptReviewOnly && queuedToolCall == null &&
-                    com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportedProvider(providerId) &&
+                    com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportsModel(providerId, modelId) &&
                     com.airi.assistant.product.GenerativeUiIntent.suggestsStructuredOutput(input)
                 ) {
                     com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.toFence(rawResponse)?.let {
@@ -2664,7 +2664,7 @@ the tool returns an actual error.
         val nativeGenerativeUi = currentPromptText?.let {
             com.airi.assistant.product.GenerativeUiIntent.suggestsStructuredOutput(it)
         } == true &&
-            com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportedProvider(providerId) &&
+            com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportsModel(providerId, modelId) &&
             tools.any { it.name == "render_ui" }
         val requestProjection = ConversationRequestPolicy.project(requestTurns, currentPromptText)
         val localTurns = history.drop(localHistoryStartIndex.coerceIn(0, history.size))

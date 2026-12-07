@@ -516,7 +516,7 @@
     <string name="vosk_download_failed">Download failed: %1$s</string>
     <string name="porcupine_section_title">Wake word (Porcupine)</string>
     <string name="porcupine_status_ready">Wake word ready (\"Ok Airi\").</string>
-    <string name="porcupine_status_missing_key">Picovoice AccessKey is missing. Paste one below or set PICOVOICE_ACCESS_KEY at build time.</string>
+    <string name="porcupine_status_missing_key">Picovoice AccessKey is missing. Paste one below at runtime; no key is bundled in the APK.</string>
     <string name="porcupine_status_missing_ppn">No \"ok_airi.ppn\" file bundled. Drop one into res/raw/ or assets/voice/ and rebuild.</string>
     <string name="porcupine_status_both_missing">Wake word disabled — AccessKey and ok_airi.ppn are both missing.</string>
     <string name="porcupine_access_key_label">Picovoice AccessKey</string>

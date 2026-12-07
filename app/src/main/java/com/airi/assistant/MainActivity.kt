@@ -232,6 +232,8 @@ class MainActivity : ComponentActivity() {
                 // No message: exception text can carry URLs or response fragments.
                 OAuthCallbackOutcome.failure(OAuthCallbackCodes.UNKNOWN)
             }
+            // Audit only the typed terminal transition. Never log callback parameters.
+            android.util.Log.i(TAG, "OAUTH_CALLBACK_TERMINAL provider=$provider success=${outcome.success} code=${outcome.code ?: "none"}")
             EventBus.emitSync(AppEvent.OAuthCallbackCompleted(provider = provider, outcome = outcome))
         }
     }

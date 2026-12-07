@@ -570,7 +570,7 @@
     <string name="vosk_download_failed">فشل التنزيل: %1$s</string>
     <string name="porcupine_section_title">كلمة التنبيه (Porcupine)</string>
     <string name="porcupine_status_ready">كلمة التنبيه جاهزة («Ok Airi»).</string>
-    <string name="porcupine_status_missing_key">مفتاح Picovoice AccessKey مفقود. الصقه أدناه أو عيّن PICOVOICE_ACCESS_KEY عند الإنشاء.</string>
+    <string name="porcupine_status_missing_key">مفتاح Picovoice AccessKey مفقود. الصقه أدناه وقت التشغيل؛ لا يُضمَّن أي مفتاح داخل APK.</string>
     <string name="porcupine_status_missing_ppn">ملف «ok_airi.ppn» غير مضمَّن. ضعه في res/raw/ أو assets/voice/ وأعد البناء.</string>
     <string name="porcupine_status_both_missing">كلمة التنبيه معطّلة — المفتاح وملف ok_airi.ppn كلاهما مفقود.</string>
     <string name="porcupine_access_key_label">مفتاح Picovoice AccessKey</string>

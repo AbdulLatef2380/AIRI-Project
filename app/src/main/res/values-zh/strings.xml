@@ -497,7 +497,7 @@
     <string name="vosk_download_failed">下载失败：%1$s</string>
     <string name="porcupine_section_title">唤醒词（Porcupine）</string>
     <string name="porcupine_status_ready">唤醒词就绪（"Ok Airi"）。</string>
-    <string name="porcupine_status_missing_key">Picovoice AccessKey 缺失。请在下方粘贴或在构建时设置 PICOVOICE_ACCESS_KEY。</string>
+    <string name="porcupine_status_missing_key">Picovoice AccessKey 缺失。请在运行时粘贴；APK 中不会包含任何密钥。</string>
     <string name="porcupine_status_missing_ppn">未捆绑"ok_airi.ppn"文件。请将其放入 res/raw/ 或 assets/voice/ 并重新构建。</string>
     <string name="porcupine_status_both_missing">唤醒词已禁用 — AccessKey 和 ok_airi.ppn 均缺失。</string>
     <string name="porcupine_access_key_label">Picovoice 访问密钥</string>

@@ -1,6 +1,9 @@
 package com.airi.assistant.ui.generative
 
 import com.airi.assistant.execution.ExecutionRequest
+import com.airi.assistant.execution.Capability
+import com.airi.assistant.execution.ModelCapabilityDescriptor
+import com.airi.assistant.agent.request.ModelToolSupport
 
 /** Provider-neutral schema for the native render_ui document. */
 object GenerativeUiStructuredOutput {
@@ -35,14 +38,23 @@ object GenerativeUiStructuredOutput {
         """.trimIndent(),
     )
 
-    /** Native schema enforcement is currently guaranteed only by first-party adapters. */
-    fun supportedProvider(providerId: String): Boolean = when {
-        providerId.isBlank() -> false
-        providerId.contains("openai", ignoreCase = true) -> true
-        providerId.contains("gemini", ignoreCase = true) -> true
-        providerId.contains("anthropic", ignoreCase = true) -> true
-        else -> false
+    /**
+     * Capability-first admission for a configured model. Provider names are not
+     * evidence of structured-output support: custom endpoints and OpenRouter
+     * models can expose the same capability, while a provider adapter can lack it.
+     */
+    fun supportsModel(descriptor: ModelCapabilityDescriptor): Boolean {
+        val declared = descriptor.isReady(Capability.STRUCTURED_OUTPUT) ||
+            descriptor.isReady(Capability.JSON_OUTPUT)
+        val nativeTools = descriptor.isReady(Capability.TOOL_CALLING) ||
+            descriptor.isReady(Capability.FUNCTION_CALLING)
+        return declared || nativeTools ||
+            ModelToolSupport.resolve(descriptor.providerId).canCallTools
     }
+
+    /** Legacy boundary for callers that have not yet assembled a descriptor. */
+    @Deprecated("Pass ModelCapabilityDescriptor when available")
+    fun supportedProvider(providerId: String): Boolean = providerId.isNotBlank()
 
     /** Converts a provider's native JSON response into AIRI's canonical renderable form. */
     fun toFence(response: String): String? {

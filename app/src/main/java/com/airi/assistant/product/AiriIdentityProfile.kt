@@ -92,7 +92,7 @@ object AiriIdentityProfile {
      */
     private fun generativeUiContract(descriptor: ModelCapabilityDescriptor, userInput: String?): String {
         if (!com.airi.assistant.ui.generative.GenerativeUiStructuredOutput
-                .supportedProvider(descriptor.providerId)
+                .supportsModel(descriptor)
         ) return ""
         if (userInput != null && !GenerativeUiIntent.suggestsStructuredOutput(userInput)) return ""
         val l = GenerativeUiLimits
@@ -108,14 +108,14 @@ object AiriIdentityProfile {
 /** Cheap intent check that decides whether the airi-ui contract is worth its prompt tokens. */
 internal object GenerativeUiIntent {
     private val latin = Regex(
-        "(?<![a-z])(?:compar(?:e|es|ing|ison|isons)|versus|vs|charts?|graphs?|diagrams?|tables?|routes?|" +
+        "(?<![a-z])(?:compar(?:e|es|ing|ison|isons)|versus|vs|charts?|graphs?|diagrams?|tables?|routes?|reports?|presentations?|summar(?:y|ies)|" +
             "itinerar(?:y|ies)|checklists?|calculat(?:e|es|or|ors|ion|ions)|statistics?|stats|metrics?|" +
             "roadmaps?|schedules?|steps|forms?|plans?|lists?|options|breakdowns?|dashboards?|pros and cons)(?![a-z])",
     )
     private val arabic = listOf(
         "قارن", "مقارنة", "الفرق بين", "جدول", "مخطط", "رسم بياني", "خطة", "خطوات", "قائمة",
         "مسار", "رحلة", "نموذج", "استمارة", "احسب", "حاسبة", "حساب", "إحصائ", "بيانات",
-        "مؤشرات", "خيارات", "ترتيب", "جدولة", "قارنلي",
+        "مؤشرات", "خيارات", "ترتيب", "جدولة", "قارنلي", "تقرير", "تقارير", "عرض تقديمي", "ملخص", "تلخيص",
     )
 
     /**

@@ -497,7 +497,7 @@
     <string name="vosk_download_failed">Descarga fallida: %1$s</string>
     <string name="porcupine_section_title">Palabra de activación (Porcupine)</string>
     <string name="porcupine_status_ready">Palabra de activación lista ("Ok Airi").</string>
-    <string name="porcupine_status_missing_key">Falta Picovoice AccessKey. Pégala abajo o establece PICOVOICE_ACCESS_KEY al compilar.</string>
+    <string name="porcupine_status_missing_key">Falta Picovoice AccessKey. Pégala abajo durante la ejecución; ninguna clave se incluye en el APK.</string>
     <string name="porcupine_status_missing_ppn">No hay archivo "ok_airi.ppn" incluido. Colócalo en res/raw/ o assets/voice/ y recompila.</string>
     <string name="porcupine_status_both_missing">Palabra de activación desactivada — faltan AccessKey y ok_airi.ppn.</string>
     <string name="porcupine_access_key_label">Clave de acceso de Picovoice</string>

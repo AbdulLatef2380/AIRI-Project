@@ -155,12 +155,15 @@ class GeminiAdapter(
                         val mapped = CloudErrorMapper.mapStructuredProviderError(
                             code = event.errorCode,
                             status = event.errorStatus,
+                            retryAfterMs = event.retryAfterMs,
+                            provider = "gemini",
                         )
                         return@withContext CloudProviderAdapter.AdapterResult.Failure(
                             error = mapped.message,
                             errorType = mapped.type,
                             retryable = mapped.retryable,
-                            httpCode = 200
+                            httpCode = 200,
+                            retryAfterMs = mapped.retryAfterMs,
                         )
                     }
                     if (event.finishReason?.uppercase()?.let { it in GEMINI_BLOCKING_FINISH_REASONS } == true) {
@@ -398,19 +401,18 @@ class GeminiAdapter(
     companion object {
         private const val TAG              = "AIRI_GeminiAdapter"
         private const val BASE_URL         = "https://generativelanguage.googleapis.com/v1beta"
-        const val DEFAULT_MODEL            = "gemini-flash-latest"
+        /** Stable Google model ID; aliases are intentionally not used in production. */
+        const val DEFAULT_MODEL            = "gemini-3.5-flash-lite"
 
         /** Documented bypass value for function calls that carry no provider signature. */
         private const val SKIP_SIGNATURE_VALIDATOR = "skip_thought_signature_validator"
 
         /**
-         * Gemini 3+ validates thought signatures on function calls. `-latest` aliases move to the
-         * newest generation, and unknown names are treated as modern; only an explicit 1.x/2.x id
-         * is exempt.
+         * Gemini 3+ validates thought signatures on function calls. Unknown names are treated as
+         * modern; only an explicit 1.x/2.x id is exempt.
          */
         internal fun modelRequiresThoughtSignatures(model: String): Boolean {
             val id = model.lowercase().removePrefix("models/")
-            if (id.contains("latest")) return true
             val major = Regex("gemini-(\\d+)").find(id)?.groupValues?.get(1)?.toIntOrNull() ?: return true
             return major >= 3
         }

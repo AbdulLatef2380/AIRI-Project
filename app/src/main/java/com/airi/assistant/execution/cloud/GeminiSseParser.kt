@@ -17,6 +17,7 @@ internal object GeminiSseParser {
         val hasError: Boolean = false,
         val errorCode: String? = null,
         val errorStatus: String? = null,
+        val retryAfterMs: Long? = null,
         val finishReason: String? = null,
         val malformed: Boolean = false,
     )
@@ -32,6 +33,7 @@ internal object GeminiSseParser {
                 hasError = true,
                 errorCode = error.optStringValue("code"),
                 errorStatus = error.optStringValue("status"),
+                retryAfterMs = retryDelayMs(error),
             )
         }
 
@@ -88,4 +90,31 @@ internal object GeminiSseParser {
 
     private fun JSONObject.optStringValue(name: String): String? =
         opt(name)?.takeUnless { it === JSONObject.NULL }?.toString()?.takeIf(String::isNotBlank)
+
+    /** Reads only the structured Google RetryInfo duration; provider text is never retained. */
+    private fun retryDelayMs(error: JSONObject): Long? {
+        val details = error.optJSONArray("details") ?: return null
+        for (index in 0 until details.length()) {
+            val detail = details.optJSONObject(index) ?: continue
+            val type = detail.optString("@type", "")
+            if (!type.endsWith("RetryInfo")) continue
+            val raw = detail.opt("retryDelay")
+            when (raw) {
+                is String -> parseDuration(raw)?.let { return it }
+                is JSONObject -> {
+                    val seconds = raw.optLong("seconds", -1L)
+                    if (seconds >= 0L) return seconds * 1_000L
+                }
+            }
+        }
+        return null
+    }
+
+    private fun parseDuration(raw: String): Long? {
+        val match = Regex("^(\\d+)(?:\\.(\\d+))?s$").matchEntire(raw.trim()) ?: return null
+        val seconds = match.groupValues[1].toLongOrNull() ?: return null
+        val fraction = match.groupValues.getOrNull(2).orEmpty().padEnd(3, '0').take(3)
+            .toLongOrNull() ?: 0L
+        return (seconds * 1_000L + fraction).coerceAtLeast(0L)
+    }
 }

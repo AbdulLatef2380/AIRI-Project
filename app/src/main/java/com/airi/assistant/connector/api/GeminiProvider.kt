@@ -23,8 +23,8 @@ import java.io.IOException
  *
  * Configuration:
  *   - `apiKey`  required
- *   - `model`   defaults to `gemini-flash-latest` (the same alias the chat adapter uses). The previous
- *               default `gemini-1.5-flash` was discontinued by Google and returns errors.
+ *   - `model`   defaults to the stable `gemini-3.5-flash-lite` model ID. Production code does not
+ *               use moving `-latest` aliases.
  *
  * Per-request param overrides:
  *   - `model`        switch model
@@ -37,7 +37,7 @@ import java.io.IOException
  */
 class GeminiProvider(
     private val keyProvider: () -> String?,
-    private val defaultModel: String = "gemini-flash-latest",
+    private val defaultModel: String = "gemini-3.5-flash-lite",
     private val baseUrl: String = "https://generativelanguage.googleapis.com/v1beta",
     private val httpClient: OkHttpClient = OpenAiProvider.defaultHttpClient(),
 ) : RemoteLlmConnector.Provider {

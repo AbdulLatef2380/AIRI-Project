@@ -317,7 +317,7 @@ class CloudBackend(
                     return
                 }
             }
-            val targetRequest = request.copy(
+            var targetRequest = request.copy(
                 resolvedProviderId = provider.name.lowercase(),
                 resolvedModelId = resolvedModel.orEmpty()
             )
@@ -339,70 +339,96 @@ class CloudBackend(
             var compTok = 0
             var providerEmittedAnyToken = false
 
-            val requestMaxAttempts = RetryPolicy.maxAttemptsForPrompt(
-                estimatedPromptTokens = request.estimatedPromptTokens,
-                configuredMaxAttempts = MAX_RETRIES,
-            )
-            val result = try {
-            RetryPolicy.withRetry(maxAttempts = requestMaxAttempts) { attempt ->
-                if (cancelRequested.get() || request.cancellationToken.isCancelled()) {
-                    return@withRetry CloudProviderAdapter.AdapterResult.Failure(
-                        error = "Cancelled",
-                        errorType = CloudErrorType.CANCELLED,
-                        retryable = false,
-                        httpCode = -3,
-                    )
-                }
-                if (attempt > 0) {
-                    RuntimeEventLog.post("CLOUD_BACKEND", EventSeverity.WARN,
-                        "Retry attempt $attempt/${requestMaxAttempts - 1} for ${provider.displayName}")
-                    if (!connectivity.awaitOnline(ConnectivityGate.DEFAULT_WAIT_MS)) {
-                        return@withRetry CloudProviderAdapter.AdapterResult.Failure(
-                            error = "No network connection",
-                            errorType = CloudErrorType.NETWORK_INTERRUPTION,
-                            retryable = false,
-                        )
-                    }
-                }
-                val waitedMs = ProviderRateLimiter.shared.acquire(provider)
-                if (waitedMs > 0L) {
-                    RuntimeEventLog.post(
-                        "CLOUD_BACKEND", EventSeverity.INFO,
-                        "RATE_LIMIT_WAIT provider=${provider.name.lowercase()} waitedMs=$waitedMs"
-                    )
-                }
-                promptTok = 0
-                compTok = 0
-                var attemptEmittedAnyToken = false
-                val attemptResult = streamWithAutomaticContinuation(
-                    adapter = adapter,
-                    request = targetRequest,
-                    onToken = { token ->
-                        request.cancellationToken.throwIfCancelled()
-                        if (!cancelRequested.get() && token.isNotEmpty()) {
-                            attemptEmittedAnyToken = true
-                            providerEmittedAnyToken = true
-                            onToken(token)
-                        }
-                    },
-                    onUsage = { p, c -> promptTok = p; compTok = c }
+            var thisProviderEmittedAnyToken = false
+
+            suspend fun executeProviderRequest(executionRequest: ExecutionRequest): CloudProviderAdapter.AdapterResult {
+                val requestMaxAttempts = RetryPolicy.maxAttemptsForPrompt(
+                    estimatedPromptTokens = executionRequest.estimatedPromptTokens,
+                    configuredMaxAttempts = MAX_RETRIES,
                 )
-                if (attemptEmittedAnyToken && attemptResult is CloudProviderAdapter.AdapterResult.Failure) {
-                    attemptResult.copy(retryable = false)
-                } else if (attemptResult is CloudProviderAdapter.AdapterResult.Failure &&
-                    !com.airi.assistant.execution.cloud.CloudRetrySafety.retryableBeforeDispatch(
-                        request = request,
-                        emittedAnyToken = attemptEmittedAnyToken,
-                    )
-                ) {
-                    attemptResult.copy(retryable = false)
-                } else {
-                    attemptResult
+                val result = try {
+                    RetryPolicy.withRetry(maxAttempts = requestMaxAttempts) { attempt ->
+                        if (cancelRequested.get() || executionRequest.cancellationToken.isCancelled()) {
+                            return@withRetry CloudProviderAdapter.AdapterResult.Failure(
+                                error = "Cancelled",
+                                errorType = CloudErrorType.CANCELLED,
+                                retryable = false,
+                                httpCode = -3,
+                            )
+                        }
+                        if (attempt > 0) {
+                            RuntimeEventLog.post("CLOUD_BACKEND", EventSeverity.WARN,
+                                "Retry attempt $attempt/${requestMaxAttempts - 1} for ${provider.displayName}")
+                            if (!connectivity.awaitOnline(ConnectivityGate.DEFAULT_WAIT_MS)) {
+                                return@withRetry CloudProviderAdapter.AdapterResult.Failure(
+                                    error = "No network connection",
+                                    errorType = CloudErrorType.NETWORK_INTERRUPTION,
+                                    retryable = false,
+                                )
+                            }
+                        }
+                        val waitedMs = ProviderRateLimiter.shared.acquire(provider)
+                        if (waitedMs > 0L) {
+                            RuntimeEventLog.post(
+                                "CLOUD_BACKEND", EventSeverity.INFO,
+                                "RATE_LIMIT_WAIT provider=${provider.name.lowercase()} waitedMs=$waitedMs"
+                            )
+                        }
+                        promptTok = 0
+                        compTok = 0
+                        var attemptEmittedAnyToken = false
+                        val attemptResult = streamWithAutomaticContinuation(
+                            adapter = adapter,
+                            request = executionRequest,
+                            onToken = { token ->
+                                executionRequest.cancellationToken.throwIfCancelled()
+                                if (!cancelRequested.get() && token.isNotEmpty()) {
+                                    attemptEmittedAnyToken = true
+                                    thisProviderEmittedAnyToken = true
+                                    providerEmittedAnyToken = true
+                                    onToken(token)
+                                }
+                            },
+                            onUsage = { p, c -> promptTok = p; compTok = c }
+                        )
+                        if (attemptEmittedAnyToken && attemptResult is CloudProviderAdapter.AdapterResult.Failure) {
+                            attemptResult.copy(retryable = false)
+                        } else if (attemptResult is CloudProviderAdapter.AdapterResult.Failure &&
+                            !com.airi.assistant.execution.cloud.CloudRetrySafety.retryableBeforeDispatch(
+                                request = executionRequest,
+                                emittedAnyToken = attemptEmittedAnyToken,
+                            )
+                        ) {
+                            attemptResult.copy(retryable = false)
+                        } else {
+                            attemptResult
+                        }
+                    }
+                } catch (e: Throwable) {
+                    circuitBreaker.release(provider) // cancellation or crash: not the provider's verdict
+                    throw e
                 }
+                return result
             }
-            } catch (e: Throwable) {
-                circuitBreaker.release(provider) // cancellation or crash: not the provider's verdict
-                throw e
+
+            var result = executeProviderRequest(targetRequest)
+            if (result is CloudProviderAdapter.AdapterResult.Failure &&
+                result.errorType == CloudErrorType.TOOL_SCHEMA_INVALID &&
+                targetRequest.toolDefinitions.isNotEmpty() &&
+                targetRequest.toolChoice == ExecutionRequest.ToolChoice.AUTO &&
+                !thisProviderEmittedAnyToken
+            ) {
+                RuntimeEventLog.post(
+                    "CLOUD_BACKEND", EventSeverity.WARN,
+                    "TOOL_SCHEMA_FALLBACK provider=${provider.name.lowercase()} mode=plain_text"
+                )
+                targetRequest = targetRequest.copy(
+                    toolDefinitions = emptyList(),
+                    requiresToolCalling = false,
+                    toolChoice = ExecutionRequest.ToolChoice.NONE,
+                    toolChoiceName = "",
+                )
+                result = executeProviderRequest(targetRequest)
             }
             recordCircuitOutcome(provider, result)
 
@@ -849,7 +875,7 @@ class CloudBackend(
                             )
                         }
                     }
-                    val targetRequest = request.copy(
+                    var targetRequest = request.copy(
                         resolvedProviderId = provider.name.lowercase(),
                         resolvedModelId = resolvedModel.orEmpty()
                     )
@@ -863,11 +889,12 @@ class CloudBackend(
                     }
                     val startMs = System.currentTimeMillis()
                     val fullText = StringBuilder()
+                    var providerEmittedAnyToken = false
                     val requestMaxAttempts = RetryPolicy.maxAttemptsForPrompt(
                         estimatedPromptTokens = request.estimatedPromptTokens,
                         configuredMaxAttempts = MAX_RETRIES,
                     )
-                    val result = RetryPolicy.withRetry(requestMaxAttempts) { attempt ->
+                    var result = RetryPolicy.withRetry(requestMaxAttempts) { attempt ->
                         request.cancellationToken.throwIfCancelled()
                         val waitedMs = ProviderRateLimiter.shared.acquire(provider)
                         if (waitedMs > 0L) {
@@ -879,6 +906,7 @@ class CloudBackend(
                         var attemptEmittedAnyToken = false
                         val attemptResult = adapter.streamGenerate(targetRequest, onToken = {
                             attemptEmittedAnyToken = attemptEmittedAnyToken || it.isNotEmpty()
+                            providerEmittedAnyToken = providerEmittedAnyToken || it.isNotEmpty()
                             fullText.append(it)
                         })
                         if (attemptEmittedAnyToken && attemptResult is CloudProviderAdapter.AdapterResult.Failure) {
@@ -892,6 +920,31 @@ class CloudBackend(
                             attemptResult.copy(retryable = false)
                         } else {
                             attemptResult
+                        }
+                    }
+                    if (result is CloudProviderAdapter.AdapterResult.Failure &&
+                        result.errorType == CloudErrorType.TOOL_SCHEMA_INVALID &&
+                        targetRequest.toolDefinitions.isNotEmpty() &&
+                        targetRequest.toolChoice == ExecutionRequest.ToolChoice.AUTO &&
+                        !providerEmittedAnyToken
+                    ) {
+                        RuntimeEventLog.post(
+                            "CLOUD_BACKEND", EventSeverity.WARN,
+                            "TOOL_SCHEMA_FALLBACK provider=${provider.name.lowercase()} mode=plain_text"
+                        )
+                        targetRequest = targetRequest.copy(
+                            toolDefinitions = emptyList(),
+                            requiresToolCalling = false,
+                            toolChoice = ExecutionRequest.ToolChoice.NONE,
+                            toolChoiceName = "",
+                        )
+                        result = RetryPolicy.withRetry(requestMaxAttempts) { attempt ->
+                            request.cancellationToken.throwIfCancelled()
+                            ProviderRateLimiter.shared.acquire(provider)
+                            adapter.streamGenerate(targetRequest, onToken = { token ->
+                                providerEmittedAnyToken = providerEmittedAnyToken || token.isNotEmpty()
+                                fullText.append(token)
+                            })
                         }
                     }
                     when (result) {

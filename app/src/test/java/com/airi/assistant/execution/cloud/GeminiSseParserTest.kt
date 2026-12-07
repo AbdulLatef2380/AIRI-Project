@@ -68,6 +68,26 @@ class GeminiSseParserTest {
     }
 
     @Test
+    fun structuredRetryInfoIsExtractedAsMillisecondsOnly() {
+        val event = GeminiSseParser.parse(
+            """{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"private detail","details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"2.25s"}]}}"""
+        )
+
+        assertTrue(event.hasError)
+        assertEquals("429", event.errorCode)
+        assertEquals(2_250L, event.retryAfterMs)
+    }
+
+    @Test
+    fun structuredRetryInfoObjectSecondsIsExtracted() {
+        val event = GeminiSseParser.parse(
+            """{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":{"seconds":"7"}}]}}"""
+        )
+
+        assertEquals(7_000L, event.retryAfterMs)
+    }
+
+    @Test
     fun malformedPayloadIsNotTreatedAsAnEmptySuccessfulEvent() {
         assertTrue(GeminiSseParser.parse("{not json").malformed)
     }

@@ -15,7 +15,7 @@ class CloudRequestBudgetTest {
         val request = ExecutionRequest(
             prompt = "Summarize this image and video",
             requestedProviderId = "gemini",
-            requestedModelId = "gemini-flash-latest",
+            requestedModelId = "gemini-3.5-flash-lite",
             estimatedPromptTokens = 900_000,
             maxTokens = 4_096,
             imageParts = listOf(ExecutionRequest.ImagePart("image/jpeg", "A".repeat(2_000_000))),
@@ -32,7 +32,7 @@ class CloudRequestBudgetTest {
         val request = ExecutionRequest(
             prompt = "large",
             requestedProviderId = "GEMINI",
-            requestedModelId = "gemini-flash-latest",
+            requestedModelId = "gemini-3.5-flash-lite",
             estimatedPromptTokens = CloudRequestBudget.GEMINI_INPUT_CONTEXT_TOKENS,
             maxTokens = 1,
         )
@@ -45,7 +45,7 @@ class CloudRequestBudgetTest {
         val request = ExecutionRequest(
             prompt = "near input limit",
             requestedProviderId = "gemini",
-            requestedModelId = "gemini-flash-latest",
+            requestedModelId = "gemini-3.5-flash-lite",
             estimatedPromptTokens = CloudRequestBudget.GEMINI_INPUT_CONTEXT_TOKENS - 128,
             maxTokens = CloudRequestBudget.GEMINI_MAX_OUTPUT_TOKENS,
         )

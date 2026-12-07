@@ -43,8 +43,7 @@ object CloudRequestBudget {
         // A blank Gemini model resolves to GeminiAdapter.DEFAULT_MODEL. Do not
         // apply this window to legacy Gemini 1.0 or arbitrary OpenRouter models.
         if (geminiModel.isBlank()) return provider.equals("gemini", ignoreCase = true)
-        return geminiModel == "gemini-flash" || geminiModel == "gemini-flash-latest" ||
-            geminiModel == "gemini-pro-latest" ||
+        return geminiModel == "gemini-3.5-flash-lite" ||
             geminiModel.startsWith("gemini-1.5-") ||
             geminiModel.startsWith("gemini-1.6-") ||
             Regex("^gemini-[2-9](?:\\.\\d+)?-(?:flash|pro)(?:-|$)").containsMatchIn(geminiModel)

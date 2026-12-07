@@ -67,6 +67,7 @@ object CloudErrorMapper {
         type: String? = null,
         status: String? = null,
         retryAfterHeader: String? = null,
+        retryAfterMs: Long? = null,
         provider: String? = null,
         nowMs: Long = System.currentTimeMillis(),
     ): MappedError {
@@ -103,7 +104,8 @@ object CloudErrorMapper {
         }
         return mapped.copy(
             retryAfterMs = if (mapped.retryable) {
-                parseRetryAfterMs(retryAfterHeader, nowMs)
+                retryAfterMs?.coerceAtLeast(0L)
+                    ?: parseRetryAfterMs(retryAfterHeader, nowMs)
             } else null,
             provider = provider,
             safeCode = mapped.type.name,
@@ -111,9 +113,13 @@ object CloudErrorMapper {
     }
 
     private fun classify429(body: String): MappedError = when {
+        // Gemini and other providers use quota terminology for short windows too.
+        // A retry hint or an explicit per-minute/request/token window is transient.
+        body.containsAny("per minute", "per-minute", "requests_per_minute", "tokens_per_minute", "retryafter", "retry after", "retrydelay", "try again in") ->
+            error(CloudErrorType.RATE_LIMITED, true, "Rate limited (429) — retry after the provider delay")
         body.containsAny("spend limit", "billing hard limit", "budget exceeded") ->
             error(CloudErrorType.SPEND_LIMIT, false, "Provider spending limit reached")
-        body.containsAny("credit", "insufficient_quota", "billing", "exceeded your current quota", "quota") ->
+        body.containsAny("credit exhausted", "credits exhausted", "insufficient_quota", "daily quota", "monthly quota", "quota exceeded", "payment required", "exceeded your current billing") ->
             error(CloudErrorType.QUOTA_EXCEEDED, false, "Cloud quota exhausted — upgrade billing or wait for reset")
         else -> error(CloudErrorType.RATE_LIMITED, true, "Rate limited (429) — retry with backoff")
     }

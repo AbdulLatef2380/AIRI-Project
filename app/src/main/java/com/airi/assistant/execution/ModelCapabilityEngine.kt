@@ -284,7 +284,7 @@ object ModelCapabilityEngine {
         profile(
             id = "gemini-vision-reviewed",
             provider = "gemini",
-            ids = setOf("gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-pro", "gemini-3.5-flash-lite"),
+            ids = setOf("gemini-2.5-flash", "gemini-2.5-pro", "gemini-3.5-flash-lite", "gemini-3.6-flash"),
         ),
         profile(
             id = "openai-vision-reviewed",

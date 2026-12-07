@@ -66,7 +66,7 @@ class GeminiThoughtSignatureTest {
 
     @Test
     fun signatureRequirementFollowsModelGeneration() {
-        assertTrue(GeminiAdapter.modelRequiresThoughtSignatures("gemini-flash-latest"))
+        assertTrue(GeminiAdapter.modelRequiresThoughtSignatures("gemini-3.5-flash-lite"))
         assertTrue(GeminiAdapter.modelRequiresThoughtSignatures("gemini-3-flash-preview"))
         assertFalse(GeminiAdapter.modelRequiresThoughtSignatures("gemini-2.5-flash"))
         assertFalse(GeminiAdapter.modelRequiresThoughtSignatures("models/gemini-2.0-flash"))

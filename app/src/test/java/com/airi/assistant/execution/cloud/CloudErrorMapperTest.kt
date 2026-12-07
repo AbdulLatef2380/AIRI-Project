@@ -151,6 +151,38 @@ class CloudErrorMapperTest {
     }
 
     @Test
+    fun quotaWindowPerMinuteRemainsRetryableButDailyQuotaIsPermanent() {
+        val perMinute = CloudErrorMapper.map(
+            429,
+            "RESOURCE_EXHAUSTED: quota exceeded for requests per minute; retryDelay=3s",
+        )
+        val daily = CloudErrorMapper.map(
+            429,
+            "RESOURCE_EXHAUSTED: daily quota exceeded",
+        )
+
+        assertEquals(CloudErrorType.RATE_LIMITED, perMinute.type)
+        assertTrue(perMinute.retryable)
+        assertEquals(CloudErrorType.QUOTA_EXCEEDED, daily.type)
+        assertFalse(daily.retryable)
+    }
+
+    @Test
+    fun structuredRetryDelayIsPreservedWithoutProviderText() {
+        val mapped = CloudErrorMapper.mapStructuredProviderError(
+            code = "resource_exhausted",
+            status = "RESOURCE_EXHAUSTED",
+            retryAfterMs = 4_250L,
+            provider = "gemini",
+        )
+
+        assertEquals(CloudErrorType.RATE_LIMITED, mapped.type)
+        assertEquals(4_250L, mapped.retryAfterMs)
+        assertEquals("gemini", mapped.provider)
+        assertFalse(mapped.message.contains("resource_exhausted"))
+    }
+
+    @Test
     fun structuredOverloadAndInternalCodesRemainTypedAndSafe() {
         val overload = CloudErrorMapper.mapStructuredProviderError(code = "provider_overloaded")
         val internal = CloudErrorMapper.mapStructuredProviderError(code = "internal")

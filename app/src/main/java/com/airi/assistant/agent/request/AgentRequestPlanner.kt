@@ -21,6 +21,7 @@ data class RequestPlan(
     val unfulfillable: Unfulfillable?,
     val reason: String,
     val understanding: StructuredTaskUnderstanding = StructuredTaskUnderstanding.understand(""),
+    val requestMode: AgentRequestPlanner.RequestMode = AgentRequestPlanner.RequestMode.STANDARD,
 ) {
     enum class Kind { CHAT, ACTION, CODE_TASK }
     enum class Confidence { LOW, MEDIUM, HIGH }
@@ -34,6 +35,8 @@ data class RequestPlan(
  * arguments, so every decision is unit-testable and can be recorded with its values.
  */
 object AgentRequestPlanner {
+    enum class RequestMode { STANDARD, PROMPT_REVIEW }
+
     private val toolsFor: Map<Capability, Set<String>> = mapOf(
         Capability.CODE_TASK to setOf("write_file", "check_syntax"),
         Capability.FILE_WRITE to setOf("write_file"),
@@ -84,7 +87,24 @@ object AgentRequestPlanner {
         availableTools: Set<String>,
         requestedSkillToolNames: Set<String> = emptySet(),
         catalogRequiredToolNames: Set<String> = emptySet(),
+        requestMode: RequestMode = RequestMode.STANDARD,
     ): RequestPlan {
+        if (requestMode == RequestMode.PROMPT_REVIEW) {
+            return RequestPlan(
+                kind = RequestPlan.Kind.CHAT,
+                queryType = QueryType.SIMPLE,
+                confidence = RequestPlan.Confidence.HIGH,
+                capabilities = emptySet(),
+                exposedTools = emptyList(),
+                blockedTools = availableTools.sorted().associateWith { RequestPlan.BlockReason.CONVERSATION_ONLY },
+                requiredTools = emptySet(),
+                toolChoice = ToolChoice.NONE,
+                unfulfillable = null,
+                reason = "mode=prompt_review; execution and tool dispatch are disabled",
+                understanding = StructuredTaskUnderstanding.understand(""),
+                requestMode = requestMode,
+            )
+        }
         val understanding = StructuredTaskUnderstanding.understand(text)
         val runtimeIntent = CapabilityIntentDetector.detect(text)
         val capabilities = buildSet {
@@ -182,6 +202,7 @@ object AgentRequestPlanner {
             unfulfillable = unfulfillable,
             reason = "kind=$kind goal=${understanding.userGoal} outcome=${understanding.requestedOutcome} capabilities=${capabilities.sorted()} support=$support exposed=${exposed.size} blocked=${blocked.size}",
             understanding = understanding,
+            requestMode = requestMode,
         )
     }
 }

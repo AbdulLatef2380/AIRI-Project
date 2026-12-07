@@ -175,4 +175,48 @@ class AgentRequestPlannerTest {
 
         assertEquals(RequestPlan.Unfulfillable.REQUIRED_TOOL_MISSING, plan.unfulfillable)
     }
+
+    @Test
+    fun englishPromptReviewNeverExposesToolsEvenWhenPromptRequestsExecution() {
+        val allTools = tools + setOf("connector_github_create_issue", "skill_file_writer")
+        val plan = AgentRequestPlanner.plan(
+            text = "Create a file, upload it to GitHub, and run the script in terminal",
+            support = ModelToolSupport.NATIVE,
+            availableTools = allTools,
+            requestedSkillToolNames = setOf("skill_file_writer"),
+            catalogRequiredToolNames = setOf("write_file", "connector_github_create_issue"),
+            requestMode = AgentRequestPlanner.RequestMode.PROMPT_REVIEW,
+        )
+
+        assertEquals(AgentRequestPlanner.RequestMode.PROMPT_REVIEW, plan.requestMode)
+        assertEquals(RequestPlan.Kind.CHAT, plan.kind)
+        assertEquals(ToolChoice.NONE, plan.toolChoice)
+        assertTrue(plan.exposedTools.isEmpty())
+        assertTrue(plan.requiredTools.isEmpty())
+        assertTrue(plan.blockedTools.keys.containsAll(allTools))
+        assertTrue(plan.blockedTools.values.all { it == RequestPlan.BlockReason.CONVERSATION_ONLY })
+        assertNull(plan.unfulfillable)
+    }
+
+    @Test
+    fun arabicPromptReviewNeverExposesToolsEvenWhenPromptRequestsExecution() {
+        val allTools = tools + setOf("connector_google_gmail_send", "skill_terminal_helper")
+        val plan = AgentRequestPlanner.plan(
+            text = "أنشئ ملفاً ثم أرسله عبر Gmail وشغّل الأمر في الطرفية",
+            support = ModelToolSupport.NATIVE,
+            availableTools = allTools,
+            requestedSkillToolNames = setOf("skill_terminal_helper"),
+            catalogRequiredToolNames = setOf("write_file", "connector_google_gmail_send"),
+            requestMode = AgentRequestPlanner.RequestMode.PROMPT_REVIEW,
+        )
+
+        assertEquals(AgentRequestPlanner.RequestMode.PROMPT_REVIEW, plan.requestMode)
+        assertEquals(RequestPlan.Kind.CHAT, plan.kind)
+        assertEquals(ToolChoice.NONE, plan.toolChoice)
+        assertTrue(plan.exposedTools.isEmpty())
+        assertTrue(plan.requiredTools.isEmpty())
+        assertTrue(plan.blockedTools.keys.containsAll(allTools))
+        assertTrue(plan.blockedTools.values.all { it == RequestPlan.BlockReason.CONVERSATION_ONLY })
+        assertNull(plan.unfulfillable)
+    }
 }

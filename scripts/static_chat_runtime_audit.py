@@ -48,7 +48,13 @@ check(
 check("simple capability-free turns bypass tool protocol", "if (!capabilityIntent.requiresTools &&" in text["vm"] and "queryType == QueryType.SIMPLE" in text["vm"])
 check("agent loop registers execution ownership", "ExecutionStatusBus.onGraphStarted(" in text["loop"])
 check("single-pass success completes status", "ExecutionStatusBus.onGraphCompleted(true, executionId)" in text["loop"])
-check("single-pass failure completes status", "ExecutionStatusBus.onGraphCompleted(false, executionId)" in text["loop"])
+check(
+    "single-pass failure completes status with terminal reason",
+    re.search(
+        r"TerminalStatus\.FAILURE\s*->\s*ExecutionStatusBus\.onGraphCompleted\(\s*false,\s*executionId,\s*outcome\.reason\s*\?:\s*\"INTERNAL_ERROR\"\s*\)",
+        text["loop"],
+    ) is not None,
+)
 check(
     "unsupported attachment has translated message",
     "AttachmentDispatchFailure.UNSUPPORTED_CONTENT -> R.string.attachment_unsupported_content" in text["attachment_failure_presentation"]

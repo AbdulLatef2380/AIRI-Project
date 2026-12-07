@@ -872,29 +872,6 @@ fun ChatScreen(
             }
         }
     }
-    fun launchCameraCapture() {
-        val hasCameraFeature = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
-        if (!hasCameraFeature) {
-            launchSystemCameraFallback()
-            return
-        }
-        if (!CameraCaptureSupport.canStartCapture(
-                isBusy = pendingCameraCapturePath != null || showCameraXCapture || cameraPermissionRequestInFlight,
-                hasCameraFeature = hasCameraFeature,
-            )) return
-        val outputFile = CameraCaptureSupport.createOutputFile(context.cacheDir)
-        if (outputFile == null) {
-            scope.launch { snackbarHost.showSnackbar(context.getString(R.string.camera_capture_failed)) }
-            return
-        }
-        cameraXCapturePath = outputFile.absolutePath
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            cameraPermissionRequestInFlight = true
-            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-            return
-        }
-        showCameraXCapture = true
-    }
     fun launchSystemCameraFallback() {
         if (pendingCameraCapturePath != null) return
         val outputFile = CameraCaptureSupport.createOutputFile(context.cacheDir)
@@ -921,6 +898,29 @@ fun ChatScreen(
                 }
                 scope.launch { snackbarHost.showSnackbar(context.getString(message)) }
             }
+    }
+    fun launchCameraCapture() {
+        val hasCameraFeature = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+        if (!hasCameraFeature) {
+            launchSystemCameraFallback()
+            return
+        }
+        if (!CameraCaptureSupport.canStartCapture(
+                isBusy = pendingCameraCapturePath != null || showCameraXCapture || cameraPermissionRequestInFlight,
+                hasCameraFeature = hasCameraFeature,
+            )) return
+        val outputFile = CameraCaptureSupport.createOutputFile(context.cacheDir)
+        if (outputFile == null) {
+            scope.launch { snackbarHost.showSnackbar(context.getString(R.string.camera_capture_failed)) }
+            return
+        }
+        cameraXCapturePath = outputFile.absolutePath
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            cameraPermissionRequestInFlight = true
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            return
+        }
+        showCameraXCapture = true
     }
 
     // Converted long prompts arrive from the ViewModel as a URI and must be
@@ -1657,6 +1657,27 @@ fun ChatScreen(
             errorType = modelState.loadErrorType.name,
             onDismiss = { viewModel.clearModelError() }
         )
+    }
+    if (showCameraXCapture) {
+        cameraXCapturePath?.let { path ->
+            CameraXCaptureDialog(
+                outputFile = File(path),
+                onUsePhoto = { uri ->
+                    showCameraXCapture = false
+                    cameraXCapturePath = null
+                    if (stageUriAttachment(uri, ChatAttachment.Kind.CAMERA, File(path).name)) {
+                        scope.launch { snackbarHost.showSnackbar(context.getString(R.string.photo_captured)) }
+                    } else {
+                        File(path).delete()
+                    }
+                },
+                onDismiss = {
+                    showCameraXCapture = false
+                    cameraXCapturePath?.let { File(it).delete() }
+                    cameraXCapturePath = null
+                },
+            )
+        }
     }
 
 }
@@ -5480,27 +5501,6 @@ fun AiriChatInputBar(
             attachment = attachment,
             onDismiss = { previewAttachment = null }
         )
-    }
-    if (showCameraXCapture) {
-        cameraXCapturePath?.let { path ->
-            CameraXCaptureDialog(
-                outputFile = File(path),
-                onUsePhoto = { uri ->
-                    showCameraXCapture = false
-                    cameraXCapturePath = null
-                    if (stageUriAttachment(uri, ChatAttachment.Kind.CAMERA, File(path).name)) {
-                        scope.launch { snackbarHost.showSnackbar(context.getString(R.string.photo_captured)) }
-                    } else {
-                        File(path).delete()
-                    }
-                },
-                onDismiss = {
-                    showCameraXCapture = false
-                    cameraXCapturePath?.let { File(it).delete() }
-                    cameraXCapturePath = null
-                },
-            )
-        }
     }
     if (showAttachPopup) {
         ModalBottomSheet(

@@ -1,6 +1,7 @@
 package com.airi.assistant.ui
 
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.slideOutHorizontally
@@ -417,12 +418,19 @@ fun AiriApp() {
                     }
 
                     composable(AiriRoute.CHAT) {
-                        LaunchedEffect(pendingChatRequest) {
-                            val request = pendingChatRequest?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
-                            pendingChatRequest = null
-                            runCatching { chatViewModel.sendMessage(request) }
-                                .onFailure { pendingChatRequest = request }
-                        }
+                        PromptBuilderHandoffEffect(
+                            pendingRequest = pendingChatRequest,
+                            onConsumed = { pendingChatRequest = null },
+                            sendMessage = chatViewModel::sendMessage,
+                            onRejected = { request ->
+                                chatViewModel.onInputTextChange(request)
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.prompt_builder_send_failed),
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            },
+                        )
                         ChatScreen(
                             viewModel = chatViewModel,
                             onChatActiveChanged = { active -> chatIsActive = active },

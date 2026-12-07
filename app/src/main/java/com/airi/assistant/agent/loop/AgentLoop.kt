@@ -310,6 +310,13 @@ the tool returns an actual error.
     ): LoopResult {
         val startMs      = executionClock.nowMs()
         coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { cancellationToken.cancel() }
+        val requestMode = requestPlan?.requestMode
+            ?: com.airi.assistant.agent.request.AgentRequestPlanner.RequestMode.STANDARD
+        val promptReviewOnly = !com.airi.assistant.agent.request.RequestExecutionPolicy
+            .allowsToolDispatch(requestMode)
+        val effectivePlanMode = com.airi.assistant.agent.request.RequestExecutionPolicy
+            .planModeEnabled(requestMode, planMode)
+        val effectiveRequireToolOnFirstStep = requireToolOnFirstStep && !promptReviewOnly
         // Last sign of progress; see TIMEOUT_MS. Streaming tokens and finished tool calls bump it.
         val progressMs   = AtomicLong(startMs)
         val toolPromptBudget = com.airi.assistant.ai.prompt.budget.ContributorBudgetPolicy
@@ -317,22 +324,25 @@ the tool returns an actual error.
         // Report ب-2: one shared pipeline (also used by ChatViewModel) with the same inputs,
         // including the code-task flag and the required-tool list the loop used to ignore.
         val canonicalRequiredTools = requestPlan?.requiredTools ?: requiredToolNames
-        val explicitMemorySaveRequested = com.airi.assistant.ai.CapabilityIntentDetector.detect(input)
+        val explicitMemorySaveRequested = !promptReviewOnly && com.airi.assistant.ai.CapabilityIntentDetector.detect(input)
             .requires(com.airi.assistant.ai.CapabilityIntentDetector.Capability.MEMORY_WRITE)
         val explicitRequestToolNames = if (explicitMemorySaveRequested) {
             setOf(ToolSchema.MEMORY_SAVE_TOOL_NAME)
         } else emptySet()
-        val generativeUiRequested = com.airi.assistant.product.GenerativeUiIntent
-            .suggestsStructuredOutput(input) &&
+        val generativeUiRequested = com.airi.assistant.agent.request.RequestExecutionPolicy.generativeUiEnabled(
+            requestMode,
+            com.airi.assistant.product.GenerativeUiIntent.suggestsStructuredOutput(input),
+        ) &&
             com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportedProvider(providerId)
-        val canonicalCodeTask = requestPlan?.kind == RequestPlan.Kind.CODE_TASK || requireToolOnFirstStep
-        val effectiveRequiredTools = (canonicalRequiredTools.orEmpty() +
+        val canonicalCodeTask = !promptReviewOnly &&
+            (requestPlan?.kind == RequestPlan.Kind.CODE_TASK || effectiveRequireToolOnFirstStep)
+        val effectiveRequiredTools = if (promptReviewOnly) emptySet() else (canonicalRequiredTools.orEmpty() +
             (if (generativeUiRequested) setOf("render_ui") else emptySet()) +
             (if (canonicalCodeTask) setOf("write_file") else emptySet()))
             .takeIf { it.isNotEmpty() }
         val toolExposure = com.airi.assistant.agent.loop.tool.ToolExposurePipeline.resolve(
-            candidates = tools,
-            queryType = queryType,
+            candidates = com.airi.assistant.agent.request.RequestExecutionPolicy.toolsForDispatch(requestMode, tools),
+            queryType = if (promptReviewOnly) com.airi.assistant.ai.QueryType.SIMPLE else queryType,
             modelId = modelId,
             providerId = providerId,
             codeTask = canonicalCodeTask,
@@ -858,7 +868,7 @@ the tool returns an actual error.
                 val tokenBuffer = StringBuilder()
                 val queuedToolCall = pendingToolCalls.removeFirstOrNull()
                 // Part 5 §3.4: what this one model call asked for and how it ended.
-                val turnToolChoice = if (((requestPlan?.toolChoice == ExecutionRequest.ToolChoice.REQUIRED) || requireToolOnFirstStep) &&
+                val turnToolChoice = if (promptReviewOnly) ExecutionRequest.ToolChoice.NONE else if (((requestPlan?.toolChoice == ExecutionRequest.ToolChoice.REQUIRED) || effectiveRequireToolOnFirstStep) &&
                     (stepsUsed == 1 || forceToolNextTurn) &&
                     effectiveTools.any { it.name in canonicalRequiredTools.orEmpty() || it.name == "write_file" }
                 ) ExecutionRequest.ToolChoice.REQUIRED else ExecutionRequest.ToolChoice.AUTO
@@ -900,7 +910,7 @@ the tool returns an actual error.
                     cancellationToken = cancellationToken,
                 )
 
-                if (queuedToolCall == null &&
+                if (!promptReviewOnly && queuedToolCall == null &&
                     com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportedProvider(providerId) &&
                     com.airi.assistant.product.GenerativeUiIntent.suggestsStructuredOutput(input)
                 ) {
@@ -977,10 +987,29 @@ the tool returns an actual error.
                         com.airi.assistant.agent.loop.tool.TextToolCallProtocol.ParseFailureReason.INVALID_ARGS_OBJECT
                     )
                 }
-                var parsedToolCalls = when (parseResult) {
+                val parsedCallsFromModel = when (parseResult) {
                     is com.airi.assistant.agent.loop.tool.TextToolCallProtocol.ParseResult.Call -> listOf(parseResult.toolCall)
                     is com.airi.assistant.agent.loop.tool.TextToolCallProtocol.ParseResult.Calls -> parseResult.calls
                     else -> emptyList()
+                }
+                var parsedToolCalls = com.airi.assistant.agent.request.RequestExecutionPolicy
+                    .toolCallsForDispatch(requestMode, parsedCallsFromModel)
+                val promptReviewToolCallSuppressed = promptReviewOnly && (
+                    parsedCallsFromModel.isNotEmpty() ||
+                        (parseResult is com.airi.assistant.agent.loop.tool.TextToolCallProtocol.ParseResult.Invalid &&
+                            rawResponse.contains("tool_call", ignoreCase = true))
+                    )
+                if (promptReviewToolCallSuppressed) {
+                    parsedToolCalls = emptyList()
+                    pendingToolCalls.clear()
+                    parseResult = com.airi.assistant.agent.loop.tool.TextToolCallProtocol.ParseResult.NotAToolCall
+                    rawResponse = if (input.any { it in '\u0600'..'\u06FF' }) {
+                        "وضع مراجعة البرومبت نصّي فقط. رُصد طلب أداة غير متوقع، فحجبه AIRI ولم ينفّذ أي إجراء. اطلب مراجعة نصية للبرومبت."
+                    } else {
+                        "Prompt review is text-only. AIRI suppressed an unexpected tool call; no action was executed. Please request a written prompt review."
+                    }
+                    tokenBuffer.setLength(0)
+                    tokenBuffer.append(rawResponse)
                 }
                 // P2: execute only independent read-only batches concurrently.
                 // Writes and dependency-bearing calls continue through the
@@ -1260,7 +1289,7 @@ the tool returns an actual error.
                 // "tool_call" text but JSON parsing failed), ask the model to re-emit
                 // only the JSON. This handles cases where the model wraps the JSON in
                 // prose or uses a slightly wrong format on the first attempt.
-                if (parseResult is com.airi.assistant.agent.loop.tool.TextToolCallProtocol.ParseResult.Invalid &&
+                if (!promptReviewOnly && parseResult is com.airi.assistant.agent.loop.tool.TextToolCallProtocol.ParseResult.Invalid &&
                     rawResponse.contains("tool_call") && stepsUsed < maxDecisionCycles
                 ) {
                     budgetTracker.beforeRetry()?.let { throw BudgetPauseException(it) }
@@ -1360,7 +1389,7 @@ the tool returns an actual error.
                 }
 
                 if (toolCall == null) {
-                    if (planMode && PlanModePolicy.requiresExecutionContinuation(rawResponse, stepsUsed)) {
+                    if (effectivePlanMode && PlanModePolicy.requiresExecutionContinuation(rawResponse, stepsUsed)) {
                         history.add(ConversationTurn.Assistant(rawResponse))
                         history.add(ConversationTurn.User(PlanModePolicy.EXECUTION_CONTINUATION_PROMPT))
                         runtimeTrace?.continuation(
@@ -1444,6 +1473,7 @@ the tool returns an actual error.
                     )
                 }
                 val toolValidationError = when {
+                    promptReviewOnly -> "Tool dispatch is disabled in prompt review mode."
                     dependencyResolution is com.airi.assistant.agent.loop.tool.ToolCallDependencyResolver.Resolution.Unresolved ->
                         "Tool dependency '${dependencyResolution.reference}' could not be resolved."
                     selectedToolSchema == null -> "Tool '$toolName' is not available in this session."

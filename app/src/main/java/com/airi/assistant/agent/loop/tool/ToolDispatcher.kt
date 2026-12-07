@@ -151,7 +151,11 @@ class ToolDispatcher(
         currentCoroutineContext().ensureActive()
         ToolResult.Error(
             message = "Tool exceeded its ${(if (toolName in PROMPT_MEDIA_TOOLS) MEDIA_GENERATION_TIMEOUT_MS else TOOL_TIMEOUT_MS) / 1_000}s execution deadline.",
-            code = ToolErrorCodes.TIMEOUT,
+            code = if (toolName.startsWith("generate_") || toolName.startsWith("process_")) {
+                ToolErrorCodes.GENERATION_TIMEOUT
+            } else {
+                ToolErrorCodes.TIMEOUT
+            },
             retryable = true,
         )
     }
@@ -698,15 +702,12 @@ class ToolDispatcher(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    val code = if (toolName == "generate_image_from_prompt") {
-                        ToolErrorCodes.IMAGE_GENERATION_FAILED
-                    } else {
-                        ToolErrorCodes.EXECUTION_FAILED
-                    }
+                    val code = ToolErrorCodes.generationFailureCode(toolName, error.message)
                     return ToolResult.Error(
-                        error.message ?: "Artifact generation failed",
+                        "Artifact generation failed ($code).",
                         code = code,
-                        retryable = false,
+                        retryable = code == ToolErrorCodes.GENERATION_TIMEOUT ||
+                            code == ToolErrorCodes.IMAGE_QUOTA,
                     )
                 }
                 val structured = when (result) {

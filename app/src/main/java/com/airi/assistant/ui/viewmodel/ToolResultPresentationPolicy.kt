@@ -60,6 +60,14 @@ object ToolResultPresentationPolicy {
             "unsupported" in lower -> "unsupported"
             "memory_scope_unavailable" in lower -> "memory_scope_unavailable"
             "memory_unavailable" in lower -> "memory_unavailable"
+            "generation_timeout" in lower -> "generation_timeout"
+            "generation_provider_auth" in lower -> "generation_provider_auth"
+            "generation_quota" in lower -> "generation_quota"
+            "image_provider_auth" in lower -> "image_provider_auth"
+            "image_quota" in lower -> "image_quota"
+            "image_generation_failed" in lower -> "image_generation_failed"
+            "media_generation_failed" in lower -> "media_generation_failed"
+            "file_generation_failed" in lower -> "file_generation_failed"
             value.startsWith("Error [", ignoreCase = true) -> "unknown_tool_error"
             else -> null
         }

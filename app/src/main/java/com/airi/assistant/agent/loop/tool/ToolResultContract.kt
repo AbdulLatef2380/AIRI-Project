@@ -17,9 +17,38 @@ object ToolErrorCodes {
     const val SKILL_FAILED = "skill_failed"
     const val CONNECTOR_FAILED = "connector_failed"
     const val IMAGE_GENERATION_FAILED = "image_generation_failed"
+    const val IMAGE_PROVIDER_AUTH = "image_provider_auth"
+    const val IMAGE_QUOTA = "image_quota"
+    const val GENERATION_PROVIDER_AUTH = "generation_provider_auth"
+    const val GENERATION_QUOTA = "generation_quota"
+    const val GENERATION_TIMEOUT = "generation_timeout"
+    const val FILE_GENERATION_FAILED = "file_generation_failed"
+    const val MEDIA_GENERATION_FAILED = "media_generation_failed"
     const val DUPLICATE_CALL = "duplicate_call"
     const val REPEATED_CALL_LOOP = "repeated_call_loop"
     const val DEPENDENCY_UNRESOLVED = "dependency_unresolved"
+
+    /** Maps provider/tool text to a stable code without exposing raw provider bodies. */
+    fun generationFailureCode(toolName: String, message: String?): String {
+        val safe = message.orEmpty().lowercase()
+        if (safe.contains("timeout") || safe.contains("timed out") || safe.contains("deadline")) {
+            return GENERATION_TIMEOUT
+        }
+        if (safe.contains("quota") || safe.contains("rate limit") || safe.contains("too many requests") ||
+            safe.contains("credits exhausted") || safe.contains("billing limit")) {
+            return if (toolName.contains("image", ignoreCase = true)) IMAGE_QUOTA else GENERATION_QUOTA
+        }
+        if (safe.contains("unauthorized") || safe.contains("authentication") || safe.contains("api key") ||
+            safe.contains("forbidden")) {
+            return if (toolName.contains("image", ignoreCase = true)) IMAGE_PROVIDER_AUTH else GENERATION_PROVIDER_AUTH
+        }
+        return when {
+            toolName.contains("image", ignoreCase = true) -> IMAGE_GENERATION_FAILED
+            toolName.contains("audio", ignoreCase = true) || toolName.contains("video", ignoreCase = true) ||
+                toolName.contains("music", ignoreCase = true) -> MEDIA_GENERATION_FAILED
+            else -> FILE_GENERATION_FAILED
+        }
+    }
 
     fun fromConnector(code: String): String = when (code.lowercase()) {
         NOT_CONNECTED, AUTH_REQUIRED, NETWORK_UNAVAILABLE, TIMEOUT,

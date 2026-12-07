@@ -6320,5 +6320,72 @@
             <sha256 value="a8f5a3d1e6a97ef01431f56f7043cdef4b8818666255697fd746071f33f967c5" origin="Fetched from repo1.maven.org"/>
          </artifact>
       </component>
+
+      <component group="androidx.annotation" name="annotation-experimental" version="1.4.1">
+         <artifact name="annotation-experimental-1.4.1.module">
+            <sha256 value="2ac2f7106e12f263425b4a4dfc80989447fb895675fe902d86759aa74fd12b7d" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.camera" name="camera-camera2" version="1.4.2">
+         <artifact name="camera-camera2-1.4.2.aar">
+            <sha256 value="cafb962aa98c9a580f4d24edb8ef24bb58bf7b5ab06af612570bef4a7c08efb7" origin="Fetched from dl.google.com"/>
+         </artifact>
+         <artifact name="camera-camera2-1.4.2.module">
+            <sha256 value="20756cbdb9536e7fb6e9f876e05e315cea23b686e10d26a28506769fad0381e6" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.camera" name="camera-core" version="1.4.2">
+         <artifact name="camera-core-1.4.2.aar">
+            <sha256 value="bbca13760ce1587502eb15723d0e17fa0a3495d084e609c4e4c8d3c2e1c85cf8" origin="Fetched from dl.google.com"/>
+         </artifact>
+         <artifact name="camera-core-1.4.2.module">
+            <sha256 value="4cacdecefdb69e76fcb7cf2b23af660a7a690ebd0c2fcbad8c8eb7ed221c6dfa" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.camera" name="camera-lifecycle" version="1.4.2">
+         <artifact name="camera-lifecycle-1.4.2.aar">
+            <sha256 value="8355383d86060ba2ac260f749305b7a3bcc9fa80b534b46e814e2140871998ce" origin="Fetched from dl.google.com"/>
+         </artifact>
+         <artifact name="camera-lifecycle-1.4.2.module">
+            <sha256 value="cb7ca2ea9edafa441734e753e5d6c7cacfa9c42f5385021f32b1851500fb05cf" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.camera" name="camera-video" version="1.4.2">
+         <artifact name="camera-video-1.4.2.aar">
+            <sha256 value="f26d4a7a0cc63b40b71854b7c0d702ed50cf2bbf2a843f40bb3d7231f0360479" origin="Fetched from dl.google.com"/>
+         </artifact>
+         <artifact name="camera-video-1.4.2.module">
+            <sha256 value="113d52d9270cf4d1ab6caa6d1fb42b370fb6cd28d18b4c74beeb580261efea7b" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.camera" name="camera-view" version="1.4.2">
+         <artifact name="camera-view-1.4.2.aar">
+            <sha256 value="9b4881e451330fad587833dd57da275084a8a1032f9429c364c2d9641426b123" origin="Fetched from dl.google.com"/>
+         </artifact>
+         <artifact name="camera-view-1.4.2.module">
+            <sha256 value="c8d5795a2ddf1daa9f571aba66790156da7a7381f190dfef68fe009cdc31d936" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.concurrent" name="concurrent-futures-ktx" version="1.1.0">
+         <artifact name="concurrent-futures-ktx-1.1.0.jar">
+            <sha256 value="1968bf52039e38636aa6f114cd17d7256919d1e8997417716fef9d1da1f24d85" origin="Fetched from dl.google.com"/>
+         </artifact>
+         <artifact name="concurrent-futures-ktx-1.1.0.module">
+            <sha256 value="69b79724566d49140846700690b8d2165231c577e93e66726a443e8f976bbe19" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.exifinterface" name="exifinterface" version="1.3.2">
+         <artifact name="exifinterface-1.3.2.module">
+            <sha256 value="10ba5b5cbea7f5c8758be4fdaec60a3545e891a1130d830a442b88cf5336a885" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.tracing" name="tracing-ktx" version="1.2.0">
+         <artifact name="tracing-ktx-1.2.0.aar">
+            <sha256 value="c33f9cbd931e6190ca38aa09bf8a7a8a19391d4b0fb7a7605a6b59f2d42580d1" origin="Fetched from dl.google.com"/>
+         </artifact>
+         <artifact name="tracing-ktx-1.2.0.module">
+            <sha256 value="39288b23c71a4391132aec9951f5e27f41727a2cdff69c6e4b4ece49f63e540c" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
    </components>
 </verification-metadata>

@@ -812,6 +812,13 @@
     <string name="photo_captured">照片已拍摄</string>
     <string name="camera_capture_failed">相机无法保存照片，请重试。</string>
     <string name="camera_app_unavailable">此设备上没有可用的相机应用。</string>
+    <string name="camera_capture_title">拍照</string>
+    <string name="camera_capture_flash_on">打开闪光灯</string>
+    <string name="camera_capture_flash_off">关闭闪光灯</string>
+    <string name="camera_capture_switch_lens">切换相机</string>
+    <string name="camera_capture_retake">重新拍摄</string>
+    <string name="camera_capture_use_photo">使用照片</string>
+    <string name="camera_capture_unavailable">此设备上的相机预览不可用。</string>
     <string name="no_recent_files">没有最近文件</string>
     <string name="voice_engine_not_installed">语音引擎未安装</string>
     <string name="voice_recognition_ready">语音识别已就绪</string>

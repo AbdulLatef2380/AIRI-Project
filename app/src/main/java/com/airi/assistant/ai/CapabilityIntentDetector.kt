@@ -463,9 +463,6 @@ object CapabilityIntentDetector {
             }
             if (!politeAction) return emptySet()
         }
-        // "build a program that draws images" is a code task whose deliverable is a file.
-        if (CodingTaskDetector.isCodingTask(normalizedText)) return emptySet()
-
         val found = linkedSetOf<Capability>()
         for (verbIndex in variants.indices) {
             val isCreationVerb = variants[verbIndex].any { it in generationVerbs }
@@ -485,6 +482,16 @@ object CapabilityIntentDetector {
                 found += Capability.DOCUMENT_GENERATE
             }
         }
+        // An explicit website/app request is an AIRI artifact contract, not a
+        // generic code task. CodingTaskDetector recognizes phrases such as
+        // "build an app", so only suppress generation when no concrete app or
+        // website noun was found (for example, "build an app that generates
+        // images" remains a code task).
+        if (found.any { it == Capability.WEBSITE_GENERATE || it == Capability.APP_GENERATE }) {
+            return found
+        }
+        // "build a program that draws images" is a code task whose deliverable is a file.
+        if (CodingTaskDetector.isCodingTask(normalizedText)) return emptySet()
         return found
     }
 

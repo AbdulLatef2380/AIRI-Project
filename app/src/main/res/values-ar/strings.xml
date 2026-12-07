@@ -374,6 +374,13 @@
     <string name="photo_captured">تم التقاط الصورة</string>
     <string name="camera_capture_failed">تعذر على تطبيق الكاميرا حفظ الصورة. حاول مرة أخرى.</string>
     <string name="camera_app_unavailable">لا يوجد تطبيق كاميرا متاح على هذا الجهاز.</string>
+    <string name="camera_capture_title">التقاط صورة</string>
+    <string name="camera_capture_flash_on">تشغيل الفلاش</string>
+    <string name="camera_capture_flash_off">إيقاف الفلاش</string>
+    <string name="camera_capture_switch_lens">تبديل الكاميرا</string>
+    <string name="camera_capture_retake">إعادة الالتقاط</string>
+    <string name="camera_capture_use_photo">استخدام الصورة</string>
+    <string name="camera_capture_unavailable">معاينة الكاميرا غير متاحة على هذا الجهاز.</string>
     <string name="no_recent_files">لا توجد ملفات حديثة</string>
     <!-- Sign in / account -->
     <string name="sign_in">تسجيل الدخول</string>

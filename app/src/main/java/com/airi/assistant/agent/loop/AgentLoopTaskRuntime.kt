@@ -121,6 +121,7 @@ class AgentLoopTaskRuntime(
         const val WRITE_FILE = "write_file"
         val ARTIFACT_TOOLS = setOf(
             "generate_presentation", "generate_document", "generate_text_artifact", "generate_spreadsheet", "generate_pdf",
+            "generate_website", "generate_app",
             "process_image", "generate_image", "generate_image_from_prompt", "process_audio", "generate_audio",
             "generate_music_from_prompt", "process_video", "generate_video", "generate_video_from_prompt", "compress_files",
         )

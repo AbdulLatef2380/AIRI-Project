@@ -3,6 +3,7 @@ package com.airi.assistant.core
 import android.content.Context
 import com.airi.assistant.auth.SecureStorage
 import com.airi.assistant.execution.security.SecureApiKeyStore
+import com.airi.assistant.execution.modelcenter.ModelCenterRepository
 import com.airi.assistant.auth.identity.BiometricGatekeeper
 import com.airi.assistant.auth.identity.DeviceBindingService
 import com.airi.assistant.auth.identity.SessionManager
@@ -542,6 +543,11 @@ object ServiceLocator {
 
     val memoryManager: MemoryManager by lazy {
         MemoryManager(requireContext(), applicationScope)
+    }
+
+    /** One process-scoped catalog owner; its credential migration is dispatched to IO. */
+    val modelCenterRepository: ModelCenterRepository by lazy {
+        ModelCenterRepository(requireContext(), scope = applicationScope)
     }
 
     // ── Persistent Audit Log (ask 5) ─────────────────────────────────

@@ -5,7 +5,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.airi.assistant.execution.CloudProvider
 import com.airi.assistant.execution.security.SecureApiKeyStore
 import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -60,10 +64,19 @@ class ModelCenterRepositoryTest {
                 }
             }
         }
+        val startupDispatcher = StandardTestDispatcher()
+        val startupScope = CoroutineScope(SupervisorJob() + startupDispatcher)
 
         try {
             keyStore.saveKey(CloudProvider.OPENAI, testKey)
-            val repository = ModelCenterRepository(context, factory)
+            val repository = ModelCenterRepository(context, factory, startupScope, startupDispatcher)
+            assertEquals(InitializationState.Loading, repository.state.value.initialization)
+            val selectionBeforeReady = ModelSelection(ModelSelectionMode.AUTO, strictFree = true)
+            repository.select(selectionBeforeReady)
+            assertEquals(selectionBeforeReady, repository.selection())
+            startupDispatcher.scheduler.advanceUntilIdle()
+            assertEquals(InitializationState.Ready, repository.state.value.initialization)
+            assertEquals(selectionBeforeReady, repository.selection())
             val firstRefresh = repository.refresh("openai", force = true)
             assertTrue(firstRefresh is DiscoveryResult.Success)
             repository.select(
@@ -83,6 +96,7 @@ class ModelCenterRepositoryTest {
             assertEquals(listOf("gpt-contract-test"), repository.models("openai").map { it.modelId })
 
             val restored = ModelCenterRepository(context, factory)
+            assertTrue(restored.awaitReady())
             assertEquals(listOf(model), restored.models("openai"))
             assertEquals(repository.selection(), restored.selection())
             assertEquals(ConnectionStatus.DEGRADED, restored.providers().first { it.providerId == "openai" }.status)
@@ -91,6 +105,7 @@ class ModelCenterRepositoryTest {
             assertFalse(serializedMetadata.contains(testKey))
             assertTrue(keyStore.getKey(CloudProvider.OPENAI) == testKey)
         } finally {
+            startupScope.cancel()
             if (oldKey == null) keyStore.clearKey(CloudProvider.OPENAI)
             else keyStore.saveKey(CloudProvider.OPENAI, oldKey)
             metadataPrefs.edit().clear().apply {

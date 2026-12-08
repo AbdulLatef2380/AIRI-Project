@@ -34,7 +34,9 @@ import com.airi.assistant.ui.viewmodel.ChatViewModel
 import com.airi.assistant.ui.viewmodel.ModelUiState
 import com.airi.assistant.execution.modelcenter.ModelSelection
 import com.airi.assistant.execution.modelcenter.ModelSelectionMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.res.stringResource
 import com.airi.assistant.R
 
@@ -71,6 +73,18 @@ fun CloudModelStoreSection(
 
     val execPrefs = remember { viewModel.getExecModePrefs() }
     val modelCenterState by viewModel.modelCenter.state.collectAsState()
+    var builtinKeyAvailability by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    LaunchedEffect(context, modelCenterState.initialization) {
+        builtinKeyAvailability = if (modelCenterState.initialization is com.airi.assistant.execution.modelcenter.InitializationState.Ready) {
+            withContext(Dispatchers.IO) {
+                EmbeddedProviderConfig.catalog.associate { config ->
+                    config.id to (config.tier == EmbeddedProviderConfig.ProviderTier.LOCAL_SERVER || runCatching {
+                        EmbeddedProviderConfig.hasKeyFor(context, config)
+                    }.getOrDefault(false))
+                }
+            }
+        } else emptyMap()
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -121,7 +135,7 @@ fun CloudModelStoreSection(
 
         EmbeddedProviderConfig.catalog.forEach { config ->
             val isActive = activeBuiltin.value?.id == config.id
-            val hasKey   = EmbeddedProviderConfig.hasKeyFor(context, config)
+            val hasKey   = builtinKeyAvailability[config.id] == true
 
             EmbeddedProviderCard(
                 config   = config,
@@ -155,12 +169,31 @@ fun CloudModelStoreSection(
 	        fontWeight = FontWeight.SemiBold,
 	        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
 	    )
+	    when (val initialization = modelCenterState.initialization) {
+	        com.airi.assistant.execution.modelcenter.InitializationState.Loading -> Text(
+	            "Loading model catalog and securely migrating saved provider credentials…",
+	            color = AiriTheme.onSurfaceVariant, fontSize = 11.sp,
+	            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+	        )
+	        is com.airi.assistant.execution.modelcenter.InitializationState.Failed -> Text(
+	            "Model catalog initialization failed (${initialization.code}). Refresh actions are unavailable; retry initialization below.",
+	            color = AiriTheme.colorScheme.error, fontSize = 11.sp,
+	            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+	        )
+	        com.airi.assistant.execution.modelcenter.InitializationState.Ready -> Unit
+	    }
+	    if (modelCenterState.initialization is com.airi.assistant.execution.modelcenter.InitializationState.Failed) {
+	        TextButton(onClick = { viewModel.modelCenter.retryInitialization() }) {
+	            Text("Retry model catalog initialization")
+	        }
+	    }
 	    Row(
 	        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
 	        horizontalArrangement = Arrangement.spacedBy(8.dp),
 	    ) {
 	        listOf(ModelSelectionMode.AUTO, ModelSelectionMode.MANUAL).forEach { mode ->
 	            FilterChip(
+	                enabled = modelCenterState.initialization is com.airi.assistant.execution.modelcenter.InitializationState.Ready,
 	                selected = modelCenterState.selection.mode == mode,
 	                onClick = {
 	                    if (mode == ModelSelectionMode.AUTO) {
@@ -189,7 +222,8 @@ fun CloudModelStoreSection(
 	                    fontSize = 10.sp,
 	                )
 	            }
-	            TextButton(onClick = { scope.launch { viewModel.modelCenter.refresh(connection.providerId, force = true) } }) {
+	            TextButton(enabled = modelCenterState.initialization is com.airi.assistant.execution.modelcenter.InitializationState.Ready,
+	                onClick = { scope.launch { viewModel.modelCenter.refresh(connection.providerId, force = true) } }) {
 	                Text(if (connection.status == com.airi.assistant.execution.modelcenter.ConnectionStatus.DEGRADED) "Retry" else "Refresh")
 	            }
 	        }
@@ -207,7 +241,7 @@ fun CloudModelStoreSection(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable {
+	                        .clickable(enabled = modelCenterState.initialization is com.airi.assistant.execution.modelcenter.InitializationState.Ready) {
                             viewModel.setModelCenterSelection(
                                 ModelSelection(ModelSelectionMode.MANUAL, descriptor.providerId, descriptor.modelId)
                             )
@@ -272,7 +306,6 @@ fun CloudModelStoreSection(
         ApiKeyEntryDialog(
             config      = cfg,
             context     = context,
-            existingKey = EmbeddedProviderConfig.getKey(context, cfg) ?: "",
             onSave = { _ ->
                 // Key is already persisted inside the dialog's confirmButton onClick.
                 // Now bridge the provider into RemoteModelRegistry via the reactivate path.
@@ -580,8 +613,17 @@ private fun ApiKeyEntryDialog(
     onSave:      (String) -> Unit,
     onDismiss:   () -> Unit
 ) {
-    var key by remember { mutableStateOf(existingKey) }
+    var key by remember(config.id) { mutableStateOf("") }
     var obscure by remember { mutableStateOf(true) }
+    var keyLoaded by remember(config.id) { mutableStateOf(false) }
+    var isSaving by remember(config.id) { mutableStateOf(false) }
+    var saveError by remember(config.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(config.id) {
+        key = runCatching { withContext(Dispatchers.IO) { EmbeddedProviderConfig.getKey(context, config) } }.getOrNull().orEmpty()
+        keyLoaded = true
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -620,6 +662,7 @@ private fun ApiKeyEntryDialog(
                         }
                     },
                     singleLine = true,
+                    enabled = keyLoaded && !isSaving,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor   = CosmicAccent,
                         unfocusedBorderColor = AiriTheme.onSurface.copy(alpha = 0.15f),
@@ -628,6 +671,9 @@ private fun ApiKeyEntryDialog(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (saveError) {
+                    Text("The key could not be saved securely. Please retry.", color = AiriTheme.colorScheme.error, fontSize = 12.sp)
+                }
                 if (config.signupUrl.isNotBlank()) {
                     TextButton(
                         onClick = {
@@ -648,16 +694,21 @@ private fun ApiKeyEntryDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (key.isNotBlank()) {
-                        EmbeddedProviderConfig.saveKey(context, config, key)
-                        onSave(key)
+                    scope.launch {
+                        isSaving = true
+                        saveError = false
+                        val saved = runCatching {
+                            withContext(Dispatchers.IO) { EmbeddedProviderConfig.saveKey(context, config, key) }
+                        }.isSuccess
+                        isSaving = false
+                        if (saved) onSave(key) else saveError = true
                     }
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = CosmicAccent,
                     contentColor   = AiriTheme.background
                 ),
-                enabled = key.isNotBlank()
+                enabled = keyLoaded && key.isNotBlank() && !isSaving
             ) {
                 Text(stringResource(R.string.cloud_save_activate), fontWeight = FontWeight.SemiBold)
             }

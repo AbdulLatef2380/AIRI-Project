@@ -89,7 +89,7 @@ sealed interface DiscoveryResult {
     data class Failure(val connection: ProviderConnection, val failure: DiscoveryFailure) : DiscoveryResult
 }
 
-enum class DiscoveryFailureKind { INVALID_KEY, FORBIDDEN, RATE_LIMITED, TIMEOUT, NETWORK, PARSE, SERVER, UNSUPPORTED }
+enum class DiscoveryFailureKind { INITIALIZATION, INVALID_KEY, FORBIDDEN, RATE_LIMITED, TIMEOUT, NETWORK, PARSE, SERVER, UNSUPPORTED }
 
 data class DiscoveryFailure(
     val kind: DiscoveryFailureKind,

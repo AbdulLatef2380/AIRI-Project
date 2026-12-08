@@ -1,12 +1,20 @@
 package com.airi.assistant.execution.modelcenter
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.airi.assistant.execution.CloudProvider
 import com.airi.assistant.execution.cloud.EmbeddedProviderConfig
 import com.airi.assistant.execution.security.SecureApiKeyStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -28,24 +36,75 @@ object DefaultProviderModelDiscoveryFactory : ProviderModelDiscoveryFactory {
 class ModelCenterRepository(
     context: Context,
     private val discoveryFactory: ProviderModelDiscoveryFactory = DefaultProviderModelDiscoveryFactory,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val initializationDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val appContext = context.applicationContext
-    private val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    private val keyStore = SecureApiKeyStore(appContext)
-    private val _state = MutableStateFlow(loadState())
+    @Volatile private var storedPrefs: SharedPreferences? = null
+    private val prefs: SharedPreferences get() = checkNotNull(storedPrefs) { "Model center is not initialized" }
+    @Volatile private var keyStore: SecureApiKeyStore? = null
+    @Volatile private var ready = CompletableDeferred<Unit>()
+    private val selectionLock = Any()
+    private var pendingSelection: ModelSelection? = null
+    private val _state = MutableStateFlow(initialState())
     val state: StateFlow<ModelCenterState> = _state.asStateFlow()
 
-    init {
-        // Preserve the old settings path while ensuring legacy plaintext entries
-        // are migrated through EmbeddedProviderConfig's secure-key boundary.
-        EmbeddedProviderConfig.catalog.forEach { config ->
-            if (config.tier != EmbeddedProviderConfig.ProviderTier.LOCAL_SERVER) {
-                EmbeddedProviderConfig.getKey(appContext, config)
+    init { startInitialization() }
+
+    private fun startInitialization() {
+        val completion = synchronized(selectionLock) { ready }
+        scope.launch(initializationDispatcher) {
+            try {
+                // SharedPreferences can perform its first disk read on access; acquire it here.
+                storedPrefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                // Keystore construction and every legacy credential migration stay on IO.
+                keyStore = SecureApiKeyStore(appContext)
+                EmbeddedProviderConfig.catalog.forEach { config ->
+                    if (config.tier != EmbeddedProviderConfig.ProviderTier.LOCAL_SERVER) {
+                        EmbeddedProviderConfig.getKey(appContext, config)
+                    }
+                }
+                synchronized(selectionLock) {
+                    val stagedSelection = pendingSelection
+                    val loaded = loadState(InitializationState.Ready)
+                    if (stagedSelection != null) persistSelection(stagedSelection)
+                    _state.value = if (stagedSelection == null) loaded else loaded.copy(selection = stagedSelection)
+                    pendingSelection = null
+                }
+                completion.complete(Unit)
+            } catch (cancelled: CancellationException) {
+                completion.cancel(cancelled)
+                throw cancelled
+            } catch (_: Exception) {
+                synchronized(selectionLock) {
+                    _state.value = _state.value.copy(initialization = InitializationState.Failed("MODEL_CENTER_INIT_FAILED"))
+                }
+                completion.completeExceptionally(IllegalStateException("MODEL_CENTER_INIT_FAILED"))
             }
         }
     }
 
-    fun providers(): List<ProviderConnection> = (EmbeddedProviderConfig.catalog
+    fun retryInitialization() {
+        synchronized(selectionLock) {
+            if (_state.value.initialization !is InitializationState.Failed) return
+            ready = CompletableDeferred()
+            _state.value = _state.value.copy(initialization = InitializationState.Loading)
+        }
+        startInitialization()
+    }
+
+    suspend fun awaitReady(): Boolean = try {
+        ready.await()
+        true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    }
+
+    fun providers(): List<ProviderConnection> {
+        if (_state.value.initialization !is InitializationState.Ready) return _state.value.connections
+        return (EmbeddedProviderConfig.catalog
         .distinctBy { providerIdFor(it) }
         .map { config ->
             val providerId = providerIdFor(config)
@@ -62,12 +121,17 @@ class ModelCenterRepository(
             seed("anthropic", CloudProvider.ANTHROPIC, "https://api.anthropic.com/v1/models"),
             seed("kimi", CloudProvider.KIMI, "https://api.moonshot.cn/v1/models"),
         )).distinctBy { it.providerId }
+    }
 
     private fun seed(id: String, provider: CloudProvider, endpoint: String): ProviderConnection =
         prefs.getString(KEY_CONNECTION_PREFIX + id, null)?.let(::decodeConnection)
-            ?: ProviderConnection(id, provider, endpoint, provider.name.lowercase(), if (keyStore.hasKey(provider)) ConnectionStatus.VALID else ConnectionStatus.NOT_CONFIGURED)
+            ?: ProviderConnection(id, provider, endpoint, provider.name.lowercase(), if (keyStore?.hasKey(provider) == true) ConnectionStatus.VALID else ConnectionStatus.NOT_CONFIGURED)
 
     suspend fun refresh(providerId: String, force: Boolean = false): DiscoveryResult {
+        if (!awaitReady()) return DiscoveryResult.Failure(
+            ProviderConnection(providerId, CloudProvider.CUSTOM, "", providerId),
+            DiscoveryFailure(DiscoveryFailureKind.INITIALIZATION, safeMessage = "Model catalog initialization failed (MODEL_CENTER_INIT_FAILED). Retry initialization."),
+        )
         val connection = providers().firstOrNull { it.providerId == providerId }
             ?: return DiscoveryResult.Failure(
                 ProviderConnection(providerId, CloudProvider.CUSTOM, "", providerId),
@@ -79,7 +143,7 @@ class ModelCenterRepository(
         }
         val discovery = discoveryFactory.create(providerId, connection)
             ?: return DiscoveryResult.Failure(connection, DiscoveryFailure(DiscoveryFailureKind.UNSUPPORTED, safeMessage = "Model discovery is not supported for this provider"))
-        val key = keyStore.getKey(connection.provider).orEmpty()
+        val key = keyStore?.getKey(connection.provider).orEmpty()
         val validating = connection.copy(status = ConnectionStatus.VALIDATING, lastError = null)
         saveConnection(validating)
         val result = discovery.discover(validating, key)
@@ -92,6 +156,14 @@ class ModelCenterRepository(
 
     fun select(selection: ModelSelection) {
         require(selection.mode != ModelSelectionMode.MANUAL || (!selection.providerId.isNullOrBlank() && !selection.modelId.isNullOrBlank()))
+        synchronized(selectionLock) {
+            if (_state.value.initialization is InitializationState.Ready) persistSelection(selection)
+            else pendingSelection = selection
+            _state.value = _state.value.copy(selection = selection)
+        }
+    }
+
+    private fun persistSelection(selection: ModelSelection) {
         prefs.edit()
             .putString(KEY_SELECTION_MODE, selection.mode.name)
             .putString(KEY_SELECTION_PROVIDER, selection.providerId)
@@ -100,7 +172,6 @@ class ModelCenterRepository(
             .putString(KEY_MAX_INPUT, selection.maxInputPerMillionUsd?.toString())
             .putString(KEY_MAX_OUTPUT, selection.maxOutputPerMillionUsd?.toString())
             .apply()
-        _state.value = loadState()
     }
 
     fun selection(): ModelSelection = _state.value.selection
@@ -135,10 +206,10 @@ class ModelCenterRepository(
         _state.value = loadState()
     }
 
-    private fun loadState(): ModelCenterState {
+    private fun loadSelection(): ModelSelection {
         val mode = prefs.getString(KEY_SELECTION_MODE, ModelSelectionMode.AUTO.name)
             ?.let { runCatching { ModelSelectionMode.valueOf(it) }.getOrNull() } ?: ModelSelectionMode.AUTO
-        val selection = ModelSelection(
+        return ModelSelection(
             mode = mode,
             providerId = prefs.getString(KEY_SELECTION_PROVIDER, null),
             modelId = prefs.getString(KEY_SELECTION_MODEL, null),
@@ -146,15 +217,32 @@ class ModelCenterRepository(
             maxInputPerMillionUsd = prefs.getString(KEY_MAX_INPUT, null)?.toDoubleOrNull(),
             maxOutputPerMillionUsd = prefs.getString(KEY_MAX_OUTPUT, null)?.toDoubleOrNull(),
         )
-        val models = runCatching {
+    }
+
+    private fun loadModels(): List<ProviderModelDescriptor> = runCatching {
             val array = JSONArray(prefs.getString(KEY_MODELS, "[]"))
             buildList { for (i in 0 until array.length()) decode(array.getJSONObject(i))?.let(::add) }
         }.getOrDefault(emptyList())
-        return ModelCenterState(providers(), models, selection)
+
+    private fun initialState() = ModelCenterState(emptyList(), emptyList(), ModelSelection(), InitializationState.Loading)
+
+    private fun loadState(initialization: InitializationState = _state.value.initialization): ModelCenterState =
+        ModelCenterState(providersForLoad(), loadModels(), loadSelection(), initialization)
+
+    private fun providersForLoad(): List<ProviderConnection> {
+        // During successful initialization providers() sees the readiness marker only after state
+        // is published, so construct the provider projection directly here.
+        return EmbeddedProviderConfig.catalog.distinctBy { providerIdFor(it) }.map { config ->
+            val id = providerIdFor(config)
+            prefs.getString(KEY_CONNECTION_PREFIX + id, null)?.let(::decodeConnection) ?: ProviderConnection(
+                id, config.provider, EmbeddedProviderConfig.effectiveBaseUrl(appContext, config),
+                config.provider.name.lowercase(), if (config.tier == EmbeddedProviderConfig.ProviderTier.LOCAL_SERVER || keyStore?.hasKey(config.provider) == true) ConnectionStatus.VALID else ConnectionStatus.NOT_CONFIGURED,
+            )
+        }.plus(listOf(seed("openai", CloudProvider.OPENAI, "https://api.openai.com/v1/models"), seed("anthropic", CloudProvider.ANTHROPIC, "https://api.anthropic.com/v1/models"), seed("kimi", CloudProvider.KIMI, "https://api.moonshot.cn/v1/models"))).distinctBy { it.providerId }
     }
 
     private fun hasCredential(config: EmbeddedProviderConfig.ProviderConfig): Boolean =
-        config.tier == EmbeddedProviderConfig.ProviderTier.LOCAL_SERVER || keyStore.hasKey(config.provider)
+        config.tier == EmbeddedProviderConfig.ProviderTier.LOCAL_SERVER || keyStore?.hasKey(config.provider) == true
 
     private fun providerIdFor(config: EmbeddedProviderConfig.ProviderConfig): String = when {
         config.id.startsWith("groq_") -> "groq"
@@ -237,4 +325,11 @@ data class ModelCenterState(
     val connections: List<ProviderConnection>,
     val models: List<ProviderModelDescriptor>,
     val selection: ModelSelection,
+    val initialization: InitializationState = InitializationState.Loading,
 )
+
+sealed interface InitializationState {
+    data object Loading : InitializationState
+    data object Ready : InitializationState
+    data class Failed(val code: String) : InitializationState
+}

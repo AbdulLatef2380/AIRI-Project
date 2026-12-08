@@ -498,7 +498,7 @@ data class DebugState(
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext        = application.applicationContext
     /** Canonical provider/catalog state; legacy registry remains a compatibility boundary. */
-    val modelCenter = ModelCenterRepository(appContext)
+    val modelCenter = ServiceLocator.modelCenterRepository
 
     fun setModelCenterSelection(selection: ModelSelection) = modelCenter.select(selection)
 
@@ -3366,6 +3366,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val requiredModelCapabilities = buildSet {
             add(ModelCapability.CHAT)
             if (detectedCapabilityIntent.requiresTools) add(ModelCapability.TOOLS)
+        }
+        val remoteCatalogRequired = centerSelection.mode == ModelSelectionMode.MANUAL || centerSelection.strictFree ||
+            centerSelection.maxInputPerMillionUsd != null || centerSelection.maxOutputPerMillionUsd != null
+        if (cloudConfigured && remoteCatalogRequired &&
+            modelCenter.state.value.initialization !is com.airi.assistant.execution.modelcenter.InitializationState.Ready
+        ) {
+            val code = (modelCenter.state.value.initialization as? com.airi.assistant.execution.modelcenter.InitializationState.Failed)?.code
+                ?: "MODEL_CENTER_INITIALIZING"
+            val message = if (code == "MODEL_CENTER_INITIALIZING")
+                "The remote model catalog is still initializing. Retry sending shortly; no alternate model was selected."
+            else "The remote model catalog failed to initialize ($code). Retry initialization in Settings, then resend. No alternate model was selected."
+            _lastExecutionError.value = ExecutionErrorProjection(
+                executionId = traceExecutionId,
+                message = message,
+                failureCode = code,
+                stage = ExecutionFailureStage.PREPARATION,
+                sessionId = generationSessionId,
+            )
+            return false
         }
         val modelDispatchDecision = ModelCenterDispatchPolicy.resolve(
             selection = centerSelection,

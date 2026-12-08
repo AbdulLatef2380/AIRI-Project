@@ -427,6 +427,19 @@ class CapabilityIntentDetectorTest {
     }
 
     @Test
+    fun inflectedArabicOutputNounsStillSelectTheArtifactIntent() {
+        assertTrue(CapabilityIntentDetector.detect("أنشئ موقعاً لمخبز").requires(
+            CapabilityIntentDetector.Capability.WEBSITE_GENERATE,
+        ))
+        assertTrue(CapabilityIntentDetector.detect("طوّر تطبيقاً لإدارة المهام").requires(
+            CapabilityIntentDetector.Capability.APP_GENERATE,
+        ))
+        assertTrue(CapabilityIntentDetector.detect("أنشئ عرضاً تقديمياً عن الطاقة").requires(
+            CapabilityIntentDetector.Capability.PRESENTATION_GENERATE,
+        ))
+    }
+
+    @Test
     fun websiteAndAppIntentAreDetectedAndNotConfusedWithCodeTasks() {
         assertEquals(setOf(CapabilityIntentDetector.Capability.WEBSITE_GENERATE),
             CapabilityIntentDetector.detect("create a website for a bakery").capabilities)

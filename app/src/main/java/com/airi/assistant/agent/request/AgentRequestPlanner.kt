@@ -49,6 +49,8 @@ object AgentRequestPlanner {
         Capability.VIDEO_GENERATE to setOf("generate_video_from_prompt"),
         Capability.MUSIC_GENERATE to setOf("generate_music_from_prompt"),
         Capability.PRESENTATION_GENERATE to setOf("generate_presentation"),
+        Capability.WEBSITE_GENERATE to setOf("generate_website"),
+        Capability.APP_GENERATE to setOf("generate_app"),
         Capability.DOCUMENT_GENERATE to setOf(
             "generate_document", "generate_pdf", "generate_spreadsheet", "generate_text_artifact",
         ),
@@ -64,6 +66,9 @@ object AgentRequestPlanner {
         Capability.VIDEO_GENERATE to "generate_video_from_prompt",
         Capability.MUSIC_GENERATE to "generate_music_from_prompt",
         Capability.PRESENTATION_GENERATE to "generate_presentation",
+        Capability.WEBSITE_GENERATE to "generate_website",
+        Capability.APP_GENERATE to "generate_app",
+        Capability.DOCUMENT_GENERATE to "generate_document",
     )
 
     /**

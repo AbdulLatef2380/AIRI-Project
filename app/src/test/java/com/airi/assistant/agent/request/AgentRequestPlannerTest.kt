@@ -60,6 +60,29 @@ class AgentRequestPlannerTest {
     }
 
     @Test
+    fun creationCapabilitiesRequireTheirConcreteArtifactTools() {
+        val artifactTools = setOf(
+            "generate_image_from_prompt", "generate_video_from_prompt", "generate_music_from_prompt",
+            "generate_presentation", "generate_document", "generate_website", "generate_app",
+        )
+        val cases = listOf(
+            "هل يمكنك إنشاء صورة لشعار AIRI" to "generate_image_from_prompt",
+            "أنشئ فيديو قصيراً عن البحر" to "generate_video_from_prompt",
+            "أنشئ موسيقى هادئة" to "generate_music_from_prompt",
+            "أنشئ عرضاً تقديمياً عن الطاقة" to "generate_presentation",
+            "اكتب تقريراً في ملف PDF" to "generate_document",
+            "أنشئ موقعاً لمخبز" to "generate_website",
+            "طوّر تطبيقاً لإدارة المهام" to "generate_app",
+        )
+        cases.forEach { (request, tool) ->
+            val plan = AgentRequestPlanner.plan(request, ModelToolSupport.NATIVE, artifactTools)
+            assertEquals(request, setOf(tool), plan.requiredTools)
+            assertTrue(request, tool in plan.exposedTools)
+            assertNull(request, plan.unfulfillable)
+        }
+    }
+
+    @Test
     fun explicitMemorySaveRequiresAndExposesItsCanonicalSkillTool() {
         val memorySave = com.airi.assistant.agent.loop.tool.ToolSchema.MEMORY_SAVE_TOOL_NAME
         val plan = AgentRequestPlanner.plan(

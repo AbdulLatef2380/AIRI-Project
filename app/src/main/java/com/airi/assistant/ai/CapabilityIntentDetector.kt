@@ -447,6 +447,15 @@ object CapabilityIntentDetector {
             frontier = next
         }
         if (token.length > 3 && token.endsWith("s") && token.all { it.code < 128 }) out += token.dropLast(1)
+        // Arabic output nouns often carry short case/possessive endings, for example
+        // "موقعاً" or "تطبيقاً" after diacritic normalization. Keep matching lexical.
+        if (token.length > 4 && token.all { it in '\u0600'..'\u06FF' }) {
+            listOf("ا", "ه", "ها", "ة").forEach { suffix ->
+                if (token.endsWith(suffix) && token.length - suffix.length >= 3) {
+                    out += token.removeSuffix(suffix)
+                }
+            }
+        }
         return out
     }
 

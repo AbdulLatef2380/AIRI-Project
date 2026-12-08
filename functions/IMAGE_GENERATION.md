@@ -11,7 +11,7 @@ firebase functions:secrets:set POLLINATIONS_API_KEY
 firebase deploy --only functions:generateImageArtifact
 ```
 
-The upstream request uses the reviewed `flux` model and is bounded to 256–2048 pixels per dimension and 25 MiB per result. Provider authentication, quota exhaustion, timeout, invalid output type, and upstream failures are converted to stable callable failures; the client maps those failures to AIRI tool error codes.
+The upstream request uses the reviewed `black-forest-labs/flux.1-schnell` model and is bounded to 256–2048 pixels per dimension and 25 MiB per result. Provider authentication, quota exhaustion, timeout, invalid output type, and upstream failures are converted to stable callable failures; the client maps those failures to AIRI tool error codes.
 
 ## Privacy decision
 

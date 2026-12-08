@@ -15,9 +15,9 @@ test('image mediator validates bounded dimensions and prompt length', () => {
   assert.throws(() => _test.validateRequest(valid({ prompt: 'x'.repeat(4001) })), /prompt/);
 });
 
-test('image mediator uses the documented flux model and never embeds a client key', () => {
+test('image mediator uses the documented Flux model and never embeds a client key', () => {
   const url = _test.pollinationsUrl(valid());
-  assert.match(url, /model=flux/);
+  assert.match(url, /model=black-forest-labs%2Fflux\.1-schnell/);
   assert.match(url, /width=1024/);
   assert.match(url, /height=1024/);
   assert.equal(url.includes('POLLINATIONS_API_KEY'), false);

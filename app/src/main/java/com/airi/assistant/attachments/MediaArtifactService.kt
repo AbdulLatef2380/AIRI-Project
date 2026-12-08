@@ -166,7 +166,7 @@ class AiriImageGenerationProvider(
     private val functions: Lazy<FirebaseFunctions> = lazy { FirebaseFunctions.getInstance() },
 ) : ImageGenerationProvider {
     override val providerId: String = "airi"
-    override val modelId: String = "flux"
+    override val modelId: String = "black-forest-labs/flux.1-schnell"
 
     override suspend fun generate(prompt: String, width: Int, height: Int): GeneratedImagePayload {
         require(prompt.isNotBlank() && prompt.length <= MAX_GENERATION_PROMPT_CHARS)

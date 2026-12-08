@@ -45,7 +45,7 @@ async function reserveQuota(uid, dateKey) {
 
 function pollinationsUrl({ prompt, width, height }) {
   const encoded = encodeURIComponent(prompt);
-  return `https://gen.pollinations.ai/image/${encoded}?model=flux&width=${width}&height=${height}&nologo=true`;
+  return `https://gen.pollinations.ai/image/${encoded}?model=black-forest-labs%2Fflux.1-schnell&width=${width}&height=${height}&nologo=true`;
 }
 
 async function fetchImage(request, apiKey) {

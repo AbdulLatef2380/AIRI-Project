@@ -229,6 +229,7 @@ class MediaArtifactService(
         val runId: String? = null,
         val traceId: String? = null,
         val notice: String? = null,
+        val operation: String = "processed_local",
     ) {
         fun markdown(): String = "[$fileName]($link)"
         fun structured(): String = JSONObject().apply {
@@ -238,6 +239,7 @@ class MediaArtifactService(
             put("traceId", traceId ?: JSONObject.NULL)
             put("notice", notice ?: JSONObject.NULL)
             put("shareState", if (downloadUri == null) "unavailable" else "available"); put("verified", true)
+            put("operation", operation); put("artifactScope", "local_workspace"); put("publicationState", "not_published")
         }.toString()
     }
 
@@ -357,7 +359,7 @@ class MediaArtifactService(
             ),
         )
         check(artifactManager.verifyArtifact(artifact.id)) { "Generated image artifact was not verified on disk" }
-        return link(artifact, mime, runId, traceId)
+        return link(artifact, mime, runId, traceId, operation = "generated_from_prompt")
     }
 
     /** Creates a music file only through the currently selected, credentialed cloud provider. */
@@ -473,6 +475,7 @@ class MediaArtifactService(
             runId,
             traceId,
             context.getString(R.string.media_generation_cost_notice, localizedProviderName(activeProvider)),
+            operation = "generated_from_prompt",
         )
     }
 
@@ -614,7 +617,7 @@ class MediaArtifactService(
         return Bitmap.createScaledBitmap(bitmap, (bitmap.width * ratio).toInt(), (bitmap.height * ratio).toInt(), true)
     }
 
-    private fun link(artifact: ArtifactManager.Artifact, mime: String, runId: String? = null, traceId: String? = null, notice: String? = null) = MediaArtifactLink(
+    private fun link(artifact: ArtifactManager.Artifact, mime: String, runId: String? = null, traceId: String? = null, notice: String? = null, operation: String = "processed_local") = MediaArtifactLink(
         artifactId = artifact.id,
         fileName = artifact.name,
         mimeType = mime,
@@ -625,6 +628,7 @@ class MediaArtifactService(
         runId = runId,
         traceId = traceId,
         notice = notice,
+        operation = operation,
     )
 
     private fun imageFileNameForMime(requestedName: String, mimeType: String): String {

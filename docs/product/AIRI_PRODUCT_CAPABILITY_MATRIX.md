@@ -18,6 +18,12 @@
 | realtime cloud voice | `PLANNED` / contract only | `PLANNED` | `PLANNED` | `PLANNED` | لا يظهر كمسار cloud نشط؛ المسار النشط محلي Vosk + Android TTS | `app/src/main/java/com/airi/assistant/voice/README.md` |
 | إنشاء الموسيقى والفيديو من prompt | `EXTERNAL_VERIFICATION_REQUIRED` (المصدر مضاف؛ build/runtime غير متحققين) | `PLANNED` | `PLANNED` | `PLANNED` | Gemini للموسيقى والفيديو، وOpenRouter للفيديو؛ المزود غير المدعوم يُرفض برسالة عربية/إنجليزية واضحة | `docs/MEDIA_GENERATION_PROVIDER_SUPPORT_AR.md`, `PromptMediaGenerationProviders.kt` |
 
+## حدود artifacts والنشر
+
+إنشاء HTML عبر `generate_website` ينشئ ملفًا محليًا داخل مساحة AIRI ولا ينشر موقعًا عامًا. وإنشاء التطبيق عبر `generate_app` ينشئ ZIP لمصدر المشروع فقط، وليس APK أو تطبيقًا مثبتًا أو رابطًا عامًا. روابط artifacts الحالية محلية (`content://` أو رابط مساحة AIRI) ولا تعني استضافة HTTPS أو مشاركة سحابية.
+
+`process_audio` و`process_image` و`process_video` تعالج ملفات موجودة. الاسم التاريخي `generate_audio`، عند وصوله كـalias توافق، لا يعني توليد الصوت. التوليد من prompt منفصل ويستخدم `generate_music_from_prompt` أو `generate_video_from_prompt`، وتظل حالة الموسيقى والفيديو `EXTERNAL_VERIFICATION_REQUIRED` حتى إثبات البناء والتشغيل الحي.
+
 ## قواعد الواجهة
 
 1. لا تعرض الواجهة زر تنفيذ أو وعداً بقدرة حالتها `PLANNED` أو `ARCHITECTED`.

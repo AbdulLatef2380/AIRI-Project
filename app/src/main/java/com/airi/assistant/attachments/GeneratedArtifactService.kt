@@ -16,6 +16,8 @@ class GeneratedArtifactService(private val artifactManager: ArtifactManager) {
         val artifactId: String, val fileName: String, val mimeType: String,
         val size: Long, val sha256: String, val link: String, val downloadUri: String?,
         val provenance: String, val runId: String? = null, val traceId: String? = null,
+        val artifactScope: String = "local_workspace",
+        val publicationState: String = "not_published",
     ) {
         fun markdown(): String = "[$fileName]($link)"
         fun structured(): String = JSONObject().apply {
@@ -24,6 +26,7 @@ class GeneratedArtifactService(private val artifactManager: ArtifactManager) {
             put("runId", runId ?: JSONObject.NULL); put("traceId", traceId ?: JSONObject.NULL)
             put("preview", link); put("download", downloadUri ?: JSONObject.NULL)
             put("shareState", if (downloadUri == null) "unavailable" else "available"); put("verified", true)
+            put("artifactScope", artifactScope); put("publicationState", publicationState)
         }.toString()
     }
 

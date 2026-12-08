@@ -86,6 +86,19 @@ class AgentLoopProductionEntryPointContractTest {
         assertTrue(app.contains("runDeferredStage(\"remote_model_registry\")"))
         assertTrue(app.contains("runDeferredStage(\"rag\")"))
         assertTrue(app.contains("runDeferredStage(\"approval_recovery\")"))
+        val deferredStart = app.indexOf("// ── : Non-critical startup")
+        val asyncInitializer = app.indexOf("applicationScope.launch {", deferredStart)
+        assertTrue("noncritical initialization must start in the application IO scope", deferredStart >= 0 && asyncInitializer > deferredStart)
+        val deferredBody = app.substring(asyncInitializer)
+        listOf(
+            "runDeferredStage(\"growth_managers\")",
+            "runDeferredStage(\"runtime_health_monitor\")",
+            "runDeferredStage(\"subagent_system\")",
+            "runDeferredStage(\"permission_governance\")",
+        ).forEach { stage -> assertTrue("$stage must remain independently failure-isolated", deferredBody.contains(stage)) }
+        assertTrue("runtime health polling must not start synchronously on the main thread", app.indexOf("ServiceLocator.runtimeHealthMonitor.start()") > asyncInitializer)
+        assertTrue("sub-agent graph construction must not run synchronously on the main thread", app.indexOf("ServiceLocator.initSubAgentSystem()") > asyncInitializer)
+        assertTrue("permission graph construction must not run synchronously on the main thread", app.indexOf("ServiceLocator.permissionGovernanceLayer", asyncInitializer) > asyncInitializer)
     }
 
     @Test

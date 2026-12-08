@@ -270,26 +270,6 @@ class AIRIApplication : Application() {
             OnboardingManager.init(this)
             LoggingService.info(TAG, " OnboardingManager initialized")
 
-            // Audit 8.8: Referral / Paywall / Retention are not read before the first
-            // frame (their getters are null-safe and default conservatively), so they
-            // are initialised off the main thread to shorten cold start.
-            applicationScope.launchGuarded(
-                monitor = ServiceLocator.runtimeHealthMonitor,
-                crashReporter = ServiceLocator.crashReporter,
-                component = "AIRIApplication.growth_init",
-            ) {
-                runCatching {
-                    ReferralManager.init(applicationContext)
-                    PaywallTriggerEngine.init(applicationContext)
-                    RetentionManager.init(applicationContext)
-                    RetentionManager.incrementSession()
-                    RetentionManager.scheduleReEngagementReminder(applicationContext)
-                    LoggingService.info(TAG, " Growth managers initialized (deferred)")
-                }.onFailure { e ->
-                    LoggingService.warn(TAG, "Growth init error (non-fatal): ${e.message}")
-                }
-            }
-
             ExperimentManager.init(this)
             LoggingService.info(TAG, " ExperimentManager initialized")
 
@@ -314,19 +294,6 @@ class AIRIApplication : Application() {
             }
             LoggingService.info(TAG, " FirebaseCrashReporter configured")
 
-            ServiceLocator.runtimeHealthMonitor.start()
-            LoggingService.info(TAG, " RuntimeHealthMonitor started")
-
-            // ── AIRI Ascension: Sub-Agent + Orchestration ──────────────────────
-            ServiceLocator.initSubAgentSystem()
-            LoggingService.info(TAG, " SubAgentSystem + PermissionRegistry initialized")
-
-            // ── Phase P6: Permission governance ───────────────────────────────
-            // Must run synchronously so the first UCL policy gate check never
-            // races against lazy initialization.
-            ServiceLocator.permissionGovernanceLayer
-            LoggingService.info(TAG, " PermissionGovernanceLayer ready")
-
             // ── : Global agent activity feed ───────────────────────────
             GlobalAgentEventDispatcher.start()
             LoggingService.info(TAG, " GlobalAgentEventDispatcher started")
@@ -338,12 +305,28 @@ class AIRIApplication : Application() {
             // Moving them to IO reduces cold-start main-thread time by ~60–120 ms
             // on mid-range devices (each lazy init touches SharedPreferences / DB /
             // network, which are blocking I/O operations on the main thread).
-            applicationScope.launchGuarded(
-                monitor = ServiceLocator.runtimeHealthMonitor,
-                crashReporter = ServiceLocator.crashReporter,
-                component = "AIRIApplication.deferred_init",
-            ) {
+            applicationScope.launch {
                 mutableDeferredStartupStatus.value = DeferredStartupStatus(phase = DeferredStartupStatus.Phase.INITIALIZING)
+                runDeferredStage("growth_managers") {
+                    ReferralManager.init(applicationContext)
+                    PaywallTriggerEngine.init(applicationContext)
+                    RetentionManager.init(applicationContext)
+                    RetentionManager.incrementSession()
+                    RetentionManager.scheduleReEngagementReminder(applicationContext)
+                    LoggingService.info(TAG, "Growth managers initialized (deferred)")
+                }
+                runDeferredStage("runtime_health_monitor") {
+                    ServiceLocator.runtimeHealthMonitor.start()
+                    LoggingService.info(TAG, "RuntimeHealthMonitor started (deferred)")
+                }
+                runDeferredStage("subagent_system") {
+                    ServiceLocator.initSubAgentSystem()
+                    LoggingService.info(TAG, "SubAgentSystem initialized (deferred)")
+                }
+                runDeferredStage("permission_governance") {
+                    ServiceLocator.permissionGovernanceLayer
+                    LoggingService.info(TAG, "PermissionGovernanceLayer ready (deferred)")
+                }
                 runDeferredStage("remote_model_registry") {
                     RemoteModelRegistry.init(applicationContext)
                     LoggingService.info(TAG, "RemoteModelRegistry initialized (deferred)")

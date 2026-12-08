@@ -100,7 +100,7 @@ object ConversationResponseCompositionPlanner {
         val combined = "$request\n$answer"
         val evidence = profile.evidence
         val longRunning = profile.messageCount >= 20 || profile.totalChars >= 12_000 || profile.sessionAgeHours?.let { it >= 4 } == true
-        val hasComparison = containsAny(combined, "compare", "comparison", "versus", " vs ", "مقارنة", "قارن", "مقابل", "الفرق بين", "أيهما")
+        val hasComparison = containsAny(combined, "compare", "comparison", "versus", " vs ", "table", "مقارنة", "قارن", "مقابل", "الفرق بين", "أيهما", "جدول")
         val hasDocument = containsAny(combined, "document", "report", "pdf", "docx", "markdown", "ملف", "مستند", "وثيقة", "تقرير")
         val hasNativeGenerativeUi = profile.answerText.contains("```airi-ui", ignoreCase = true)
         val typedTaskType = profile.taskUnderstanding?.taskType
@@ -118,7 +118,7 @@ object ConversationResponseCompositionPlanner {
             arabicCodeTerm.containsMatchIn(request)
         val hasEvaluation = containsAny(combined, "evaluate", "evaluation", "review", "rating", "score", "pros", "cons", "تقييم", "مراجعة", "إيجابيات", "سلبيات", "المخاطر")
         val hasMap = containsAny(combined, "map", "route", "directions", "coordinates", "location", "خريطة", "المسار", "إحداثيات", "الموقع")
-        val hasData = containsAny(combined, "chart", "graph", "metrics", "statistics", "trend", "bar_chart", "diagram", "رسم بياني", "مخطط", "إحصاء", "مؤشرات", "اتجاه")
+        val hasData = containsAny(combined, "chart", "graph", "metrics", "statistics", "stats", "data", "trend", "bar_chart", "diagram", "رسم بياني", "مخطط", "بيانات", "إحصاء", "مؤشرات", "اتجاه")
         val creationRequest = containsAny(request, "create", "generate", "build", "make", "أنشئ", "إنشاء", "ولّد", "صمّم", "ابنِ")
         val requestedMedia = creationRequest && containsAny(request, "image", "illustration", "audio", "sound", "voice", "video", "صورة", "رسم توضيحي", "صوت", "فيديو")
         val requestedWorkspace = creationRequest && containsAny(request, "presentation", "slides", "website", "web app", "mobile app", "application", "game", "عرض تقديمي", "شرائح", "موقع", "تطبيق", "لعبة")

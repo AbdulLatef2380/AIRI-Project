@@ -56,6 +56,34 @@ class UnifiedExecutionTraceProjectorTest {
     }
 
     @Test
+    fun `direct cloud response admits its provider resolution trace`() {
+        val projection = UnifiedExecutionTraceProjector.projectProjection(
+            executionId = "run-cloud",
+            traceEntries = emptyList(),
+            activityEvents = listOf(
+                ActivityEvent(
+                    id = "provider-resolution",
+                    timestampMs = 1_000,
+                    message = "runtime_provider_resolved",
+                    executionId = "run-cloud",
+                    category = ActivityCategory.MODEL,
+                    machineTag = "runtime_provider_resolved",
+                    metadata = ActivityMetadata(
+                        phase = ActivityPhase.MODEL,
+                        status = ActivityStatus.COMPLETED,
+                    ),
+                ),
+            ),
+            planningTaskLabel = "Planning task",
+            executionCompletedLabel = "Execution completed",
+        )
+
+        assertTrue(projection.admitted)
+        assertEquals(UnifiedExecutionMode.DIRECT, projection.executionMode)
+        assertTrue(projection.events.any { it.machineTag == "runtime_provider_resolved" })
+    }
+
+    @Test
     fun `task tree attaches tool to one real step and keeps action identity`() {
         val projection = UnifiedExecutionTraceProjector.projectProjection(
             executionId = "run-tree",

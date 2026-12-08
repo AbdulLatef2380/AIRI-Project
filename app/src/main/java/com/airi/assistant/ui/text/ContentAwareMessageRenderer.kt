@@ -147,6 +147,14 @@ fun ContentAwareMessageRenderer(
     val presentation = remember(rendererText, isStreaming, conversationContext) {
         AssistantResponsePresentationPolicy.plan(rendererText, isStreaming, conversationContext)
     }
+    // A normal chat turn has an execution owner but does not necessarily create
+    // a durable task/run. GenUI still needs stable correlation in that case;
+    // interactive actions remain subject to their separate runtime gates.
+    val effectiveGenerativeUiExecutionId = generativeUiExecutionId?.takeIf(String::isNotBlank)
+    val effectiveGenerativeUiTaskId = generativeUiTaskId?.takeIf(String::isNotBlank)
+        ?: effectiveGenerativeUiExecutionId?.let { "execution:$it" }
+    val effectiveGenerativeUiRunId = generativeUiRunId?.takeIf(String::isNotBlank)
+        ?: effectiveGenerativeUiExecutionId?.let { "run:$it" }
     // The decision depends on message identity and durable execution identity as
     // well as on the text. Chat messages can be composed before task/run metadata
     // arrives; omitting those inputs would permanently cache the plain-text path.
@@ -158,24 +166,24 @@ fun ContentAwareMessageRenderer(
         presentation.composition,
         suppressInteractiveUi,
         resolvedMessageId,
-        generativeUiExecutionId,
-        generativeUiTaskId,
-        generativeUiRunId,
+        effectiveGenerativeUiExecutionId,
+        effectiveGenerativeUiTaskId,
+        effectiveGenerativeUiRunId,
         generativeUiEnabled,
         messageParts,
     ) {
         if (!generativeUiEnabled || !presentation.composition.allowGenerativeUi || suppressInteractiveUi ||
-            generativeUiTaskId.isNullOrBlank() || generativeUiRunId.isNullOrBlank() ||
-            generativeUiExecutionId.isNullOrBlank()
+            effectiveGenerativeUiTaskId.isNullOrBlank() || effectiveGenerativeUiRunId.isNullOrBlank() ||
+            effectiveGenerativeUiExecutionId.isNullOrBlank()
         ) null
         else GenerativeUiCompiler.compile(rendererText)?.let { compiled ->
             if (GenerativeUiMessageProjectionPolicy.mayPresent(
                     parts = messageParts,
                     compiled = compiled,
                     messageId = resolvedMessageId,
-                    taskId = generativeUiTaskId!!,
-                    runId = generativeUiRunId!!,
-                    executionId = generativeUiExecutionId,
+                    taskId = effectiveGenerativeUiTaskId!!,
+                    runId = effectiveGenerativeUiRunId!!,
+                    executionId = effectiveGenerativeUiExecutionId,
                 )
             ) {
                 val evidence = ResponseEvidence(
@@ -198,9 +206,9 @@ fun ContentAwareMessageRenderer(
                     compiled = compiled,
                     correlation = GenerativeUiCorrelation(
                         resolvedMessageId,
-                        generativeUiExecutionId!!,
-                        generativeUiTaskId!!,
-                        generativeUiRunId!!,
+                        effectiveGenerativeUiExecutionId!!,
+                        effectiveGenerativeUiTaskId!!,
+                        effectiveGenerativeUiRunId!!,
                     ),
                 )
                 if (decision.accepted) compiled else null
@@ -226,7 +234,12 @@ fun ContentAwareMessageRenderer(
                     hasGame = conversationContext.hasGame,
                 ),
                 it,
-                GenerativeUiCorrelation(resolvedMessageId, generativeUiExecutionId!!, generativeUiTaskId!!, generativeUiRunId!!),
+                GenerativeUiCorrelation(
+                    resolvedMessageId,
+                    effectiveGenerativeUiExecutionId!!,
+                    effectiveGenerativeUiTaskId!!,
+                    effectiveGenerativeUiRunId!!,
+                ),
             )
         }
     }
@@ -245,10 +258,10 @@ fun ContentAwareMessageRenderer(
                 compiled = compiledUi,
                 onAction = onGenerativeUiAction,
                 onLocalAction = onLocalGenerativeUiAction,
-                sourceExecutionId = generativeUiExecutionId,
+                sourceExecutionId = effectiveGenerativeUiExecutionId,
                 sourceMessageId = resolvedMessageId,
-                sourceTaskId = generativeUiTaskId,
-                sourceRunId = generativeUiRunId,
+                sourceTaskId = effectiveGenerativeUiTaskId,
+                sourceRunId = effectiveGenerativeUiRunId,
                 stateStore = generativeUiStateStore,
                 layoutDecision = layoutDecision,
                 artifactProjectId = artifactProjectId,

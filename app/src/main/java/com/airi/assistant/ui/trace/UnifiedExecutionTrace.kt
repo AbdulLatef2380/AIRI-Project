@@ -268,7 +268,14 @@ internal object UnifiedExecutionTraceProjector {
             UnifiedTraceCategory.CONNECTOR,
             UnifiedTraceCategory.SEARCH,
             UnifiedTraceCategory.MEMORY,
-        ) }
+        ) } || stateEvents.any { event ->
+            // Direct cloud turns and GenUI projections have no tool row, but
+            // their mapped provider/UI milestones are user-meaningful evidence.
+            // Generic model context/request events remain diagnostic-only.
+            event.category == UnifiedTraceCategory.MODEL &&
+                (event.machineTag == "runtime_provider_resolved" ||
+                    event.machineTag?.startsWith("runtime_genui_") == true)
+        }
         return UnifiedExecutionTraceProjection(
             events = events,
             groups = groups,

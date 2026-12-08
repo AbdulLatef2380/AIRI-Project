@@ -70,7 +70,38 @@ class DocumentGeneratorTest {
         } finally { file.delete() }
     }
 
+    @Test fun generatesOneOdpPagePerSlideSeparator() {
+        val generated = DocumentGenerator.generate("deck.odp", "العنوان\nالمحتوى\n---\nالشريحة الثانية")
+        val content = zipEntry(generated.bytes, "content.xml")
+        assertEquals(2, Regex("<draw:page\\b").findAll(content).count())
+        assertTrue(content.contains("Slide 1"))
+        assertTrue(content.contains("Slide 2"))
+    }
+
+    @Test fun pdfDoesNotReplaceUnicodeWithQuestionMarks() {
+        val generated = DocumentGenerator.generate("arabic.pdf", "تقرير AIRI مرحبا")
+        val pdf = generated.bytes.toString(Charsets.ISO_8859_1)
+        assertTrue(pdf.startsWith("%PDF-1.4"))
+        assertTrue("?" !in pdf.substringAfter("stream\n").substringBefore("endstream"))
+        assertTrue(pdf.contains("/Identity-H"))
+    }
+
+    @Test fun xlsxPreservesNumericCellsAndFormulaCells() {
+        val generated = DocumentGenerator.generate("data.xlsx", "Amount,Tax,Total\n10,2,=A2+B2")
+        val sheet = zipEntry(generated.bytes, "xl/worksheets/sheet1.xml")
+        assertTrue(sheet.contains("<v>10</v>"))
+        assertTrue(sheet.contains("<f>A2+B2</f>"))
+    }
+
     private fun zipEntries(bytes: ByteArray): Set<String> = ZipInputStream(bytes.inputStream()).use { zip ->
         buildSet { while (true) { val entry = zip.nextEntry ?: break; add(entry.name) } }
+    }
+
+    private fun zipEntry(bytes: ByteArray, name: String): String = ZipInputStream(bytes.inputStream()).use { zip ->
+        while (true) {
+            val entry = zip.nextEntry ?: break
+            if (entry.name == name) return@use zip.readBytes().toString(Charsets.UTF_8)
+        }
+        error("Missing ZIP entry: $name")
     }
 }

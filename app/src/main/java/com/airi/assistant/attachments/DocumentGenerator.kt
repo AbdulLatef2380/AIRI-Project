@@ -2,6 +2,7 @@ package com.airi.assistant.attachments
 
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
+import java.text.Bidi
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -52,7 +53,12 @@ object DocumentGenerator {
         val rows = content.lineSequence().map(::parseDelimitedRow).toList().ifEmpty { listOf(listOf("")) }
         val rowXml = rows.mapIndexed { rowIndex, cells ->
             val cellsXml = cells.mapIndexed { column, value ->
-                "<c r=\"${columnName(column)}${rowIndex + 1}\" t=\"inlineStr\"><is><t xml:space=\"preserve\">${escapeXml(value)}</t></is></c>"
+                val reference = "${columnName(column)}${rowIndex + 1}"
+                when {
+                    value.startsWith("=") && value.length > 1 -> "<c r=\"$reference\"><f>${escapeXml(value.drop(1))}</f></c>"
+                    value.toDoubleOrNull() != null -> "<c r=\"$reference\"><v>${escapeXml(value)}</v></c>"
+                    else -> "<c r=\"$reference\" t=\"inlineStr\"><is><t xml:space=\"preserve\">${escapeXml(value)}</t></is></c>"
+                }
             }.joinToString("")
             "<row r=\"${rowIndex + 1}\">$cellsXml</row>"
         }.joinToString("")
@@ -108,7 +114,15 @@ object DocumentGenerator {
         val escaped = escapeXml(content)
         val xml = when (kind) {
             "spreadsheet" -> """<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:spreadsheet><table:table table:name="AIRI"><table:table-row><table:table-cell office:value-type="string"><text:p>$escaped</text:p></table:table-cell></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>"""
-            "presentation" -> """<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:presentation><draw:page draw:name="Slide 1"><draw:frame><draw:text-box><text:p>$escaped</text:p></draw:text-box></draw:frame></draw:page></office:presentation></office:body></office:document-content>"""
+            "presentation" -> {
+                val pages = content.split(Regex("(?m)^\\s*---+\\s*$"))
+                    .filter { it.isNotBlank() }
+                    .mapIndexed { index, page ->
+                        val paragraphs = page.trim().lineSequence().joinToString("") { line -> "<text:p>${escapeXml(line)}</text:p>" }
+                        "<draw:page draw:name=\"Slide ${index + 1}\"><draw:frame><draw:text-box>${paragraphs.ifBlank { "<text:p/>" }}</draw:text-box></draw:frame></draw:page>"
+                    }.joinToString("")
+                """<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:presentation>$pages</office:presentation></office:body></office:document-content>"""
+            }
             else -> """<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:text>${escaped.lineSequence().joinToString("") { "<text:p>$it</text:p>" }}</office:text></office:body></office:document-content>"""
         }
         val bytes = zipBytes { zip ->
@@ -140,15 +154,16 @@ object DocumentGenerator {
             append("BT\n/F1 11 Tf\n50 790 Td\n")
             lines.forEachIndexed { index, line ->
                 if (index > 0) append("0 -14 Td\n")
-                append("(").append(pdfEscape(line)).append(") Tj\n")
+                append("<").append(pdfUnicodeHex(line)).append("> Tj\n")
             }
             append("ET\n")
         }
         val objects = listOf(
             "<< /Type /Catalog /Pages 2 0 R >>",
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
-            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 6 0 R >>",
+            "<< /Type /Font /Subtype /Type0 /BaseFont /AIRIUnicode /Encoding /Identity-H /DescendantFonts [5 0 R] >>",
+            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /AIRIUnicode /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /CIDToGIDMap /Identity /DW 600 >>",
             "<< /Length ${stream.toByteArray(StandardCharsets.ISO_8859_1).size} >>\nstream\n$stream endstream",
         )
         val output = ByteArrayOutputStream()
@@ -166,12 +181,10 @@ object DocumentGenerator {
         return GeneratedDocument(fileName, "application/pdf", output.toByteArray())
     }
 
-    private fun pdfEscape(value: String): String = value
-        .map { if (it.code in 32..126) it else '?' }
-        .joinToString("")
-        .replace("\\", "\\\\")
-        .replace("(", "\\(")
-        .replace(")", "\\)")
+    private fun pdfUnicodeHex(value: String): String {
+        val visual = Bidi(value, Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT).writeReordered(Bidi.DO_MIRRORING)
+        return visual.toCharArray().joinToString("") { "%04X".format(it.code) }
+    }
 
     private fun zipBytes(write: (ZipOutputStream) -> Unit): ByteArray = ByteArrayOutputStream().use { output ->
         ZipOutputStream(output).use(write); output.toByteArray()

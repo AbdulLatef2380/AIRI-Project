@@ -51,7 +51,9 @@ class AgentLoopProductionEntryPointContractTest {
         assertTrue(worker.contains("ToolExecutor(appContext)"))
         assertTrue(worker.contains("ToolCall(\"github_get_user\""))
         assertTrue(worker.contains("ToolCall(\"gmail_list_emails\""))
-        assertTrue(executor.indexOf("firewall.guard(agentId, toolCall.toolName)") < executor.indexOf("registry.getToolByName(toolCall.toolName)"))
+        val gateIndex = executor.indexOf("firewall.guard(agentId, toolCall.toolName)")
+        val dispatchIndex = executor.indexOf("registry.getToolByName(toolCall.toolName)")
+        assertTrue("ToolExecutor must gate before resolving or dispatching a tool", gateIndex >= 0 && dispatchIndex > gateIndex)
     }
 
     @Test
@@ -68,6 +70,11 @@ class AgentLoopProductionEntryPointContractTest {
         assertTrue(app.contains("RemoteModelRegistry.init(applicationContext)"))
         assertTrue(registry.contains("initializationState: StateFlow<InitializationState>"))
         assertTrue(registry.contains("if (!isReady) return emptyList()"))
+        assertTrue(app.contains("data class DeferredStartupStatus("))
+        assertTrue(app.contains("Phase.DEGRADED"))
+        assertTrue(app.contains("runDeferredStage(\"remote_model_registry\")"))
+        assertTrue(app.contains("runDeferredStage(\"rag\")"))
+        assertTrue(app.contains("runDeferredStage(\"approval_recovery\")"))
     }
 
     @Test

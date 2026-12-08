@@ -33,10 +33,43 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 
 class AIRIApplication : Application() {
+
+    data class DeferredStartupStatus(
+        val phase: Phase = Phase.NOT_STARTED,
+        val completedStages: Set<String> = emptySet(),
+        val failedStages: Set<String> = emptySet(),
+    ) {
+        enum class Phase { NOT_STARTED, INITIALIZING, READY, DEGRADED }
+    }
+
+    private val mutableDeferredStartupStatus = kotlinx.coroutines.flow.MutableStateFlow(DeferredStartupStatus())
+    val deferredStartupStatus: kotlinx.coroutines.flow.StateFlow<DeferredStartupStatus> =
+        mutableDeferredStartupStatus.asStateFlow()
+
+    private val startupStatusLock = Any()
+
+    private suspend fun runDeferredStage(name: String, action: suspend () -> Unit) {
+        try {
+            action()
+            synchronized(startupStatusLock) {
+                val current = mutableDeferredStartupStatus.value
+                mutableDeferredStartupStatus.value = current.copy(completedStages = current.completedStages + name)
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            LoggingService.warn(TAG, "Deferred startup stage failed stage=$name cause=${failure.javaClass.simpleName}")
+            synchronized(startupStatusLock) {
+                val current = mutableDeferredStartupStatus.value
+                mutableDeferredStartupStatus.value = current.copy(failedStages = current.failedStages + name)
+            }
+        }
+    }
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(LanguageManager.applyLocale(base))
@@ -310,10 +343,12 @@ class AIRIApplication : Application() {
                 crashReporter = ServiceLocator.crashReporter,
                 component = "AIRIApplication.deferred_init",
             ) {
-                runCatching { RemoteModelRegistry.init(applicationContext) }
-                    .onSuccess { LoggingService.info(TAG, "RemoteModelRegistry initialized (deferred)") }
-                    .onFailure { LoggingService.warn(TAG, "RemoteModelRegistry initialization failed; remote endpoint reads remain unavailable") }
-                runCatching {
+                mutableDeferredStartupStatus.value = DeferredStartupStatus(phase = DeferredStartupStatus.Phase.INITIALIZING)
+                runDeferredStage("remote_model_registry") {
+                    RemoteModelRegistry.init(applicationContext)
+                    LoggingService.info(TAG, "RemoteModelRegistry initialized (deferred)")
+                }
+                runDeferredStage("core_infrastructure") {
                     ServiceLocator.networkService
                     ServiceLocator.executionHistoryStore
                     ServiceLocator.subscriptionManager
@@ -322,29 +357,37 @@ class AIRIApplication : Application() {
                     ServiceLocator.userProfileRepository
                     ServiceLocator.privacyTelemetryReporter
                     LoggingService.info(TAG, "Deferred infrastructure initialized")
-
+                }
+                runDeferredStage("rag") {
                     ServiceLocator.ragRetriever
                     LoggingService.info(TAG, " RAGRetriever initialized (deferred)")
-
+                }
+                runDeferredStage("credit_metering") {
                     ServiceLocator.creditMeteringEngine
                     LoggingService.info(TAG, " CreditMeteringEngine initialized (deferred)")
-
+                }
+                runDeferredStage("scheduled_jobs") {
                     ServiceLocator.scheduledJobOrchestrator
                     LoggingService.info(TAG, " ScheduledJobOrchestrator initialized (deferred)")
-
+                }
+                runDeferredStage("chat_sharing") {
                     ServiceLocator.chatSharingService
                     LoggingService.info(TAG, " ChatSharingService initialized (deferred)")
-
+                }
+                runDeferredStage("skill_manager") {
                     ServiceLocator.skillManagerBackend
                     LoggingService.info(TAG, " SkillManagerBackend initialized (deferred)")
-
+                }
+                runDeferredStage("reinforcement_memory") {
                     ReinforcementMemory.init(applicationContext)
                     LoggingService.info(TAG, " ReinforcementMemory loaded (deferred)")
-
+                }
+                runDeferredStage("connector_health") {
                     // Connector health monitor fires background ping loop — I/O bound
                     ServiceLocator.connectorHealthMonitor
                     LoggingService.info(TAG, " ConnectorHealthMonitor started (deferred)")
-
+                }
+                runDeferredStage("approval_recovery") {
                     val recoveredContinuations = ServiceLocator.approvalContinuationRuntime
                         .resumeApprovedAfterRecovery()
                     if (recoveredContinuations.isNotEmpty()) {
@@ -374,15 +417,21 @@ class AIRIApplication : Application() {
                     if (recoveredExternalContent.isNotEmpty()) {
                         LoggingService.info(TAG, "Recovered ${recoveredExternalContent.size} approved external-content continuation(s)")
                     }
-
+                }
+                runDeferredStage("cloud_sync") {
                     // Cloud sync is user-preference-gated and network I/O
                     val prefs = ServiceLocator.userProfileRepository.current
                     if (prefs.cloudSyncEnabled) {
                         CloudSyncWorker.enqueue(applicationContext)
                         LoggingService.info(TAG, " CloudSyncWorker enqueued (deferred)")
                     }
-                }.onFailure { e ->
-                    LoggingService.warn(TAG, "Deferred init error (non-fatal): ${e.message}")
+                }
+                synchronized(startupStatusLock) {
+                    val current = mutableDeferredStartupStatus.value
+                    mutableDeferredStartupStatus.value = current.copy(
+                        phase = if (current.failedStages.isEmpty()) DeferredStartupStatus.Phase.READY
+                        else DeferredStartupStatus.Phase.DEGRADED,
+                    )
                 }
             }
 

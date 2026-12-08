@@ -163,7 +163,7 @@ fun CloudModelStoreSection(
         }
 
 	    Text(
-	        "Model Center",
+	        stringResource(R.string.model_center_title),
 	        color = AiriTheme.onSurfaceVariant,
 	        fontSize = 11.sp,
 	        fontWeight = FontWeight.SemiBold,
@@ -171,12 +171,12 @@ fun CloudModelStoreSection(
 	    )
 	    when (val initialization = modelCenterState.initialization) {
 	        com.airi.assistant.execution.modelcenter.InitializationState.Loading -> Text(
-	            "Loading model catalog and securely migrating saved provider credentials…",
+	            stringResource(R.string.model_center_loading),
 	            color = AiriTheme.onSurfaceVariant, fontSize = 11.sp,
 	            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
 	        )
 	        is com.airi.assistant.execution.modelcenter.InitializationState.Failed -> Text(
-	            "Model catalog initialization failed (${initialization.code}). Refresh actions are unavailable; retry initialization below.",
+	            stringResource(R.string.model_center_initialization_failed, initialization.code),
 	            color = AiriTheme.colorScheme.error, fontSize = 11.sp,
 	            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
 	        )
@@ -184,7 +184,7 @@ fun CloudModelStoreSection(
 	    }
 	    if (modelCenterState.initialization is com.airi.assistant.execution.modelcenter.InitializationState.Failed) {
 	        TextButton(onClick = { viewModel.modelCenter.retryInitialization() }) {
-	            Text("Retry model catalog initialization")
+	            Text(stringResource(R.string.model_center_retry_initialization))
 	        }
 	    }
 	    Row(
@@ -672,7 +672,7 @@ private fun ApiKeyEntryDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (saveError) {
-                    Text("The key could not be saved securely. Please retry.", color = AiriTheme.colorScheme.error, fontSize = 12.sp)
+                    Text(stringResource(R.string.cloud_key_save_failed), color = AiriTheme.colorScheme.error, fontSize = 12.sp)
                 }
                 if (config.signupUrl.isNotBlank()) {
                     TextButton(

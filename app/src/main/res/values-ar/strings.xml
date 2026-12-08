@@ -1029,6 +1029,11 @@
     <string name="debug_diagnostics_failed_detail">فشلت بعض الفحوصات الداخلية. راجع النتائج في لوحة التصحيح.</string>
     <string name="cloud_models_title">النماذج السحابية والهجينة</string>
     <string name="cloud_models_subtitle">طبقات مجانية · واجهات API خارجية · خوادم محلية</string>
+    <string name="cloud_key_save_failed">تعذّر حفظ المفتاح بأمان. حاول مرة أخرى.</string>
+    <string name="model_center_title">مركز النماذج</string>
+    <string name="model_center_loading">جارٍ تحميل كتالوج النماذج ونقل بيانات اعتماد المزوّدين المحفوظة بأمان…</string>
+    <string name="model_center_initialization_failed">فشل تهيئة كتالوج النماذج (%1$s). إجراءات التحديث غير متاحة؛ أعد التهيئة من الأسفل.</string>
+    <string name="model_center_retry_initialization">إعادة محاولة تهيئة كتالوج النماذج</string>
     <string name="cloud_custom_endpoint_label">نقطة نهاية مخصصة / متقدمة</string>
     <string name="cloud_custom_endpoint_desc">llama-server · LM Studio · أي واجهة API متوافقة مع OpenAI</string>
     <string name="cloud_active_badge">نشط</string>

@@ -1054,6 +1054,11 @@
     <!-- Cloud Model Store screen -->
     <string name="cloud_models_title">Cloud &amp; Hybrid Models</string>
     <string name="cloud_models_subtitle">Free tiers · External APIs · Local servers</string>
+    <string name="cloud_key_save_failed">The key could not be saved securely. Please retry.</string>
+    <string name="model_center_title">Model Center</string>
+    <string name="model_center_loading">Loading model catalog and securely migrating saved provider credentials…</string>
+    <string name="model_center_initialization_failed">Model catalog initialization failed (%1$s). Refresh actions are unavailable; retry initialization below.</string>
+    <string name="model_center_retry_initialization">Retry model catalog initialization</string>
     <string name="cloud_custom_endpoint_label">Custom / Advanced Endpoint</string>
     <string name="cloud_custom_endpoint_desc">llama-server · LM Studio · Any OpenAI-compatible API</string>
     <string name="cloud_active_badge">ACTIVE</string>

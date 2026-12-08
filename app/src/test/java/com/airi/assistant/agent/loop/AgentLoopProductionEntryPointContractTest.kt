@@ -63,6 +63,29 @@ class AgentLoopProductionEntryPointContractTest {
     }
 
     @Test
+    fun reachableAgentSurfacesUseNamedEntrypointsAndTheSharedToolAdmissionBoundary() {
+        val root = repoRoot()
+        val locator = File(root, "app/src/main/java/com/airi/assistant/core/ServiceLocator.kt").readText()
+        val chat = File(root, "app/src/main/java/com/airi/assistant/ui/viewmodel/ChatViewModel.kt").readText()
+        val scheduled = File(root, "app/src/main/java/com/airi/assistant/agent/scheduler/ScheduledAgentWorker.kt").readText()
+        val voice = File(root, "app/src/main/java/com/airi/assistant/voice/LiveVoiceService.kt").readText()
+        val dispatcher = File(root, "app/src/main/java/com/airi/assistant/agent/loop/tool/ToolDispatcher.kt").readText()
+        val executor = File(root, "app/src/main/java/com/airi/assistant/ai/tools/ToolExecutor.kt").readText()
+        val skillService = File(root, "app/src/main/java/com/airi/assistant/domain/skill/SkillService.kt").readText()
+        val worker = File(root, "app/src/main/java/com/airi/assistant/ai/agent/background/AgentWorker.kt").readText()
+
+        assertTrue("ServiceLocator owns one production orchestrator", locator.contains("val productionOrchestrator: ProductionAgentOrchestrator by lazy"))
+        assertTrue("scheduled work must use the shared production orchestrator", scheduled.contains("ServiceLocator.productionOrchestrator"))
+        assertTrue("voice execution must use the shared production orchestrator", voice.contains("ServiceLocator.productionOrchestrator"))
+        assertTrue("foreground chat must enter through AgentLoop", chat.contains("AgentLoop(\n"))
+        assertTrue("chat's dispatcher must receive the canonical firewall", chat.contains("executionFirewall = ServiceLocator.executionFirewall"))
+        assertTrue("dispatcher must reject or admit before entering the tool switch", dispatcher.indexOf("firewall.guard(agentId, toolName)") in 0 until dispatcher.indexOf("return when (toolName)"))
+        assertTrue("all legacy/background ToolExecutor callers share ServiceLocator's firewall", executor.contains("private val firewall = ServiceLocator.executionFirewall"))
+        assertTrue("skill execution must use the firewall-gated ToolExecutor", skillService.contains("ToolExecutor(context)"))
+        assertTrue("periodic background execution must use the firewall-gated ToolExecutor", worker.contains("ToolExecutor(appContext)"))
+    }
+
+    @Test
     fun chatCompositionAndRemoteRegistryStartupHaveExplicitBoundaries() {
         val root = repoRoot()
         val chat = File(root, "app/src/main/java/com/airi/assistant/ui/viewmodel/ChatViewModel.kt").readText()

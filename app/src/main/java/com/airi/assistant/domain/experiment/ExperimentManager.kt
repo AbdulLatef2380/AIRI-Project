@@ -49,14 +49,14 @@ object ExperimentManager {
     )
 
     /**
-     * GEN-UI is intentionally dark-launched. Variant A is the safe text
-     * fallback; variant B is enabled only after Android runtime evidence and
-     * bounded rejection/timeout/cancellation telemetry have been reviewed.
+     * GEN-UI is enabled by default now that the compiler, action gates, and
+     * rejection/timeout telemetry are enforced. The experiment key is retained
+     * for compatibility with existing assignments and rollout tooling.
      */
     val GEN_UI_ROLLOUT = Experiment(
         key         = "gen_ui_rollout_v1",
-        description = "Gradual rollout for validated assistant GEN-UI surfaces",
-        variantA    = "false",
+        description = "Validated assistant GEN-UI surfaces",
+        variantA    = "true",
         variantB    = "true"
     )
 

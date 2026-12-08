@@ -49,6 +49,18 @@ class RenderUiToolTest {
     }
 
     @Test
+    fun jsonCodeFenceFromProviderIsNormalizedToAiriUi() {
+        val response = """```json
+{"version":1,"blocks":[{"type":"stat","id":"s","value":"7"}]}
+```"""
+
+        val fence = GenerativeUiStructuredOutput.toFence(response)
+
+        assertTrue(fence?.startsWith("```airi-ui\n") == true)
+        assertTrue(fence?.contains("\"type\":\"stat\"") == true)
+    }
+
+    @Test
     fun structuredOutputIsRestrictedToNativeFirstPartyProviders() {
         assertTrue(GenerativeUiStructuredOutput.supportedProvider("openai"))
         assertTrue(GenerativeUiStructuredOutput.supportedProvider("gemini"))

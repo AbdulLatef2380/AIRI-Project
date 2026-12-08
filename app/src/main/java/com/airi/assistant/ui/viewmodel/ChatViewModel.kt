@@ -3187,21 +3187,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 null  // no override — AgentLoop uses original result
             }
             val outputForPresentation = overrideResult ?: result
-            toolOutputs += AssistantToolOutput(
-                id = "tool-$generationId-${stepEvent.step}-${stepEvent.toolName}",
-                toolName = stepEvent.toolName,
-                step = stepEvent.step,
-                // The AgentLoop keeps the original result in its own history. The
-                // chat surface receives only the typed, user-safe projection so a
-                // provider body or prompt-injection instruction cannot cross the
-                // presentation boundary when the card is expanded.
-                text = ToolResultPresentationPolicy.present(
-                    context = appContext,
+            if (stepEvent.toolName != "render_ui") {
+                toolOutputs += AssistantToolOutput(
+                    id = "tool-$generationId-${stepEvent.step}-${stepEvent.toolName}",
                     toolName = stepEvent.toolName,
-                    rawResult = outputForPresentation,
-                ),
-                truncated = outputForPresentation.length > 4_000,
-            )
+                    step = stepEvent.step,
+                    // The AgentLoop keeps the original result in its own history. The
+                    // chat surface receives only the typed, user-safe projection so a
+                    // provider body or prompt-injection instruction cannot cross the
+                    // presentation boundary when the card is expanded.
+                    text = ToolResultPresentationPolicy.present(
+                        context = appContext,
+                        toolName = stepEvent.toolName,
+                        rawResult = outputForPresentation,
+                    ),
+                    truncated = outputForPresentation.length > 4_000,
+                )
+            }
             // Item 7: a successful write_file becomes a Save / Share card.
             AgentFileCards.fromToolResult(
                 toolName = stepEvent.toolName,

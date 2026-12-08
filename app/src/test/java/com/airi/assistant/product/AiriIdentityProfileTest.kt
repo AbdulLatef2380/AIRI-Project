@@ -111,6 +111,8 @@ class AiriIdentityProfileTest {
         assertTrue(GenerativeUiIntent.suggestsStructuredOutput("هل تمتلك شيئ إسمه gen ui"))
         assertTrue(GenerativeUiIntent.suggestsStructuredOutput("اعرض لي لوحة معلومات للمهام"))
         assertTrue(GenerativeUiIntent.suggestsStructuredOutput("show me a Gen UI demo"))
+        assertTrue(GenerativeUiIntent.suggestsStructuredOutput("show a timeline of the project"))
+        assertTrue(GenerativeUiIntent.suggestsStructuredOutput("اعرض خطاً زمنياً للمراحل"))
     }
 
     @Test

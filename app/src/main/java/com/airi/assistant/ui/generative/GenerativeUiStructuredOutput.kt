@@ -64,7 +64,17 @@ object GenerativeUiStructuredOutput {
 
     /** Converts a provider's native JSON response into AIRI's canonical renderable form. */
     fun toFence(response: String): String? {
-        val json = response.trim()
+        val raw = response.trim()
+        val json = when {
+            raw.startsWith("```") && raw.endsWith("```") -> {
+                val firstLineEnd = raw.indexOf('\n')
+                if (firstLineEnd <= 0) return null
+                val language = raw.substring(3, firstLineEnd).trim().lowercase()
+                if (language !in setOf("json", "application/json")) return null
+                raw.substring(firstLineEnd + 1, raw.length - 3).trim()
+            }
+            else -> raw
+        }
         if (!json.startsWith("{") || !json.endsWith("}")) return null
         return runCatching {
             org.json.JSONObject(json)

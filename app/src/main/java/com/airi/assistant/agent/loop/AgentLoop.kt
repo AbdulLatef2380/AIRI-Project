@@ -1208,6 +1208,7 @@ the tool returns an actual error.
                         result
                     }
                     history.add(ConversationTurn.Assistant(rawResponse))
+                    var renderedUiFinal: String? = null
                     batchResults.forEach { outcome ->
                         val result = outcome.value
                         val resultText = when (result) {
@@ -1246,6 +1247,9 @@ the tool returns an actual error.
                             onStepComplete(StepEvent.ToolExecuted(outcome.request.toolName, outcome.request.arguments, resultText, stepsUsed))
                                 ?: resultText
                         }
+                        if (outcome.request.toolName == "render_ui" && result is ToolDispatcher.ToolResult.Success) {
+                            renderedUiFinal = effectiveResultText
+                        }
                         if (result is ToolDispatcher.ToolResult.Success &&
                             AccessibilityPolicyGuard.isExternalContentTool(outcome.request.toolName)
                         ) {
@@ -1264,6 +1268,17 @@ the tool returns an actual error.
                     }
                     ExecutionStatusBus.onNodeCompleted(batchStepId, stepsUsed, executionId)
                     progressMs.set(executionClock.nowMs())
+                    if (renderedUiFinal != null) {
+                        runtimeTrace?.continuation(executionId, sessionId, continued = false, terminalState = "GENUI_RENDERED")
+                        terminal.publish(TerminalStatus.SUCCESS)
+                        return@withTimeout LoopResult(
+                            renderedUiFinal!!,
+                            stepsUsed,
+                            toolsInvoked,
+                            completionMetadata = completionMetadata,
+                            toolFailures = toolFailures.toList(),
+                        )
+                    }
                     runtimeTrace?.continuation(executionId, sessionId, continued = stepsUsed < maxDecisionCycles, terminalState = "PARALLEL_READ_BATCH")
                     continue
                 }
@@ -2243,6 +2258,26 @@ the tool returns an actual error.
                     com.airi.assistant.core.CapabilityRuntimeStage.MODEL_CONTINUED,
                     if (stepsUsed < maxDecisionCycles) "continued" else "terminal",
                 )
+                // render_ui is a pure presentation boundary. Once its document has
+                // passed the canonical compiler, asking the model for another final
+                // answer can silently replace the UI with ordinary prose. Preserve
+                // the validated document as the assistant response instead.
+                if (toolName == "render_ui" && toolResult is ToolDispatcher.ToolResult.Success) {
+                    runtimeTrace?.continuation(
+                        executionId,
+                        sessionId,
+                        continued = false,
+                        terminalState = "GENUI_RENDERED",
+                    )
+                    terminal.publish(TerminalStatus.SUCCESS)
+                    return@withTimeout LoopResult(
+                        effectiveResult,
+                        stepsUsed,
+                        toolsInvoked,
+                        completionMetadata = completionMetadata,
+                        toolFailures = toolFailures.toList(),
+                    )
+                }
                 val toolErrorResult = toolResult as? ToolDispatcher.ToolResult.Error
                 if (toolErrorResult != null) {
                     val sideEffectState = if (selectedToolSchema?.sideEffectPolicy == ToolSchema.SideEffectPolicy.READ_ONLY) {

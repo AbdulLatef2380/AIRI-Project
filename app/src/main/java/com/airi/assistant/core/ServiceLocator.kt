@@ -13,18 +13,12 @@ import com.airi.assistant.connector.api.AnthropicProvider
 import com.airi.assistant.connector.api.GeminiProvider
 import com.airi.assistant.connector.api.OpenAiProvider
 import com.airi.assistant.crash.CrashReportStore
-// ExecutionWatchdog has no production execution-path caller.
-// import com.airi.assistant.crash.ExecutionWatchdog
 import com.airi.assistant.crash.OrchestratorCrashReporter
 import com.airi.assistant.crash.RuntimeHealthMonitor
 import com.airi.assistant.domain.auth.AuthService
 import com.airi.assistant.domain.error.AppErrorHandler
 import com.airi.assistant.domain.background.BackgroundWorkNames
 import com.airi.assistant.agent.observability.AgentObservabilityHub
-// ExecutionGraphRuntime is not part of production wiring.
-// import com.airi.assistant.agent.execution.runtime.ExecutionGraphRuntime
-// SharedPreferencesSnapshotStore import removed () — no longer referenced by ServiceLocator
-// import com.airi.assistant.agent.execution.runtime.SharedPreferencesSnapshotStore
 import com.airi.assistant.agent.orchestrator.ProductionAgentOrchestrator
 import com.airi.assistant.agent.scheduler.ScheduledJobOrchestrator
 import com.airi.assistant.agent.subagent.SubAgentRegistry
@@ -617,7 +611,7 @@ object ServiceLocator {
      * Single-source accessor for [ExecModePreferences].
      *
      * All consumers that previously constructed [ExecModePreferences] directly
-     * (ChatViewModel, CommandRouter, UnifiedCognitiveLoop, etc.) should obtain
+     * (ChatViewModel, CommandRouter, and other runtime services) should obtain
      * the instance from here. This guarantees a single in-memory object backs
      * all reads and writes, eliminating split-brain when preferences change.
      */
@@ -903,19 +897,6 @@ object ServiceLocator {
     /** AdaptiveIntelligenceEngine — records outcomes for RL-style adaptation. */
     val adaptiveIntelligenceEngine: com.airi.assistant.agent.learning.AdaptiveIntelligenceEngine by lazy {
         com.airi.assistant.agent.learning.AdaptiveIntelligenceEngine(requireContext())
-    }
-
-    /** PlannerAdaptationEngine — injects learned hints into PlanGenerator. */
-    val plannerAdaptationEngine: com.airi.assistant.agent.adaptation.PlannerAdaptationEngine by lazy {
-        com.airi.assistant.agent.adaptation.PlannerAdaptationEngine(requireContext()).also { engine ->
-            // Wire adaptations into the shared PlanGenerator instance
-            engine.applyToGenerator(planGenerator)
-        }
-    }
-
-    /** Shared PlanGenerator instance — used by orchestrator and adaptation engine. */
-    val planGenerator: com.airi.assistant.agent.planning.PlanGenerator by lazy {
-        com.airi.assistant.agent.planning.PlanGenerator()
     }
 
     /** StrategyEvolutionEngine — learns optimal execution strategies over time. */

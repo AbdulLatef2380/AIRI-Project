@@ -7,14 +7,13 @@ import java.util.concurrent.ConcurrentHashMap
  * WorkspaceRegistry — per-goal [SandboxWorkspace] lifecycle manager.
  *
  * ## Purpose
- * [UnifiedCognitiveLoop.executeGraph] needs a fresh [SandboxWorkspace] for
- * each goal it executes. The registry provides:
+ * Workspace-aware sandbox operations need a fresh [SandboxWorkspace] for each
+ * goal. The registry provides:
  *   - `get(goalId)` — returns an existing workspace or creates a new one
  *   - `release(goalId)` — finalises the workspace and removes it from the map
  *
- * The registry is a singleton object so that the `executeGraph` default
- * parameter `workspace = WorkspaceRegistry.get(graph.goalId)` resolves at
- * the call site without needing injection.
+ * The registry is a singleton object so AgentSandbox and runtime services can
+ * share goal-scoped workspaces without duplicating workspace ownership.
  *
  * ## Thread safety
  * [ConcurrentHashMap] is used for the workspace map. `get` uses `computeIfAbsent`
@@ -22,14 +21,9 @@ import java.util.concurrent.ConcurrentHashMap
  * remove. Safe to call from `Dispatchers.IO` parallel wave nodes.
  *
  * ## Lifecycle
- * Created lazily in `get(goalId)`. Released in the `finally` block of
- * `executeGraph` — always fires on normal completion, abort, or coroutine
- * cancellation. Orphaned workspaces (leaked via process death without finally)
- * are evicted by `pruneStale()` called from `AIRIApplication.onTrimMemory`.
- *
- * ## Previous state
- * This class was referenced by [UnifiedCognitiveLoop.executeGraph] but never
- * existed, making `executeGraph` uncompilable. Created in  pre-migration.
+ * Created lazily in `get(goalId)` and explicitly released by the owning
+ * operation. Orphaned workspaces are evicted by `pruneStale()` under memory
+ * pressure.
  */
 object WorkspaceRegistry {
 

@@ -278,9 +278,8 @@ data class ChatMessage(
 /**
  * AgentState — live autonomous execution status surfaced in the UI.
  *
- * Fields updated by [ExecutionStatusBus] as the UCL/orchestrator progresses
- * through a graph execution. The UI can subscribe to these to show the user
- * exactly what AIRI is doing, which node it's on, and whether it's recovering.
+ * Fields updated by [ExecutionStatusBus] as AgentLoop and production
+ * orchestration progress. The UI can subscribe to show current work and recovery.
  */
 data class ChatInputSuggestion(
     val id: String,
@@ -592,17 +591,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val subscriptionManager      = ServiceLocator.subscriptionManager
     private val permissionService        = ServiceLocator.permissionService
 
-    // ── Production Sub-Agent Layer (AIRI Ascension) ───────────────────────────
-    // ProductionAgentOrchestrator executes the real ROUTE→TOOL→VERIFY pipeline.
-    // Sits ABOVE agentService: checked first on every user message.
-    private val productionOrchestrator   = ServiceLocator.productionOrchestrator
-    private val orchestratorObsHub       = ServiceLocator.observabilityHub
-
-    // ──  — UnifiedCognitiveLoop: wired into the ACTION query path ──────
-    // Receives the LLM's raw response after generation completes and executes
-    // any JSON action plan embedded in it via the TypedPlanGraph DAG engine.
-
-    // ── : Real AgentLoop — iterative LLM tool-calling loop ────────────
+    // ── Active AgentLoop — iterative LLM tool-calling loop ─────────────
     // Replaces the regex-DAG (createDAGPlanFromLLM) post-processing path with a
     // genuine iterative loop: LLM sees tool schemas → emits structured JSON →
     // ToolDispatcher executes → result fed back into next LLM turn.
@@ -1755,12 +1744,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 .observe(appContext)
                 .collect { online -> _isOnline.value = online }
         }
-
-        // ── : Wire real LLM delegate provider into cognitive loop ───────
-        // When UCL.runNode() encounters AgentEvent.Delegate (emitted by delegation-
-        // shell sub-agents like CodingAgent), it calls this provider to produce a
-        // real LLM response rather than returning "[delegated to LLM]".
-        //
 
         // ── : Wire real confirmation gate into AndroidAgent ─────────────
         // ServiceLocator.initSubAgentSystem() exposes the AndroidAgent instance.

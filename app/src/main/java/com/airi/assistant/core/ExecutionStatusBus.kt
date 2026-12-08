@@ -16,17 +16,17 @@ import java.util.concurrent.ConcurrentHashMap
  * ExecutionStatusBus — decoupled live execution status channel.
  *
  * ── PURPOSE ───────────────────────────────────────────────────────────────────
- * Bridges the autonomous execution layer (AgentLoop, UnifiedCognitiveLoop, orchestrators)
+ * Bridges the active execution layer (AgentLoop and production orchestrators)
  * with the UI layer (ChatViewModel) without introducing a direct dependency.
  *
  * Pattern: singleton observable bus.
- *   - Writers: AgentLoop, UCL.executeGraph(), ProductionAgentOrchestrator, repatchNode()
+ *   - Writers: AgentLoop, ProductionAgentOrchestrator, recovery/repatch controllers
  *   - Readers: ChatViewModel (collects via viewModelScope.launch)
  *
  * ── WHY NOT INJECT DIRECTLY ───────────────────────────────────────────────────
- * UCL is instantiated in multiple contexts (accessibility service, agent executor,
- * ViewModel) and does NOT have access to the ViewModel lifecycle. A static bus
- * avoids the lifecycle mismatch while keeping the consumer loosely coupled.
+ * Execution producers run outside the ViewModel lifecycle. A static bus avoids
+ * coupling those producers to a particular UI owner while keeping the consumer
+ * loosely coupled.
  *
  * ── THREAD SAFETY ─────────────────────────────────────────────────────────────
  * MutableStateFlow is thread-safe. All update methods are safe to call from any

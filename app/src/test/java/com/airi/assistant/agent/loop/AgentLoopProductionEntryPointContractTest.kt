@@ -27,10 +27,16 @@ class AgentLoopProductionEntryPointContractTest {
 
     @Test
     fun serviceLocatorKeepsGraphRuntimeOutsideProductionWiring() {
-        val source = File(repoRoot(), "app/src/main/java/com/airi/assistant/core/ServiceLocator.kt").readText()
+        val root = repoRoot()
+        val source = File(root, "app/src/main/java/com/airi/assistant/core/ServiceLocator.kt").readText()
         assertTrue(source.contains("ExecutionGraphRuntime is not part of production wiring."))
         assertFalse("graph runtime must not be imported as production code", Regex("^import .*ExecutionGraphRuntime", RegexOption.MULTILINE).containsMatchIn(source))
         assertFalse("graph runtime must not be instantiated by ServiceLocator", Regex("(?:val|var)\\s+executionGraphRuntime\\b").containsMatchIn(source))
+        assertFalse("the unused UCL engine must not ship in the production source set", File(root, "app/src/main/java/com/airi/assistant/core/UnifiedCognitiveLoop.kt").exists())
+        assertFalse("the dead graph executor must not ship in the production source set", File(root, "app/src/main/java/com/airi/assistant/agent/execution/runtime/ExecutionGraphRuntime.kt").exists())
+        assertFalse("the dead adaptive graph wrapper must not ship in the production source set", File(root, "app/src/main/java/com/airi/assistant/agent/execution/runtime/AdaptiveGraphEngine.kt").exists())
+        assertFalse("its unattached watchdog must not ship in the production source set", File(root, "app/src/main/java/com/airi/assistant/crash/ExecutionWatchdog.kt").exists())
+        assertFalse("the removed graph plan converter must not return", File(root, "app/src/main/java/com/airi/assistant/agent/planning/ActionPlanExtensions.kt").exists())
 
         val kotlinSources = File(repoRoot(), "app/src/main/java").walkTopDown().filter { it.extension == "kt" }
         assertFalse(
@@ -64,6 +70,11 @@ class AgentLoopProductionEntryPointContractTest {
         val app = File(root, "app/src/main/java/com/airi/assistant/app/AIRIApplication.kt").readText()
         val registry = File(root, "app/src/main/java/com/airi/assistant/ai/remote/RemoteModelRegistry.kt").readText()
         assertTrue(chat.contains("ChatExecutionGraphFactory.create("))
+        assertFalse("chat must not eagerly construct its unused secondary orchestrator", chat.contains("ServiceLocator.productionOrchestrator"))
+        assertFalse("chat documentation must not claim the deleted cognitive loop is wired", chat.contains("UnifiedCognitiveLoop"))
+        val locator = File(root, "app/src/main/java/com/airi/assistant/core/ServiceLocator.kt").readText()
+        assertFalse("ServiceLocator must not wire the orphaned planner adapter", locator.contains("val plannerAdaptationEngine:"))
+        assertFalse("ServiceLocator must not expose an unused graph planner", locator.contains("val planGenerator:"))
         assertTrue(graph.contains("RuntimeRouter(local, cloud, execModePreferences)"))
         assertTrue(graph.contains("HybridOrchestrator(router, execModePreferences)"))
         assertFalse("remote registry migration must not run synchronously in Application.onCreate", app.contains("RemoteModelRegistry.init(this)"))

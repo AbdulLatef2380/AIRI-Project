@@ -12,8 +12,7 @@ import com.airi.assistant.telemetry.PrivacyTelemetryReporter
  *
  * ── CALL SITES ────────────────────────────────────────────────────────────
  *
- *   ProductionAgentOrchestrator.executeSingle()  — agent-level crashes
- *   ExecutionGraphRuntime (wave dispatch)         — DAG-level failures
+ *   ProductionAgentOrchestrator.executeSingle()  — agent-level failures
  *   DurableTaskWorker.doWork()                    — WorkManager task failures
  *   RuntimeHealthMonitor                          — health check failures
  *

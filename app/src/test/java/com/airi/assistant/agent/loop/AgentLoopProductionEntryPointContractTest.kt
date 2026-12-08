@@ -31,6 +31,43 @@ class AgentLoopProductionEntryPointContractTest {
         assertTrue(source.contains("ExecutionGraphRuntime is not part of production wiring."))
         assertFalse("graph runtime must not be imported as production code", Regex("^import .*ExecutionGraphRuntime", RegexOption.MULTILINE).containsMatchIn(source))
         assertFalse("graph runtime must not be instantiated by ServiceLocator", Regex("(?:val|var)\\s+executionGraphRuntime\\b").containsMatchIn(source))
+
+        val kotlinSources = File(repoRoot(), "app/src/main/java").walkTopDown().filter { it.extension == "kt" }
+        assertFalse(
+            "UnifiedCognitiveLoop is not an active production execution path",
+            kotlinSources.any { file ->
+                val text = file.readText()
+                Regex("\\bUnifiedCognitiveLoop\\s*\\(").containsMatchIn(text) ||
+                    Regex("\\bUnifiedCognitiveLoop\\.getInstance").containsMatchIn(text)
+            },
+        )
+    }
+
+    @Test
+    fun periodicBackgroundWorkerIsNarrowAndUsesFirewallGatedToolExecutor() {
+        val root = repoRoot()
+        val worker = File(root, "app/src/main/java/com/airi/assistant/ai/agent/background/AgentWorker.kt").readText()
+        val executor = File(root, "app/src/main/java/com/airi/assistant/ai/tools/ToolExecutor.kt").readText()
+        assertTrue(worker.contains("ToolExecutor(appContext)"))
+        assertTrue(worker.contains("ToolCall(\"github_get_user\""))
+        assertTrue(worker.contains("ToolCall(\"gmail_list_emails\""))
+        assertTrue(executor.indexOf("firewall.guard(agentId, toolCall.toolName)") < executor.indexOf("registry.getToolByName(toolCall.toolName)"))
+    }
+
+    @Test
+    fun chatCompositionAndRemoteRegistryStartupHaveExplicitBoundaries() {
+        val root = repoRoot()
+        val chat = File(root, "app/src/main/java/com/airi/assistant/ui/viewmodel/ChatViewModel.kt").readText()
+        val graph = File(root, "app/src/main/java/com/airi/assistant/ui/viewmodel/ChatExecutionGraphFactory.kt").readText()
+        val app = File(root, "app/src/main/java/com/airi/assistant/app/AIRIApplication.kt").readText()
+        val registry = File(root, "app/src/main/java/com/airi/assistant/ai/remote/RemoteModelRegistry.kt").readText()
+        assertTrue(chat.contains("ChatExecutionGraphFactory.create("))
+        assertTrue(graph.contains("RuntimeRouter(local, cloud, execModePreferences)"))
+        assertTrue(graph.contains("HybridOrchestrator(router, execModePreferences)"))
+        assertFalse("remote registry migration must not run synchronously in Application.onCreate", app.contains("RemoteModelRegistry.init(this)"))
+        assertTrue(app.contains("RemoteModelRegistry.init(applicationContext)"))
+        assertTrue(registry.contains("initializationState: StateFlow<InitializationState>"))
+        assertTrue(registry.contains("if (!isReady) return emptyList()"))
     }
 
     @Test

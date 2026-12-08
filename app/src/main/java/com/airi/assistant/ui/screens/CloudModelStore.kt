@@ -32,6 +32,8 @@ import com.airi.assistant.ui.theme.CosmicAccent
 import com.airi.assistant.ui.theme.AiriTheme
 import com.airi.assistant.ui.viewmodel.ChatViewModel
 import com.airi.assistant.ui.viewmodel.ModelUiState
+import com.airi.assistant.execution.modelcenter.ModelSelection
+import com.airi.assistant.execution.modelcenter.ModelSelectionMode
 import kotlinx.coroutines.launch
 import androidx.compose.ui.res.stringResource
 import com.airi.assistant.R
@@ -68,6 +70,7 @@ fun CloudModelStoreSection(
     var execModeExpanded by remember { mutableStateOf(false) }
 
     val execPrefs = remember { viewModel.getExecModePrefs() }
+    val modelCenterState by viewModel.modelCenter.state.collectAsState()
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -143,6 +146,35 @@ fun CloudModelStoreSection(
                     showKeyDialog = config
                 }
             )
+        }
+
+        if (modelCenterState.models.isNotEmpty()) {
+            Text(
+                "Discovered models",
+                color = AiriTheme.onSurfaceVariant,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+            modelCenterState.models.forEach { descriptor ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            viewModel.setModelCenterSelection(
+                                ModelSelection(ModelSelectionMode.MANUAL, descriptor.providerId, descriptor.modelId)
+                            )
+                        }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(descriptor.displayName, color = AiriTheme.onBackground, fontSize = 13.sp)
+                        Text(descriptor.identity, color = AiriTheme.onSurfaceVariant, fontSize = 10.sp)
+                    }
+                    Text(descriptor.pricing.status.name, color = AiriTheme.onSurfaceVariant, fontSize = 10.sp)
+                }
+            }
         }
 
         Spacer(Modifier.height(8.dp))

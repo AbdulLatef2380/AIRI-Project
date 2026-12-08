@@ -150,6 +150,10 @@ import com.airi.assistant.execution.prefs.AttachmentCloudConsentPreferences
 import com.airi.assistant.execution.prefs.ExecModePreferences
 import com.airi.assistant.execution.router.RuntimeRouter
 import com.airi.assistant.execution.security.SecureApiKeyStore
+import com.airi.assistant.execution.modelcenter.ModelCenterRepository
+import com.airi.assistant.execution.modelcenter.ModelSelection
+import com.airi.assistant.execution.modelcenter.ModelSelectionConstraints
+import com.airi.assistant.execution.modelcenter.ModelSelectionMode
 import com.airi.assistant.ai.LanguagePolicy
 import com.airi.assistant.voice.VoskModelManager
 import com.airi.assistant.voice.VoiceCapabilityPolicy
@@ -491,8 +495,13 @@ data class DebugState(
 )
 
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
-
     private val appContext        = application.applicationContext
+    /** Canonical provider/catalog state; legacy registry remains a compatibility boundary. */
+    val modelCenter = ModelCenterRepository(appContext)
+
+    fun setModelCenterSelection(selection: ModelSelection) = modelCenter.select(selection)
+
+    fun chooseModelFromCenter(constraints: ModelSelectionConstraints) = modelCenter.choose(constraints)
     // Declared next to appContext so it is initialised before any init-time coroutine can use it.
     private val attachmentHistory = ChatAttachmentHistory(appContext)
     private val attachmentCloudConsentPreferences = AttachmentCloudConsentPreferences(appContext)
@@ -3325,12 +3334,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val selectedModelIdAtDispatch = _modelState.value.selectedModelId
         val cloudProviderAtDispatch = _modelState.value.activeCloudProvider
             ?.takeIf { _modelState.value.isCloudReady && execModePrefs.effectiveMode != ExecutionMode.LOCAL_ONLY }
-        val requestedProviderIdAtDispatch = cloudProviderAtDispatch?.name?.lowercase().orEmpty()
-        val requestedModelIdAtDispatch = if (cloudProviderAtDispatch != null) {
-            _modelState.value.cloudModelName
-        } else {
-            selectedModelIdAtDispatch
-        }
+        val legacyProviderIdAtDispatch = cloudProviderAtDispatch?.name?.lowercase().orEmpty()
+        val centerSelection = modelCenter.selection()
+        val centerManualModel = if (centerSelection.mode == ModelSelectionMode.MANUAL) {
+            modelCenter.models().firstOrNull {
+                it.providerId == centerSelection.providerId && it.modelId == centerSelection.modelId
+            }
+        } else null
+        // A catalog choice changes only the model identity when it belongs to the
+        // already-active provider. Endpoint/key activation remains owned by the
+        // legacy compatibility bridge, so selecting a catalog entry cannot route
+        // traffic to an unconfigured endpoint.
+        val requestedProviderIdAtDispatch = legacyProviderIdAtDispatch
+        val requestedModelIdAtDispatch = centerManualModel
+            ?.takeIf { it.providerId.equals(legacyProviderIdAtDispatch, ignoreCase = true) }
+            ?.modelId
+            ?: if (cloudProviderAtDispatch != null) _modelState.value.cloudModelName else selectedModelIdAtDispatch
         if (cloudProviderAtDispatch != null &&
             providerPauseBlocks(requestedProviderIdAtDispatch, requestedModelIdAtDispatch)
         ) {

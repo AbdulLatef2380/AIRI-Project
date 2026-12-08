@@ -148,7 +148,54 @@ fun CloudModelStoreSection(
             )
         }
 
-        if (modelCenterState.models.isNotEmpty()) {
+	    Text(
+	        "Model Center",
+	        color = AiriTheme.onSurfaceVariant,
+	        fontSize = 11.sp,
+	        fontWeight = FontWeight.SemiBold,
+	        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+	    )
+	    Row(
+	        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+	        horizontalArrangement = Arrangement.spacedBy(8.dp),
+	    ) {
+	        listOf(ModelSelectionMode.AUTO, ModelSelectionMode.MANUAL).forEach { mode ->
+	            FilterChip(
+	                selected = modelCenterState.selection.mode == mode,
+	                onClick = {
+	                    if (mode == ModelSelectionMode.AUTO) {
+	                        viewModel.setModelCenterSelection(ModelSelection(ModelSelectionMode.AUTO))
+	                    }
+	                },
+	                label = { Text(mode.name) },
+	            )
+	        }
+	    }
+	    modelCenterState.connections.forEach { connection ->
+	        Row(
+	            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+	            verticalAlignment = Alignment.CenterVertically,
+	        ) {
+	            Column(Modifier.weight(1f)) {
+	                Text(connection.providerId, color = AiriTheme.onBackground, fontSize = 12.sp)
+	                Text(
+	                    buildString {
+	                        append(connection.status.name)
+	                        append(" · ").append(if (connection.isCached) "CACHED" else "LIVE")
+	                        connection.lastValidatedAt?.let { append(" · ").append(java.util.Date(it)) }
+	                        connection.lastError?.let { append(" · ").append(it.safeMessage) }
+	                    },
+	                    color = if (connection.status == com.airi.assistant.execution.modelcenter.ConnectionStatus.INVALID) AiriTheme.colorScheme.error else AiriTheme.onSurfaceVariant,
+	                    fontSize = 10.sp,
+	                )
+	            }
+	            TextButton(onClick = { scope.launch { viewModel.modelCenter.refresh(connection.providerId, force = true) } }) {
+	                Text(if (connection.status == com.airi.assistant.execution.modelcenter.ConnectionStatus.DEGRADED) "Retry" else "Refresh")
+	            }
+	        }
+	    }
+
+	    if (modelCenterState.models.isNotEmpty()) {
             Text(
                 "Discovered models",
                 color = AiriTheme.onSurfaceVariant,

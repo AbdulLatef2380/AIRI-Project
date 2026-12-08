@@ -105,7 +105,9 @@ object CloudAdapterFactory {
                 model = resolveRequestedModel(provider, request) ?: OpenAIAdapter.providerDefaultModel(provider),
                 transport = transport
             )
-            CloudProvider.CUSTOM     -> buildCustomAdapter(keyStore, context, request, transport)
+            CloudProvider.CUSTOM     -> if (request?.requestedProviderId?.equals("groq", ignoreCase = true) == true) {
+                buildGroqAdapter(keyStore, request, transport)
+            } else buildCustomAdapter(keyStore, context, request, transport)
             CloudProvider.BRAVE      -> throw IllegalArgumentException(
                 "BRAVE is a search API key, not an LLM provider. Use SearchTool instead of CloudAdapterFactory."
             )
@@ -229,6 +231,21 @@ object CloudAdapterFactory {
         return object : OpenAIAdapter(keyStore, CloudProvider.CUSTOM) {
             override val isAvailable: Boolean get() = false
         }
+    }
+
+    /** Groq is OpenAI-compatible, but its endpoint and credential namespace are provider-owned. */
+    private fun buildGroqAdapter(
+        keyStore: SecureApiKeyStore,
+        request: com.airi.assistant.execution.ExecutionRequest?,
+        transport: CloudHttpTransport,
+    ): CloudProviderAdapter = object : OpenAIAdapter(
+        keyStore,
+        CloudProvider.CUSTOM,
+        "https://api.groq.com/openai/v1",
+        resolveRequestedModel(CloudProvider.CUSTOM, request) ?: "llama-3.3-70b-versatile",
+        transport,
+    ) {
+        override val isAvailable: Boolean get() = keyStore.hasKey(CloudProvider.CUSTOM)
     }
 
     /**

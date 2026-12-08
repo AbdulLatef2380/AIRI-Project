@@ -2342,6 +2342,11 @@
     <string name="task_info_has_errors">Some execution events reported an error.</string>
     <string name="task_info_locked_hint">Requires two different activity signals</string>
     <string name="task_info_signal_title">Execution signals</string>
+    <string name="task_info_understanding">What AIRI understood</string>
+    <string name="task_info_confidence">Confidence: %1$d%%</string>
+    <string name="task_info_missing">Needs clarification: %1$s</string>
+    <string name="task_info_plan">Task plan</string>
+    <string name="task_info_progress">Progress: %1$d/%2$d steps</string>
     <string name="task_info_signal_value">Details unlock after two of pages, commands, API calls, or files are recorded.</string>
     <string name="task_metric_pages">Pages viewed</string>
     <string name="task_metric_tools">Tool calls</string>

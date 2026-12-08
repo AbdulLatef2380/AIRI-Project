@@ -11,6 +11,7 @@ data class ProviderConnection(
     val status: ConnectionStatus = ConnectionStatus.NOT_CONFIGURED,
     val lastValidatedAt: Long? = null,
     val lastError: DiscoveryFailure? = null,
+    val isCached: Boolean = false,
 )
 
 enum class ConnectionStatus { NOT_CONFIGURED, VALIDATING, VALID, INVALID, DEGRADED }
@@ -80,7 +81,11 @@ data class ModelSelectionConstraints(
 )
 
 sealed interface DiscoveryResult {
-    data class Success(val models: List<ProviderModelDescriptor>, val connection: ProviderConnection) : DiscoveryResult
+    data class Success(
+        val models: List<ProviderModelDescriptor>,
+        val connection: ProviderConnection,
+        val fromCache: Boolean = false,
+    ) : DiscoveryResult
     data class Failure(val connection: ProviderConnection, val failure: DiscoveryFailure) : DiscoveryResult
 }
 

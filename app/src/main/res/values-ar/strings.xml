@@ -2212,6 +2212,11 @@
     <string name="task_info_has_errors">أبلغت بعض أحداث التنفيذ عن خطأ.</string>
     <string name="task_info_locked_hint">يتطلب نشاطين مختلفين على الأقل</string>
     <string name="task_info_signal_title">إشارات التنفيذ</string>
+    <string name="task_info_understanding">ما فهمه AIRI</string>
+    <string name="task_info_confidence">درجة الثقة: %1$d%%</string>
+    <string name="task_info_missing">يحتاج إلى توضيح: %1$s</string>
+    <string name="task_info_plan">خطة المهمة</string>
+    <string name="task_info_progress">التقدم: %1$d/%2$d خطوات</string>
     <string name="task_info_signal_value">تظهر التفاصيل بعد تحقق شرطين من الصفحات والأوامر وواجهات API والملفات.</string>
     <string name="task_metric_pages">الصفحات المعروضة</string>
     <string name="task_metric_tools">استدعاءات الأدوات</string>

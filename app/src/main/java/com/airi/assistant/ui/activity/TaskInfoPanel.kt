@@ -71,6 +71,24 @@ data class TaskActivityMetrics(
         get() = satisfiedConditions >= 2
 }
 
+/** Request-bound information shown beside the execution evidence. */
+data class TaskInfoSnapshot(
+    val goal: String = "",
+    val taskType: String = "",
+    val requestedOutcome: String = "",
+    val confidencePercent: Int = 0,
+    val capabilities: List<String> = emptyList(),
+    val constraints: List<String> = emptyList(),
+    val missingInformation: List<String> = emptyList(),
+    val subtasks: List<String> = emptyList(),
+    val currentAction: String = "",
+    val completedSteps: Int = 0,
+    val totalSteps: Int = 0,
+) {
+    val hasUnderstanding: Boolean
+        get() = goal.isNotBlank() || taskType.isNotBlank() || requestedOutcome.isNotBlank()
+}
+
 /**
  * Projects the shared activity bus into user-facing task signals.
  * Events without an owning execution are excluded, preventing old sessions or
@@ -121,6 +139,7 @@ fun taskActivityMetrics(
 @Composable
 fun TaskInfoMenu(
     metrics: TaskActivityMetrics,
+    hasTaskContext: Boolean = metrics.isEligible,
     onSearch: () -> Unit,
     onTaskInfo: () -> Unit,
     modifier: Modifier = Modifier,
@@ -149,7 +168,7 @@ fun TaskInfoMenu(
                 text = {
                     Column {
                         Text(stringResource(R.string.task_info_title), color = AiriTheme.onBackground)
-                        if (!metrics.isEligible) {
+                        if (!hasTaskContext) {
                             Text(
                                 stringResource(R.string.task_info_locked_hint),
                                 color = AiriTheme.onSurfaceVariant,
@@ -159,7 +178,7 @@ fun TaskInfoMenu(
                     }
                 },
                 leadingIcon = { Icon(Icons.Outlined.Analytics, null, tint = AiriTheme.onSurfaceVariant) },
-                enabled = metrics.isEligible,
+                enabled = hasTaskContext,
                 onClick = { expanded = false; onTaskInfo() },
             )
         }
@@ -171,6 +190,7 @@ fun TaskInfoMenu(
 fun TaskInfoBottomSheet(
     isWorking: Boolean,
     executionId: String?,
+    taskInfo: TaskInfoSnapshot = TaskInfoSnapshot(),
     onDismiss: () -> Unit,
 ) {
     val events by AgentActivityBus.recentEvents.collectAsStateWithLifecycle()
@@ -193,6 +213,39 @@ fun TaskInfoBottomSheet(
                     Text(if (isWorking) stringResource(R.string.task_info_status_running) else stringResource(R.string.task_info_status_finished), color = if (isWorking) SemanticError else SemanticSuccess, fontSize = 12.sp)
                 }
                 TextButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, stringResource(R.string.cd_close), tint = AiriTheme.onSurfaceVariant) }
+            }
+            if (taskInfo.hasUnderstanding) {
+                Spacer(Modifier.height(12.dp))
+                Column(
+                    Modifier.fillMaxWidth().background(AiriTheme.surfaceVariant, RoundedCornerShape(18.dp)).padding(14.dp)
+                ) {
+                    Text(stringResource(R.string.task_info_understanding), color = AiriTheme.onSurface, fontWeight = FontWeight.SemiBold)
+                    if (taskInfo.goal.isNotBlank()) {
+                        Text(taskInfo.goal.replace('_', ' '), color = AiriTheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    val classification = listOf(taskInfo.taskType, taskInfo.requestedOutcome).filter(String::isNotBlank).joinToString(" · ")
+                    if (classification.isNotBlank()) Text(classification, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 3.dp))
+                    if (taskInfo.confidencePercent > 0) Text(stringResource(R.string.task_info_confidence, taskInfo.confidencePercent), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 3.dp))
+                    if (taskInfo.capabilities.isNotEmpty()) Text(taskInfo.capabilities.joinToString("، "), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                    if (taskInfo.missingInformation.isNotEmpty()) Text(stringResource(R.string.task_info_missing, taskInfo.missingInformation.joinToString("، ")), color = SemanticError, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+            if (taskInfo.subtasks.isNotEmpty() || taskInfo.totalSteps > 0) {
+                Spacer(Modifier.height(12.dp))
+                Column(
+                    Modifier.fillMaxWidth().background(AiriTheme.surfaceVariant, RoundedCornerShape(18.dp)).padding(14.dp)
+                ) {
+                    Text(stringResource(R.string.task_info_plan), color = AiriTheme.onSurface, fontWeight = FontWeight.SemiBold)
+                    taskInfo.currentAction.takeIf(String::isNotBlank)?.let { action ->
+                        Text(action, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
+                    }
+                    if (taskInfo.totalSteps > 0) {
+                        Text(stringResource(R.string.task_info_progress, taskInfo.completedSteps, taskInfo.totalSteps), color = AiriTheme.onSurface, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
+                    }
+                    taskInfo.subtasks.take(6).forEachIndexed { index, subtask ->
+                        Text("${index + 1}. $subtask", color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
             }
             Spacer(Modifier.height(14.dp))
             Text(stringResource(R.string.task_info_signal_title), color = AiriTheme.onSurface, fontWeight = FontWeight.SemiBold)

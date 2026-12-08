@@ -75,14 +75,16 @@ class ModelCenterRepository(
             )
         if (!force && System.currentTimeMillis() - prefs.getLong(KEY_FETCH_PREFIX + providerId, 0L) < TTL_MS) {
             val cached = models(providerId)
-            if (cached.isNotEmpty()) return DiscoveryResult.Success(cached, connection)
+            if (cached.isNotEmpty()) return DiscoveryResult.Success(cached, connection.copy(isCached = true), fromCache = true)
         }
         val discovery = discoveryFactory.create(providerId, connection)
             ?: return DiscoveryResult.Failure(connection, DiscoveryFailure(DiscoveryFailureKind.UNSUPPORTED, safeMessage = "Model discovery is not supported for this provider"))
         val key = keyStore.getKey(connection.provider).orEmpty()
-        val result = discovery.discover(connection.copy(status = ConnectionStatus.VALIDATING), key)
+        val validating = connection.copy(status = ConnectionStatus.VALIDATING, lastError = null)
+        saveConnection(validating)
+        val result = discovery.discover(validating, key)
         when (result) {
-            is DiscoveryResult.Success -> saveCatalog(providerId, result.models, result.connection)
+            is DiscoveryResult.Success -> saveCatalog(providerId, result.models, result.connection.copy(isCached = false))
             is DiscoveryResult.Failure -> saveConnection(result.connection.copy(lastError = result.failure))
         }
         return result
@@ -194,7 +196,7 @@ class ModelCenterRepository(
 
     private fun encodeConnection(c: ProviderConnection) = JSONObject().apply {
         put("providerId", c.providerId); put("provider", c.provider.name); put("endpoint", c.endpoint)
-        put("credentialRef", c.credentialRef); put("status", c.status.name); put("validated", c.lastValidatedAt)
+        put("credentialRef", c.credentialRef); put("status", c.status.name); put("validated", c.lastValidatedAt); put("cached", c.isCached)
         c.lastError?.let { put("errorKind", it.kind.name); put("errorCode", it.httpCode); put("error", it.safeMessage) }
     }.toString()
 
@@ -205,6 +207,7 @@ class ModelCenterRepository(
             endpoint = o.optString("endpoint"), credentialRef = o.optString("credentialRef"),
             status = ConnectionStatus.valueOf(o.optString("status", ConnectionStatus.NOT_CONFIGURED.name)),
             lastValidatedAt = o.optLong("validated").takeIf { it > 0 },
+            isCached = o.optBoolean("cached", false),
             lastError = o.optString("error").takeIf { it.isNotBlank() }?.let {
                 DiscoveryFailure(
                     kind = runCatching { DiscoveryFailureKind.valueOf(o.optString("errorKind")) }.getOrDefault(DiscoveryFailureKind.SERVER),

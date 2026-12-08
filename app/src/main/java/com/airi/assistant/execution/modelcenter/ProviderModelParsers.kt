@@ -20,6 +20,8 @@ object ProviderModelParsers {
             for (i in 0 until data.length()) {
                 val item = data.optJSONObject(i) ?: continue
                 val id = item.optString("id").trim().takeIf(String::isNotBlank) ?: continue
+                val type = item.optString("type").trim()
+                if (type.isNotBlank() && type.lowercase() !in setOf("model", "chat", "llm")) continue
                 val context = item.optIntOrNull("context_length") ?: item.optIntOrNull("context_window")
                 val supported = item.optJSONArray("supported_parameters")
                 val capabilities = capabilitiesFor(id, supported, item)
@@ -53,16 +55,17 @@ object ProviderModelParsers {
                 val raw = item.optString("name").trim()
                 val id = raw.removePrefix("models/").takeIf(String::isNotBlank) ?: continue
                 val methods = item.optJSONArray("supportedGenerationMethods")
+                if (!methods.containsValue("generateContent")) continue
                 val capabilities = buildSet {
                     add(ModelCapability.CHAT)
-                    if (methods.containsValue("generateContent")) add(ModelCapability.JSON)
-                    if (id.contains("vision", true) || id.contains("flash", true) || id.contains("pro", true)) add(ModelCapability.VISION)
-                    if (id.contains("1.5") || id.contains("2.") || id.contains("3.")) add(ModelCapability.LONG_CONTEXT)
+                    if ((item.optIntOrNull("inputTokenLimit") ?: 0) >= 32_000) add(ModelCapability.LONG_CONTEXT)
                 }
+                if (capabilities.isEmpty()) continue
                 add(descriptor("gemini", CloudProvider.GEMINI, id,
                     item.optIntOrNull("inputTokenLimit"), capabilities, now,
                     CatalogSource.PROVIDER_API,
-                    "https://generativelanguage.googleapis.com/v1beta/models"))
+                    "https://generativelanguage.googleapis.com/v1beta/models",
+                    verifiedCapabilities = capabilities))
             }
         }
     }.getOrDefault(emptyList())
@@ -117,8 +120,7 @@ object ProviderModelParsers {
         if ("tools" in values || "tool_choice" in values) {
             add(ModelCapability.TOOLS)
         }
-        if ("response_format" in values || (supported == null && "json" in id.lowercase())) add(ModelCapability.JSON)
-        if (id.contains("vision", true) || id.contains("omni", true) || id.contains("4o", true) || id.contains("gemini", true)) add(ModelCapability.VISION)
+        if ("response_format" in values) add(ModelCapability.JSON)
         val context = item.optIntOrNull("context_length") ?: 0
         if (context >= 32_000) add(ModelCapability.LONG_CONTEXT)
     }
@@ -127,8 +129,9 @@ object ProviderModelParsers {
     private fun supportedCapabilityEvidence(supported: JSONArray?): Set<ModelCapability> = buildSet {
         add(ModelCapability.CHAT)
         if (supported != null) {
-            add(ModelCapability.TOOLS)
-            add(ModelCapability.JSON)
+            val values = buildSet { for (i in 0 until supported.length()) add(supported.optString(i).lowercase()) }
+            if ("tools" in values || "tool_choice" in values) add(ModelCapability.TOOLS)
+            if ("response_format" in values) add(ModelCapability.JSON)
         }
     }
 

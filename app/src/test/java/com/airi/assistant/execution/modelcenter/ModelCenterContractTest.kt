@@ -31,6 +31,18 @@ class ModelCenterContractTest {
         ).single()
         assertEquals("gemini:gemini-1.5-pro", gemini.identity)
         assertTrue(ModelCapability.LONG_CONTEXT in gemini.capabilities)
+        assertFalse(ModelCapability.JSON in gemini.capabilities)
+    }
+
+    @Test
+    fun `catalog filters non-model entries and only accepts explicit capabilities`() {
+        val models = ProviderModelParsers.openAiCompatible(
+            "openai", CloudProvider.OPENAI,
+            """{"data":[{"id":"embedding","type":"embedding"},{"id":"chat","type":"model","supported_parameters":["tools"]}]}""",
+            now = 1L,
+        )
+        assertEquals(listOf("chat"), models.map { it.modelId })
+        assertTrue(ModelCapability.TOOLS in models.single().verifiedCapabilities)
     }
 
     @Test

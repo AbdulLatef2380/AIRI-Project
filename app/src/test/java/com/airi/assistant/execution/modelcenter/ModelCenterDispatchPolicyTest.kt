@@ -18,17 +18,17 @@ class ModelCenterDispatchPolicyTest {
     }
 
     @Test
-    fun `manual missing model and inactive provider are rejected without legacy fallback`() {
+    fun `manual missing model is rejected and exact provider is selected without legacy fallback`() {
         val catalog = listOf(model("anthropic", "claude", PriceStatus.FREE))
         val missing = resolve(
             ModelSelection(ModelSelectionMode.MANUAL, "openai", "removed-model"), catalog, "openai",
         )
         assertEquals(ModelDispatchDecision.Rejected(ModelDispatchDecision.Rejection.MANUAL_MODEL_MISSING), missing)
 
-        val inactiveProvider = resolve(
+        val exactProvider = resolve(
             ModelSelection(ModelSelectionMode.MANUAL, "anthropic", "claude"), catalog, "openai",
         )
-        assertEquals(ModelDispatchDecision.Rejected(ModelDispatchDecision.Rejection.MANUAL_PROVIDER_NOT_ACTIVE), inactiveProvider)
+        assertEquals(ModelDispatchDecision.Selected(catalog.single()), exactProvider)
     }
 
     @Test
@@ -75,6 +75,17 @@ class ModelCenterDispatchPolicyTest {
             constraints = ModelSelectionConstraints(requiredCapabilities = setOf(ModelCapability.CHAT, ModelCapability.TOOLS)),
         )
         assertEquals(ModelDispatchDecision.Selected(freeActive), decision)
+    }
+
+    @Test
+    fun `auto can select an eligible model from a configured discovered provider`() {
+        val anthropic = model("anthropic", "claude-free", PriceStatus.FREE, setOf(ModelCapability.CHAT))
+        val decision = resolve(
+            selection = ModelSelection(ModelSelectionMode.AUTO, strictFree = true),
+            catalog = listOf(anthropic),
+            activeProviderId = "openai",
+        )
+        assertEquals(ModelDispatchDecision.Selected(anthropic), decision)
     }
 
     @Test

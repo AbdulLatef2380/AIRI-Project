@@ -125,6 +125,7 @@ import com.airi.assistant.execution.CloudProvider
 import com.airi.assistant.core.ServiceLocator
 import com.airi.assistant.ui.activity.TaskInfoBottomSheet
 import com.airi.assistant.ui.activity.TaskInfoMenu
+import com.airi.assistant.ui.activity.TaskInfoSnapshot
 import com.airi.assistant.ui.activity.taskActivityMetrics
 import com.airi.assistant.ui.activity.AgentActivityBus
 import com.airi.assistant.auth.identity.BiometricGatekeeper
@@ -980,11 +981,36 @@ fun ChatScreen(
     // History panel state (replaces drawer for RTL history side panel)
     var showHistoryPanel by remember { mutableStateOf(false) }
     var showTaskInfo by remember { mutableStateOf(false) }
-    val taskMetrics by remember {
+    val latestTaskUserMessage = messages.asReversed().firstOrNull { it.isUser }
+    val taskExecutionId = agentState.executionId.takeIf { it.isNotBlank() }
+        ?: messages.asReversed().firstOrNull { !it.isUser }?.executionTraceId
+    val taskMetrics by remember(taskExecutionId, agentActivityState.value) {
         derivedStateOf {
-            taskActivityMetrics(agentActivityState.value, agentState.executionId.takeIf { it.isNotBlank() })
+            taskActivityMetrics(agentActivityState.value, taskExecutionId)
         }
     }
+    val taskUnderstanding = remember(latestTaskUserMessage?.id, latestTaskUserMessage?.text, latestTaskUserMessage?.taskUnderstanding) {
+        latestTaskUserMessage?.taskUnderstanding
+            ?: latestTaskUserMessage?.text?.takeIf { it.isNotBlank() }?.let {
+                com.airi.assistant.agent.request.StructuredTaskUnderstanding.understand(it)
+            }
+    }
+    val taskInfoSnapshot = remember(taskUnderstanding, agentState) {
+        TaskInfoSnapshot(
+            goal = taskUnderstanding?.userGoal.orEmpty(),
+            taskType = taskUnderstanding?.taskType?.name.orEmpty(),
+            requestedOutcome = taskUnderstanding?.requestedOutcome?.name.orEmpty(),
+            confidencePercent = ((taskUnderstanding?.confidence ?: 0.0) * 100).toInt().coerceIn(0, 100),
+            capabilities = taskUnderstanding?.requiredCapabilities?.map { it.name }?.sorted().orEmpty(),
+            constraints = taskUnderstanding?.constraints.orEmpty(),
+            missingInformation = taskUnderstanding?.missingInformation.orEmpty(),
+            subtasks = taskUnderstanding?.subtasks?.map { it.goal }.orEmpty(),
+            currentAction = agentState.activeNodeAction.ifBlank { agentState.currentAction },
+            completedSteps = agentState.nodesCompleted.coerceAtLeast(agentState.currentStep),
+            totalSteps = agentState.nodesTotal.coerceAtLeast(agentState.totalSteps),
+        )
+    }
+    val hasTaskContext = latestTaskUserMessage != null || agentState.isWorking
     // The assistant turn owns the live trace when it has an execution-scoped
     // event stream. Do not render a second copy above the composer.
     val hasInlineExecutionSurface by remember {
@@ -1037,6 +1063,7 @@ fun ChatScreen(
                 onPointsClick     = { onNavigate(if (isProPlan) AiriRoute.PRO_PLAN else AiriRoute.FREE_PLAN) },
                 onSearchOpen      = { showChatSearch = true },
                 taskMetrics       = taskMetrics,
+                hasTaskContext    = hasTaskContext,
                 onTaskInfoOpen    = { showTaskInfo = true },
                 onNavigate        = onNavigate
             )
@@ -1562,13 +1589,14 @@ fun ChatScreen(
         )
     }
 
-    if (showTaskInfo) {
-        TaskInfoBottomSheet(
-            isWorking = agentState.isWorking,
-            executionId = agentState.executionId.takeIf { it.isNotBlank() } ?: latestCompletedExecutionId,
-            onDismiss = { showTaskInfo = false }
-        )
-    }
+	if (showTaskInfo) {
+	    TaskInfoBottomSheet(
+	        isWorking = agentState.isWorking,
+	        executionId = agentState.executionId.takeIf { it.isNotBlank() } ?: latestCompletedExecutionId,
+	        taskInfo = taskInfoSnapshot,
+	        onDismiss = { showTaskInfo = false }
+	    )
+	}
 
     // Model picker bottom sheet
     if (showModelPicker) {
@@ -1790,6 +1818,7 @@ private fun AiriChatTopBar(
     onPointsClick: () -> Unit = {},
     onSearchOpen: () -> Unit = {},
     taskMetrics: com.airi.assistant.ui.activity.TaskActivityMetrics = com.airi.assistant.ui.activity.TaskActivityMetrics(),
+    hasTaskContext: Boolean = taskMetrics.isEligible,
     onTaskInfoOpen: () -> Unit = {},
     onNavigate: (String) -> Unit = {}
 ) {
@@ -1907,6 +1936,7 @@ private fun AiriChatTopBar(
             }
             TaskInfoMenu(
                 metrics = taskMetrics,
+                hasTaskContext = hasTaskContext,
                 onSearch = onSearchOpen,
                 onTaskInfo = onTaskInfoOpen,
             )

@@ -89,7 +89,6 @@ import com.airi.assistant.ai.skills.SkillModelBridge
 import com.airi.assistant.ai.skills.OfficialSkillLibrary
 import com.airi.assistant.ai.skills.SkillPresentation
 import com.airi.assistant.ai.skills.SkillRegistry
-import com.airi.assistant.ai.skills.SkillToolBridge
 import com.airi.assistant.tools.FileUtils
 import com.airi.assistant.tools.ModelDownloadManager
 import com.airi.assistant.tools.ModelDownloadWorker
@@ -597,22 +596,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     // ToolDispatcher executes → result fed back into next LLM turn.
     // Used for ACTION queries when agentLoopEnabled=true.
     private val skillRegistry            = SkillRegistry.shared(appContext)
-    private val skillToolBridge          = SkillToolBridge(
-        registry    = skillRegistry,
-        context     = appContext,
-        modelBridge = SkillModelBridge.create(hybridOrchestrator, appContext),
-
-        // execution has access to MemoryManager (MemoryManagerSkill) and the
-        // modelBridge is enforced per-skill by SkillToolBridge.invoke() itself.
-
-        // ResearchAgentSkill can use Brave Search without a separate key lookup.
-        skillCtx    = {
+    private val toolRuntimeGraph = ChatExecutionGraphFactory.createToolRuntime(
+        context = appContext,
+        skillRegistry = skillRegistry,
+        skillModelBridge = SkillModelBridge.create(hybridOrchestrator, appContext),
+        skillContextProvider = {
             com.airi.assistant.ai.skills.SkillContext(
                 memoryManager = runCatching { ServiceLocator.memoryManager }.getOrNull(),
-                sessionId     = _currentSessionId.value,
+                sessionId = _currentSessionId.value,
             )
         },
-        isConnectorHealthy = { connectorId ->
+        connectorHealthProvider = { connectorId ->
             runCatching {
                 ServiceLocator.connectorRegistry.get(connectorId)
                     ?.state()
@@ -621,35 +615,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     ?: false
             }.getOrDefault(false)
         },
-        readinessCtx = {
+        readinessContextProvider = {
             com.airi.assistant.ai.skills.SkillContext(
                 memoryManager = runCatching { ServiceLocator.memoryManager }.getOrNull(),
                 sessionId = _currentSessionId.value,
             )
         },
-        approvalGate = ServiceLocator.skillApprovalGate,
-    )
-    private val connectorToolBridge      = com.airi.assistant.connector.ConnectorToolBridge(
-        registry = ServiceLocator.connectorRegistry,
-        runtime = ServiceLocator.connectorRuntimeManager,
-        accessProfiles = ServiceLocator.connectorAccessProfileStore,
-    )
-    private val toolDispatcher           = com.airi.assistant.agent.loop.tool.ToolDispatcher(
-        memoryManager     = runCatching { ServiceLocator.memoryManager }.getOrNull(),
-        sessionIdProvider = { _currentSessionId.value },  // P1-1: live session for semantic memory
-        // Brave Search API key — read at call time so key changes take effect immediately
+        skillApprovalGate = ServiceLocator.skillApprovalGate,
+        connectorRegistry = ServiceLocator.connectorRegistry,
+        connectorRuntimeManager = ServiceLocator.connectorRuntimeManager,
+        connectorAccessProfiles = ServiceLocator.connectorAccessProfileStore,
+        memoryManager = runCatching { ServiceLocator.memoryManager }.getOrNull(),
+        sessionIdProvider = { _currentSessionId.value },
         braveApiKeyProvider = {
             runCatching {
-                ServiceLocator.secureApiKeyStore.getKey(
-                    com.airi.assistant.execution.CloudProvider.BRAVE
-                )
+                ServiceLocator.secureApiKeyStore.getKey(com.airi.assistant.execution.CloudProvider.BRAVE)
             }.getOrNull()
         },
-        skillToolBridge = skillToolBridge,
-        connectorToolBridge = connectorToolBridge,
         artifactManager = ServiceLocator.artifactManager,
         executionFirewall = ServiceLocator.executionFirewall,
     )
+    private val skillToolBridge = toolRuntimeGraph.skillToolBridge
+    private val connectorToolBridge = toolRuntimeGraph.connectorToolBridge
+    private val toolDispatcher = toolRuntimeGraph.toolDispatcher
     /** PHASE 0: universal, redacted runtime evidence; it does not alter execution. */
     private val universalRuntimeTrace = UniversalRuntimeTraceRecorder { event ->
         val severity = when {

@@ -14,7 +14,8 @@ import com.airi.assistant.telemetry.PrivacyTelemetryReporter
  * Explicit composition root for the chat execution path. This keeps backend
  * identity, routing policy, and orchestration ownership together and lets JVM
  * tests assert the graph wiring without constructing the 8k-line ViewModel.
- */internal object ChatExecutionGraphFactory {
+ */
+internal object ChatExecutionGraphFactory {
     data class Graph(
         val localBackend: LocalLlamaBackend,
         val cloudBackend: CloudBackend,

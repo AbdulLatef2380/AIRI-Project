@@ -867,6 +867,11 @@
     <string name="debug_diagnostics_failed_detail">Fallaron algunas comprobaciones internas. Consulta los resultados en el panel de depuración.</string>
     <string name="cloud_models_title">Modelos en la nube e híbridos</string>
     <string name="cloud_models_subtitle">Niveles gratuitos · APIs externas · Servidores locales</string>
+    <string name="cloud_key_save_failed">No se pudo guardar la clave de forma segura. Inténtalo de nuevo.</string>
+    <string name="model_center_title">Centro de modelos</string>
+    <string name="model_center_loading">Cargando el catálogo de modelos y migrando de forma segura las credenciales guardadas…</string>
+    <string name="model_center_initialization_failed">No se pudo inicializar el catálogo de modelos (%1$s). Las acciones de actualización no están disponibles; vuelve a intentarlo abajo.</string>
+    <string name="model_center_retry_initialization">Reintentar la inicialización del catálogo de modelos</string>
     <string name="cloud_custom_endpoint_label">Endpoint personalizado / avanzado</string>
     <string name="cloud_custom_endpoint_desc">llama-server · LM Studio · Cualquier API compatible con OpenAI</string>
     <string name="cloud_active_badge">ACTIVO</string>

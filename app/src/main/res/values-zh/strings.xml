@@ -867,6 +867,11 @@
     <string name="debug_diagnostics_failed_detail">部分内部诊断检查失败。请在调试面板中查看结果。</string>
     <string name="cloud_models_title">云端与混合模型</string>
     <string name="cloud_models_subtitle">免费套餐 · 外部 API · 本地服务器</string>
+    <string name="cloud_key_save_failed">无法安全保存密钥。请重试。</string>
+    <string name="model_center_title">模型中心</string>
+    <string name="model_center_loading">正在加载模型目录并安全迁移已保存的提供商凭据…</string>
+    <string name="model_center_initialization_failed">模型目录初始化失败（%1$s）。刷新操作不可用；请在下方重试初始化。</string>
+    <string name="model_center_retry_initialization">重试初始化模型目录</string>
     <string name="cloud_custom_endpoint_label">自定义/高级端点</string>
     <string name="cloud_custom_endpoint_desc">llama-server · LM Studio · 任何 OpenAI 兼容 API</string>
     <string name="cloud_active_badge">已激活</string>

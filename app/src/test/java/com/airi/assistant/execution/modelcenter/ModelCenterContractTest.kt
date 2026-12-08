@@ -48,7 +48,7 @@ class ModelCenterContractTest {
         val body = """{"data":[{"id":"qwen/free","pricing":{"prompt":"0","completion":"0"}},{"id":"paid/model","pricing":{"prompt":"0.000001","completion":"0.000002"}}]}"""
         val models = ProviderModelParsers.openRouter(body, 20L)
         assertEquals(PriceStatus.FREE, models[0].pricing.status)
-        assertEquals(1.0, models[1].pricing.inputPerMillionUsd, 0.0)
+        assertEquals(1.0, requireNotNull(models[1].pricing.inputPerMillionUsd), 0.0)
         assertEquals(PriceStatus.PAID, models[1].pricing.status)
     }
 

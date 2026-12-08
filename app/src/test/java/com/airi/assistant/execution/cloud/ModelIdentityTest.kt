@@ -20,6 +20,20 @@ class ModelIdentityTest {
     }
 
     @Test
+    fun groqCatalogIdentityResolvesToCustomAdapterWithoutReplacingTheRequestedModel() {
+        val request = ExecutionRequest(
+            prompt = "hello",
+            requestedProviderId = "groq",
+            requestedModelId = "llama-3.3-70b-versatile",
+        )
+
+        assertEquals("llama-3.3-70b-versatile", CloudAdapterFactory.resolveRequestedModel(CloudProvider.CUSTOM, request))
+        assertEquals(null, CloudAdapterFactory.resolveRequestedModel(CloudProvider.OPENAI, request))
+        assertEquals("groq", request.requestedProviderId)
+        assertEquals("llama-3.3-70b-versatile", request.requestedModelId)
+    }
+
+    @Test
     fun requestCarriesProviderAndModelIdentityWithoutConflatingResolvedFields() {
         val request = ExecutionRequest(
             prompt = "hello",

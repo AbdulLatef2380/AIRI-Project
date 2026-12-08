@@ -374,8 +374,14 @@ object CapabilityIntentDetector {
         if (fileWritePhrases.any { text.contains(it) } || explicitFileTarget.containsMatchIn(text) || hasCreationTarget(text)) {
             capabilities += Capability.FILE_WRITE
         }
-        if (CodingTaskDetector.isCodingTask(text)) capabilities += Capability.CODE_TASK
-        capabilities += detectGenerationCapabilities(text)
+        val generationCapabilities = detectGenerationCapabilities(text)
+        // Artifact requests have their own output contract. CodingTaskDetector
+        // also recognizes generic "build an app" phrasing, so do not expose a
+        // second, conflicting code-task route when a concrete artifact matched.
+        if (CodingTaskDetector.isCodingTask(text) && generationCapabilities.none {
+                it in setOf(Capability.PRESENTATION_GENERATE, Capability.WEBSITE_GENERATE, Capability.APP_GENERATE)
+            }) capabilities += Capability.CODE_TASK
+        capabilities += generationCapabilities
         return Intent(capabilities, connectors)
     }
 
@@ -407,10 +413,10 @@ object CapabilityIntentDetector {
     ).toSet()
     private val documentNouns = normalizedTerms(
         "pdf", "docx", "word", "document", "report", "file", "note", "resume", "cv",
-        "مستند", "وثيقة", "تقرير", "ملف", "مذكرة", "سيرة ذاتية", "spreadsheet", "excel", "xlsx", "اكسل", "csv",
+        "مستند", "وثيقة", "تقرير", "تقريرا", "ملف", "مذكرة", "سيرة ذاتية", "spreadsheet", "excel", "xlsx", "اكسل", "csv",
     ).toSet()
     private val documentPhrases = normalizedTerms("جدول بيانات", "ملف اكسل", "ملف وورد", "ملف pdf")
-    private val presentationNouns = normalizedTerms("presentation", "presentations", "slides", "slide deck", "عرض تقديمي", "عروض تقديمية", "شرائح", "بوربوينت", "powerpoint", "odp").toSet()
+    private val presentationNouns = normalizedTerms("presentation", "presentations", "slides", "slide deck", "عرض تقديمي", "عروض تقديمية", "عرض", "عروض", "تقديمي", "تقديمية", "شرائح", "بوربوينت", "powerpoint", "odp").toSet()
     private val websiteNouns = normalizedTerms("website", "web site", "webpage", "landing page", "site", "موقع", "صفحة ويب", "صفحة هبوط").toSet()
     private val appNouns = normalizedTerms("app", "application", "mobile app", "program", "تطبيق", "تطبيق جوال", "برنامج").toSet()
 

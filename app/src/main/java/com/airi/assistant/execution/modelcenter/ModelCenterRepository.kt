@@ -14,7 +14,21 @@ import org.json.JSONObject
  * Canonical cloud model-center state. It stores metadata only; credentials are resolved
  * at validation/runtime from [SecureApiKeyStore] and never enter catalog JSON or state.
  */
-class ModelCenterRepository(context: Context) {
+fun interface ProviderModelDiscoveryFactory {
+    fun create(providerId: String, connection: ProviderConnection): ProviderModelDiscovery?
+}
+
+object DefaultProviderModelDiscoveryFactory : ProviderModelDiscoveryFactory {
+    override fun create(providerId: String, connection: ProviderConnection): ProviderModelDiscovery? = when {
+        providerId == "groq" -> ProviderModelDiscoveries.groq()
+        else -> ProviderModelDiscoveries.forProvider(connection.provider)
+    }
+}
+
+class ModelCenterRepository(
+    context: Context,
+    private val discoveryFactory: ProviderModelDiscoveryFactory = DefaultProviderModelDiscoveryFactory,
+) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val keyStore = SecureApiKeyStore(appContext)
@@ -63,10 +77,8 @@ class ModelCenterRepository(context: Context) {
             val cached = models(providerId)
             if (cached.isNotEmpty()) return DiscoveryResult.Success(cached, connection)
         }
-        val discovery = when {
-            providerId == "groq" -> ProviderModelDiscoveries.groq()
-            else -> ProviderModelDiscoveries.forProvider(connection.provider)
-        } ?: return DiscoveryResult.Failure(connection, DiscoveryFailure(DiscoveryFailureKind.UNSUPPORTED, safeMessage = "Model discovery is not supported for this provider"))
+        val discovery = discoveryFactory.create(providerId, connection)
+            ?: return DiscoveryResult.Failure(connection, DiscoveryFailure(DiscoveryFailureKind.UNSUPPORTED, safeMessage = "Model discovery is not supported for this provider"))
         val key = keyStore.getKey(connection.provider).orEmpty()
         val result = discovery.discover(connection.copy(status = ConnectionStatus.VALIDATING), key)
         when (result) {
@@ -152,6 +164,7 @@ class ModelCenterRepository(context: Context) {
         put("identity", model.identity); put("providerId", model.providerId); put("provider", model.provider.name)
         put("modelId", model.modelId); put("displayName", model.displayName); put("context", model.contextTokens)
         put("capabilities", JSONArray(model.capabilities.map { it.name })); put("pricingStatus", model.pricing.status.name)
+        put("verifiedCapabilities", JSONArray(model.verifiedCapabilities.map { it.name }))
         put("input", model.pricing.inputPerMillionUsd); put("output", model.pricing.outputPerMillionUsd)
         put("sourceUrl", model.pricing.sourceUrl); put("observedAt", model.pricing.observedAt)
         put("lifecycle", model.lifecycle.name); put("availability", model.availability.name)
@@ -161,11 +174,17 @@ class ModelCenterRepository(context: Context) {
     private fun decode(obj: JSONObject): ProviderModelDescriptor? = runCatching {
         val provider = CloudProvider.valueOf(obj.getString("provider"))
         val caps = buildSet { val a = obj.optJSONArray("capabilities") ?: JSONArray(); for (i in 0 until a.length()) runCatching { add(ModelCapability.valueOf(a.getString(i))) } }
+        val verifiedCaps = buildSet {
+            val a = obj.optJSONArray("verifiedCapabilities")
+            if (a == null) add(ModelCapability.CHAT)
+            else for (i in 0 until a.length()) runCatching { add(ModelCapability.valueOf(a.getString(i))) }
+        }
         val status = PriceStatus.valueOf(obj.optString("pricingStatus", PriceStatus.UNKNOWN.name))
         ProviderModelDescriptor(
             identity = obj.getString("identity"), providerId = obj.getString("providerId"), provider = provider,
             modelId = obj.getString("modelId"), displayName = obj.optString("displayName", obj.getString("modelId")),
-            capabilities = caps.ifEmpty { setOf(ModelCapability.CHAT) }, contextTokens = obj.optInt("context", 0).takeIf { it > 0 },
+            capabilities = caps.ifEmpty { setOf(ModelCapability.CHAT) }, verifiedCapabilities = verifiedCaps,
+            contextTokens = obj.optInt("context", 0).takeIf { it > 0 },
             pricing = ModelPricing(status, obj.optDouble("input").takeIf { !it.isNaN() }, obj.optDouble("output").takeIf { !it.isNaN() }, obj.optString("sourceUrl").takeIf { it.isNotBlank() }, obj.optLong("observedAt").takeIf { it > 0 }),
             lifecycle = ModelLifecycle.valueOf(obj.optString("lifecycle", ModelLifecycle.UNKNOWN.name)),
             availability = ModelAvailability.valueOf(obj.optString("availability", ModelAvailability.UNKNOWN.name)),

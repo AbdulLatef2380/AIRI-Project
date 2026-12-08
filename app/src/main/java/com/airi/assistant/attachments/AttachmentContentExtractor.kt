@@ -76,7 +76,7 @@ object AttachmentContentExtractor {
 
     private fun appendTextNodes(output: StringBuilder, xml: String, maxChars: Int) {
         val textPattern = Regex(
-            "<(?:[A-Za-z_][A-Za-z0-9_.-]*:)?(?:t|text|p|h[1-6]|title|li)(?:\\s[^>]*)?>(.*?)</(?:[A-Za-z_][A-Za-z0-9_.-]*:)?(?:t|text|p|h[1-6]|title|li)>",
+            "<(?:[A-Za-z_][A-Za-z0-9_.-]*:)?(?:t|text|p|h[1-6]|title|li|v)(?:\\s[^>]*)?>(.*?)</(?:[A-Za-z_][A-Za-z0-9_.-]*:)?(?:t|text|p|h[1-6]|title|li|v)>",
             setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
         )
         textPattern.findAll(xml).forEach { match ->

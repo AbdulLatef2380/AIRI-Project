@@ -169,7 +169,7 @@ class AiriImageGenerationProvider(
     override val modelId: String = "black-forest-labs/flux.1-schnell"
 
     override suspend fun generate(prompt: String, width: Int, height: Int): GeneratedImagePayload {
-        require(prompt.isNotBlank() && prompt.length <= MAX_GENERATION_PROMPT_CHARS)
+        require(prompt.isNotBlank() && prompt.length <= MediaArtifactService.MAX_GENERATION_PROMPT_CHARS)
         require(width in 256..2048 && height in 256..2048)
         val result = functions.value.getHttpsCallable("generateImageArtifact").call(
             mapOf(
@@ -181,7 +181,7 @@ class AiriImageGenerationProvider(
         val data = result.getData() as? Map<*, *>
             ?: throw IOException("Image mediator returned an invalid response")
         val mime = data["mimeType"]?.toString()?.lowercase()
-            ?.takeIf { it in OUTPUT_MIME_TYPES }
+            ?.takeIf { it in ImageGenerationProvider.OUTPUT_MIME_TYPES }
             ?: throw IOException("Image mediator returned an unsupported content type")
         val encoded = data["bytesBase64"]?.toString().orEmpty()
         val bytes = runCatching { Base64.decode(encoded, Base64.DEFAULT) }

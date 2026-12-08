@@ -2,7 +2,6 @@ package com.airi.assistant.attachments
 
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
-import java.text.Bidi
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -182,8 +181,9 @@ object DocumentGenerator {
     }
 
     private fun pdfUnicodeHex(value: String): String {
-        val visual = Bidi(value, Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT).writeReordered(Bidi.DO_MIRRORING)
-        return visual.toCharArray().joinToString("") { "%04X".format(it.code) }
+        // Preserve logical Unicode code units in Identity-H text strings. Avoid
+        // Android ICU here: this writer is also exercised by plain JVM tests.
+        return value.toCharArray().joinToString("") { "%04X".format(it.code) }
     }
 
     private fun zipBytes(write: (ZipOutputStream) -> Unit): ByteArray = ByteArrayOutputStream().use { output ->

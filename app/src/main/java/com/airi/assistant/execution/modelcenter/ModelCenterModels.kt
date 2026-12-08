@@ -43,6 +43,8 @@ data class ProviderModelDescriptor(
     val modelId: String,
     val displayName: String,
     val capabilities: Set<ModelCapability> = setOf(ModelCapability.CHAT),
+    /** Capabilities explicitly evidenced by the provider response or a trusted local contract. */
+    val verifiedCapabilities: Set<ModelCapability> = setOf(ModelCapability.CHAT),
     val contextTokens: Int? = null,
     val pricing: ModelPricing = ModelPricing(),
     val lifecycle: ModelLifecycle = ModelLifecycle.UNKNOWN,
@@ -74,6 +76,7 @@ data class ModelSelectionConstraints(
     val maxInputPerMillionUsd: Double? = null,
     val maxOutputPerMillionUsd: Double? = null,
     val requireAvailable: Boolean = true,
+    val requireVerifiedCapabilities: Boolean = false,
 )
 
 sealed interface DiscoveryResult {
@@ -92,6 +95,7 @@ data class DiscoveryFailure(
 fun ProviderModelDescriptor.matches(constraints: ModelSelectionConstraints): Boolean {
     if (constraints.requireAvailable && availability != ModelAvailability.AVAILABLE) return false
     if (!capabilities.containsAll(constraints.requiredCapabilities)) return false
+    if (constraints.requireVerifiedCapabilities && !verifiedCapabilities.containsAll(constraints.requiredCapabilities)) return false
     if (!constraints.allowPaid && pricing.status == PriceStatus.PAID) return false
     if (!constraints.allowUnknownPrice && pricing.status == PriceStatus.UNKNOWN) return false
     val input = pricing.inputPerMillionUsd

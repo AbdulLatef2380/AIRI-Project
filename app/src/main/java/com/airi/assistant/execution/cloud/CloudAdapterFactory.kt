@@ -120,7 +120,10 @@ object CloudAdapterFactory {
         provider: CloudProvider,
         request: com.airi.assistant.execution.ExecutionRequest?
     ): String? = request
-        ?.takeIf { it.requestedProviderId.equals(provider.name, ignoreCase = true) }
+        ?.takeIf {
+            it.requestedProviderId.equals(provider.name, ignoreCase = true) ||
+                (provider == CloudProvider.CUSTOM && it.requestedProviderId.equals("groq", ignoreCase = true))
+        }
         ?.requestedModelId
         ?.trim()
         ?.takeIf { it.isNotBlank() }

@@ -21,8 +21,12 @@ object ProviderModelParsers {
                 val item = data.optJSONObject(i) ?: continue
                 val id = item.optString("id").trim().takeIf(String::isNotBlank) ?: continue
                 val context = item.optIntOrNull("context_length") ?: item.optIntOrNull("context_window")
-                val capabilities = capabilitiesFor(id, item.optJSONArray("supported_parameters"), item)
-                add(descriptor(providerId, provider, id, context, capabilities, now, source, sourceUrl))
+                val supported = item.optJSONArray("supported_parameters")
+                val capabilities = capabilitiesFor(id, supported, item)
+                add(descriptor(
+                    providerId, provider, id, context, capabilities, now, source, sourceUrl,
+                    verifiedCapabilities = supportedCapabilityEvidence(supported),
+                ))
             }
         }
     }.getOrDefault(emptyList())
@@ -74,7 +78,8 @@ object ProviderModelParsers {
                 val caps = capabilitiesFor(id, supported, item)
                 add(descriptor("openrouter", CloudProvider.OPENROUTER, id,
                     item.optIntOrNull("context_length"), caps, now,
-                    CatalogSource.OPENROUTER_API, "https://openrouter.ai/api/v1/models", pricing))
+                    CatalogSource.OPENROUTER_API, "https://openrouter.ai/api/v1/models", pricing,
+                    supportedCapabilityEvidence(supported)))
             }
         }
     }.getOrDefault(emptyList())
@@ -89,6 +94,7 @@ object ProviderModelParsers {
         source: CatalogSource,
         sourceUrl: String?,
         pricing: ModelPricing = ModelPricing(),
+        verifiedCapabilities: Set<ModelCapability> = setOf(ModelCapability.CHAT),
     ) = ProviderModelDescriptor(
         identity = "$providerId:$id",
         providerId = providerId,
@@ -96,6 +102,7 @@ object ProviderModelParsers {
         modelId = id,
         displayName = id,
         capabilities = capabilities,
+        verifiedCapabilities = verifiedCapabilities,
         contextTokens = context,
         pricing = if (pricing.sourceUrl == null && pricing.status == PriceStatus.UNKNOWN) pricing.copy(sourceUrl = sourceUrl) else pricing,
         lifecycle = if (id.contains("deprecated", true) || id.contains("retired", true)) ModelLifecycle.DEPRECATED else ModelLifecycle.ACTIVE,
@@ -107,14 +114,22 @@ object ProviderModelParsers {
     private fun capabilitiesFor(id: String, supported: JSONArray?, item: JSONObject): Set<ModelCapability> = buildSet {
         add(ModelCapability.CHAT)
         val values = buildSet { if (supported != null) for (i in 0 until supported.length()) add(supported.optString(i).lowercase()) }
-        if ("tools" in values || "tool_choice" in values ||
-            (item.has("supported_parameters") && Regex("gpt|claude|gemini", RegexOption.IGNORE_CASE).containsMatchIn(id))) {
+        if ("tools" in values || "tool_choice" in values) {
             add(ModelCapability.TOOLS)
         }
-        if ("response_format" in values || "json" in id.lowercase()) add(ModelCapability.JSON)
+        if ("response_format" in values || (supported == null && "json" in id.lowercase())) add(ModelCapability.JSON)
         if (id.contains("vision", true) || id.contains("omni", true) || id.contains("4o", true) || id.contains("gemini", true)) add(ModelCapability.VISION)
         val context = item.optIntOrNull("context_length") ?: 0
         if (context >= 32_000) add(ModelCapability.LONG_CONTEXT)
+    }
+
+    /** A present supported_parameters array is an explicit allow-list, even when empty. */
+    private fun supportedCapabilityEvidence(supported: JSONArray?): Set<ModelCapability> = buildSet {
+        add(ModelCapability.CHAT)
+        if (supported != null) {
+            add(ModelCapability.TOOLS)
+            add(ModelCapability.JSON)
+        }
     }
 
     private fun parseOpenRouterPricing(obj: JSONObject?, now: Long): ModelPricing {

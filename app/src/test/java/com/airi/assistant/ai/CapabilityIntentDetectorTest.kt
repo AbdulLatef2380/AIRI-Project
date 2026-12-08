@@ -432,6 +432,8 @@ class CapabilityIntentDetectorTest {
             CapabilityIntentDetector.detect("create a website for a bakery").capabilities)
         assertEquals(setOf(CapabilityIntentDetector.Capability.APP_GENERATE),
             CapabilityIntentDetector.detect("انشئ تطبيق جوال لإدارة المصروفات").capabilities)
+        assertFalse(CapabilityIntentDetector.detect("انشئ تطبيق جوال لإدارة المصروفات")
+            .requires(CapabilityIntentDetector.Capability.CODE_TASK))
         assertTrue(CapabilityIntentDetector.detect("build an app that generates images").capabilities
             .none { it == CapabilityIntentDetector.Capability.APP_GENERATE })
     }
@@ -451,6 +453,9 @@ class CapabilityIntentDetectorTest {
         cases.forEach { (input, expected) ->
             assertTrue(input, CapabilityIntentDetector.detect(input).requires(expected))
         }
+        val ordinarySalesReport = CapabilityIntentDetector.detect("أريد تقريراً عن المبيعات")
+        assertTrue(ordinarySalesReport.requires(CapabilityIntentDetector.Capability.DOCUMENT_GENERATE))
+        assertEquals(setOf(CapabilityIntentDetector.Capability.DOCUMENT_GENERATE), ordinarySalesReport.capabilities)
     }
 
     @Test

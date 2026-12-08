@@ -154,6 +154,9 @@ import com.airi.assistant.execution.modelcenter.ModelCenterRepository
 import com.airi.assistant.execution.modelcenter.ModelSelection
 import com.airi.assistant.execution.modelcenter.ModelSelectionConstraints
 import com.airi.assistant.execution.modelcenter.ModelSelectionMode
+import com.airi.assistant.execution.modelcenter.ModelCenterDispatchPolicy
+import com.airi.assistant.execution.modelcenter.ModelDispatchDecision
+import com.airi.assistant.execution.modelcenter.ModelCapability
 import com.airi.assistant.ai.LanguagePolicy
 import com.airi.assistant.voice.VoskModelManager
 import com.airi.assistant.voice.VoiceCapabilityPolicy
@@ -3334,34 +3337,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val selectedModelIdAtDispatch = _modelState.value.selectedModelId
         val cloudProviderAtDispatch = _modelState.value.activeCloudProvider
             ?.takeIf { _modelState.value.isCloudReady && execModePrefs.effectiveMode != ExecutionMode.LOCAL_ONLY }
-        val legacyProviderIdAtDispatch = cloudProviderAtDispatch?.name?.lowercase().orEmpty()
-        val centerSelection = modelCenter.selection()
-        val centerManualModel = if (centerSelection.mode == ModelSelectionMode.MANUAL) {
-            modelCenter.models().firstOrNull {
-                it.providerId == centerSelection.providerId && it.modelId == centerSelection.modelId
-            }
-        } else null
-        // A catalog choice changes only the model identity when it belongs to the
-        // already-active provider. Endpoint/key activation remains owned by the
-        // legacy compatibility bridge, so selecting a catalog entry cannot route
-        // traffic to an unconfigured endpoint.
-        val requestedProviderIdAtDispatch = legacyProviderIdAtDispatch
-        val requestedModelIdAtDispatch = centerManualModel
-            ?.takeIf { it.providerId.equals(legacyProviderIdAtDispatch, ignoreCase = true) }
-            ?.modelId
-            ?: if (cloudProviderAtDispatch != null) _modelState.value.cloudModelName else selectedModelIdAtDispatch
-        if (cloudProviderAtDispatch != null &&
-            providerPauseBlocks(requestedProviderIdAtDispatch, requestedModelIdAtDispatch)
-        ) {
-            _lastExecutionError.value = ExecutionErrorProjection(
-                executionId = "provider-paused-$requestedProviderIdAtDispatch",
-                message = "This provider/model is paused after a permanent configuration error. Change its credentials, provider, or model in Settings before sending again.",
-                stage = ExecutionFailureStage.PROVIDER,
-                sessionId = generationSessionId,
-                providerPauseActionRequired = true,
-            )
-            return false
+        val activeEmbeddedProviderAtDispatch = com.airi.assistant.execution.cloud.EmbeddedProviderConfig
+            .getActiveProvider(appContext)
+        val activeRemoteModelAtDispatch = if (execModePrefs.effectiveMode == ExecutionMode.LOCAL_ONLY) null
+            else RemoteModelRegistry.getActive()
+        val legacyProviderIdAtDispatch = when {
+            cloudProviderAtDispatch == null -> ""
+            cloudProviderAtDispatch == CloudProvider.CUSTOM &&
+                activeEmbeddedProviderAtDispatch?.provider == CloudProvider.CUSTOM &&
+                activeEmbeddedProviderAtDispatch.id.startsWith("groq_") -> "groq"
+            else -> cloudProviderAtDispatch.name.lowercase()
         }
+        val legacyModelIdAtDispatch = when {
+            cloudProviderAtDispatch == null -> selectedModelIdAtDispatch
+            activeEmbeddedProviderAtDispatch?.provider == cloudProviderAtDispatch -> activeEmbeddedProviderAtDispatch.defaultModel
+            cloudProviderAtDispatch == CloudProvider.CUSTOM && activeRemoteModelAtDispatch != null -> activeRemoteModelAtDispatch.name
+            else -> _modelState.value.cloudModelName
+        }
+        val centerSelection = modelCenter.selection()
         val traceExecutionId = java.util.UUID.randomUUID().toString()
         val cloudConfigured = RemoteModelRegistry.getActive() != null ||
             com.airi.assistant.execution.cloud.EmbeddedProviderConfig
@@ -3397,6 +3390,61 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             chatIntent,
             detectedCapabilityIntent,
         )
+        val requiredModelCapabilities = buildSet {
+            add(ModelCapability.CHAT)
+            if (detectedCapabilityIntent.requiresTools) add(ModelCapability.TOOLS)
+        }
+        val modelDispatchDecision = ModelCenterDispatchPolicy.resolve(
+            selection = centerSelection,
+            catalog = modelCenter.models(),
+            activeProviderId = legacyProviderIdAtDispatch,
+            legacyModelId = legacyModelIdAtDispatch,
+            constraints = ModelSelectionConstraints(
+                requiredCapabilities = requiredModelCapabilities,
+                requireVerifiedCapabilities = true,
+            ),
+        )
+        val requestedProviderIdAtDispatch: String
+        val requestedModelIdAtDispatch: String
+        when (modelDispatchDecision) {
+            is ModelDispatchDecision.Selected -> {
+                requestedProviderIdAtDispatch = modelDispatchDecision.model.providerId
+                requestedModelIdAtDispatch = modelDispatchDecision.model.modelId
+            }
+            is ModelDispatchDecision.LegacyFallback -> {
+                requestedProviderIdAtDispatch = modelDispatchDecision.providerId
+                requestedModelIdAtDispatch = modelDispatchDecision.modelId
+            }
+            is ModelDispatchDecision.Rejected -> {
+                val message = when (modelDispatchDecision.reason) {
+                    ModelDispatchDecision.Rejection.MANUAL_MODEL_MISSING -> "The manually selected model is no longer available in the discovered catalog. Refresh the catalog or choose another model."
+                    ModelDispatchDecision.Rejection.MANUAL_PROVIDER_NOT_ACTIVE -> "The selected model belongs to a provider that is not currently active. Activate that provider in Settings; AIRI will not silently route the request elsewhere."
+                    ModelDispatchDecision.Rejection.MODEL_INCOMPATIBLE -> "The selected model does not satisfy this request's required capabilities or configured price limits. Choose a compatible model or adjust the limits."
+                    ModelDispatchDecision.Rejection.NO_FREE_MODEL_AVAILABLE -> "No discovered model from the active provider is verified free and compatible with this request. Refresh the catalog or change the strict-free setting."
+                    ModelDispatchDecision.Rejection.NO_MODEL_WITHIN_PRICE_LIMIT -> "No discovered model from the active provider satisfies the required capabilities and price limits. Refresh the catalog or adjust the limits."
+                }
+                _lastExecutionError.value = ExecutionErrorProjection(
+                    executionId = traceExecutionId,
+                    message = message,
+                    failureCode = "MODEL_CENTER_${modelDispatchDecision.reason.name}",
+                    stage = ExecutionFailureStage.PREPARATION,
+                    sessionId = generationSessionId,
+                )
+                return false
+            }
+        }
+        if (cloudProviderAtDispatch != null &&
+            providerPauseBlocks(requestedProviderIdAtDispatch, requestedModelIdAtDispatch)
+        ) {
+            _lastExecutionError.value = ExecutionErrorProjection(
+                executionId = "provider-paused-$requestedProviderIdAtDispatch",
+                message = "This provider/model is paused after a permanent configuration error. Change its credentials, provider, or model in Settings before sending again.",
+                stage = ExecutionFailureStage.PROVIDER,
+                sessionId = generationSessionId,
+                providerPauseActionRequired = true,
+            )
+            return false
+        }
         val queryType = chatIntent.queryType
         val wordCount = trimmedInput.split(Regex("\\s+")).size
         Log.d("AIRI_INTENT", "type=${queryType.name} input_words=$wordCount")

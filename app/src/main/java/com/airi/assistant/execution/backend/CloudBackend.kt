@@ -198,7 +198,12 @@ class CloudBackend(
         // interchangeable, and doing so hides ownership errors from the user.
         val requestedProvider = request.requestedProviderId
             .takeIf { it.isNotBlank() }
-            ?.let { id -> CloudProvider.entries.firstOrNull { it.name.equals(id, ignoreCase = true) } }
+            ?.let { id ->
+                when {
+                    id.equals("groq", ignoreCase = true) -> CloudProvider.CUSTOM
+                    else -> CloudProvider.entries.firstOrNull { it.name.equals(id, ignoreCase = true) }
+                }
+            }
         if (request.requestedProviderId.isNotBlank() &&
             (requestedProvider == null || requestedProvider == CloudProvider.BRAVE)
         ) {

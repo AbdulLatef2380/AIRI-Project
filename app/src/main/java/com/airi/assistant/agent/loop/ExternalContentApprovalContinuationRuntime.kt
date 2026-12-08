@@ -11,6 +11,7 @@ import com.airi.assistant.agent.durable.ResumableTerminalAction
 import com.airi.assistant.agent.durable.TaskApprovalStatus
 import com.airi.assistant.agent.loop.tool.ToolDispatcher
 import com.airi.assistant.security.prefs.SecurePrefs
+import com.airi.assistant.security.ExecutionFirewall
 import com.google.gson.Gson
 import java.security.MessageDigest
 import java.util.UUID
@@ -19,6 +20,7 @@ import java.util.UUID
 class ExternalContentApprovalContinuationRuntime(
     context: Context,
     private val durableTaskManager: DurableTaskManager,
+    private val executionFirewall: ExecutionFirewall,
 ) {
     private val appContext = context.applicationContext
     private val gson = Gson()
@@ -140,10 +142,11 @@ class ExternalContentApprovalContinuationRuntime(
             sourceSessionId = claimedPayload.sessionId,
         )
         val result = runCatching {
-            ToolDispatcher().execute(
+            ToolDispatcher(executionFirewall = executionFirewall).execute(
                 toolName = claimedPayload.toolName,
                 args = claimedPayload.args,
                 context = appContext,
+                agentId = AgentLoopExecutionContext.AGENT_LOOP_PRINCIPAL,
                 executionId = claimedPayload.executionId,
                 actionId = approvalId,
                 traceId = claimedPayload.executionId,

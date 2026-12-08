@@ -12,6 +12,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -710,6 +711,30 @@ class LlamaManager(private val context: Context) {
                 }
             }
         }
+    }
+
+    /** Terminal process-owner shutdown; a ViewModel must never close this shared owner. */
+    suspend fun close() {
+        lifecycleGeneration.incrementAndGet()
+        cancelRequested.set(true)
+        runCatching { LlamaNative.cancel() }
+        withContext(llamaDispatcher) {
+            lifecycleLock.withLock {
+                if (LlamaNative.isAvailable()) {
+                    runCatching { LlamaNative.unloadMmproj() }
+                    runCatching { LlamaNative.unloadEmbeddingModel() }
+                    runCatching { LlamaNative.unloadModel() }
+                }
+                isLoaded = false
+                loadedModelPath = null
+                loadedEmbeddingPath = null
+                chatHistory.clear()
+                reloadHistorySnapshot = emptyList()
+                invalidateSession()
+            }
+        }
+        scope.cancel()
+        watchdogScope.cancel()
     }
 
     private fun restoreReloadHistory() {

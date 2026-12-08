@@ -2,6 +2,7 @@ package com.airi.assistant.security
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -46,6 +47,22 @@ class ExecutionFirewallTest {
     @Test
     fun unknownToolsRemainDenied() {
         assertFalse(ToolPermissionPolicy.permissionFor("unregistered_tool") != null)
+    }
+
+    @Test
+    fun everyBuiltinToolHasAnExplicitPermissionMapping() {
+        assertTrue(
+            "Unmapped builtin tools: ${ToolPermissionPolicy.unmappedBuiltinToolNames()}",
+            ToolPermissionPolicy.unmappedBuiltinToolNames().isEmpty(),
+        )
+    }
+
+    @Test
+    fun unknownToolsAreDeniedByTheFirewall() {
+        val firewall = ExecutionFirewall(ScopedPermissionRegistry())
+        assertThrows(ExecutionFirewall.UnknownToolException::class.java) {
+            firewall.guard("agent_loop", "unregistered_tool")
+        }
     }
 
     @Test

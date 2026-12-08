@@ -1,7 +1,12 @@
 package com.airi.assistant.security
 
 internal object ToolPermissionPolicy {
-    private val permissions = mapOf(
+    private val declaredPermissions = mapOf(
+        "current_time" to ScopedPermissionRegistry.AgentPermission.READ_DEVICE_INFO,
+        "render_ui" to ScopedPermissionRegistry.AgentPermission.RENDER_UI,
+        "ask_confirmation" to ScopedPermissionRegistry.AgentPermission.RENDER_UI,
+        "create_skill_proposal" to ScopedPermissionRegistry.AgentPermission.MANAGE_SKILLS,
+        "import_skill_proposal" to ScopedPermissionRegistry.AgentPermission.MANAGE_SKILLS,
         "read_screen" to ScopedPermissionRegistry.AgentPermission.ACCESSIBILITY_ACTIONS,
         "open_app" to ScopedPermissionRegistry.AgentPermission.ACCESSIBILITY_ACTIONS,
         "tap" to ScopedPermissionRegistry.AgentPermission.ACCESSIBILITY_ACTIONS,
@@ -12,8 +17,9 @@ internal object ToolPermissionPolicy {
         "calendar_create" to ScopedPermissionRegistry.AgentPermission.WRITE_CALENDAR,
         "calendar_update" to ScopedPermissionRegistry.AgentPermission.WRITE_CALENDAR,
         "calendar_delete" to ScopedPermissionRegistry.AgentPermission.WRITE_CALENDAR,
-        "alarm_set" to ScopedPermissionRegistry.AgentPermission.SET_ALARM,
+        "set_alarm" to ScopedPermissionRegistry.AgentPermission.SET_ALARM,
         "alarm_cancel" to ScopedPermissionRegistry.AgentPermission.SET_ALARM,
+        "flashlight" to ScopedPermissionRegistry.AgentPermission.CONTROL_TORCH,
         "notification_post" to ScopedPermissionRegistry.AgentPermission.POST_NOTIFICATIONS,
         "search_web" to ScopedPermissionRegistry.AgentPermission.SEARCH_WEB,
         "web_search" to ScopedPermissionRegistry.AgentPermission.SEARCH_WEB,
@@ -26,6 +32,8 @@ internal object ToolPermissionPolicy {
         "write_file" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
         "file_write" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
         "generate_presentation" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
+        "generate_website" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
+        "generate_app" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
         "generate_document" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
         "generate_text_artifact" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
         "generate_spreadsheet" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
@@ -64,8 +72,21 @@ internal object ToolPermissionPolicy {
         "calendar_next_events" to ScopedPermissionRegistry.AgentPermission.READ_CALENDAR
     )
 
-    /** Names of all statically mapped tools (for the coverage unit test). */
+    // Construct the canonical builtin portion from the dispatcher catalog;
+    // declared entries remain the least-privilege policy labels, while additions
+    // to BuiltinTools cannot be silently omitted from the gate.
+    private val permissions: Map<String, ScopedPermissionRegistry.AgentPermission> by lazy {
+        val catalog = com.airi.assistant.agent.loop.tool.BuiltinTools.ALL
+        val catalogNames = catalog.mapTo(linkedSetOf()) { it.name }
+        catalog.mapNotNull { tool -> declaredPermissions[tool.name]?.let { tool.name to it } }
+            .toMap() + declaredPermissions.filterKeys { it !in catalogNames }
+    }
+
+    /** Canonical builtin tool names; tests enforce that none silently lacks a permission mapping. */
     fun mappedToolNames(): Set<String> = permissions.keys
+
+    fun unmappedBuiltinToolNames(): Set<String> =
+        com.airi.assistant.agent.loop.tool.BuiltinTools.ALL.mapTo(linkedSetOf()) { it.name } - permissions.keys
 
     fun permissionFor(toolName: String): ScopedPermissionRegistry.AgentPermission? {
         val normalized = toolName.trim().lowercase()

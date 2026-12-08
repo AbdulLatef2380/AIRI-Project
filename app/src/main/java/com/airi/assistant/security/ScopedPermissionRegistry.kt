@@ -31,6 +31,8 @@ class ScopedPermissionRegistry {
         grants.computeIfAbsent(agentId) { ConcurrentHashMap.newKeySet() }
 
     enum class AgentPermission {
+        READ_DEVICE_INFO,
+        RENDER_UI,
         // Data access
         READ_CALENDAR,
         WRITE_CALENDAR,
@@ -43,6 +45,7 @@ class ScopedPermissionRegistry {
 
         // Device control
         SET_ALARM,
+        CONTROL_TORCH,
         OPEN_BROWSER,
         TRIGGER_INTENT,
         ACCESSIBILITY_ACTIONS,
@@ -92,10 +95,12 @@ class ScopedPermissionRegistry {
         // individual tools are still rate-limited and firewall-checked; this grant
         // sets the maximum capability ceiling, not a blanket bypass.
         grant("agent_loop",
+            AgentPermission.READ_DEVICE_INFO, AgentPermission.RENDER_UI,
             AgentPermission.READ_CALENDAR,   AgentPermission.WRITE_CALENDAR,
             AgentPermission.READ_CONTACTS,   AgentPermission.READ_NOTIFICATIONS,
             AgentPermission.POST_NOTIFICATIONS,
-            AgentPermission.SET_ALARM,       AgentPermission.OPEN_BROWSER,
+            AgentPermission.SET_ALARM,       AgentPermission.CONTROL_TORCH,
+            AgentPermission.OPEN_BROWSER,
             AgentPermission.TRIGGER_INTENT,  AgentPermission.ACCESSIBILITY_ACTIONS,
             AgentPermission.READ_MEMORY,     AgentPermission.WRITE_MEMORY,
             AgentPermission.READ_FILES,      AgentPermission.WRITE_FILES,

@@ -151,7 +151,7 @@ class AgentLoopVerticalIntegrationTest {
             val orchestrator = ScriptedOrchestrator("The current time was read.")
             val loop = AgentLoop(
                 orchestrator = orchestrator,
-                dispatcher = ToolDispatcher(),
+                dispatcher = builtinTestDispatcher(),
                 appContext = ContextWrapper(null),
             )
 
@@ -577,7 +577,7 @@ class AgentLoopVerticalIntegrationTest {
         val orchestrator = SilentSlowOrchestrator()
         val loop = AgentLoop(
             orchestrator = orchestrator,
-            dispatcher = ToolDispatcher(),
+            dispatcher = builtinTestDispatcher(),
             appContext = testContext,
             timeoutMs = 50L,
         )
@@ -613,12 +613,20 @@ class AgentLoopVerticalIntegrationTest {
             grant("agent_loop", ScopedPermissionRegistry.AgentPermission.CALL_CONNECTOR_API)
             if (artifactWriteGranted) grant("agent_loop", ScopedPermissionRegistry.AgentPermission.WRITE_FILES)
         }
+        val firewall = ExecutionFirewall(permissions)
         return Fixture(
-            dispatcher = ToolDispatcher(connectorToolBridge = bridge),
+            dispatcher = ToolDispatcher(connectorToolBridge = bridge, executionFirewall = firewall),
             readSchema = bridge.asToolSchemas().singleOrNull()
                 ?: ToolSchema("connector_vertical_read", "Read vertical fixture"),
-            sandbox = AgentSandbox(ExecutionFirewall(permissions), permissions),
+            sandbox = AgentSandbox(firewall, permissions),
         )
+    }
+
+    private fun builtinTestDispatcher(): ToolDispatcher {
+        val permissions = ScopedPermissionRegistry().apply {
+            grant("agent_loop", ScopedPermissionRegistry.AgentPermission.READ_DEVICE_INFO)
+        }
+        return ToolDispatcher(executionFirewall = ExecutionFirewall(permissions))
     }
 
     private data class Fixture(

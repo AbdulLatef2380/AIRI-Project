@@ -130,6 +130,17 @@ object ServiceLocator {
 
     // ── Infrastructure ────────────────────────────────────────────────────────
 
+    /**
+     * llama.cpp exposes process-global JNI model/context state. Keep one Kotlin
+     * owner, dispatcher, watchdog, and lifecycle mutex for the entire process.
+     */
+    val llamaManager: com.airi.assistant.ai.LlamaManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        com.airi.assistant.ai.LlamaManager(requireContext())
+    }
+
+    /** Explicit terminal shutdown for process owners and deterministic lifecycle tests. */
+    suspend fun closeNativeInference() = llamaManager.close()
+
     val networkService: NetworkService by lazy {
         NetworkService(requireContext())
     }
@@ -701,6 +712,7 @@ object ServiceLocator {
         com.airi.assistant.accessibility.DeviceApprovalContinuationRuntime(
             context = requireContext(),
             durableTaskManager = durableTaskManager,
+            executionFirewall = executionFirewall,
         )
     }
 
@@ -709,6 +721,7 @@ object ServiceLocator {
         com.airi.assistant.agent.loop.ExternalContentApprovalContinuationRuntime(
             context = requireContext(),
             durableTaskManager = durableTaskManager,
+            executionFirewall = executionFirewall,
         )
     }
 

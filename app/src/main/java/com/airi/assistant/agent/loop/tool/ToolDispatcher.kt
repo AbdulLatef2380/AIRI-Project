@@ -42,6 +42,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import com.airi.assistant.execution.CancellationToken
+import com.airi.assistant.security.ExecutionFirewall
 
 /**
  * ToolDispatcher — maps AgentLoop tool_call names to real implementations.
@@ -67,6 +68,8 @@ class ToolDispatcher(
     // Canonical live connector bridge — handles dynamically exposed connector_* tools
     private val connectorToolBridge: com.airi.assistant.connector.ConnectorToolBridge? = null,
     private val artifactManager: ArtifactManager? = null,
+    /** Production callers must supply the common gate; a missing gate fails closed. */
+    private val executionFirewall: ExecutionFirewall? = null,
 ) {
     companion object {
         private const val TAG = "AIRI_ToolDispatcher"
@@ -116,7 +119,7 @@ class ToolDispatcher(
         args: Map<String, String>,
         context: Context,
         executionId: String? = null,
-        agentId: String = "terminal",
+        agentId: String = AgentLoopExecutionContext.AGENT_LOOP_PRINCIPAL,
         actionId: String? = null,
         traceId: String? = null,
         sessionId: String? = null,
@@ -126,8 +129,24 @@ class ToolDispatcher(
         cancellationToken: CancellationToken = CancellationToken.NONE,
         skillRuntimeBridge: SkillRuntimeBridge? = null,
         screenModelExposure: ScreenReadConsent.ModelExposure = ScreenReadConsent.ModelExposure.POSSIBLY_CLOUD,
-    ): ToolResult = try {
+    ): ToolResult {
+        return try {
         cancellationToken.throwIfCancelled()
+        val firewall = executionFirewall ?: return ToolResult.Error(
+            message = "Tool admission is unavailable; no tool was executed.",
+            code = ToolErrorCodes.PERMISSION_DENIED,
+        )
+        try {
+            firewall.guard(agentId, toolName)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (denied: SecurityException) {
+            return ToolResult.Error(
+                message = "This agent is not authorized to use the requested tool.",
+                code = ToolErrorCodes.PERMISSION_DENIED,
+                retryable = false,
+            )
+        }
         withTimeout(if (toolName in PROMPT_MEDIA_TOOLS) MEDIA_GENERATION_TIMEOUT_MS else TOOL_TIMEOUT_MS) {
             executeWithinDeadline(
                 toolName = toolName,
@@ -158,6 +177,7 @@ class ToolDispatcher(
             },
             retryable = true,
         )
+        }
     }
 
     private suspend fun executeWithinDeadline(

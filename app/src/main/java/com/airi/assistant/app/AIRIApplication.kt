@@ -260,9 +260,6 @@ class AIRIApplication : Application() {
             ExperimentManager.init(this)
             LoggingService.info(TAG, " ExperimentManager initialized")
 
-            RemoteModelRegistry.init(this)
-            LoggingService.info(TAG, " RemoteModelRegistry initialized")
-
             // ── Crash / Runtime Reporting ──────────────────────────────────────
             ServiceLocator.crashReportStore
             ServiceLocator.crashReporter
@@ -313,6 +310,9 @@ class AIRIApplication : Application() {
                 crashReporter = ServiceLocator.crashReporter,
                 component = "AIRIApplication.deferred_init",
             ) {
+                runCatching { RemoteModelRegistry.init(applicationContext) }
+                    .onSuccess { LoggingService.info(TAG, "RemoteModelRegistry initialized (deferred)") }
+                    .onFailure { LoggingService.warn(TAG, "RemoteModelRegistry initialization failed; remote endpoint reads remain unavailable") }
                 runCatching {
                     ServiceLocator.networkService
                     ServiceLocator.executionHistoryStore

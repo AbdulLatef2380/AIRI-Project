@@ -16,6 +16,7 @@ import com.airi.assistant.core.ExecutionGovernanceAudit
 import com.airi.assistant.core.ExecutionTraceGateway
 import com.airi.assistant.core.GovernanceAuditType
 import com.airi.assistant.security.prefs.SecurePrefs
+import com.airi.assistant.security.ExecutionFirewall
 import com.google.gson.Gson
 import java.security.MessageDigest
 import java.util.UUID
@@ -31,6 +32,7 @@ import java.util.UUID
 class DeviceApprovalContinuationRuntime(
     context: Context,
     private val durableTaskManager: DurableTaskManager,
+    private val executionFirewall: ExecutionFirewall,
 ) {
     private val appContext = context.applicationContext
     private val gson = Gson()
@@ -198,10 +200,11 @@ class DeviceApprovalContinuationRuntime(
             sourceSessionId = payload.sourceSessionId,
         )
         val rawResult = runCatching {
-            ToolDispatcher().execute(
+            ToolDispatcher(executionFirewall = executionFirewall).execute(
                 toolName = payload.toolName,
                 args = payload.arguments,
                 context = appContext,
+                agentId = AgentLoopExecutionContext.AGENT_LOOP_PRINCIPAL,
                 executionId = payload.executionId,
                 actionId = approvalId,
                 sessionId = payload.sourceSessionId,

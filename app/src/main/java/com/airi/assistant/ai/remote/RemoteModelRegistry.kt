@@ -3,8 +3,22 @@ package com.airi.assistant.ai.remote
 import android.content.Context
 import android.content.SharedPreferences
 import com.airi.assistant.execution.security.SecureApiKeyStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 object RemoteModelRegistry {
+
+    sealed interface InitializationState {
+        object NotStarted : InitializationState
+        object Initializing : InitializationState
+        object Ready : InitializationState
+        data class Failed(val reasonCode: String) : InitializationState
+    }
+
+    private val mutableInitializationState = MutableStateFlow<InitializationState>(InitializationState.NotStarted)
+    val initializationState: StateFlow<InitializationState> = mutableInitializationState.asStateFlow()
+    val isReady: Boolean get() = mutableInitializationState.value == InitializationState.Ready
 
     private const val PREFS_NAME = "airi_remote_models"
     private const val KEY_MODELS  = "remote_models_json"
@@ -13,11 +27,20 @@ object RemoteModelRegistry {
     private lateinit var prefs: SharedPreferences
     private lateinit var keyStore: SecureApiKeyStore
 
+    @Synchronized
     fun init(context: Context) {
-        prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        keyStore = SecureApiKeyStore(context)
-        migrateApiKeysToEncryptedStore()
-        migrateStaleModelNames()
+        if (isReady) return
+        mutableInitializationState.value = InitializationState.Initializing
+        try {
+            prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            keyStore = SecureApiKeyStore(context.applicationContext)
+            migrateApiKeysToEncryptedStore()
+            migrateStaleModelNames()
+            mutableInitializationState.value = InitializationState.Ready
+        } catch (failure: Exception) {
+            mutableInitializationState.value = InitializationState.Failed(failure.javaClass.simpleName)
+            throw failure
+        }
     }
 
     /**
@@ -52,7 +75,7 @@ object RemoteModelRegistry {
             "google/gemini-2.0-flash-exp:free"
         )
         val replacement = "qwen/qwen3.8-27b:free"
-        val list = getAll()
+        val list = readAll()
         // B-07: Skip custom user-defined endpoints; only migrate first-party model names.
         val affected = list.filter { it.name in staleIds && !it.isCustomEndpoint }
         if (affected.isEmpty()) return
@@ -66,6 +89,11 @@ object RemoteModelRegistry {
     }
 
     fun getAll(): List<RemoteModel> {
+        if (!isReady) return emptyList()
+        return readAll()
+    }
+
+    private fun readAll(): List<RemoteModel> {
         val json = prefs.getString(KEY_MODELS, "[]") ?: "[]"
         return parseList(json).map { model ->
             model.copy(apiKey = keyStore.getCustomEndpointKey(model.id).orEmpty())
@@ -73,6 +101,7 @@ object RemoteModelRegistry {
     }
 
     fun add(model: RemoteModel) {
+        if (!isReady) return
         val list = getAll().toMutableList()
         list.removeAll { it.id == model.id }
         if (model.apiKey.isBlank()) {
@@ -85,32 +114,35 @@ object RemoteModelRegistry {
     }
 
     fun remove(modelId: String) {
+        if (!isReady) return
         val list = getAll().filter { it.id != modelId }
         keyStore.clearCustomEndpointKey(modelId)
         prefs.edit().putString(KEY_MODELS, serializeList(list)).apply()
         if (getActiveId() == modelId) clearActive()
     }
 
-    fun getActiveId(): String = prefs.getString(KEY_ACTIVE, "") ?: ""
+    fun getActiveId(): String = if (isReady) prefs.getString(KEY_ACTIVE, "") ?: "" else ""
 
-    fun setActive(modelId: String): Boolean = when (
-        RemoteModelSelectionPolicy.decide(
+    fun setActive(modelId: String): Boolean {
+        if (!isReady) return false
+        return when (RemoteModelSelectionPolicy.decide(
             availableIds = getAll().mapTo(mutableSetOf()) { it.id },
-            requestedId = modelId
-        )
-    ) {
-        is RemoteModelSelectionPolicy.Decision.Select -> {
-            prefs.edit().putString(KEY_ACTIVE, modelId).apply()
-            true
-        }
-        RemoteModelSelectionPolicy.Decision.RejectBlank,
-        RemoteModelSelectionPolicy.Decision.RejectUnknown -> {
-            android.util.Log.w("AIRI_Registry", "Rejected remote model selection")
-            false
+            requestedId = modelId,
+        )) {
+            is RemoteModelSelectionPolicy.Decision.Select -> {
+                prefs.edit().putString(KEY_ACTIVE, modelId).apply()
+                true
+            }
+            RemoteModelSelectionPolicy.Decision.RejectBlank,
+            RemoteModelSelectionPolicy.Decision.RejectUnknown -> {
+                android.util.Log.w("AIRI_Registry", "Rejected remote model selection")
+                false
+            }
         }
     }
 
     fun clearActive() {
+        if (!isReady) return
         prefs.edit().remove(KEY_ACTIVE).apply()
     }
 

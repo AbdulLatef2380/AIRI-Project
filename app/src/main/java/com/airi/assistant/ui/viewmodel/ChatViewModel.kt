@@ -515,7 +515,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     )
     private val preferences       = appContext.getSharedPreferences("airi_ui_state", Context.MODE_PRIVATE)
     private val perfPrefs         = appContext.getSharedPreferences("airi_perf_stats", Context.MODE_PRIVATE)
-    private val llamaManager      = LlamaManager(appContext)
+    // Native llama.cpp state is process-global; all ViewModels share its single owner.
+    private val llamaManager      = ServiceLocator.llamaManager
     private val memoryManager     = MemoryManager(appContext)
 
     // Tracks the deferred activity-feed clear so it can be cancelled if a new
@@ -567,19 +568,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     // via PreferenceCoordinator, eliminating split-brain when preferences change.
     private val execModePrefs  = com.airi.assistant.core.ServiceLocator.execModePrefs
     val tokenAccountant     = TokenAccountant(appContext)
-    private val localBackend   = LocalLlamaBackend(llamaManager)
-    private val cloudBackend   = CloudBackend(
-        execModePrefs,
-        appContext,
-        tokenAccountant,
-        ServiceLocator.privacyTelemetryReporter
+    private val executionGraph = ChatExecutionGraphFactory.create(
+        context = appContext,
+        llamaManager = llamaManager,
+        tokenAccountant = tokenAccountant,
+        execModePreferences = execModePrefs,
+        privacyTelemetryReporter = ServiceLocator.privacyTelemetryReporter,
     )
-    private val runtimeRouter  = RuntimeRouter(localBackend, cloudBackend, execModePrefs)
+    private val localBackend = executionGraph.localBackend
+    private val cloudBackend = executionGraph.cloudBackend
+    private val runtimeRouter = executionGraph.runtimeRouter
 
-    // ── Production execution layer ────────────────────────────────────────────
-    // HybridOrchestrator owns the Mutex-serialized execution ownership gate,
-    // deterministic failover, privacy sanitisation, and live diagnostics.
-    val hybridOrchestrator  = HybridOrchestrator(runtimeRouter, execModePrefs)
+    // The factory constructs the single production orchestration graph for chat.
+    val hybridOrchestrator = executionGraph.hybridOrchestrator
     val secureApiKeyStore   = SecureApiKeyStore(appContext)
 
     // ── Domain services ───────────────────────────────────────────────────────
@@ -658,6 +659,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         skillToolBridge = skillToolBridge,
         connectorToolBridge = connectorToolBridge,
         artifactManager = ServiceLocator.artifactManager,
+        executionFirewall = ServiceLocator.executionFirewall,
     )
     /** PHASE 0: universal, redacted runtime evidence; it does not alter execution. */
     private val universalRuntimeTrace = UniversalRuntimeTraceRecorder { event ->

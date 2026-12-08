@@ -80,9 +80,10 @@ class AgentLoopSkillSandboxInstrumentedTest {
         val permissions = ScopedPermissionRegistry().apply {
             grant("agent_loop", ScopedPermissionRegistry.AgentPermission.INVOKE_SKILL)
         }
+        val firewall = ExecutionFirewall(permissions)
         return Fixture(
-            dispatcher = ToolDispatcher(skillToolBridge = bridge),
-            sandbox = AgentSandbox(ExecutionFirewall(permissions), permissions),
+            dispatcher = ToolDispatcher(skillToolBridge = bridge, executionFirewall = firewall),
+            sandbox = AgentSandbox(firewall, permissions),
             schemas = bridge.asToolSchemas(),
             appContext = context,
         )

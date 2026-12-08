@@ -1799,6 +1799,13 @@
     <string name="task_info_locked_hint">至少需要两种不同的活动信号</string>
     <string name="task_info_signal_title">执行信号</string>
     <string name="task_info_signal_value">记录页面、命令、API 或文件中的两种信号后才会解锁详情。</string>
+    <string name="task_info_understanding">AIRI 的理解</string>
+    <string name="task_info_confidence">置信度：%1$d%%</string>
+    <string name="task_info_missing">需要澄清：%1$s</string>
+    <string name="task_info_plan">任务计划</string>
+    <string name="task_info_progress">进度：%1$d/%2$d 步</string>
+    <string name="prompt_builder_send_failed">请求未发送，已保留在输入框中。请检查后点击发送重试。</string>
+    <string name="prompt_builder_selections_are_preferences">这些选择仅代表偏好；它们不会授予权限，也不保证技能或连接已配置或会被使用。</string>
     <string name="task_metric_pages">已查看页面</string>
     <string name="task_metric_tools">工具调用</string>
     <string name="task_metric_files">工作区事件</string>

@@ -1785,6 +1785,13 @@
     <string name="task_info_locked_hint">Requiere dos señales de actividad distintas</string>
     <string name="task_info_signal_title">Señales de ejecución</string>
     <string name="task_info_signal_value">Los detalles se desbloquean al registrar dos señales entre páginas, comandos, API o archivos.</string>
+    <string name="task_info_understanding">Lo que AIRI entendió</string>
+    <string name="task_info_confidence">Confianza: %1$d%%</string>
+    <string name="task_info_missing">Necesita aclaración: %1$s</string>
+    <string name="task_info_plan">Plan de la tarea</string>
+    <string name="task_info_progress">Progreso: %1$d/%2$d pasos</string>
+    <string name="prompt_builder_send_failed">La solicitud no se envió y se conservó en el compositor. Revísala y pulsa Enviar para reintentarlo.</string>
+    <string name="prompt_builder_selections_are_preferences">Estas selecciones son solo preferencias; no conceden permisos ni garantizan que una habilidad o conexión esté configurada o se use.</string>
     <string name="task_metric_pages">Páginas vistas</string>
     <string name="task_metric_tools">Llamadas de herramientas</string>
     <string name="task_metric_files">Eventos del espacio</string>

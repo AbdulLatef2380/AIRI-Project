@@ -148,6 +148,21 @@ class ToolResultContractTest {
     }
 
     @Test
+    fun mediaPreflightFailureDoesNotClaimPartialArtifactOutput() {
+        val unsupported = ToolDispatcher.ToolResult.Error(
+            message = "Provider does not support prompt video generation",
+            code = ToolErrorCodes.MEDIA_GENERATION_UNSUPPORTED,
+        )
+        val providerFailure = ToolDispatcher.ToolResult.Error(
+            message = "Provider returned an invalid video payload",
+            code = ToolErrorCodes.MEDIA_GENERATION_FAILED,
+        )
+
+        assertTrue(!ArtifactToolFailurePolicy.mayHavePartialOutput(unsupported))
+        assertTrue(ArtifactToolFailurePolicy.mayHavePartialOutput(providerFailure))
+    }
+
+    @Test
     fun deviceApprovalContextCarriesTypedIdentityNotDisplayText() {
         val context = ToolApprovalContext(
             approvalId = "approval-device-1",

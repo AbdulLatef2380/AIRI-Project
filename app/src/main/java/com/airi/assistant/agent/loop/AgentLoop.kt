@@ -2306,7 +2306,8 @@ the tool returns an actual error.
                         stage = ExecutionFailure.Stage.TOOL,
                         code = error.code,
                         retryable = error.retryable,
-                        partialOutputExists = true,
+                        partialOutputExists = com.airi.assistant.agent.loop.tool.ArtifactToolFailurePolicy
+                            .mayHavePartialOutput(error),
                         sideEffectState = sideEffectState,
                         recoveryAction = if (sideEffectState == ExecutionFailure.SideEffectState.UNKNOWN) {
                             ExecutionFailure.RecoveryAction.VERIFY_BEFORE_RETRY

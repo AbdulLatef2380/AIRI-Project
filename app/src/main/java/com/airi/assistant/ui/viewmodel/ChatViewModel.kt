@@ -4280,158 +4280,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         requestedModelId = requestedModelIdAtDispatch,
                     )
                 } else initialAnswer
-                val verifiedArtifactLinks = generatedArtifacts.distinctBy { it.id }
-                    .filterNot { normalizedAnswer.contains("airi://artifact/${it.id}") }
-                    .joinToString("\n") { artifact ->
-                        "[${artifact.name}](${ServiceLocator.artifactManager.internalLink(artifact.id)})"
-                    }
-                val deliveredAnswer = listOf(normalizedAnswer.trim(), verifiedArtifactLinks)
-                    .filter(String::isNotBlank).joinToString("\n\n")
-                when (responseStatus) {
-                    GenerationResponseStatus.CANCELLED -> {
-                        persistExecutionOutcome(
-                            kind = ExecutionTraceKind.CANCELLED,
-                            summary = "Agent execution cancelled",
-                            answer = streamedAnswer,
-                        )
-                        _generationPhase.value = GenerationPhase.CANCELLED
-                        return@launch
-                    }
-                    GenerationResponseStatus.TIMEOUT -> {
-                        val partialSaved = when {
-                            generatedArtifacts.isNotEmpty() -> persistAssistantResponse(deliveredAnswer)
-                            GenerationResponsePolicy.shouldPersistIncompleteResponse(responseStatus, streamedAnswer) ->
-                                persistAssistantResponse(streamedAnswer)
-                            else -> false
-                        }
-                        refundMessageIfNothingDelivered(partialSaved, "timeout")
-                        _generationPhase.value = GenerationPhase.CLEANUP
-                        val failure = ExecutionErrorProjectionFactory.timeoutFailureOrFallback(
-                            failure = loopResult.executionFailure,
-                            partialOutputExists = streamedAnswer.isNotBlank(),
-                        )
-                        _lastExecutionError.value = ExecutionErrorProjectionFactory.fromFailure(
-                            failure = failure,
-                            executionId = "generation-$generationId",
-                            requestId = "generation-$generationId",
-                            sessionId = sessionId,
-                            replyToMessageId = userMessage.id,
-                            partialResponseSaved = partialSaved,
-                            toolFailures = loopResult.toolFailures,
-                            resolveMessage = { messageResId -> appContext.getString(messageResId) },
-                        )
-                        persistExecutionOutcome(
-                            kind = ExecutionTraceKind.TIMED_OUT,
-                            summary = "Agent execution timed out",
-                            answer = streamedAnswer,
-                        )
-                        return@launch
-                    }
-                    GenerationResponseStatus.INCOMPLETE -> {
-                        val partialSaved = when {
-                            generatedArtifacts.isNotEmpty() -> persistAssistantResponse(deliveredAnswer)
-                            GenerationResponsePolicy.shouldPersistIncompleteResponse(responseStatus, streamedAnswer) ->
-                                persistAssistantResponse(streamedAnswer)
-                            else -> false
-                        }
-                        _generationPhase.value = GenerationPhase.CLEANUP
-                        _lastExecutionError.value = ExecutionErrorProjection(
-                            executionId = "generation-$generationId",
-                            message = appContext.getString(R.string.err_incomplete_response),
-                            messageResId = R.string.err_incomplete_response,
-                            stage = ExecutionFailureStage.RESPONSE,
-                            sessionId = sessionId,
-                            replyToMessageId = userMessage.id,
-                            partialResponseSaved = partialSaved,
-                        )
-                        persistExecutionOutcome(
-                            kind = ExecutionTraceKind.FAILED,
-                            summary = "Agent response was incomplete",
-                            answer = streamedAnswer,
-                        )
-                        return@launch
-                    }
-                    GenerationResponseStatus.FAILURE -> {
-                        val partialSaved = when {
-                            generatedArtifacts.isNotEmpty() -> persistAssistantResponse(deliveredAnswer)
-                            GenerationResponsePolicy.shouldPersistIncompleteResponse(responseStatus, streamedAnswer) ->
-                                persistAssistantResponse(streamedAnswer)
-                            else -> false
-                        }
-                        refundMessageIfNothingDelivered(partialSaved, "failure")
-                        _generationPhase.value = GenerationPhase.CLEANUP
-                        val classification = loopResult.executionFailure?.let(ExecutionFailurePolicy::classify)
-                            ?: ExecutionFailurePolicy.classify(
-                                rawMessage = loopResult.failureMessage,
-                                responseStarted = firstTokenReceived,
-                            )
-                        val providerPauseRequired = ExecutionFailurePolicy.requiresProviderPause(classification.kind) &&
-                            requestedProviderIdAtDispatch.isNotBlank()
-                        if (providerPauseRequired) {
-                            recordProviderPause(requestedProviderIdAtDispatch, requestedModelIdAtDispatch, classification.kind.name)
-                            activeDurableTaskId?.let { taskId ->
-                                ServiceLocator.durableTaskManager.pauseForProvider(
-                                    taskId, requestedProviderIdAtDispatch, requestedModelIdAtDispatch, classification.kind.name
-                                )
-                            }
-                        }
-                        val failureResId = ExecutionFailurePolicy.messageResId(classification.kind)
-                        _lastExecutionError.value = ExecutionErrorProjection(
-                            executionId = "generation-$generationId",
-                            requestId = "generation-$generationId",
-                            message = appContext.getString(failureResId),
-                            detail = com.airi.assistant.execution.cloud.ProviderFailureDiagnostics.consume()
-                                .takeIf { classification.kind.name.startsWith("PROVIDER_") }.orEmpty(),
-                            messageResId = failureResId,
-                            failureCode = loopResult.failureCode ?: loopResult.executionFailure?.code ?: loopResult.executionFailure?.type?.name,
-                            stage = classification.stage,
-                            sessionId = sessionId,
-                            replyToMessageId = userMessage.id,
-                            partialResponseSaved = partialSaved,
-                            providerPauseActionRequired = providerPauseRequired,
-                            retryable = loopResult.executionFailure?.retryable ?: classification.retryable,
-                            retryAfterMs = loopResult.executionFailure?.retryAfterMs ?: classification.retryAfterMs,
-                            failureType = loopResult.executionFailure?.type,
-                            recoveryAction = loopResult.executionFailure?.recoveryAction
-                                ?: classification.recoveryAction,
-                            toolFailures = loopResult.toolFailures,
-                        )
-                        persistExecutionOutcome(
-                            kind = ExecutionTraceKind.FAILED,
-                            summary = PrivacyGuard.redactForTrace(
-                                loopResult.failureMessage.orEmpty().ifBlank { "Agent execution failed" },
-                                MAX_TOOL_OUTPUT_TRACE_CHARS,
-                            ),
-                            answer = streamedAnswer,
-                        )
-                        return@launch
-                    }
-                    GenerationResponseStatus.EMPTY_RESPONSE -> {
-                        val partialSaved = generatedArtifacts.isNotEmpty() && persistAssistantResponse(deliveredAnswer)
-                        refundMessageIfNothingDelivered(partialSaved, "empty_response")
-                        _generationPhase.value = GenerationPhase.CLEANUP
-                        _lastExecutionError.value = ExecutionErrorProjection(
-                            executionId = "generation-$generationId",
-                            message = appContext.getString(R.string.err_empty_response),
-                            messageResId = R.string.err_empty_response,
-                            stage = ExecutionFailureStage.RESPONSE,
-                            sessionId = sessionId,
-                            replyToMessageId = userMessage.id,
-                            partialResponseSaved = partialSaved,
-                        )
-                        Log.e("AIRI_LOOP", "EMPTY_RESPONSE generation=$generationId model=$requestedModelIdAtDispatch provider=$requestedProviderIdAtDispatch")
-                        persistExecutionOutcome(
-                            kind = ExecutionTraceKind.FAILED,
-                            summary = "Agent returned an empty response",
-                            answer = deliveredAnswer,
-                        )
-                        return@launch
-                    }
-                    GenerationResponseStatus.SUCCESS -> {
-                        // A recovered tool error must not remain visible after a complete answer.
-                        _lastExecutionError.value = null
-                    }
-                }
+                if (handleGenerationResponseStatus(
+                        loopResult = loopResult,
+                        responseStatus = responseStatus,
+                        streamedAnswer = streamedAnswer,
+                        normalizedAnswer = normalizedAnswer,
+                        generatedArtifacts = generatedArtifacts,
+                        generationId = generationId,
+                        sessionId = sessionId,
+                        userMessageId = userMessage.id,
+                        activeDurableTaskId = activeDurableTaskId,
+                        requestedModelId = requestedModelIdAtDispatch,
+                        requestedProviderId = requestedProviderIdAtDispatch,
+                        firstTokenReceived = firstTokenReceived,
+                        persistAssistantResponse = ::persistAssistantResponse,
+                        persistExecutionOutcome = ::persistExecutionOutcome,
+                    )
+                ) return@launch
                 attachmentTrace?.markExecutionCompleted()
                 if (attachmentTrace != null && !attachmentTrace.isTransportSuccessful()) {
                     persistAssistantResponse(normalizedAnswer)
@@ -4839,6 +4704,145 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      * while preventing ChatViewModel.sendMessageInternal$generationJob from
      * exceeding the JVM method-size limit.
      */
+    private suspend fun handleGenerationResponseStatus(
+        loopResult: com.airi.assistant.agent.loop.AgentLoop.LoopResult,
+        responseStatus: GenerationResponseStatus,
+        streamedAnswer: String,
+        normalizedAnswer: String,
+        generatedArtifacts: List<ArtifactManager.Artifact>,
+        generationId: Long,
+        sessionId: String,
+        userMessageId: Long,
+        activeDurableTaskId: String?,
+        requestedModelId: String,
+        requestedProviderId: String,
+        firstTokenReceived: Boolean,
+        persistAssistantResponse: suspend (String) -> Boolean,
+        persistExecutionOutcome: (ExecutionTraceKind, String, String) -> Unit,
+    ): Boolean {
+        val verifiedArtifactLinks = generatedArtifacts.distinctBy { it.id }
+            .filterNot { normalizedAnswer.contains("airi://artifact/${it.id}") }
+            .joinToString("\n") { artifact ->
+                "[${artifact.name}](${ServiceLocator.artifactManager.internalLink(artifact.id)})"
+            }
+        val deliveredAnswer = listOf(normalizedAnswer.trim(), verifiedArtifactLinks)
+            .filter(String::isNotBlank).joinToString("\n\n")
+        when (responseStatus) {
+            GenerationResponseStatus.CANCELLED -> {
+                persistExecutionOutcome(ExecutionTraceKind.CANCELLED, "Agent execution cancelled", streamedAnswer)
+                _generationPhase.value = GenerationPhase.CANCELLED
+                return true
+            }
+            GenerationResponseStatus.TIMEOUT -> {
+                val partialSaved = when {
+                    generatedArtifacts.isNotEmpty() -> persistAssistantResponse(deliveredAnswer)
+                    GenerationResponsePolicy.shouldPersistIncompleteResponse(responseStatus, streamedAnswer) -> persistAssistantResponse(streamedAnswer)
+                    else -> false
+                }
+                refundMessageIfNothingDelivered(partialSaved, "timeout")
+                _generationPhase.value = GenerationPhase.CLEANUP
+                val failure = ExecutionErrorProjectionFactory.timeoutFailureOrFallback(
+                    failure = loopResult.executionFailure,
+                    partialOutputExists = streamedAnswer.isNotBlank(),
+                )
+                _lastExecutionError.value = ExecutionErrorProjectionFactory.fromFailure(
+                    failure = failure,
+                    executionId = "generation-$generationId",
+                    requestId = "generation-$generationId",
+                    sessionId = sessionId,
+                    replyToMessageId = userMessageId,
+                    partialResponseSaved = partialSaved,
+                    toolFailures = loopResult.toolFailures,
+                    resolveMessage = { messageResId -> appContext.getString(messageResId) },
+                )
+                persistExecutionOutcome(ExecutionTraceKind.TIMED_OUT, "Agent execution timed out", streamedAnswer)
+                return true
+            }
+            GenerationResponseStatus.INCOMPLETE -> {
+                val partialSaved = when {
+                    generatedArtifacts.isNotEmpty() -> persistAssistantResponse(deliveredAnswer)
+                    GenerationResponsePolicy.shouldPersistIncompleteResponse(responseStatus, streamedAnswer) -> persistAssistantResponse(streamedAnswer)
+                    else -> false
+                }
+                _generationPhase.value = GenerationPhase.CLEANUP
+                _lastExecutionError.value = ExecutionErrorProjection(
+                    executionId = "generation-$generationId",
+                    message = appContext.getString(R.string.err_incomplete_response),
+                    messageResId = R.string.err_incomplete_response,
+                    stage = ExecutionFailureStage.RESPONSE,
+                    sessionId = sessionId,
+                    replyToMessageId = userMessageId,
+                    partialResponseSaved = partialSaved,
+                )
+                persistExecutionOutcome(ExecutionTraceKind.FAILED, "Agent response was incomplete", streamedAnswer)
+                return true
+            }
+            GenerationResponseStatus.FAILURE -> {
+                val partialSaved = when {
+                    generatedArtifacts.isNotEmpty() -> persistAssistantResponse(deliveredAnswer)
+                    GenerationResponsePolicy.shouldPersistIncompleteResponse(responseStatus, streamedAnswer) -> persistAssistantResponse(streamedAnswer)
+                    else -> false
+                }
+                refundMessageIfNothingDelivered(partialSaved, "failure")
+                _generationPhase.value = GenerationPhase.CLEANUP
+                val classification = loopResult.executionFailure?.let(ExecutionFailurePolicy::classify)
+                    ?: ExecutionFailurePolicy.classify(rawMessage = loopResult.failureMessage, responseStarted = firstTokenReceived)
+                val providerPauseRequired = ExecutionFailurePolicy.requiresProviderPause(classification.kind) && requestedProviderId.isNotBlank()
+                if (providerPauseRequired) {
+                    recordProviderPause(requestedProviderId, requestedModelId, classification.kind.name)
+                    activeDurableTaskId?.let { taskId ->
+                        ServiceLocator.durableTaskManager.pauseForProvider(taskId, requestedProviderId, requestedModelId, classification.kind.name)
+                    }
+                }
+                val failureResId = ExecutionFailurePolicy.messageResId(classification.kind)
+                _lastExecutionError.value = ExecutionErrorProjection(
+                    executionId = "generation-$generationId",
+                    requestId = "generation-$generationId",
+                    message = appContext.getString(failureResId),
+                    detail = com.airi.assistant.execution.cloud.ProviderFailureDiagnostics.consume()
+                        .takeIf { classification.kind.name.startsWith("PROVIDER_") }.orEmpty(),
+                    messageResId = failureResId,
+                    failureCode = loopResult.failureCode ?: loopResult.executionFailure?.code ?: loopResult.executionFailure?.type?.name,
+                    stage = classification.stage,
+                    sessionId = sessionId,
+                    replyToMessageId = userMessageId,
+                    partialResponseSaved = partialSaved,
+                    providerPauseActionRequired = providerPauseRequired,
+                    retryable = loopResult.executionFailure?.retryable ?: classification.retryable,
+                    retryAfterMs = loopResult.executionFailure?.retryAfterMs ?: classification.retryAfterMs,
+                    failureType = loopResult.executionFailure?.type,
+                    recoveryAction = loopResult.executionFailure?.recoveryAction ?: classification.recoveryAction,
+                    toolFailures = loopResult.toolFailures,
+                )
+                persistExecutionOutcome(
+                    ExecutionTraceKind.FAILED,
+                    PrivacyGuard.redactForTrace(loopResult.failureMessage.orEmpty().ifBlank { "Agent execution failed" }, MAX_TOOL_OUTPUT_TRACE_CHARS),
+                    streamedAnswer,
+                )
+                return true
+            }
+            GenerationResponseStatus.EMPTY_RESPONSE -> {
+                val partialSaved = generatedArtifacts.isNotEmpty() && persistAssistantResponse(deliveredAnswer)
+                refundMessageIfNothingDelivered(partialSaved, "empty_response")
+                _generationPhase.value = GenerationPhase.CLEANUP
+                _lastExecutionError.value = ExecutionErrorProjection(
+                    executionId = "generation-$generationId",
+                    message = appContext.getString(R.string.err_empty_response),
+                    messageResId = R.string.err_empty_response,
+                    stage = ExecutionFailureStage.RESPONSE,
+                    sessionId = sessionId,
+                    replyToMessageId = userMessageId,
+                    partialResponseSaved = partialSaved,
+                )
+                Log.e("AIRI_LOOP", "EMPTY_RESPONSE generation=$generationId model=$requestedModelId provider=$requestedProviderId")
+                persistExecutionOutcome(ExecutionTraceKind.FAILED, "Agent returned an empty response", deliveredAnswer)
+                return true
+            }
+            GenerationResponseStatus.SUCCESS -> _lastExecutionError.value = null
+        }
+        return false
+    }
+
     private suspend fun persistAssistantResponseForGeneration(
         content: String,
         sessionId: String,

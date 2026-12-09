@@ -32,6 +32,29 @@ class GenerationResponsePolicyTest {
     }
 
     @Test
+    fun verifiedArtifactCompletesSuccessfulToolOnlyTurnButNeverMasksFailure() {
+        val completion = com.airi.assistant.execution.CompletionMetadata()
+        assertEquals(
+            GenerationResponseStatus.SUCCESS,
+            GenerationResponsePolicy.classify(
+                AgentLoop.TerminalState.SUCCESS,
+                content = "",
+                metadata = completion,
+                hasVerifiedArtifact = true,
+            ),
+        )
+        assertEquals(
+            GenerationResponseStatus.FAILURE,
+            GenerationResponsePolicy.classify(
+                AgentLoop.TerminalState.FAILURE,
+                content = "",
+                metadata = completion,
+                hasVerifiedArtifact = true,
+            ),
+        )
+    }
+
+    @Test
     fun noResponseAndCancellationHaveDistinctStates() {
         assertEquals(
             GenerationResponseStatus.EMPTY_RESPONSE,

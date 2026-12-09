@@ -175,6 +175,8 @@ import com.airi.assistant.ui.text.AssistantToolOutput
 import com.airi.assistant.agent.loop.tool.AgentFileCard
 import com.airi.assistant.agent.loop.tool.AgentFileCards
 import com.airi.assistant.agent.loop.tool.AgentFileWriter
+import com.airi.assistant.attachments.GeneratedArtifactReceiptParser
+import com.airi.assistant.workspace.ArtifactManager
 import com.airi.assistant.memory.entity.ChatMessagePart
 import com.airi.assistant.memory.entity.ChatMessagePartsCodec
 import com.airi.assistant.memory.entity.TraceMessagePart
@@ -3120,6 +3122,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         activeProjectId: String,
         toolOutputs: MutableList<AssistantToolOutput>,
         fileCards: MutableList<AgentFileCard>,
+        generatedArtifacts: MutableList<ArtifactManager.Artifact>,
     ): String? {
 
     return when (stepEvent) {
@@ -3214,6 +3217,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 val merged = AgentFileCards.merge(fileCards, card)
                 fileCards.clear()
                 fileCards.addAll(merged)
+            }
+            GeneratedArtifactReceiptParser.parse(stepEvent.toolName, result)?.let { receipt ->
+                val manager = ServiceLocator.artifactManager
+                val artifact = manager.getArtifactForProject(receipt.artifactId, sessionId)
+                if (artifact != null && artifact.name == receipt.fileName &&
+                    artifact.mimeType == receipt.mimeType && artifact.contentHash == receipt.sha256 &&
+                    manager.verifyArtifact(artifact.id) && generatedArtifacts.none { it.id == artifact.id }
+                ) {
+                    generatedArtifacts += artifact
+                }
             }
             overrideResult
         }
@@ -3915,6 +3928,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 	            var firstVisibleTokenLatencyMs: Long? = null
 	            val toolOutputs = mutableListOf<AssistantToolOutput>()
             val fileCards = mutableListOf<AgentFileCard>()
+            val generatedArtifacts = mutableListOf<ArtifactManager.Artifact>()
             val requestStart = System.currentTimeMillis()
             val uiAction = pendingGenerativeUiActions.claim(trimmedInput)
             var durableUiActionClaim: com.airi.assistant.agent.durable.DurableUiActionState? = null
@@ -4010,13 +4024,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         outputAvailable = true,
                     )
                 }
-                fileCards.forEachIndexed { index, card ->
+                generatedArtifacts.forEachIndexed { index, artifact ->
                     parts += ArtifactMessagePart(
-                        id = "$messageKey:artifact-$index",
+                        id = "$messageKey:generated-artifact-$index",
                         order = order++,
-                        artifactId = card.fileName,
-                        displayName = card.fileName,
-                        mediaType = card.downloadMimeType,
+                        artifactId = artifact.id,
+                        displayName = artifact.name,
+                        mediaType = artifact.mimeType,
+                        contentHash = artifact.contentHash,
                     )
                 }
                 val taskId = sourceTaskId?.takeIf { it.isNotBlank() }
@@ -4292,6 +4307,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             activeProjectId = activeProjectId,
                             toolOutputs = toolOutputs,
                             fileCards = fileCards,
+                            generatedArtifacts = generatedArtifacts,
                         )
                     },
                     onApprovalRequested = approvalCallback@{ request ->
@@ -4495,7 +4511,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
                 val streamedAnswer = (streamAccumulator.toString() + reasoningParser.finish()).trim()
-                val responseStatus = GenerationResponsePolicy.classify(loopResult.terminalState, streamedAnswer, loopResult.completionMetadata)
+                val responseStatus = GenerationResponsePolicy.classify(
+                    loopResult.terminalState,
+                    streamedAnswer,
+                    loopResult.completionMetadata,
+                    hasVerifiedArtifact = generatedArtifacts.isNotEmpty(),
+                )
                 val initialAnswer = if (responseStatus == GenerationResponseStatus.SUCCESS) {
                     ReasoningStreamParser.extractAnswer(loopResult.finalAnswer).ifBlank { streamedAnswer }
                 } else streamedAnswer
@@ -4508,6 +4529,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             .ifBlank { requestedProviderIdAtDispatch },
                     )
                 } else initialAnswer
+                val verifiedArtifactLinks = generatedArtifacts.distinctBy { it.id }
+                    .filterNot { normalizedAnswer.contains("airi://artifact/${it.id}") }
+                    .joinToString("\n") { artifact ->
+                        "[${artifact.name}](${ServiceLocator.artifactManager.internalLink(artifact.id)})"
+                    }
+                val deliveredAnswer = listOf(normalizedAnswer.trim(), verifiedArtifactLinks)
+                    .filter(String::isNotBlank).joinToString("\n\n")
                 when (responseStatus) {
                     GenerationResponseStatus.CANCELLED -> {
                         persistExecutionOutcome(
@@ -4519,9 +4547,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         return@launch
                     }
                     GenerationResponseStatus.TIMEOUT -> {
-                        val partialSaved = if (GenerationResponsePolicy.shouldPersistIncompleteResponse(responseStatus, streamedAnswer)) {
-                            persistAssistantResponse(streamedAnswer)
-                        } else false
+                        val partialSaved = when {
+                            generatedArtifacts.isNotEmpty() -> persistAssistantResponse(deliveredAnswer)
+                            GenerationResponsePolicy.shouldPersistIncompleteResponse(responseStatus, streamedAnswer) ->
+                                persistAssistantResponse(streamedAnswer)
+                            else -> false
+                        }
                         refundMessageIfNothingDelivered(partialSaved, "timeout")
                         _generationPhase.value = GenerationPhase.CLEANUP
                         val failure = ExecutionErrorProjectionFactory.timeoutFailureOrFallback(
@@ -4546,8 +4577,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         return@launch
                     }
                     GenerationResponseStatus.INCOMPLETE -> {
-                        val partialSaved = GenerationResponsePolicy.shouldPersistIncompleteResponse(responseStatus, streamedAnswer) &&
-                            persistAssistantResponse(streamedAnswer)
+                        val partialSaved = when {
+                            generatedArtifacts.isNotEmpty() -> persistAssistantResponse(deliveredAnswer)
+                            GenerationResponsePolicy.shouldPersistIncompleteResponse(responseStatus, streamedAnswer) ->
+                                persistAssistantResponse(streamedAnswer)
+                            else -> false
+                        }
                         _generationPhase.value = GenerationPhase.CLEANUP
                         _lastExecutionError.value = ExecutionErrorProjection(
                             executionId = "generation-$generationId",
@@ -4566,9 +4601,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         return@launch
                     }
                     GenerationResponseStatus.FAILURE -> {
-                        val partialSaved = if (GenerationResponsePolicy.shouldPersistIncompleteResponse(responseStatus, streamedAnswer)) {
-                            persistAssistantResponse(streamedAnswer)
-                        } else false
+                        val partialSaved = when {
+                            generatedArtifacts.isNotEmpty() -> persistAssistantResponse(deliveredAnswer)
+                            GenerationResponsePolicy.shouldPersistIncompleteResponse(responseStatus, streamedAnswer) ->
+                                persistAssistantResponse(streamedAnswer)
+                            else -> false
+                        }
                         refundMessageIfNothingDelivered(partialSaved, "failure")
                         _generationPhase.value = GenerationPhase.CLEANUP
                         val classification = loopResult.executionFailure?.let(ExecutionFailurePolicy::classify)
@@ -4618,7 +4656,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         return@launch
                     }
                     GenerationResponseStatus.EMPTY_RESPONSE -> {
-                        refundMessageIfNothingDelivered(false, "empty_response")
+                        val partialSaved = generatedArtifacts.isNotEmpty() && persistAssistantResponse(deliveredAnswer)
+                        refundMessageIfNothingDelivered(partialSaved, "empty_response")
                         _generationPhase.value = GenerationPhase.CLEANUP
                         _lastExecutionError.value = ExecutionErrorProjection(
                             executionId = "generation-$generationId",
@@ -4626,12 +4665,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             messageResId = R.string.err_empty_response,
                             stage = ExecutionFailureStage.RESPONSE,
                             sessionId = sessionId,
-                            replyToMessageId = userMessage.id
+                            replyToMessageId = userMessage.id,
+                            partialResponseSaved = partialSaved,
                         )
                         Log.e("AIRI_LOOP", "EMPTY_RESPONSE generation=$generationId model=$requestedModelIdAtDispatch provider=$requestedProviderIdAtDispatch")
                         persistExecutionOutcome(
                             kind = ExecutionTraceKind.FAILED,
                             summary = "Agent returned an empty response",
+                            answer = deliveredAnswer,
                         )
                         return@launch
                     }
@@ -4686,13 +4727,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 )}
                 AnalyticsService.responseGenerated(elapsedMs, tps, _modelState.value.selectedModelName, false)
 
-                if (normalizedAnswer.isNotBlank()) {
+                if (deliveredAnswer.isNotBlank()) {
                     val messageTaskId = activeDurableTaskId
                     val messageTaskRunId = messageTaskId?.let { ServiceLocator.durableTaskManager.getTask(it)?.currentRunId }
-                    val uiCompilation = com.airi.assistant.ui.generative.GenerativeUiCompiler.compileDetailed(normalizedAnswer)
+                    val uiCompilation = com.airi.assistant.ui.generative.GenerativeUiCompiler.compileDetailed(deliveredAnswer)
                     val assistantParts = assistantMessageParts(
                         "pending-${java.util.UUID.randomUUID()}",
-                        normalizedAnswer,
+                        deliveredAnswer,
                         messageTaskId,
                         messageTaskRunId,
                         uiCompilation,
@@ -4700,7 +4741,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     val assistantMsg = memoryManager.recordChatMessage(
                         sessionId = sessionId,
                         role = "assistant",
-                        content = normalizedAnswer,
+                        content = deliveredAnswer,
                         projectId = activeProjectId,
                         taskId = messageTaskId,
                         taskRunId = messageTaskRunId,
@@ -4709,7 +4750,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         partsJsonForMessageId = { savedId ->
                             ChatMessagePartsCodec.encode(
                                 assistantMessageParts(
-                                    savedId.toString(), normalizedAnswer, messageTaskId, messageTaskRunId, uiCompilation,
+                                    savedId.toString(), deliveredAnswer, messageTaskId, messageTaskRunId, uiCompilation,
                                 ),
                             )
                         },
@@ -4719,7 +4760,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         normalizedAnswer,
                         "assistant-${assistantMsg.id}",
                     )
-                    recordUiProjection(normalizedAnswer, assistantMsg.id, uiCompilation)
+                    recordUiProjection(deliveredAnswer, assistantMsg.id, uiCompilation)
                     persistExecutionTrace(
                         messageId = assistantMsg.id,
                         sessionId = sessionId,

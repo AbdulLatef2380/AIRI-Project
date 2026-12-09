@@ -371,14 +371,17 @@ object CapabilityIntentDetector {
         if (namesTerminal || asksToRunCommand) {
             capabilities += Capability.TERMINAL_EXECUTE
         }
-        if (fileWritePhrases.any { text.contains(it) } || explicitFileTarget.containsMatchIn(text) || hasCreationTarget(text)) {
+        val generationComplaint = isGenerationCapabilityComplaint(text)
+        if (!generationComplaint &&
+            (fileWritePhrases.any { text.contains(it) } || explicitFileTarget.containsMatchIn(text) || hasCreationTarget(text))
+        ) {
             capabilities += Capability.FILE_WRITE
         }
         val generationCapabilities = detectGenerationCapabilities(text)
         // Artifact requests have their own output contract. CodingTaskDetector
         // also recognizes generic "build an app" phrasing, so do not expose a
         // second, conflicting code-task route when a concrete artifact matched.
-        if (CodingTaskDetector.isCodingTask(text) && generationCapabilities.none {
+        if (!generationComplaint && CodingTaskDetector.isCodingTask(text) && generationCapabilities.none {
                 it in setOf(Capability.PRESENTATION_GENERATE, Capability.WEBSITE_GENERATE, Capability.APP_GENERATE)
             }) capabilities += Capability.CODE_TASK
         capabilities += generationCapabilities
@@ -427,6 +430,15 @@ object CapabilityIntentDetector {
         "review", "describe", "can", "could", "do", "does", "is", "are", "would",
     ).toSet()
 
+    /** Negative capability questions explain a limitation; they are not create commands. */
+    private val generationCapabilityComplaintPatterns = listOf(
+        Regex("\\b(?:why|what)\\b.{0,80}\\b(?:can'?t|cannot|can not|unable|not able)\\b"),
+        Regex("(?:لماذا|ما سبب).{0,80}(?:لا يمكنك|لا تستطيع|غير قادر|لا تقدر)"),
+    )
+
+    private fun isGenerationCapabilityComplaint(normalizedText: String): Boolean =
+        generationCapabilityComplaintPatterns.any { it.containsMatchIn(normalizedText) }
+
     private val arabicClitics = listOf("ال", "و", "ف", "ب", "ل", "ك")
     private val generationTokenRegex = Regex("[\\p{L}\\p{N}+#]+")
     // Compound requests commonly enumerate several deliverables after one verb,
@@ -463,6 +475,7 @@ object CapabilityIntentDetector {
     }
 
     internal fun detectGenerationCapabilities(normalizedText: String): Set<Capability> {
+        if (isGenerationCapabilityComplaint(normalizedText)) return emptySet()
         val tokens = generationTokenRegex.findAll(normalizedText).map { it.value }.toList()
         if (tokens.size < 2) return emptySet()
         val variants = tokens.map(::tokenVariants)

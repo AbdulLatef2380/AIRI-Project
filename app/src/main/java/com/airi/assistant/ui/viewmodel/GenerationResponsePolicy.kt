@@ -42,6 +42,16 @@ object GenerationResponsePolicy {
         return classify(terminalState, content)
     }
 
+    /** A verified generated artifact is a completed deliverable even without follow-up prose. */
+    fun classify(
+        terminalState: AgentLoop.TerminalState,
+        content: String,
+        metadata: CompletionMetadata,
+        hasVerifiedArtifact: Boolean,
+    ): GenerationResponseStatus = if (
+        hasVerifiedArtifact && terminalState == AgentLoop.TerminalState.SUCCESS
+    ) GenerationResponseStatus.SUCCESS else classify(terminalState, content, metadata)
+
     fun classify(terminalState: AgentLoop.TerminalState, content: String): GenerationResponseStatus {
         val base = classify(terminalState)
         return if (base == GenerationResponseStatus.SUCCESS && hasUnclosedFence(content)) {

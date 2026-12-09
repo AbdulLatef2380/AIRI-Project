@@ -609,7 +609,6 @@ private fun ProviderStatChip(text: String, color: Color) {
 private fun ApiKeyEntryDialog(
     config:      EmbeddedProviderConfig.ProviderConfig,
     context:     android.content.Context,
-    existingKey: String,
     onSave:      (String) -> Unit,
     onDismiss:   () -> Unit
 ) {

@@ -418,6 +418,23 @@ class CapabilityIntentDetectorTest {
         assertTrue(generation("انشئ كود لآلة حاسبة بلغة python").isEmpty())
         assertTrue(generation("build an app that generates images").isEmpty())
     }
+
+    @Test
+    fun negativeCapabilityComplaintsExplainInsteadOfForcingArtifactGeneration() {
+        listOf(
+            "لماذا لا يمكنك إنشاء صور أو مقاطع فيديو أو تطبيقات أو مواقع أو عروض تقديمية؟",
+            "Why can't you create images, videos, apps, websites, or presentations?",
+            "Why are you unable to generate a picture?",
+        ).forEach { input ->
+            assertTrue(input, generation(input).isEmpty())
+            assertTrue(input, CapabilityIntentDetector.detect(input).capabilities.isEmpty())
+        }
+        assertEquals(
+            setOf(CapabilityIntentDetector.Capability.IMAGE_GENERATE),
+            generation("Can you create an image of a blue flower?"),
+        )
+    }
+
     @Test
     fun presentationIntentIsDetected() {
         assertEquals(setOf(CapabilityIntentDetector.Capability.PRESENTATION_GENERATE),

@@ -12,6 +12,7 @@ class UnifiedArtifactContractTest {
         assertTrue(names.containsAll(setOf(
             "generate_document", "generate_spreadsheet", "generate_pdf",
             "generate_text_artifact",
+            "generate_presentation", "generate_website", "generate_app",
             "process_image", "process_audio", "process_video", "compress_files",
         )))
         assertTrue("generate_audio" !in names)

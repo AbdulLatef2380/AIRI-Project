@@ -4131,46 +4131,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
-            // One silent, tool-less retry when a finished cloud answer carried an airi-ui block that
-            // the compiler rejected. The original answer is kept unless the retry is strictly valid.
-            suspend fun repairRejectedGenerativeUi(answer: String, toolsInvoked: Int, resolvedProviderId: String): String {
-                val reason = com.airi.assistant.agent.loop.GenerativeUiRepairPolicy
-                    .reasonToRepair(answer, resolvedProviderId, toolsInvoked) ?: return answer
-                if (!isCurrentGeneration(generationId) || _isCancelled.get()) return answer
-                universalRuntimeTrace.uiProjection(
-                    executionId = traceExecutionId,
-                    sessionId = sessionId,
-                    outcome = com.airi.assistant.core.UiProjectionOutcome.REJECTED,
-                    reason = reason.name.lowercase(),
-                )
-                val repaired = try {
-                    kotlinx.coroutines.withTimeoutOrNull(GENUI_REPAIR_TIMEOUT_MS) {
-                        com.airi.assistant.agent.loop.GenerativeUiRepairRunner(hybridOrchestrator, appContext).repair(
-                            com.airi.assistant.agent.loop.GenerativeUiRepairRunner.Input(
-                                userInput = trimmedInput,
-                                rejectedAnswer = answer,
-                                reason = reason,
-                                systemPrompt = fullSystemPrompt,
-                                priorConversation = PriorConversationProjection.project(
-                                    history.map { PriorConversationProjection.RawTurn(it.role, it.content, it.attachmentJson) }
-                                ),
-                                providerId = requestedProviderIdAtDispatch,
-                                modelId = requestedModelIdAtDispatch,
-                                sessionId = sessionId,
-                                executionId = "$traceExecutionId-genui-repair",
-                            ),
-                        )
-                    }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    Log.w("AIRI", "GENUI_REPAIR_FAILED reason=${reason.name.lowercase()}", error)
-                    null
-                }
-                if (repaired == null || !isCurrentGeneration(generationId) || _isCancelled.get()) return answer
-                return ReasoningStreamParser.extractAnswer(repaired).ifBlank { repaired }
-            }
-
+            // Keep the retry implementation outside the generation coroutine so Kotlin does not
+            // emit it into the oversized invokeSuspend method.
             suspend fun persistAssistantResponse(content: String): Boolean {
                 val safeContent = ReasoningStreamParser.extractAnswer(content).ifBlank { content }.trim()
                 if (safeContent.isBlank()) return false
@@ -4374,12 +4336,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     ReasoningStreamParser.extractAnswer(loopResult.finalAnswer).ifBlank { streamedAnswer }
                 } else streamedAnswer
                 val normalizedAnswer = if (responseStatus == GenerationResponseStatus.SUCCESS) {
-                    repairRejectedGenerativeUi(
+                    repairRejectedGenerativeUiForGeneration(
                         answer = initialAnswer,
                         toolsInvoked = loopResult.toolsInvoked.size,
                         resolvedProviderId = loopResult.completionMetadata.resolvedProviderId
                             .ifBlank { loopResult.completionMetadata.providerId }
                             .ifBlank { requestedProviderIdAtDispatch },
+                        generationId = generationId,
+                        traceExecutionId = traceExecutionId,
+                        sessionId = sessionId,
+                        trimmedInput = trimmedInput,
+                        fullSystemPrompt = fullSystemPrompt,
+                        history = history,
+                        requestedProviderId = requestedProviderIdAtDispatch,
+                        requestedModelId = requestedModelIdAtDispatch,
                     )
                 } else initialAnswer
                 val verifiedArtifactLinks = generatedArtifacts.distinctBy { it.id }
@@ -4941,6 +4911,56 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      * while preventing ChatViewModel.sendMessageInternal$generationJob from
      * exceeding the JVM method-size limit.
      */
+    private suspend fun repairRejectedGenerativeUiForGeneration(
+        answer: String,
+        toolsInvoked: Int,
+        resolvedProviderId: String,
+        generationId: Long,
+        traceExecutionId: String,
+        sessionId: String,
+        trimmedInput: String,
+        fullSystemPrompt: String,
+        history: List<MemoryChatMessage>,
+        requestedProviderId: String,
+        requestedModelId: String,
+    ): String {
+        val reason = com.airi.assistant.agent.loop.GenerativeUiRepairPolicy
+            .reasonToRepair(answer, resolvedProviderId, toolsInvoked) ?: return answer
+        if (!isCurrentGeneration(generationId) || _isCancelled.get()) return answer
+        universalRuntimeTrace.uiProjection(
+            executionId = traceExecutionId,
+            sessionId = sessionId,
+            outcome = com.airi.assistant.core.UiProjectionOutcome.REJECTED,
+            reason = reason.name.lowercase(),
+        )
+        val repaired = try {
+            kotlinx.coroutines.withTimeoutOrNull(GENUI_REPAIR_TIMEOUT_MS) {
+                com.airi.assistant.agent.loop.GenerativeUiRepairRunner(hybridOrchestrator, appContext).repair(
+                    com.airi.assistant.agent.loop.GenerativeUiRepairRunner.Input(
+                        userInput = trimmedInput,
+                        rejectedAnswer = answer,
+                        reason = reason,
+                        systemPrompt = fullSystemPrompt,
+                        priorConversation = PriorConversationProjection.project(
+                            history.map { PriorConversationProjection.RawTurn(it.role, it.content, it.attachmentJson) }
+                        ),
+                        providerId = requestedProviderId,
+                        modelId = requestedModelId,
+                        sessionId = sessionId,
+                        executionId = "$traceExecutionId-genui-repair",
+                    ),
+                )
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w("AIRI", "GENUI_REPAIR_FAILED reason=${reason.name.lowercase()}", error)
+            null
+        }
+        if (repaired == null || !isCurrentGeneration(generationId) || _isCancelled.get()) return answer
+        return ReasoningStreamParser.extractAnswer(repaired).ifBlank { repaired }
+    }
+
     private suspend fun handleAgentApprovalRequest(
         request: com.airi.assistant.agent.loop.AgentLoop.ConfirmationRequest,
         trimmedInput: String,

@@ -15,6 +15,8 @@ object ArtifactToolFailurePolicy {
         "generate_text_artifact",
         "generate_spreadsheet",
         "generate_pdf",
+        "generate_website",
+        "generate_app",
         "compress_files",
         "process_image",
         "generate_image",

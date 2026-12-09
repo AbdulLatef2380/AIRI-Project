@@ -138,6 +138,16 @@ class ToolResultContractTest {
     }
 
     @Test
+    fun websiteAndAppArtifactFailuresAreTerminal() {
+        val result = ToolDispatcher.ToolResult.Error(
+            message = "Artifact generation failed",
+            code = ToolErrorCodes.FILE_GENERATION_FAILED,
+        )
+        assertTrue(ArtifactToolFailurePolicy.shouldStopExecution("generate_website", result))
+        assertTrue(ArtifactToolFailurePolicy.shouldStopExecution("generate_app", result))
+    }
+
+    @Test
     fun deviceApprovalContextCarriesTypedIdentityNotDisplayText() {
         val context = ToolApprovalContext(
             approvalId = "approval-device-1",

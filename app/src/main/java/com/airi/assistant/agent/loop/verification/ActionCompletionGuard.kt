@@ -51,6 +51,11 @@ class ActionCompletionGuard(
             Capability.VIDEO_GENERATE to setOf("generate_video_from_prompt"),
             Capability.MUSIC_GENERATE to setOf("generate_music_from_prompt"),
             Capability.PRESENTATION_GENERATE to setOf("generate_presentation"),
+            Capability.DOCUMENT_GENERATE to setOf(
+                "generate_document", "generate_pdf", "generate_spreadsheet", "generate_text_artifact",
+            ),
+            Capability.WEBSITE_GENERATE to setOf("generate_website"),
+            Capability.APP_GENERATE to setOf("generate_app"),
             Capability.DEVICE_ACTION to setOf(
                 "open_app", "tap", "type_text", "scroll_down", "go_back", "flashlight", "set_alarm",
                 "calendar_create", "create_note",

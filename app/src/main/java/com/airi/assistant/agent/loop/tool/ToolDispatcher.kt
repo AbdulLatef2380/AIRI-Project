@@ -75,7 +75,11 @@ class ToolDispatcher(
         private const val TAG = "AIRI_ToolDispatcher"
         private const val TOOL_TIMEOUT_MS = 120_000L
         private const val MEDIA_GENERATION_TIMEOUT_MS = 600_000L
-        private val PROMPT_MEDIA_TOOLS = setOf("generate_music_from_prompt", "generate_video_from_prompt")
+        private val PROMPT_MEDIA_TOOLS = setOf(
+            "generate_image_from_prompt",
+            "generate_music_from_prompt",
+            "generate_video_from_prompt",
+        )
     }
 
     sealed class ToolResult {

@@ -32,4 +32,17 @@ class ActionCompletionGuardTest {
     @Test fun noActionCapabilityMeansAccept() {
         assertEquals(ActionCompletionGuard.Verdict.Accept, ActionCompletionGuard(emptySet(), setOf("terminal_execute")).onFinalText(emptyList()))
     }
+
+    @Test fun artifactCreationCapabilitiesRequireTheirConcreteTool() {
+        val cases = listOf(
+            Capability.DOCUMENT_GENERATE to "generate_pdf",
+            Capability.WEBSITE_GENERATE to "generate_website",
+            Capability.APP_GENERATE to "generate_app",
+        )
+        cases.forEach { (capability, tool) ->
+            val missing = ActionCompletionGuard(setOf(capability), setOf(tool)).onFinalText(emptyList())
+            assertTrue("$capability should not accept text-only completion", missing is ActionCompletionGuard.Verdict.Correct)
+            assertEquals(ActionCompletionGuard.Verdict.Accept, ActionCompletionGuard(setOf(capability), setOf(tool)).onFinalText(listOf(tool)))
+        }
+    }
 }

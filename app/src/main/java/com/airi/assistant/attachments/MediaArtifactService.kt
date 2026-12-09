@@ -198,6 +198,12 @@ class MediaArtifactService(
     private val artifactManager: ArtifactManager,
     private val imageGenerationProvider: ImageGenerationProvider = AiriImageGenerationProvider(),
 ) {
+    /** Stable, user-actionable failures from prompt media admission. */
+    class MediaGenerationFailure(
+        val failureCode: String,
+        message: String,
+    ) : IllegalStateException(message)
+
     init {
         GenerationRouteCatalog.register(
             GenerationRoute(
@@ -412,20 +418,36 @@ class MediaArtifactService(
     ): MediaArtifactLink {
         val preferences = ExecModePreferences(context)
         if (preferences.effectiveMode == ExecutionMode.LOCAL_ONLY) {
-            throw IllegalStateException(context.getString(R.string.media_generation_cloud_disabled))
+            throw MediaGenerationFailure(
+                "media_generation_cloud_disabled",
+                context.getString(R.string.media_generation_cloud_disabled),
+            )
         }
         val activeProvider = preferences.preferredProvider
         if (!PromptMediaGenerationProviders.supports(activeProvider, requirement)) {
-            throw IllegalStateException(context.getString(
-                R.string.media_generation_unsupported,
-                if (requirement == GenerationRequirement.MUSIC) context.getString(R.string.media_kind_music) else context.getString(R.string.media_kind_video),
-                localizedProviderName(activeProvider),
-            ))
+            throw MediaGenerationFailure(
+                "media_generation_unsupported",
+                context.getString(
+                    R.string.media_generation_unsupported,
+                    if (requirement == GenerationRequirement.MUSIC) context.getString(R.string.media_kind_music) else context.getString(R.string.media_kind_video),
+                    localizedProviderName(activeProvider),
+                ),
+            )
         }
         val key = SecureApiKeyStore(context).getKey(activeProvider)
-            ?: throw IllegalStateException(context.getString(R.string.media_generation_key_missing, localizedProviderName(activeProvider)))
+            ?: throw MediaGenerationFailure(
+                "media_generation_key_missing",
+                context.getString(R.string.media_generation_key_missing, localizedProviderName(activeProvider)),
+            )
         val binding = PromptMediaGenerationProviders.create(activeProvider, key, requirement)
-            ?: throw IllegalStateException("The selected media provider route is unavailable.")
+            ?: throw MediaGenerationFailure(
+                "media_generation_unsupported",
+                context.getString(
+                    R.string.media_generation_unsupported,
+                    if (requirement == GenerationRequirement.MUSIC) context.getString(R.string.media_kind_music) else context.getString(R.string.media_kind_video),
+                    localizedProviderName(activeProvider),
+                ),
+            )
         PromptMediaGenerationProviders.register(binding)
         val request = GenerationRequest(
             prompt = prompt,

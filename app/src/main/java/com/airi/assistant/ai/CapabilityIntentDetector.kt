@@ -429,7 +429,10 @@ object CapabilityIntentDetector {
 
     private val arabicClitics = listOf("ال", "و", "ف", "ب", "ل", "ك")
     private val generationTokenRegex = Regex("[\\p{L}\\p{N}+#]+")
-    private const val MAX_VERB_TO_NOUN_DISTANCE = 5
+    // Compound requests commonly enumerate several deliverables after one verb,
+    // e.g. "أنشئ صورة وفيديو وعرضاً وموقعاً وتطبيقاً". Keep the bound finite,
+    // but wide enough to retain every explicit output contract in that request.
+    private const val MAX_VERB_TO_NOUN_DISTANCE = 16
 
     private fun tokenVariants(token: String): Set<String> {
         val out = linkedSetOf(token)

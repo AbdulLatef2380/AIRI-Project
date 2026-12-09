@@ -67,6 +67,17 @@ class ToolErrorPresentationPolicyTest {
     }
 
     @Test
+    fun mediaUnsupportedUsesProviderSpecificMessage() {
+        val result = ToolErrorPresentationPolicy.resolveCode(
+            "media_generation_unsupported",
+            "generate_video_from_prompt",
+        )
+
+        assertEquals(R.string.media_generation_unsupported, result.messageResId)
+        assertEquals(listOf("video", "the current provider"), result.formatArgs)
+    }
+
+    @Test
     fun unknownCodeFallsBackWithoutExposingTechnicalDetails() {
         val result = ToolErrorPresentationPolicy.resolveCode(
             "provider_internal_stack_trace",

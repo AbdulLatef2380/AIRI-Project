@@ -24,6 +24,9 @@ object ToolErrorCodes {
     const val GENERATION_TIMEOUT = "generation_timeout"
     const val FILE_GENERATION_FAILED = "file_generation_failed"
     const val MEDIA_GENERATION_FAILED = "media_generation_failed"
+    const val MEDIA_GENERATION_UNSUPPORTED = "media_generation_unsupported"
+    const val MEDIA_GENERATION_CLOUD_DISABLED = "media_generation_cloud_disabled"
+    const val MEDIA_GENERATION_KEY_MISSING = "media_generation_key_missing"
     const val DUPLICATE_CALL = "duplicate_call"
     const val REPEATED_CALL_LOOP = "repeated_call_loop"
     const val DEPENDENCY_UNRESOLVED = "dependency_unresolved"
@@ -41,6 +44,11 @@ object ToolErrorCodes {
         if (safe.contains("unauthorized") || safe.contains("authentication") || safe.contains("api key") ||
             safe.contains("forbidden")) {
             return if (toolName.contains("image", ignoreCase = true)) IMAGE_PROVIDER_AUTH else GENERATION_PROVIDER_AUTH
+        }
+        if (safe.contains("not available through") || safe.contains("not supported") ||
+            safe.contains("unsupported provider") || safe.contains("no media generation route") ||
+            safe.contains("selected media provider route is unavailable")) {
+            return MEDIA_GENERATION_UNSUPPORTED
         }
         return when {
             toolName.contains("image", ignoreCase = true) -> IMAGE_GENERATION_FAILED
@@ -67,7 +75,16 @@ object ToolErrorCodes {
      * re-authorize, approve, or widen the access profile). Retrying them only
      * burns steps and, for side-effecting tools, risks duplicate actions.
      */
-    private val USER_ACTION_CODES = setOf(AUTH_REQUIRED, NOT_CONNECTED, PERMISSION_DENIED, APPROVAL_REQUIRED)
+    private val USER_ACTION_CODES = setOf(
+        AUTH_REQUIRED,
+        NOT_CONNECTED,
+        PERMISSION_DENIED,
+        APPROVAL_REQUIRED,
+        UNSUPPORTED,
+        MEDIA_GENERATION_UNSUPPORTED,
+        MEDIA_GENERATION_CLOUD_DISABLED,
+        MEDIA_GENERATION_KEY_MISSING,
+    )
 
     fun isUserActionRequired(code: String): Boolean = code.lowercase() in USER_ACTION_CODES
 

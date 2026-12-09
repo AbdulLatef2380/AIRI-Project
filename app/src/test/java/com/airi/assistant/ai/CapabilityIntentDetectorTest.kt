@@ -452,6 +452,20 @@ class CapabilityIntentDetectorTest {
     }
 
     @Test
+    fun ArabicCompoundGenerationRequestKeepsEveryExplicitDeliverable() {
+        val capabilities = CapabilityIntentDetector.detect(
+            "أريد إنشاء صورة وفيديو وموسيقى وعرض تقديمي وموقع وتطبيق لهذا المشروع",
+        ).capabilities
+
+        assertTrue(capabilities.contains(CapabilityIntentDetector.Capability.IMAGE_GENERATE))
+        assertTrue(capabilities.contains(CapabilityIntentDetector.Capability.VIDEO_GENERATE))
+        assertTrue(capabilities.contains(CapabilityIntentDetector.Capability.MUSIC_GENERATE))
+        assertTrue(capabilities.contains(CapabilityIntentDetector.Capability.PRESENTATION_GENERATE))
+        assertTrue(capabilities.contains(CapabilityIntentDetector.Capability.WEBSITE_GENERATE))
+        assertTrue(capabilities.contains(CapabilityIntentDetector.Capability.APP_GENERATE))
+    }
+
+    @Test
     fun m4GenerationLanguageMatrixKeepsOutputContractsDistinct() {
         val cases = listOf(
             "أريد تقريراً عن المبيعات" to CapabilityIntentDetector.Capability.DOCUMENT_GENERATE,

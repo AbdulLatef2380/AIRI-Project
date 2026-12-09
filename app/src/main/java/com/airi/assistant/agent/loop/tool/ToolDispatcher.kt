@@ -721,6 +721,12 @@ class ToolDispatcher(
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
+                } catch (mediaFailure: MediaArtifactService.MediaGenerationFailure) {
+                    return ToolResult.Error(
+                        "Artifact generation failed (${mediaFailure.failureCode}).",
+                        code = mediaFailure.failureCode,
+                        retryable = false,
+                    )
                 } catch (error: Exception) {
                     val code = ToolErrorCodes.generationFailureCode(toolName, error.message)
                     return ToolResult.Error(

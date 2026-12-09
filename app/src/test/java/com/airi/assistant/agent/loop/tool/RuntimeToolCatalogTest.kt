@@ -367,6 +367,38 @@ class RuntimeToolCatalogTest {
     }
 
     @Test
+    fun ArabicCompoundGenerationRequestExposesEveryRequestedArtifactTool() {
+        val request = "أريد إنشاء صورة وفيديو وموسيقى وعرض تقديمي وموقع وتطبيق لهذا المشروع"
+        val result = RuntimeToolCatalog.assemble(
+            builtins = listOf(
+                BuiltinTools.GENERATE_IMAGE_FROM_PROMPT,
+                BuiltinTools.GENERATE_VIDEO_FROM_PROMPT,
+                BuiltinTools.GENERATE_MUSIC_FROM_PROMPT,
+                BuiltinTools.GENERATE_PRESENTATION,
+                BuiltinTools.GENERATE_WEBSITE,
+                BuiltinTools.GENERATE_APP,
+            ),
+            skills = emptyList(),
+            connectors = emptyList(),
+            intent = CapabilityIntentDetector.detect(request),
+            requestText = request,
+        )
+
+        assertEquals(
+            setOf(
+                "generate_image_from_prompt",
+                "generate_video_from_prompt",
+                "generate_music_from_prompt",
+                "generate_presentation",
+                "generate_website",
+                "generate_app",
+            ),
+            result.schemas.map { it.name }.toSet(),
+        )
+        assertTrue(result.requiredToolNames.containsAll(result.schemas.map { it.name }))
+    }
+
+    @Test
     fun plainChatDoesNotRequireWriteFile() {
         val result = RuntimeToolCatalog.assemble(
             builtins = listOf(BuiltinTools.WRITE_FILE),

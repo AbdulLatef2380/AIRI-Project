@@ -83,6 +83,20 @@ object ToolErrorPresentationPolicy {
                 normalized,
                 R.string.tool_error_tool_not_found,
             )
+            ToolErrorCodes.MEDIA_GENERATION_UNSUPPORTED -> ToolErrorPresentation(
+                normalized,
+                R.string.media_generation_unsupported,
+                listOf(mediaKind(toolName), "the current provider"),
+            )
+            ToolErrorCodes.MEDIA_GENERATION_CLOUD_DISABLED -> ToolErrorPresentation(
+                normalized,
+                R.string.media_generation_cloud_disabled,
+            )
+            ToolErrorCodes.MEDIA_GENERATION_KEY_MISSING -> ToolErrorPresentation(
+                normalized,
+                R.string.media_generation_key_missing,
+                listOf("the current provider"),
+            )
             ToolErrorCodes.UNSUPPORTED -> ToolErrorPresentation(
                 normalized,
                 R.string.tool_error_unsupported,
@@ -107,5 +121,11 @@ object ToolErrorPresentationPolicy {
             name.contains("ifttt") -> "IFTTT"
             else -> "the required service"
         }
+    }
+
+    private fun mediaKind(toolName: String): String = when {
+        toolName.contains("music", ignoreCase = true) -> "music"
+        toolName.contains("video", ignoreCase = true) -> "video"
+        else -> "media"
     }
 }

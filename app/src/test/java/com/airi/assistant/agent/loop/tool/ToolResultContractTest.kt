@@ -107,6 +107,13 @@ class ToolResultContractTest {
             ToolErrorCodes.GENERATION_TIMEOUT,
             ToolErrorCodes.generationFailureCode("generate_video_from_prompt", "request timed out"),
         )
+        assertEquals(
+            ToolErrorCodes.MEDIA_GENERATION_UNSUPPORTED,
+            ToolErrorCodes.generationFailureCode(
+                "generate_video_from_prompt",
+                "Prompt-based video generation is not available through OpenAI",
+            ),
+        )
     }
 
     @Test
@@ -118,6 +125,16 @@ class ToolResultContractTest {
 
         assertTrue(ArtifactToolFailurePolicy.shouldStopExecution("generate_image_from_prompt", result))
         assertTrue(result.message.contains("task-owned context"))
+    }
+
+    @Test
+    fun unsupportedMediaProviderCannotBeRetried() {
+        assertTrue(
+            !ToolErrorCodes.isRetryable(
+                ToolErrorCodes.MEDIA_GENERATION_UNSUPPORTED,
+                connectorSaidRetryable = true,
+            ),
+        )
     }
 
     @Test

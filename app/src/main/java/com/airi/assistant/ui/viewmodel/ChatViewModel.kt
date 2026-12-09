@@ -4096,40 +4096,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
-            // Shared by the partial-response and the final-response branches. Only answers
-            // that really carried an airi-ui candidate leave a projection event.
             fun recordUiProjection(
                 content: String,
                 messageId: Long,
                 uiCompilation: com.airi.assistant.ui.generative.GenerativeUiCompileResult =
                     com.airi.assistant.ui.generative.GenerativeUiCompiler.compileDetailed(content),
-            ) {
-                if (uiCompilation !is com.airi.assistant.ui.generative.GenerativeUiCompileResult.Rejected ||
-                    uiCompilation.reason != com.airi.assistant.ui.generative.GenerativeUiRejectReason.NO_FENCE
-                ) {
-                    com.airi.assistant.ui.generative.GenerativeUiComplianceMetrics.record(requestedProviderIdAtDispatch, uiCompilation)
-                }
-                when (uiCompilation) {
-                    is com.airi.assistant.ui.generative.GenerativeUiCompileResult.Accepted ->
-                        universalRuntimeTrace.uiProjection(
-                            executionId = traceExecutionId,
-                            sessionId = sessionId,
-                            outcome = com.airi.assistant.core.UiProjectionOutcome.ACCEPTED,
-                            blockCount = uiCompilation.value.document.blocks.size,
-                            sourceMessageId = messageId.toString(),
-                        )
-                    is com.airi.assistant.ui.generative.GenerativeUiCompileResult.Rejected ->
-                        if (uiCompilation.reason != com.airi.assistant.ui.generative.GenerativeUiRejectReason.NO_FENCE) {
-                            universalRuntimeTrace.uiProjection(
-                                executionId = traceExecutionId,
-                                sessionId = sessionId,
-                                outcome = com.airi.assistant.core.UiProjectionOutcome.REJECTED,
-                                reason = uiCompilation.reason.name.lowercase(),
-                                sourceMessageId = messageId.toString(),
-                            )
-                        }
-                }
-            }
+            ) = recordUiProjectionForGeneration(
+                content = content,
+                messageId = messageId,
+                uiCompilation = uiCompilation,
+                requestedProviderId = requestedProviderIdAtDispatch,
+                executionId = traceExecutionId,
+                sessionId = sessionId,
+            )
 
             // Keep the retry implementation outside the generation coroutine so Kotlin does not
             // emit it into the oversized invokeSuspend method.
@@ -4198,29 +4177,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 kind: ExecutionTraceKind,
                 summary: String,
                 answer: String = "",
-            ) {
-                persistExecutionTrace(
-                    messageId = lastPersistedAssistantMessageId ?: userMessage.id,
-                    sessionId = sessionId,
-                    executionId = traceExecutionId,
-                    userInput = trimmedInput,
-                    answer = answer,
-                    model = requestedModelIdAtDispatch.takeIf { it.isNotBlank() },
-                    provider = requestedProviderIdAtDispatch.takeIf { it.isNotBlank() },
-                    requestedModel = completionMetadata.requestedModelId.takeIf { it.isNotBlank() }
-                        ?: requestedModelIdAtDispatch.takeIf { it.isNotBlank() },
-                    requestedProvider = completionMetadata.requestedProviderId.takeIf { it.isNotBlank() }
-                        ?: requestedProviderIdAtDispatch.takeIf { it.isNotBlank() },
-                    resolvedModel = completionMetadata.resolvedModelId.takeIf { it.isNotBlank() },
-                    resolvedProvider = completionMetadata.resolvedProviderId.takeIf { it.isNotBlank() }
-                        ?: completionMetadata.providerId.takeIf { it.isNotBlank() },
-                    fallbackReason = completionMetadata.fallbackReason,
-                    estimatedOutputTokens = tokenCount.takeIf { it > 0 },
-                    firstVisibleTokenLatencyMs = firstVisibleTokenLatencyMs,
-                    terminalKind = kind,
-                    terminalSummary = summary,
-                )
-            }
+            ) = persistExecutionOutcomeForGeneration(
+                kind = kind,
+                summary = summary,
+                answer = answer,
+                messageId = lastPersistedAssistantMessageId ?: userMessage.id,
+                sessionId = sessionId,
+                executionId = traceExecutionId,
+                userInput = trimmedInput,
+                requestedModelId = requestedModelIdAtDispatch,
+                requestedProviderId = requestedProviderIdAtDispatch,
+                completionMetadata = completionMetadata,
+                tokenCount = tokenCount,
+                firstVisibleTokenLatencyMs = firstVisibleTokenLatencyMs,
+            )
 
             try {
                 val loopResult = runChatAgentLoop(
@@ -4911,6 +4881,75 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      * while preventing ChatViewModel.sendMessageInternal$generationJob from
      * exceeding the JVM method-size limit.
      */
+    private fun recordUiProjectionForGeneration(
+        content: String,
+        messageId: Long,
+        uiCompilation: com.airi.assistant.ui.generative.GenerativeUiCompileResult,
+        requestedProviderId: String,
+        executionId: String,
+        sessionId: String,
+    ) {
+        if (uiCompilation !is com.airi.assistant.ui.generative.GenerativeUiCompileResult.Rejected ||
+            uiCompilation.reason != com.airi.assistant.ui.generative.GenerativeUiRejectReason.NO_FENCE
+        ) {
+            com.airi.assistant.ui.generative.GenerativeUiComplianceMetrics.record(requestedProviderId, uiCompilation)
+        }
+        when (uiCompilation) {
+            is com.airi.assistant.ui.generative.GenerativeUiCompileResult.Accepted ->
+                universalRuntimeTrace.uiProjection(
+                    executionId = executionId,
+                    sessionId = sessionId,
+                    outcome = com.airi.assistant.core.UiProjectionOutcome.ACCEPTED,
+                    blockCount = uiCompilation.value.document.blocks.size,
+                    sourceMessageId = messageId.toString(),
+                )
+            is com.airi.assistant.ui.generative.GenerativeUiCompileResult.Rejected ->
+                if (uiCompilation.reason != com.airi.assistant.ui.generative.GenerativeUiRejectReason.NO_FENCE) {
+                    universalRuntimeTrace.uiProjection(
+                        executionId = executionId,
+                        sessionId = sessionId,
+                        outcome = com.airi.assistant.core.UiProjectionOutcome.REJECTED,
+                        reason = uiCompilation.reason.name.lowercase(),
+                        sourceMessageId = messageId.toString(),
+                    )
+                }
+        }
+    }
+
+    private fun persistExecutionOutcomeForGeneration(
+        kind: ExecutionTraceKind,
+        summary: String,
+        answer: String,
+        messageId: Long,
+        sessionId: String,
+        executionId: String,
+        userInput: String,
+        requestedModelId: String,
+        requestedProviderId: String,
+        completionMetadata: com.airi.assistant.execution.CompletionMetadata,
+        tokenCount: Int,
+        firstVisibleTokenLatencyMs: Long?,
+    ) {
+        persistExecutionTrace(
+            messageId = messageId,
+            sessionId = sessionId,
+            executionId = executionId,
+            userInput = userInput,
+            answer = answer,
+            model = requestedModelId.takeIf { it.isNotBlank() },
+            provider = requestedProviderId.takeIf { it.isNotBlank() },
+            requestedModel = completionMetadata.requestedModelId.takeIf { it.isNotBlank() } ?: requestedModelId.takeIf { it.isNotBlank() },
+            requestedProvider = completionMetadata.requestedProviderId.takeIf { it.isNotBlank() } ?: requestedProviderId.takeIf { it.isNotBlank() },
+            resolvedModel = completionMetadata.resolvedModelId.takeIf { it.isNotBlank() },
+            resolvedProvider = completionMetadata.resolvedProviderId.takeIf { it.isNotBlank() } ?: completionMetadata.providerId.takeIf { it.isNotBlank() },
+            fallbackReason = completionMetadata.fallbackReason,
+            estimatedOutputTokens = tokenCount.takeIf { it > 0 },
+            firstVisibleTokenLatencyMs = firstVisibleTokenLatencyMs,
+            terminalKind = kind,
+            terminalSummary = summary,
+        )
+    }
+
     private suspend fun repairRejectedGenerativeUiForGeneration(
         answer: String,
         toolsInvoked: Int,

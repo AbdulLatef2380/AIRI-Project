@@ -4,7 +4,6 @@ import com.airi.assistant.execution.ExecutionRequest
 import com.airi.assistant.execution.Capability
 import com.airi.assistant.execution.ModelCapabilityEngine
 import com.airi.assistant.execution.ModelCapabilityDescriptor
-import com.airi.assistant.agent.request.ModelToolSupport
 
 /** Provider-neutral schema for the native render_ui document. */
 object GenerativeUiStructuredOutput {
@@ -45,12 +44,11 @@ object GenerativeUiStructuredOutput {
      * models can expose the same capability, while a provider adapter can lack it.
      */
     fun supportsModel(descriptor: ModelCapabilityDescriptor): Boolean {
-        val declared = descriptor.isReady(Capability.STRUCTURED_OUTPUT) ||
+        // Tool calling is not evidence that a provider can honor AIRI's
+        // structured-output contract. Only explicit model capability evidence
+        // may admit the generative UI route.
+        return descriptor.isReady(Capability.STRUCTURED_OUTPUT) ||
             descriptor.isReady(Capability.JSON_OUTPUT)
-        val nativeTools = descriptor.isReady(Capability.TOOL_CALLING) ||
-            descriptor.isReady(Capability.FUNCTION_CALLING)
-        return declared || nativeTools ||
-            ModelToolSupport.resolve(descriptor.providerId).canCallTools
     }
 
     /** Capability-first lookup for call sites that have model identity but no cached descriptor. */

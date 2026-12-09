@@ -515,6 +515,18 @@ object CapabilityIntentDetector {
                 found += Capability.DOCUMENT_GENERATE
             }
         }
+        // "build an app using Python" is a coding deliverable, not a request
+        // for AIRI's app artifact tool. Likewise, an app that generates images
+        // describes the code to build, not an image-generation artifact.
+        val codeOrGeneratedAppPhrase = normalizedText.contains("using python") ||
+            normalizedText.contains("using javascript") ||
+            normalizedText.contains("using kotlin") ||
+            normalizedText.contains("that generates images") ||
+            normalizedText.contains("التي تولد الصور")
+        if (codeOrGeneratedAppPhrase && found.any { it == Capability.APP_GENERATE }) {
+            found.remove(Capability.APP_GENERATE)
+            if (normalizedText.contains("that generates images")) found.clear()
+        }
         // An explicit website/app request is an AIRI artifact contract, not a
         // generic code task. CodingTaskDetector recognizes phrases such as
         // "build an app", so only suppress generation when no concrete app or

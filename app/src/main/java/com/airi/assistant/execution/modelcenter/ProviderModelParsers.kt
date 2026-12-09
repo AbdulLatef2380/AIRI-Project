@@ -55,7 +55,9 @@ object ProviderModelParsers {
                 val raw = item.optString("name").trim()
                 val id = raw.removePrefix("models/").takeIf(String::isNotBlank) ?: continue
                 val methods = item.optJSONArray("supportedGenerationMethods")
-                if (!methods.containsValue("generateContent")) continue
+                // Absence is common on compatible endpoints and is not evidence
+                // of rejection; an explicit list that omits generateContent is.
+                if (methods != null && !methods.containsValue("generateContent")) continue
                 val capabilities = buildSet {
                     add(ModelCapability.CHAT)
                     if ((item.optIntOrNull("inputTokenLimit") ?: 0) >= 32_000) add(ModelCapability.LONG_CONTEXT)

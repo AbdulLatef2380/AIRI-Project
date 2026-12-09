@@ -495,6 +495,7 @@ object ServiceLocator {
         }
     }
 
+    // ExecutionGraphRuntime is not part of production wiring.
     // ── Not wired: execution snapshot store, graph runtime, watchdog ─────
     // These components have no production execution-path callers. Foreground
     // chat tool dispatch uses AgentLoop; graph runtime classes remain out of

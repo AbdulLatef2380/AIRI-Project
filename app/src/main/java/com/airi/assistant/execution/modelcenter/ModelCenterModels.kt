@@ -111,7 +111,13 @@ fun ProviderModelDescriptor.matches(constraints: ModelSelectionConstraints): Boo
 }
 
 fun List<ProviderModelDescriptor>.select(selection: ModelSelection, constraints: ModelSelectionConstraints): ProviderModelDescriptor? {
-    val eligible = filter { it.matches(constraints) }
+    val effectiveConstraints = constraints.copy(
+        allowPaid = constraints.allowPaid && !selection.strictFree,
+        allowUnknownPrice = constraints.allowUnknownPrice && !selection.strictFree,
+        maxInputPerMillionUsd = selection.maxInputPerMillionUsd ?: constraints.maxInputPerMillionUsd,
+        maxOutputPerMillionUsd = selection.maxOutputPerMillionUsd ?: constraints.maxOutputPerMillionUsd,
+    )
+    val eligible = filter { it.matches(effectiveConstraints) }
     if (selection.mode == ModelSelectionMode.MANUAL) {
         return eligible.firstOrNull {
             it.providerId == selection.providerId && it.modelId == selection.modelId

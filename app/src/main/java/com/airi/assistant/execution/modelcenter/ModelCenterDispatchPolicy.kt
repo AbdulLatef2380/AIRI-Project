@@ -46,7 +46,14 @@ object ModelCenterDispatchPolicy {
         if (catalog.isEmpty()) {
             return ModelDispatchDecision.LegacyFallback(activeProviderId, legacyModelId)
         }
-        val selected = catalog.select(selection, effectiveConstraints)
+        val candidateCatalog = if (catalog.any { it.providerId == activeProviderId }) {
+            catalog.filter { it.providerId == activeProviderId }
+        } else if (legacyModelId.isNotBlank()) {
+            return ModelDispatchDecision.LegacyFallback(activeProviderId, legacyModelId)
+        } else {
+            catalog
+        }
+        val selected = candidateCatalog.select(selection, effectiveConstraints)
         if (selected != null) return ModelDispatchDecision.Selected(selected)
         return ModelDispatchDecision.Rejected(
             if (selection.strictFree) ModelDispatchDecision.Rejection.NO_FREE_MODEL_AVAILABLE

@@ -107,7 +107,8 @@ fun taskActivityMetrics(
         .distinct()
         .count()
 
-    val pages = scoped.count { it.machineTag == "page_viewed" }.coerceAtLeast(
+    val pages = scoped.filter { it.machineTag == "page_viewed" }
+        .map { it.message.trim().lowercase() }.distinct().count().coerceAtLeast(
         normalizedMessages { message ->
             message.contains("search") || message.contains("fetch") ||
                 message.contains("page") || message.contains("browser") ||
@@ -126,7 +127,8 @@ fun taskActivityMetrics(
         .map { it.message.trim().lowercase() }
         .distinct()
         .count()
-    val files = scoped.count { it.machineTag == "file_created" }.coerceAtLeast(
+    val files = scoped.filter { it.machineTag == "file_created" }
+        .map { it.message.trim().lowercase() }.distinct().count().coerceAtLeast(
         normalizedMessages { message ->
             message.contains("artifact") || message.contains("file") ||
                 message.contains("saved") || message.contains("write") || message.contains("ملف")

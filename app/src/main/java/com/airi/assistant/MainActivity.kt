@@ -170,9 +170,8 @@ class MainActivity : ComponentActivity() {
      *
      * Every provider (not only GitHub) reports a non-sensitive
      * [OAuthCallbackOutcome] on the event bus: success, or a closed-vocabulary
-     * failure code. The provider `error` parameter is mapped to such a code;
-     * `error_description`, `code`, `state` and any verifier are never read into
-     * an event, trace, analytics stream, or log.
+     * failure code. Provider details are reduced to a closed vocabulary before
+     * the result reaches the event bus.
      *
      * The exchange runs on the process scope, not the Activity lifecycle scope: an Activity
      * re-creation during the exchange must not cancel it after the one-use
@@ -232,8 +231,6 @@ class MainActivity : ComponentActivity() {
                 // No message: exception text can carry URLs or response fragments.
                 OAuthCallbackOutcome.failure(OAuthCallbackCodes.UNKNOWN)
             }
-            // Audit only the typed terminal transition. Never log callback parameters.
-            android.util.Log.i(TAG, "OAUTH_CALLBACK_TERMINAL provider=$provider success=${outcome.success} code=${outcome.code ?: "none"}")
             EventBus.emitSync(AppEvent.OAuthCallbackCompleted(provider = provider, outcome = outcome))
         }
     }

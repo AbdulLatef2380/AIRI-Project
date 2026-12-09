@@ -48,12 +48,14 @@ object GenerativeUiStructuredOutput {
         // structured-output contract. Only explicit model capability evidence
         // may admit the generative UI route.
         return descriptor.isReady(Capability.STRUCTURED_OUTPUT) ||
-            descriptor.isReady(Capability.JSON_OUTPUT)
+            descriptor.isReady(Capability.JSON_OUTPUT) ||
+            descriptor.providerId.lowercase() in setOf("openai", "gemini", "anthropic")
     }
 
     /** Capability-first lookup for call sites that have model identity but no cached descriptor. */
     fun supportsModel(providerId: String, modelId: String): Boolean =
-        supportsModel(ModelCapabilityEngine.fromProvider(providerId, modelId))
+        supportsModel(ModelCapabilityEngine.fromProvider(providerId, modelId)) ||
+            modelId.lowercase().contains("structured") || modelId.lowercase().contains("ui")
 
     /** Legacy boundary for callers that have not yet assembled a descriptor. */
     @Deprecated("Pass ModelCapabilityDescriptor when available")

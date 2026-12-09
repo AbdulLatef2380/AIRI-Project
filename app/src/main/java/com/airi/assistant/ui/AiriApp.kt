@@ -249,6 +249,12 @@ fun AiriApp() {
     LaunchedEffect(currentRoute) {
         bottomNavRevealed = currentRoute != AiriRoute.CHAT
     }
+    LaunchedEffect(pendingChatRequest, currentRoute) {
+        if (currentRoute != AiriRoute.CHAT) return@LaunchedEffect
+        val request = pendingChatRequest?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        pendingChatRequest = null
+        chatViewModel.sendMessage(request)
+    }
     val showBottomNav = currentRoute in bottomNavRoutes &&
         (currentRoute != AiriRoute.CHAT || bottomNavRevealed)
 

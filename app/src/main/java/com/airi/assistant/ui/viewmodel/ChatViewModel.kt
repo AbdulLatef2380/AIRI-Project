@@ -4113,64 +4113,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             // Keep the retry implementation outside the generation coroutine so Kotlin does not
             // emit it into the oversized invokeSuspend method.
             suspend fun persistAssistantResponse(content: String): Boolean {
-                val safeContent = ReasoningStreamParser.extractAnswer(content).ifBlank { content }.trim()
-                if (safeContent.isBlank()) return false
-                return try {
-                    val messageTaskId = activeDurableTaskId
-                    val messageTaskRunId = messageTaskId?.let { ServiceLocator.durableTaskManager.getTask(it)?.currentRunId }
-                    val uiCompilation = com.airi.assistant.ui.generative.GenerativeUiCompiler.compileDetailed(safeContent)
-                    val parts = assistantMessageParts(
-                        "pending-${java.util.UUID.randomUUID()}", safeContent, messageTaskId, messageTaskRunId, uiCompilation,
-                    )
-                    val saved = memoryManager.recordChatMessage(
-                        sessionId = sessionId,
-                        role = "assistant",
-                        content = safeContent,
-                        partsJson = ChatMessagePartsCodec.encode(parts),
-                        projectId = activeProjectId,
-                        taskId = messageTaskId,
-                        taskRunId = messageTaskRunId,
-                        turnMetadataJson = turnMetadataJson(),
-                        partsJsonForMessageId = { savedId ->
-                            ChatMessagePartsCodec.encode(
-                                assistantMessageParts(
-                                    savedId.toString(), safeContent, messageTaskId, messageTaskRunId, uiCompilation,
-                                ),
-                            )
-                        },
-                    )
-                    val persistedParts = ChatMessagePartsCodec.decodeOrLegacy(saved.partsJson, safeContent, "assistant-${saved.id}")
-                    lastPersistedAssistantMessageId = saved.id
-                    recordUiProjection(safeContent, saved.id, uiCompilation)
-                    persistExecutionTrace(
-                        messageId = saved.id,
-                        sessionId = sessionId,
-                        executionId = traceExecutionId,
-                        userInput = trimmedInput,
-                        answer = safeContent,
-                        model = requestedModelIdAtDispatch.takeIf { it.isNotBlank() },
-                        provider = requestedProviderIdAtDispatch.takeIf { it.isNotBlank() },
-                        requestedModel = completionMetadata.requestedModelId.takeIf { it.isNotBlank() }
-                            ?: requestedModelIdAtDispatch.takeIf { it.isNotBlank() },
-                        requestedProvider = completionMetadata.requestedProviderId.takeIf { it.isNotBlank() }
-                            ?: requestedProviderIdAtDispatch.takeIf { it.isNotBlank() },
-                        resolvedModel = completionMetadata.resolvedModelId.takeIf { it.isNotBlank() },
-                        resolvedProvider = completionMetadata.resolvedProviderId.takeIf { it.isNotBlank() }
-                            ?: completionMetadata.providerId.takeIf { it.isNotBlank() },
-                        fallbackReason = completionMetadata.fallbackReason,
-                        estimatedOutputTokens = tokenCount.takeIf { it > 0 },
-                        firstVisibleTokenLatencyMs = firstVisibleTokenLatencyMs,
-                    )
-                    if (SessionGenerationPolicy.mayPublishToVisibleSession(sessionId, _currentSessionId.value)) {
-                        publishAssistantMessage(assistantChatMessage(saved.id, safeContent, messageParts = persistedParts))
-                    }
-                    true
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    Log.w("AIRI_LOOP", "Could not persist partial response type=${error.javaClass.simpleName}")
-                    false
-                }
+                val savedId = persistAssistantResponseForGeneration(
+                    content = content,
+                    sessionId = sessionId,
+                    activeProjectId = activeProjectId,
+                    activeDurableTaskId = activeDurableTaskId,
+                    trimmedInput = trimmedInput,
+                    executionId = traceExecutionId,
+                    requestedModelId = requestedModelIdAtDispatch,
+                    requestedProviderId = requestedProviderIdAtDispatch,
+                    completionMetadata = completionMetadata,
+                    turnMetadataJson = turnMetadataJson(),
+                    tokenCount = tokenCount,
+                    firstVisibleTokenLatencyMs = firstVisibleTokenLatencyMs,
+                )
+                if (savedId != null) lastPersistedAssistantMessageId = savedId
+                return savedId != null
             }
 
             fun persistExecutionOutcome(
@@ -4881,6 +4839,83 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      * while preventing ChatViewModel.sendMessageInternal$generationJob from
      * exceeding the JVM method-size limit.
      */
+    private suspend fun persistAssistantResponseForGeneration(
+        content: String,
+        sessionId: String,
+        activeProjectId: String,
+        activeDurableTaskId: String?,
+        trimmedInput: String,
+        executionId: String,
+        requestedModelId: String,
+        requestedProviderId: String,
+        completionMetadata: com.airi.assistant.execution.CompletionMetadata,
+        turnMetadataJson: String,
+        tokenCount: Int,
+        firstVisibleTokenLatencyMs: Long?,
+    ): Long? {
+        val safeContent = ReasoningStreamParser.extractAnswer(content).ifBlank { content }.trim()
+        if (safeContent.isBlank()) return null
+        return try {
+            val messageTaskRunId = activeDurableTaskId?.let { ServiceLocator.durableTaskManager.getTask(it)?.currentRunId }
+            val uiCompilation = com.airi.assistant.ui.generative.GenerativeUiCompiler.compileDetailed(safeContent)
+            val parts = assistantMessageParts(
+                "pending-${java.util.UUID.randomUUID()}", safeContent, activeDurableTaskId, messageTaskRunId, uiCompilation,
+            )
+            val saved = memoryManager.recordChatMessage(
+                sessionId = sessionId,
+                role = "assistant",
+                content = safeContent,
+                partsJson = ChatMessagePartsCodec.encode(parts),
+                projectId = activeProjectId,
+                taskId = activeDurableTaskId,
+                taskRunId = messageTaskRunId,
+                turnMetadataJson = turnMetadataJson,
+                partsJsonForMessageId = { savedId ->
+                    ChatMessagePartsCodec.encode(
+                        assistantMessageParts(savedId.toString(), safeContent, activeDurableTaskId, messageTaskRunId, uiCompilation),
+                    )
+                },
+            )
+            val persistedParts = ChatMessagePartsCodec.decodeOrLegacy(saved.partsJson, safeContent, "assistant-${saved.id}")
+            recordUiProjectionForGeneration(
+                content = safeContent,
+                messageId = saved.id,
+                uiCompilation = uiCompilation,
+                requestedProviderId = requestedProviderId,
+                executionId = executionId,
+                sessionId = sessionId,
+            )
+            persistExecutionTrace(
+                messageId = saved.id,
+                sessionId = sessionId,
+                executionId = executionId,
+                userInput = trimmedInput,
+                answer = safeContent,
+                model = requestedModelId.takeIf { it.isNotBlank() },
+                provider = requestedProviderId.takeIf { it.isNotBlank() },
+                requestedModel = completionMetadata.requestedModelId.takeIf { it.isNotBlank() } ?: requestedModelId.takeIf { it.isNotBlank() },
+                requestedProvider = completionMetadata.requestedProviderId.takeIf { it.isNotBlank() } ?: requestedProviderId.takeIf { it.isNotBlank() },
+                resolvedModel = completionMetadata.resolvedModelId.takeIf { it.isNotBlank() },
+                resolvedProvider = completionMetadata.resolvedProviderId.takeIf { it.isNotBlank() } ?: completionMetadata.providerId.takeIf { it.isNotBlank() },
+                fallbackReason = completionMetadata.fallbackReason,
+                estimatedOutputTokens = tokenCount.takeIf { it > 0 },
+                firstVisibleTokenLatencyMs = firstVisibleTokenLatencyMs,
+            )
+            if (SessionGenerationPolicy.mayPublishToVisibleSession(sessionId, _currentSessionId.value)) {
+                _messages.update { current ->
+                    if (current.any { it.id == saved.id }) current
+                    else current + assistantChatMessage(saved.id, safeContent, messageParts = persistedParts)
+                }
+            }
+            saved.id
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w("AIRI_LOOP", "Could not persist partial response type=${error.javaClass.simpleName}")
+            null
+        }
+    }
+
     private fun recordUiProjectionForGeneration(
         content: String,
         messageId: Long,

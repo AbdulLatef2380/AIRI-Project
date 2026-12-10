@@ -197,12 +197,24 @@ class MediaArtifactService(
     private val context: Context,
     private val artifactManager: ArtifactManager,
     private val imageGenerationProvider: ImageGenerationProvider = AiriImageGenerationProvider(),
+    private val executionContext: ArtifactExecutionContext? = null,
 ) {
     /** Stable, user-actionable failures from prompt media admission. */
     class MediaGenerationFailure(
         val failureCode: String,
         message: String,
     ) : IllegalStateException(message)
+
+    private fun provenance(projectId: String, toolId: String, modelId: String? = null, summary: String) =
+        ArtifactProvenance(
+            projectId = projectId,
+            taskId = executionContext?.taskId,
+            runId = executionContext?.runId,
+            stepId = executionContext?.stepId,
+            toolId = toolId,
+            modelId = modelId,
+            summary = summary,
+        )
 
     init {
         GenerationRouteCatalog.register(
@@ -278,6 +290,7 @@ class MediaArtifactService(
                     mimeType = "image/jpeg",
                     description = "Processed image (${scaled.width}×${scaled.height})",
                     agentId = "media_processor",
+                    provenance = provenance(sessionId, "media_processor", summary = "Processed local image"),
                 )
                 check(artifactManager.verifyArtifact(artifact.id)) {
                     "Processed image artifact failed integrity verification"
@@ -357,11 +370,11 @@ class MediaArtifactService(
             mimeType = mime,
             description = "AI-generated image with contemporary art direction downloaded from provider",
             agentId = "image_generator",
-            provenance = ArtifactProvenance(
-                projectId = sessionId,
-                toolId = "image_generator",
-                modelId = providerModelId,
-                summary = "provider=${imageGenerationProvider.providerId}; route=${route.id}; run=${runId?.take(40) ?: "none"}; trace=${traceId?.take(40) ?: "none"}",
+            provenance = provenance(
+                sessionId,
+                "image_generator",
+                providerModelId,
+                "provider=${imageGenerationProvider.providerId}; route=${route.id}; run=${runId?.take(40) ?: "none"}; trace=${traceId?.take(40) ?: "none"}",
             ),
         )
         check(artifactManager.verifyArtifact(artifact.id)) { "Generated image artifact was not verified on disk" }
@@ -483,11 +496,11 @@ class MediaArtifactService(
             mimeType = expectedMime,
             description = if (isMusic) "AI-generated music" else "AI-generated video",
             agentId = if (isMusic) "music_generator" else "video_generator",
-            provenance = ArtifactProvenance(
-                projectId = sessionId,
-                toolId = if (isMusic) "generate_music_from_prompt" else "generate_video_from_prompt",
-                modelId = binding.descriptor.modelId,
-                summary = "provider=${binding.providerId}; route=${route.id}; run=${runId?.take(40) ?: "none"}; trace=${traceId?.take(40) ?: "none"}",
+            provenance = provenance(
+                sessionId,
+                if (isMusic) "generate_music_from_prompt" else "generate_video_from_prompt",
+                binding.descriptor.modelId,
+                "provider=${binding.providerId}; route=${route.id}; run=${runId?.take(40) ?: "none"}; trace=${traceId?.take(40) ?: "none"}",
             ),
         )
         check(artifactManager.verifyArtifact(artifact.id)) { "Generated media artifact was not verified on disk." }
@@ -530,6 +543,7 @@ class MediaArtifactService(
                 mimeType = "audio/mp4",
                 description = "Processed audio (${startMs}–${end} ms)",
                 agentId = "media_processor",
+                provenance = provenance(sessionId, "media_processor", summary = "Processed local audio"),
             )
             link(artifact, "audio/mp4", runId, traceId)
         } finally {
@@ -545,7 +559,7 @@ class MediaArtifactService(
             remuxTracks(input, output)
             require(output.isFile && output.length() > 0L) { "Video output was not produced" }
             require(output.length() <= ArtifactManager.MAX_BINARY_ARTIFACT_BYTES) { "Video exceeds the 25MB safety limit" }
-            val artifact = artifactManager.createBinaryArtifact(sessionId, outputName.substringAfterLast('/').ifBlank { "airi-video.mp4" }, ArtifactManager.ArtifactType.VIDEO, output.readBytes(), "video/mp4", "Processed video", "media_processor")
+            val artifact = artifactManager.createBinaryArtifact(sessionId, outputName.substringAfterLast('/').ifBlank { "airi-video.mp4" }, ArtifactManager.ArtifactType.VIDEO, output.readBytes(), "video/mp4", "Processed video", "media_processor", provenance(sessionId, "media_processor", summary = "Processed local video"))
             check(artifactManager.verifyArtifact(artifact.id)) { "Video artifact was not verified on disk" }
             link(artifact, "video/mp4", runId, traceId)
         } finally { input.delete(); output.delete() }

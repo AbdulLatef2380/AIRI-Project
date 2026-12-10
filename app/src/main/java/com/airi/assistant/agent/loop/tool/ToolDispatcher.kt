@@ -700,6 +700,8 @@ class ToolDispatcher(
                             args = args,
                             runId = run,
                             traceId = trace,
+                            taskId = durableExecutionContext?.taskId,
+                            stepId = durableExecutionContext?.stepId,
                         ),
                     )
                 } catch (cancelled: CancellationException) {

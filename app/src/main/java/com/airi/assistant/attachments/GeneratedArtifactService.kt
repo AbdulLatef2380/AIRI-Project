@@ -11,7 +11,10 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /** Canonical AgentLoop writer: success is returned only after physical verification. */
-class GeneratedArtifactService(private val artifactManager: ArtifactManager) {
+class GeneratedArtifactService(
+    private val artifactManager: ArtifactManager,
+    private val executionContext: ArtifactExecutionContext? = null,
+) {
     data class GeneratedArtifactLink(
         val artifactId: String, val fileName: String, val mimeType: String,
         val size: Long, val sha256: String, val link: String, val downloadUri: String?,
@@ -173,7 +176,14 @@ class GeneratedArtifactService(private val artifactManager: ArtifactManager) {
         // ArtifactProvenance only persists durable task/run/step triples. The
         // standalone AgentLoop run/trace are returned in the structured result
         // and kept in the bounded summary until a task step is available.
-        val provenance = ArtifactProvenance(projectId = sessionId, toolId = agentId, summary = "AgentLoop artifact generation; run=${runId?.take(40) ?: "none"}; trace=${traceId?.take(40) ?: "none"}")
+        val provenance = ArtifactProvenance(
+            projectId = sessionId,
+            taskId = executionContext?.taskId,
+            runId = executionContext?.runId,
+            stepId = executionContext?.stepId,
+            toolId = agentId,
+            summary = "AgentLoop artifact generation; run=${runId?.take(40) ?: "none"}; trace=${traceId?.take(40) ?: "none"}",
+        )
         val artifact = artifactManager.createBinaryArtifact(sessionId, fileName, type, bytes, mimeType, description, agentId, provenance)
         check(artifactManager.verifyArtifact(artifact.id)) { "Artifact was not verified on disk" }
         return GeneratedArtifactLink(artifact.id, artifact.name, mimeType, artifact.sizeBytes, artifact.contentHash, artifactManager.internalLink(artifact.id), artifactManager.downloadUri(artifact.id)?.toString(), artifact.provenanceSummary, runId, traceId)
@@ -214,7 +224,14 @@ class GeneratedArtifactService(private val artifactManager: ArtifactManager) {
     }
 
     private suspend fun storeText(sessionId: String, fileName: String, mimeType: String, type: ArtifactManager.ArtifactType, content: String, description: String, agentId: String, physicalExtension: String, runId: String?, traceId: String?): GeneratedArtifactLink {
-        val provenance = ArtifactProvenance(projectId = sessionId, toolId = agentId, summary = "AgentLoop text artifact; run=${runId?.take(40) ?: "none"}; trace=${traceId?.take(40) ?: "none"}")
+        val provenance = ArtifactProvenance(
+            projectId = sessionId,
+            taskId = executionContext?.taskId,
+            runId = executionContext?.runId,
+            stepId = executionContext?.stepId,
+            toolId = agentId,
+            summary = "AgentLoop text artifact; run=${runId?.take(40) ?: "none"}; trace=${traceId?.take(40) ?: "none"}",
+        )
         val artifact = artifactManager.createArtifact(sessionId, fileName, type, content, physicalExtension, description, agentId, provenance)
         check(artifactManager.verifyArtifact(artifact.id)) { "Text artifact was not verified on disk" }
         return GeneratedArtifactLink(artifact.id, artifact.name, mimeType, artifact.sizeBytes, artifact.contentHash, artifactManager.internalLink(artifact.id), artifactManager.downloadUri(artifact.id)?.toString(), artifact.provenanceSummary, runId, traceId)

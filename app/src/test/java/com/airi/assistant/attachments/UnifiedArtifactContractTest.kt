@@ -67,7 +67,16 @@ class UnifiedArtifactContractTest {
                 names
             }
             assertTrue("${document.fileName} must be a non-empty package", entries.isNotEmpty())
-            assertTrue("${document.fileName} must include content types", "[Content_Types].xml" in entries || "content.xml" in entries)
+            when (document.fileName.substringAfterLast('.')) {
+                "docx" -> assertTrue("DOCX main part missing", "word/document.xml" in entries)
+                "xlsx" -> assertTrue("XLSX workbook part missing", "xl/workbook.xml" in entries)
+                "odp" -> assertTrue("ODP content part missing", "content.xml" in entries)
+                "pptx" -> assertTrue("PPTX presentation part missing", "ppt/presentation.xml" in entries)
+            }
+            assertTrue(
+                "${document.fileName} must include package metadata",
+                "[Content_Types].xml" in entries || "mimetype" in entries,
+            )
         }
     }
 }

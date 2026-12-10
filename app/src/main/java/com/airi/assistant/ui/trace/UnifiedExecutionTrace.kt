@@ -292,6 +292,20 @@ internal object UnifiedExecutionTraceProjector {
         val fullTaskTree = buildTaskTree(stateEvents)
         val taskTreeNodeCount = fullTaskTree.sumOf { treeNodeCount(it) }
         val taskTree = limitTree(fullTaskTree, MAX_TREE_NODES)
+        // Older direct-response producers may emit provider milestones only on the
+        // activity feed. Keep these typed orphan events out of the task tree, but
+        // retain them as valid evidence that a cloud execution was admitted.
+        val directRuntimeEvidence = events.filter { event ->
+            event.category == UnifiedTraceCategory.MODEL &&
+                (event.machineTag == "runtime_provider_resolved" ||
+                    event.machineTag == "runtime_request_accepted" ||
+                    event.machineTag == "runtime_model_call_started" ||
+                    event.machineTag == "runtime_model_call_completed" ||
+                    event.machineTag == "runtime_response_produced" ||
+                    event.machineTag?.startsWith("runtime_execution_") == true ||
+                    event.machineTag?.startsWith("runtime_genui_") == true)
+        }
+        val admissionEvents = stateEvents + directRuntimeEvidence
         val terminal = stateEvents.lastOrNull { it.status in setOf(TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED) }
         val rootEvent = UnifiedExecutionTraceEvent(
             executionId = executionId,
@@ -306,7 +320,7 @@ internal object UnifiedExecutionTraceProjector {
             machineTag = "execution_root",
             phase = ActivityPhase.LIFECYCLE,
         )
-        val admitted = stateEvents.any { it.category in setOf(
+        val admitted = admissionEvents.any { it.category in setOf(
             UnifiedTraceCategory.TASK,
             UnifiedTraceCategory.FILE,
             UnifiedTraceCategory.COMMAND,
@@ -314,7 +328,7 @@ internal object UnifiedExecutionTraceProjector {
             UnifiedTraceCategory.CONNECTOR,
             UnifiedTraceCategory.SEARCH,
             UnifiedTraceCategory.MEMORY,
-        ) } || stateEvents.any { event ->
+        ) } || admissionEvents.any { event ->
             // Direct cloud turns and GenUI projections have no tool row, but
             // their mapped provider/UI milestones are user-meaningful evidence.
             // Generic model context/request events remain diagnostic-only.

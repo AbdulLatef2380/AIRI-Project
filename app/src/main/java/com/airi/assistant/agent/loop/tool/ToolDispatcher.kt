@@ -788,6 +788,7 @@ class ToolDispatcher(
                                         com.airi.assistant.ai.skills.SkillInvocationAccessPolicy.DenyReason.MEMORY_UNAVAILABLE -> "configure_memory"
                                         com.airi.assistant.ai.skills.SkillInvocationAccessPolicy.DenyReason.MODEL_UNAVAILABLE -> "load_model"
                                         com.airi.assistant.ai.skills.SkillInvocationAccessPolicy.DenyReason.INVALID_MANIFEST -> "inspect_skill_manifest"
+                                        com.airi.assistant.ai.skills.SkillInvocationAccessPolicy.DenyReason.RUNTIME_UNAVAILABLE -> "enable_skill_runtime"
                                     },
                                 )
                         }

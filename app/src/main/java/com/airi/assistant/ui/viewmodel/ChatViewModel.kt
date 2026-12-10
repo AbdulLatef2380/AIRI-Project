@@ -7881,12 +7881,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         val messageTaskRunId = messageTaskId?.let {
                             ServiceLocator.durableTaskManager.getTask(it)?.currentRunId
                         }
-                        val visionParts = assistantMessageParts(
-                            messageKey = "pending-${java.util.UUID.randomUUID()}",
-                            content = fullText,
-                            sourceTaskId = messageTaskId,
-                            sourceTaskRunId = messageTaskRunId,
-                        )
+                        val visionParts = buildList {
+                            var order = 0
+                            if (messageTaskId != null && messageTaskRunId != null) {
+                                add(
+                                    TraceMessagePart(
+                                        id = "pending-vision:trace",
+                                        order = order++,
+                                        executionId = "generation-$generationId",
+                                        summary = "Vision execution completed",
+                                        taskId = messageTaskId,
+                                        runId = messageTaskRunId,
+                                    ),
+                                )
+                            }
+                            add(
+                                FinalMessagePart(
+                                    id = "pending-vision:final",
+                                    order = order,
+                                    text = fullText,
+                                    verified = true,
+                                ),
+                            )
+                        }
                         val asstMsg = memoryManager.recordChatMessage(
                             sessionId = sessionId,
                             role = "assistant",
@@ -7897,12 +7914,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             partsJson = ChatMessagePartsCodec.encode(visionParts),
                             partsJsonForMessageId = { savedId ->
                                 ChatMessagePartsCodec.encode(
-                                    assistantMessageParts(
-                                        messageKey = savedId.toString(),
-                                        content = fullText,
-                                        sourceTaskId = messageTaskId,
-                                        sourceTaskRunId = messageTaskRunId,
-                                    ),
+                                    visionParts.map { part ->
+                                        when (part) {
+                                            is TraceMessagePart -> part.copy(id = "${savedId}:trace")
+                                            is FinalMessagePart -> part.copy(id = "${savedId}:final")
+                                            else -> part
+                                        }
+                                    },
                                 )
                             },
                         )

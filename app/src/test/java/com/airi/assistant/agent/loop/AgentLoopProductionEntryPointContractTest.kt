@@ -82,6 +82,8 @@ class AgentLoopProductionEntryPointContractTest {
         assertTrue("dispatcher must reject or admit before entering the tool switch", dispatcher.indexOf("firewall.guard(agentId, toolName)") in 0 until dispatcher.indexOf("return when (toolName)"))
         assertTrue("all legacy/background ToolExecutor callers share ServiceLocator's firewall", executor.contains("private val firewall = ServiceLocator.executionFirewall"))
         assertTrue("skill execution must use the firewall-gated ToolExecutor", skillService.contains("ToolExecutor(context)"))
+        assertTrue("legacy skill execution must publish a canonical tool request", skillService.contains("ExecutionStatusBus.onToolRequested"))
+        assertTrue("legacy skill execution must publish a canonical tool terminal", skillService.contains("ExecutionStatusBus.onToolCompleted"))
         assertTrue("periodic background execution must use the firewall-gated ToolExecutor", worker.contains("ToolExecutor(appContext)"))
     }
 

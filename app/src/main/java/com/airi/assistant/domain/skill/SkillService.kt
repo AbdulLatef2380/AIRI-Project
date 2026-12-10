@@ -11,6 +11,8 @@ import com.airi.assistant.ai.skills.SkillResult
 import com.airi.assistant.ai.tools.ToolExecutor
 import com.airi.assistant.ai.tools.ToolResult
 import com.airi.assistant.analytics.AnalyticsService
+import com.airi.assistant.core.ExecutionStatusBus
+import com.airi.assistant.core.RuntimeTraceRedaction
 import com.airi.assistant.domain.customskill.CustomSkill
 import com.airi.assistant.domain.customskill.CustomSkillExecutor
 import com.airi.assistant.domain.customskill.CustomSkillRepository
@@ -109,8 +111,23 @@ class SkillService(
         )
 
         return try {
+            val actionId = skillActionId(executionId, skillLabel, input)
+            traceToolRequested(executionId, actionId, "skill:$skillLabel", skillContext.parentId)
             val result    = skillExecutor.tryHandle(input, skillContext)
             val latencyMs = System.currentTimeMillis() - startTime
+            if (result != null) {
+                ExecutionStatusBus.onToolOutput(
+                    executionId = executionId,
+                    actionId = actionId,
+                    toolName = "skill:$skillLabel",
+                    outputSummary = "Skill completed",
+                    provenance = "skill:$skillLabel",
+                    parentId = skillContext.parentId,
+                )
+                ExecutionStatusBus.onToolCompleted(executionId, actionId, "skill:$skillLabel", latencyMs)
+            } else {
+                ExecutionStatusBus.onToolFailed(executionId, actionId, "skill:$skillLabel", latencyMs, errorCode = "skill_not_handled")
+            }
 
             // ── Self-improvement: record outcome ──────────────────────────────
             outcomeScorer.record(
@@ -124,6 +141,8 @@ class SkillService(
             result
         } catch (e: Exception) {
             val latencyMs = System.currentTimeMillis() - startTime
+            val actionId = skillActionId(executionId, skillLabel, input)
+            ExecutionStatusBus.onToolFailed(executionId, actionId, "skill:$skillLabel", latencyMs, errorCode = "skill_execution_failed")
             val error     = AppError.SkillExecutionFailed("unknown", e.message ?: "Unknown error", e)
             AppErrorHandler.log(error)
 
@@ -180,8 +199,22 @@ class SkillService(
         val startMs = System.currentTimeMillis()
 
         return try {
+            val actionId = skillActionId(executionId, toolCall.toolName, response)
+            traceToolRequested(executionId, actionId, toolCall.toolName, null)
             val result    = toolExecutor.execute(toolCall)
             val latencyMs = System.currentTimeMillis() - startMs
+            ExecutionStatusBus.onToolOutput(
+                executionId = executionId,
+                actionId = actionId,
+                toolName = toolCall.toolName,
+                outputSummary = if (result.success) "Tool completed" else "Tool failed",
+                provenance = "skill_service",
+            )
+            if (result.success) {
+                ExecutionStatusBus.onToolCompleted(executionId, actionId, toolCall.toolName, latencyMs)
+            } else {
+                ExecutionStatusBus.onToolFailed(executionId, actionId, toolCall.toolName, latencyMs, errorCode = "tool_execution_failed")
+            }
             outcomeScorer.record(
                 skillName = toolCall.toolName,
                 success = result.success,
@@ -196,6 +229,8 @@ class SkillService(
             resultForToolExecution(toolCall, result)
         } catch (e: Exception) {
             val latencyMs = System.currentTimeMillis() - startMs
+            val actionId = skillActionId(executionId, toolCall.toolName, response)
+            ExecutionStatusBus.onToolFailed(executionId, actionId, toolCall.toolName, latencyMs, errorCode = "tool_execution_failed")
             val error     = AppError.SkillExecutionFailed(toolCall.toolName, e.message ?: "Unknown", e)
             AppErrorHandler.log(error)
             outcomeScorer.record(toolCall.toolName, success = false, latencyMs = latencyMs, errorReason = e.message)
@@ -272,6 +307,27 @@ class SkillService(
     fun getCustomSkills(): List<CustomSkill>              = customSkillRepository.getAllSkills()
     fun getToolList(): List<Pair<String, String>>         = toolExecutor.getToolList()
     fun setSkillEnabled(name: String, enabled: Boolean)   = skillRegistry.setSkillEnabled(name, enabled)
+
+    private fun traceToolRequested(executionId: String, actionId: String, toolName: String, parentId: String?) {
+        if (executionId.isBlank()) return
+        ExecutionStatusBus.onToolRequested(
+            executionId = executionId,
+            actionId = actionId,
+            toolName = toolName,
+            detail = "Skill service tool request",
+            parentId = parentId,
+        )
+        ExecutionStatusBus.onToolStarted(
+            executionId = executionId,
+            actionId = actionId,
+            toolName = toolName,
+            detail = "Skill service tool started",
+            parentId = parentId,
+        )
+    }
+
+    private fun skillActionId(executionId: String, toolName: String, input: String): String =
+        "skill:${RuntimeTraceRedaction.token(toolName)}:${RuntimeTraceRedaction.sha256("$executionId|$toolName|$input").take(16)}"
 
     sealed class ToolCallResult {
         object NoToolCall : ToolCallResult()

@@ -29,12 +29,20 @@ data class RuntimeCapabilityInventory(
 
     enum class LifecycleStage {
         REGISTERED,
+        NOT_READY,
+        REQUIRES_AUTH,
+        REQUIRES_PERMISSION,
+        BLOCKED,
         READY,
         SELECTED,
         EXPOSED,
         ADMITTED,
         DISPATCHER_ROUTE,
+        REQUIRES_APPROVAL,
         EXECUTABLE,
+        INVOKED,
+        SUCCEEDED,
+        FAILED,
     }
 
     /** One request-scoped projection of the complete capability lifecycle. */
@@ -61,6 +69,8 @@ data class RuntimeCapabilityInventory(
         val nextAction: String? = null,
         /** Canonical execution route used after catalog admission. */
         val dispatcherRoute: String? = null,
+        val invoked: Boolean = false,
+        val succeeded: Boolean? = null,
         /** OAuth scopes required by the projected connector surface, when known. */
         val requiredOAuthScopes: Set<String> = emptySet(),
         /** Granted scopes; null means the provider/runtime did not verify them. */
@@ -79,13 +89,28 @@ data class RuntimeCapabilityInventory(
         val lifecycle: LifecycleProjection
             get() {
                 val stages = buildList {
-                    if (registered) add(LifecycleStage.REGISTERED) else return@buildList
-                    if (availability == Availability.READY) add(LifecycleStage.READY) else return@buildList
-                    if (inRequestCatalog) add(LifecycleStage.SELECTED) else return@buildList
-                    if (exposedToAgent) add(LifecycleStage.EXPOSED) else return@buildList
-                    if (admittedToDispatcher) add(LifecycleStage.ADMITTED) else return@buildList
-                    if (!dispatcherRoute.isNullOrBlank()) add(LifecycleStage.DISPATCHER_ROUTE) else return@buildList
+                    if (!registered) return@buildList
+                    add(LifecycleStage.REGISTERED)
+                    when (availability) {
+                        Availability.AUTH_REQUIRED -> { add(LifecycleStage.REQUIRES_AUTH); return@buildList }
+                        Availability.PERMISSION_REQUIRED -> { add(LifecycleStage.REQUIRES_PERMISSION); return@buildList }
+                        Availability.BLOCKED -> { add(LifecycleStage.BLOCKED); return@buildList }
+                        Availability.READY -> add(LifecycleStage.READY)
+                        else -> { add(LifecycleStage.NOT_READY); return@buildList }
+                    }
+                    if (!inRequestCatalog) return@buildList
+                    add(LifecycleStage.SELECTED)
+                    if (!exposedToAgent) return@buildList
+                    add(LifecycleStage.EXPOSED)
+                    if (!admittedToDispatcher) return@buildList
+                    add(LifecycleStage.ADMITTED)
+                    if (dispatcherRoute.isNullOrBlank()) { add(LifecycleStage.FAILED); return@buildList }
+                    add(LifecycleStage.DISPATCHER_ROUTE)
+                    if (requiresApproval) add(LifecycleStage.REQUIRES_APPROVAL)
                     add(LifecycleStage.EXECUTABLE)
+                    if (invoked) add(LifecycleStage.INVOKED)
+                    if (succeeded == true) add(LifecycleStage.SUCCEEDED)
+                    if (succeeded == false) add(LifecycleStage.FAILED)
                 }
                 return LifecycleProjection(
                     stages = stages,

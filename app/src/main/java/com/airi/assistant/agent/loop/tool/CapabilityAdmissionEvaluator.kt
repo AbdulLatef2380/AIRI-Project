@@ -42,6 +42,7 @@ object CapabilityAdmissionEvaluator {
                     executable = executable,
                     readiness = contract.readiness,
                     reason = contract.reason,
+                    requiresApproval = contract.schema.actionClass != ToolSchema.ActionClass.READ,
                 )
             }
 
@@ -75,6 +76,7 @@ object CapabilityAdmissionEvaluator {
         executable: Boolean,
         readiness: RuntimeToolContract.Readiness,
         reason: String?,
+        requiresApproval: Boolean,
     ): CapabilityDecision {
         val status = when {
             !requested -> Availability.NOT_REQUESTED
@@ -90,6 +92,19 @@ object CapabilityAdmissionEvaluator {
             !exposed -> Availability.CONTEXT_OMITTED
             executable -> Availability.READY
             else -> Availability.BUILD_FAILED
+        }
+        val executionState = when {
+            !requested && registered -> CapabilityExecutionState.REGISTERED
+            !registered -> CapabilityExecutionState.NOT_READY
+            status == Availability.AUTH_REQUIRED -> CapabilityExecutionState.REQUIRES_AUTH
+            status == Availability.PERMISSION_REQUIRED -> CapabilityExecutionState.REQUIRES_PERMISSION
+            status == Availability.BLOCKED_BY_POLICY -> CapabilityExecutionState.BLOCKED
+            status == Availability.CONTEXT_OMITTED -> CapabilityExecutionState.NOT_EXPOSED
+            status != Availability.READY -> CapabilityExecutionState.NOT_READY
+            !exposed -> CapabilityExecutionState.NOT_EXPOSED
+            !executable -> CapabilityExecutionState.NO_DISPATCHER_ROUTE
+            requiresApproval -> CapabilityExecutionState.REQUIRES_APPROVAL
+            else -> CapabilityExecutionState.READY
         }
         return CapabilityDecision(
             capabilityId = capabilityId,
@@ -110,6 +125,8 @@ object CapabilityAdmissionEvaluator {
                 Availability.BLOCKED_BY_POLICY -> NextAction.RECONFIGURE
                 else -> NextAction.NONE
             },
+            executionState = executionState,
+            requiresApproval = requiresApproval,
         )
     }
 }

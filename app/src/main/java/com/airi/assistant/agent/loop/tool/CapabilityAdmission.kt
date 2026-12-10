@@ -10,7 +10,26 @@ data class CapabilityDecision(
     val status: Availability,
     val reason: String? = null,
     val nextAction: NextAction = NextAction.NONE,
+    /** Execution gate state; approval is deliberately separate from readiness. */
+    val executionState: CapabilityExecutionState = CapabilityExecutionState.NOT_READY,
+    val requiresApproval: Boolean = false,
 )
+
+/** Canonical lifecycle state shared by capability admission and runtime inventory projections. */
+enum class CapabilityExecutionState {
+    REGISTERED,
+    NOT_READY,
+    REQUIRES_AUTH,
+    REQUIRES_PERMISSION,
+    BLOCKED,
+    REQUIRES_APPROVAL,
+    READY,
+    NOT_EXPOSED,
+    NO_DISPATCHER_ROUTE,
+    INVOKED,
+    SUCCEEDED,
+    FAILED,
+}
 
 enum class Availability {
     READY,

@@ -80,5 +80,42 @@ class CapabilityAdmissionEvaluatorTest {
         assertEquals(NextAction.CONNECT, decision.nextAction)
         assertTrue(decision.requested)
         assertTrue(!decision.executable)
+        assertEquals(CapabilityExecutionState.NOT_READY, decision.executionState)
+    }
+
+    @Test
+    fun registeredButNotRequestedCapabilityIsNotMisreportedAsUnavailable() {
+        val intent = CapabilityIntentDetector.detect("مرحبا")
+        val catalog = RuntimeToolCatalog.assemble(
+            builtins = listOf(BuiltinTools.CURRENT_TIME),
+            skills = emptyList(),
+            connectors = emptyList(),
+            intent = intent,
+            requestText = "مرحبا",
+        )
+
+        val decision = CapabilityAdmissionEvaluator.evaluate(catalog, intent).decisions.single()
+
+        assertEquals(Availability.NOT_REQUESTED, decision.status)
+        assertEquals(CapabilityExecutionState.REGISTERED, decision.executionState)
+        assertTrue(!decision.requiresApproval)
+    }
+
+    @Test
+    fun approvalRequiredDoesNotRewriteReadyStatus() {
+        val intent = CapabilityIntentDetector.detect("أنشئ ملاحظة")
+        val catalog = RuntimeToolCatalog.assemble(
+            builtins = listOf(BuiltinTools.CREATE_NOTE),
+            skills = emptyList(),
+            connectors = emptyList(),
+            intent = intent,
+            requestText = "أنشئ ملاحظة",
+        )
+
+        val decision = CapabilityAdmissionEvaluator.evaluate(catalog, intent).decisions.single()
+
+        assertEquals(Availability.READY, decision.status)
+        assertTrue(decision.requiresApproval)
+        assertEquals(CapabilityExecutionState.REQUIRES_APPROVAL, decision.executionState)
     }
 }

@@ -49,10 +49,13 @@ class RuntimeCapabilityInventoryLifecycleTest {
         )
 
         assertEquals(
-            listOf(RuntimeCapabilityInventory.LifecycleStage.REGISTERED),
+            listOf(
+                RuntimeCapabilityInventory.LifecycleStage.REGISTERED,
+                RuntimeCapabilityInventory.LifecycleStage.REQUIRES_AUTH,
+            ),
             entry.lifecycle.stages,
         )
-        assertEquals(RuntimeCapabilityInventory.LifecycleStage.REGISTERED, entry.lifecycle.current)
+        assertEquals(RuntimeCapabilityInventory.LifecycleStage.REQUIRES_AUTH, entry.lifecycle.current)
         assertEquals("OAuth scope is missing", entry.lifecycle.reason)
     }
 
@@ -76,8 +79,43 @@ class RuntimeCapabilityInventoryLifecycleTest {
 
         val prompt = inventory.promptBlock("read github_read_file")
 
-        assertTrue(prompt.contains("lifecycle=registered"))
+        assertTrue(prompt.contains("lifecycle=registered>requires_permission"))
         assertTrue(prompt.contains("Grant the repository read profile"))
         assertTrue(prompt.contains("Neither state means the product feature is absent"))
+    }
+
+    @Test
+    fun admittedEntryWithoutDispatcherRouteCannotReachExecutableStage() {
+        val entry = RuntimeCapabilityInventory.Entry(
+            id = "terminal_execute",
+            family = RuntimeCapabilityInventory.Family.BUILTIN,
+            registered = true,
+            availability = RuntimeCapabilityInventory.Availability.READY,
+            inRequestCatalog = true,
+            exposedToAgent = true,
+            admittedToDispatcher = true,
+            dispatcherRoute = null,
+        )
+
+        assertEquals(RuntimeCapabilityInventory.LifecycleStage.FAILED, entry.lifecycle.current)
+        assertTrue(RuntimeCapabilityInventory.LifecycleStage.EXECUTABLE !in entry.lifecycle.stages)
+    }
+
+    @Test
+    fun approvalIsVisibleAsAnExecutionGateWithoutChangingReadiness() {
+        val entry = RuntimeCapabilityInventory.Entry(
+            id = "calendar_create",
+            family = RuntimeCapabilityInventory.Family.BUILTIN,
+            registered = true,
+            availability = RuntimeCapabilityInventory.Availability.READY,
+            inRequestCatalog = true,
+            exposedToAgent = true,
+            admittedToDispatcher = true,
+            requiresApproval = true,
+            dispatcherRoute = "ToolDispatcher",
+        )
+
+        assertEquals(RuntimeCapabilityInventory.Availability.READY, entry.availability)
+        assertTrue(RuntimeCapabilityInventory.LifecycleStage.REQUIRES_APPROVAL in entry.lifecycle.stages)
     }
 }

@@ -25,6 +25,7 @@ import com.airi.assistant.execution.cloud.ProviderCircuitBreaker
 import com.airi.assistant.execution.cloud.ProviderRateLimiter
 import com.airi.assistant.execution.cloud.RetryPolicy
 import com.airi.assistant.execution.cloud.StructuredOutputJson
+import com.airi.assistant.execution.cloud.StructuredOutputTransport
 import com.airi.assistant.execution.network.AndroidConnectivityGate
 import com.airi.assistant.execution.network.ConnectivityGate
 import com.airi.assistant.execution.network.NetworkGuard
@@ -325,6 +326,28 @@ class CloudBackend(
                 Log.d(TAG, "Skipping ${provider.name} — no key configured")
                 circuitBreaker.release(provider)
                 continue
+            }
+
+            // Native structured output is a two-sided contract: the selected model's
+            // capability was admitted upstream, but the adapter must also be able to
+            // serialize that contract on its wire protocol. Never send a request that
+            // the adapter cannot represent, and never use provider names as evidence.
+            val nativeStructuredRequested = targetRequest.requiresStructuredOutput ||
+                targetRequest.structuredOutput != null
+            if (nativeStructuredRequested &&
+                adapter.structuredOutputTransport == StructuredOutputTransport.NONE
+            ) {
+                circuitBreaker.release(provider)
+                onFailure(ExecutionFailure(
+                    type = ExecutionFailure.Type.PROVIDER_REJECTED,
+                    stage = ExecutionFailure.Stage.PREPARATION,
+                    code = "structured_output_transport_unsupported",
+                    providerId = provider.name.lowercase(),
+                    modelId = targetRequest.resolvedModelId.takeIf { it.isNotBlank() },
+                    recoveryAction = ExecutionFailure.RecoveryAction.SELECT_MODEL,
+                    safeMessage = "The selected adapter cannot send native structured output. Choose a compatible model or use canonical JSON fallback.",
+                ))
+                return
             }
 
             RuntimeEventLog.post("CLOUD_BACKEND", EventSeverity.INFO,

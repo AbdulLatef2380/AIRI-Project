@@ -55,6 +55,7 @@ open class OpenAIAdapter(
 ) : CloudProviderAdapter {
 
     override val providerId: String = provider.name.lowercase()
+    override val structuredOutputTransport: StructuredOutputTransport = StructuredOutputTransport.JSON_SCHEMA
 
     override val isAvailable: Boolean
         get() = keyStore.hasKey(provider)

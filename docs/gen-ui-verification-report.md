@@ -36,6 +36,7 @@
 | performance: frame drops/recomposition/native memory/ANR/scroll/image loading | `not-verified` | لا توجد قياسات Android فعلية في هذه البيئة؛ لا تُستنتج من المحاكاة |
 | 5000 trace event والـbuffers والـpending actions | `unit-verified` | حدود state store وAgentEventBus/trace buffers واختبارات dense trace؛ يلزم Android stress run |
 | cloud/local/fallback/invalid JSON/partial GEN-UI | `integration-verified` من العقود | payload/compiler/repair tests؛ لا يوجد inference Android فعلي مثبت هنا |
+| فصل model capability عن adapter transport | `unit-verified` من العقود الساكنة | `StructuredOutputTransport` مستقل عن اسم المزوّد؛ OpenAI/Anthropic/Gemini وOpenRouter-compatible transport يعلنون wire support، وadapter غير المعلن يرفض native request بأمان؛ لا يوجد تحقق Android فعلي |
 | accessibility/TalkBack/contrast/font size/dark-light | `not-verified` | توجد semantics واختبارات accessibility جزئية؛ الفحص المرئي وTalkBack على Emulator مطلوب |
 
 ## بوابات الإصدار
@@ -51,11 +52,11 @@
 
 ## rollout وmetrics
 
-`ExperimentManager.GEN_UI_ROLLOUT` يستخدم `variantA = false` افتراضياً. عند التفعيل التدريجي فقط بعد اعتماد runtime، يجب جمع metrics bounded ومنقّحة لـcrash وANR وrejection وtimeout وcancellation وrenderer outcome وtrace-correlation، ثم التوسع على دفعات. لا توجد في telemetry أي prompts أو tokens أو credentials أو محتوى إجابات حساس.
+`ExperimentManager.GEN_UI_ROLLOUT` مربوط حالياً بمسار ChatScreen ومفعّل افتراضياً وفق بوابة المصدر الحالية. هذا لا يساوي اعتماداً runtime؛ يجب قبل التوسع التجاري جمع metrics bounded ومنقّحة لـcrash وANR وrejection وtimeout وcancellation وrenderer outcome وtrace-correlation، ثم التوسع على دفعات. لا توجد في telemetry أي prompts أو tokens أو credentials أو محتوى إجابات حساس.
 
 ## حالة التنفيذ المحلي
 
-الفحوص التي سبق نجاحها تشمل contracts والمحاكاة واختبارات JVM وprivacy/security scans. أما `./gradlew` وAndroid instrumentation الفعلية فلم تُنفذ في هذه البيئة لغياب Android SDK و`ANDROID_HOME`/`ANDROID_SDK_ROOT`. لذلك التصنيف النهائي المحلي هو `not-verified`، وليس `runtime-verified`، ولا يوجد commit اعتماد باسم `release: certify gen-ui runtime readiness` قبل نجاح CI الفعلي.
+الفحوص التي سبق نجاحها تشمل contracts والمحاكاة واختبارات JVM وprivacy/security scans، كما نجحت بوابة المصدر واختبارات Python الخاصة بها. محاولة `./gradlew test --no-daemon --stacktrace` في هذه البيئة فشلت قبل compilation لأن Android SDK/`ANDROID_HOME`/`ANDROID_SDK_ROOT` غير متاحة؛ لذلك لا يُنسب أي نجاح Android محلي. يبقى التصنيف النهائي المحلي `not-verified`، وليس `runtime-verified`، ولا يوجد commit اعتماد باسم `release: certify gen-ui runtime readiness` قبل نجاح CI الفعلي.
 
 ## الأدلة المطلوبة بعد الدفع
 

@@ -37,6 +37,7 @@ class GeminiAdapter(
 ) : CloudProviderAdapter {
 
     override val providerId: String = "gemini"
+    override val structuredOutputTransport: StructuredOutputTransport = StructuredOutputTransport.JSON_SCHEMA
     override val isAvailable: Boolean get() = keyStore.hasKey(CloudProvider.GEMINI)
 
     override suspend fun streamGenerate(

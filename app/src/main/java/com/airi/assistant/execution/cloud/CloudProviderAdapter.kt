@@ -3,6 +3,13 @@ package com.airi.assistant.execution.cloud
 import com.airi.assistant.execution.ExecutionRequest
 import com.airi.assistant.execution.CompletionMetadata
 
+/** Wire-level output support supplied by an adapter, independent of model capability. */
+enum class StructuredOutputTransport {
+    NONE,
+    JSON_MODE,
+    JSON_SCHEMA,
+}
+
 /**
  * Contract for a production-grade cloud provider streaming adapter.
  *
@@ -30,6 +37,13 @@ interface CloudProviderAdapter {
 
     /** Machine-readable provider ID (e.g. "gemini", "openai", "openrouter"). */
     val providerId: String
+
+    /**
+     * The adapter's serialization/transport ability. This is not a claim about
+     * the selected model; admission must satisfy both sides independently.
+     */
+    val structuredOutputTransport: StructuredOutputTransport
+        get() = StructuredOutputTransport.NONE
 
     /**
      * True when an API key is present AND network access is permitted.

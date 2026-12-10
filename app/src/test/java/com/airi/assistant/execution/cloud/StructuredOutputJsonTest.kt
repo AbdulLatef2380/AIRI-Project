@@ -52,4 +52,26 @@ class StructuredOutputJsonTest {
         assertFalse(StructuredOutputJson.hasNativeGuarantee(CloudProvider.CUSTOM))
         assertFalse(StructuredOutputJson.hasNativeGuarantee(CloudProvider.KIMI))
     }
+
+    @Test
+    fun adapterTransportIsIndependentAndDefaultsToFailClosed() {
+        val defaultAdapter = object : CloudProviderAdapter {
+            override val providerId: String = "test"
+            override val isAvailable: Boolean = true
+
+            override suspend fun streamGenerate(
+                request: ExecutionRequest,
+                onToken: suspend (String) -> Unit,
+                onUsage: suspend (Int, Int) -> Unit,
+            ): CloudProviderAdapter.AdapterResult = CloudProviderAdapter.AdapterResult.Failure(
+                error = "not invoked",
+                errorType = CloudErrorType.UNKNOWN,
+                retryable = false,
+            )
+        }
+
+        assertTrue(defaultAdapter.structuredOutputTransport == StructuredOutputTransport.NONE)
+        assertTrue(StructuredOutputTransport.JSON_MODE != StructuredOutputTransport.JSON_SCHEMA)
+        assertTrue(StructuredOutputTransport.JSON_SCHEMA != StructuredOutputTransport.NONE)
+    }
 }

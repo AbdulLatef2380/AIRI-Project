@@ -47,6 +47,7 @@ class AnthropicAdapter(
 ) : CloudProviderAdapter {
 
     override val providerId: String = "anthropic"
+    override val structuredOutputTransport: StructuredOutputTransport = StructuredOutputTransport.JSON_SCHEMA
 
     override val isAvailable: Boolean
         get() = keyStore.hasKey(CloudProvider.ANTHROPIC)

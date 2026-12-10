@@ -46,10 +46,43 @@ class AgentLoopTaskRuntimeTest {
         assertEquals(DurableTaskStatus.FAILED, store.tasks.values.single().status)
     }
 
-    private class FakeTaskStore(private val beginRunSucceeds: Boolean = true) : AgentLoopTaskStore {
+    @Test
+    fun failedRegistrationDoesNotMintAnExecutionContext() {
+        val store = FakeTaskStore(registerSucceeds = false)
+        val runtime = AgentLoopTaskRuntime(
+            durableTaskManager = store,
+            projectId = "project-1",
+            sourceSessionId = "session-1",
+        )
+
+        assertEquals(null, runtime.createFor(AgentLoopTaskRuntime.WRITE_FILE))
+        assertTrue(store.tasks.isEmpty())
+        assertEquals(0, store.markFailedCalls)
+    }
+
+    @Test
+    fun childContextRequiresTheRunningParentRun() {
+        val store = FakeTaskStore()
+        val runtime = AgentLoopTaskRuntime(
+            durableTaskManager = store,
+            projectId = "project-1",
+            sourceSessionId = "session-1",
+            parentTaskId = "missing-parent",
+            parentRunId = "run-1",
+        )
+
+        assertEquals(null, runtime.createFor(AgentLoopTaskRuntime.WRITE_FILE))
+        assertTrue(store.tasks.isEmpty())
+    }
+
+    private class FakeTaskStore(
+        private val beginRunSucceeds: Boolean = true,
+        private val registerSucceeds: Boolean = true,
+    ) : AgentLoopTaskStore {
         val tasks = mutableMapOf<String, DurableTask>()
         var markFailedCalls = 0
         override fun registerInProcess(task: DurableTask): String {
+            if (!registerSucceeds) return ""
             tasks[task.id] = task
             return task.id
         }

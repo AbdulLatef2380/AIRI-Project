@@ -12,7 +12,10 @@ class ChatTaskCommandBoundary(
 ) {
     fun startNewMission(task: DurableTask, runId: String, stepId: String): Boolean {
         if (task.status != DurableTaskStatus.QUEUED) return false
-        manager.registerInProcess(task)
+        // Registration is the durable ownership admission point. A failed
+        // persistence write must never be followed by beginRun or exposed as a
+        // usable execution context.
+        if (manager.registerInProcess(task) != task.id) return false
         return manager.beginRun(task.id, runId, stepId)
     }
 

@@ -44,6 +44,17 @@ class AgentLoopTaskRuntime(
             return null
         }
 
+        // A child side-effect task is valid only while its chat/task owner is
+        // actually running. This prevents a stale UI task id or a failed chat
+        // persistence attempt from minting a fresh durable context.
+        if (resolvedParentTaskId != null) {
+            val parent = durableTaskManager.getTask(resolvedParentTaskId) ?: return null
+            if (resolvedParentRunId == null ||
+                parent.status != DurableTaskStatus.RUNNING ||
+                parent.currentRunId != resolvedParentRunId
+            ) return null
+        }
+
         val taskId = UUID.randomUUID().toString()
         val runId = UUID.randomUUID().toString()
         val context = AgentLoopExecutionContext(
@@ -57,7 +68,7 @@ class AgentLoopTaskRuntime(
         )
         if (!context.isStructurallyValid()) return null
 
-        durableTaskManager.registerInProcess(
+        if (durableTaskManager.registerInProcess(
             DurableTask(
                 id = taskId,
                 missionId = taskId,
@@ -80,7 +91,7 @@ class AgentLoopTaskRuntime(
                     )
                 )
             )
-        )
+        ) != taskId) return null
         if (!durableTaskManager.beginRun(taskId = taskId, runId = runId, stepId = toolName)) {
             // Registration succeeded but ownership was not established. Do not leave a
             // queued task behind: a failed owner creation must be terminal and auditable.

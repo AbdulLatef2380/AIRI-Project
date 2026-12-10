@@ -3665,7 +3665,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             missionId = chatTaskId,
                             sourceMessageId = userMessage.id,
                             projectId = activeProjectId.takeIf { it.isNotBlank() },
-                            ownerId = "anonymous",
+                            // Use the same local/authenticated owner scope as the
+                            // rest of ChatViewModel. A generic "anonymous" value
+                            // loses ownership provenance for approvals and recovery.
+                            ownerId = ServiceLocator.authService.currentUserId ?: "anonymous-local",
                             title = trimmedInput.replace(Regex("\\s+"), " ").take(120),
                             description = "Chat execution for message ${userMessage.id}",
                             agentId = "agent-loop",

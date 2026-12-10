@@ -1606,11 +1606,35 @@ the tool returns an actual error.
                 ) {
                     durableExecutionContext = executionContextFactory?.createFor(toolName)
                 }
-                val sideEffectDecision = AgentLoopSideEffectPolicy.decide(
-                    schema = selectedToolSchema ?: ToolSchema(name = toolName, description = "Unknown tool"),
-                    hasDurableExecutionContext = durableExecutionContext != null,
-                    explicitlyRequested = toolName == ToolSchema.MEMORY_SAVE_TOOL_NAME && explicitMemorySaveRequested,
+                val capabilityGatewayDecision = com.airi.assistant.agent.loop.tool.CapabilityExecutionGateway.evaluate(
+                    com.airi.assistant.agent.loop.tool.CapabilityExecutionGateway.Request(
+                        schema = selectedToolSchema,
+                        registered = selectedToolSchema != null,
+                        exposed = effectiveTools.any { it.name == toolName },
+                        dispatcherRouteAvailable = true,
+                        runtimeReady = true,
+                        sandboxAvailable = agentSandbox != null,
+                        hasDurableExecutionContext = durableExecutionContext != null,
+                        explicitlyRequested = toolName == ToolSchema.MEMORY_SAVE_TOOL_NAME && explicitMemorySaveRequested,
+                    ),
                 )
+                val sideEffectDecision = capabilityGatewayDecision.policy
+                    ?: AgentLoopSideEffectPolicy.Decision.DURABLE_CONTEXT_REQUIRED
+                val gatewayRefusal: ToolDispatcher.ToolResult.Error? = when (capabilityGatewayDecision.state) {
+                    com.airi.assistant.agent.loop.tool.CapabilityExecutionGateway.State.NOT_REGISTERED,
+                    com.airi.assistant.agent.loop.tool.CapabilityExecutionGateway.State.NOT_EXPOSED,
+                    com.airi.assistant.agent.loop.tool.CapabilityExecutionGateway.State.NOT_READY,
+                    com.airi.assistant.agent.loop.tool.CapabilityExecutionGateway.State.SANDBOX_REQUIRED,
+                    com.airi.assistant.agent.loop.tool.CapabilityExecutionGateway.State.DURABLE_CONTEXT_REQUIRED ->
+                        ToolDispatcher.ToolResult.Error(
+                            "The requested capability is not admitted for this execution context.",
+                            code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
+                            provenance = com.airi.assistant.agent.loop.tool.ToolProvenance.SYSTEM,
+                        )
+                    com.airi.assistant.agent.loop.tool.CapabilityExecutionGateway.State.REGISTERED,
+                    com.airi.assistant.agent.loop.tool.CapabilityExecutionGateway.State.APPROVAL_REQUIRED,
+                    com.airi.assistant.agent.loop.tool.CapabilityExecutionGateway.State.ADMITTED -> null
+                }
                 // Search-then-write (report 3, phase 2, item 4): after web or connector content was
                 // read, a write/exec tool is no longer refused outright. The user is asked through
                 // the existing confirmation dialog; without a yes the call is refused with a plain
@@ -1756,6 +1780,8 @@ the tool returns an actual error.
                     )
                 } else if (refusalResult != null) {
                     refusalResult
+                } else if (gatewayRefusal != null) {
+                    gatewayRefusal
                 } else if (continuationToolResult != null) {
                     continuationToolResult!!
                 } else when (sideEffectDecision) {

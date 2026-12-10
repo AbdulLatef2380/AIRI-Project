@@ -1493,7 +1493,11 @@ the tool returns an actual error.
                     promptReviewOnly -> "Tool dispatch is disabled in prompt review mode."
                     dependencyResolution is com.airi.assistant.agent.loop.tool.ToolCallDependencyResolver.Resolution.Unresolved ->
                         "Tool dependency '${dependencyResolution.reference}' could not be resolved."
-                    selectedToolSchema == null -> "Tool '$toolName' is not available in this session."
+                    selectedToolSchema == null -> if (tools.any { it.name == toolName }) {
+                        "Tool '$toolName' is registered but was not exposed for this request; capability admission, execution context, or context budget blocked it. No call was dispatched."
+                    } else {
+                        "Tool '$toolName' is not registered in this session. No call was dispatched."
+                    }
                     strictValidation?.failure != null -> strictValidation.failure?.message ?: "Invalid tool arguments."
                     else -> null
                 }

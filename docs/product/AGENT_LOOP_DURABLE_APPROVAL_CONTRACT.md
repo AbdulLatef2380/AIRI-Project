@@ -1,15 +1,17 @@
 # AIRI AgentLoop Durable Approval Contract
 
-> **Status:** `IMPLEMENTED` / `JVM_TESTED` / `BUILD_VERIFIED` for the first **project-scoped** typed write: `calendar_create`. Android Calendar provider permission, insertion, process recreation, and UI behavior remain `RUNTIME_VERIFICATION_PENDING` because no emulator or physical device was available. This contract does not make the conversational `ask_confirmation` sentinel durable.
+> **Status:** `IMPLEMENTED` / `JVM_TESTED` / `BUILD_VERIFIED` for the first **project-scoped** typed write: `calendar_create`. The same fail-closed boundary now names the additional typed routes (`write_file`, artifact generation, terminal, and device actions): their schemas may be exposed only after a valid durable execution context and their route-specific governance checks. Android Calendar provider permission, insertion, process recreation, and UI behavior remain `RUNTIME_VERIFICATION_PENDING` because no emulator or physical device was available. This contract does not make the conversational `ask_confirmation` sentinel durable.
 
 ## Durable boundary
 
-Direct chat remains fail-closed for every side effect. `AgentLoopSideEffectPolicy` admits only `calendar_create` when, and only when, a supplied `AgentLoopExecutionContextFactory` creates a valid project-owned `AgentLoopExecutionContext`. `create_note`, `set_alarm`, `open_app`, accessibility commands, browser actions, dynamic skills, and connector mutation remain `DURABLE_CONTEXT_REQUIRED`, even when a calendar context exists.
+Direct chat remains fail-closed for every side effect. `AgentLoopSideEffectPolicy` admits a side-effect route only when its typed schema and a valid project-owned `AgentLoopExecutionContext` satisfy the route policy. `calendar_create` additionally creates an exact durable approval continuation; `write_file` and artifact generation require the typed file/artifact route; terminal and device actions require their own typed route and governance checks. `create_note`, `set_alarm`, `open_app`, accessibility commands, browser actions, dynamic skills, and connector mutation remain `DURABLE_CONTEXT_REQUIRED` unless a separately documented route is added.
 
 | Tool family | Current admission | Durable state | Notes |
 |---|---|---:|---|
 | `read_screen`, `web_search`, `fetch_url`, `memory_recall`, `calendar_read` | Existing bounded/read path | `IMPLEMENTED` | No write continuation is manufactured. Existing policy/privacy rules remain in effect. |
 | `calendar_create` | Project-scoped typed proposal path | `IMPLEMENTED` | Requires an active workspace project and creates one exact task/run/step only after this tool is requested. |
+| `write_file`, `generate_*` artifact tools | Project-scoped typed file/artifact path | `IMPLEMENTED` | Requires durable execution context, artifact workspace ownership, dispatcher verification, and physical output evidence; no conversational confirmation string authorizes it. |
+| `terminal_execute`, typed device actions | Typed durable execution path | `IMPLEMENTED` | Requires durable context plus the terminal/sandbox or device governance gate; release shell admission remains fail-closed. |
 | `create_note`, `set_alarm`, `open_app`, `tap`, `type_text`, `scroll_down`, `go_back` | Blocked | `IMPLEMENTATION_PENDING` | A calendar context cannot authorize a different resource or a volatile device/UI target. |
 | `skill_*`, terminal, browser, connector mutation | Blocked/deferred | `IMPLEMENTATION_PENDING` | Each family requires its own typed, idempotent operation and user-control contract. |
 

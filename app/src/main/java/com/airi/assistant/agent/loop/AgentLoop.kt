@@ -1953,8 +1953,17 @@ the tool returns an actual error.
                                             interruptId = pending.proposal.approvalId.orEmpty(),
                                             actionDescription = "Calendar creation requires explicit approval",
                                         )
-                                        ToolDispatcher.ToolResult.Success(
-                                            "Calendar proposal is awaiting explicit review and approval in Trust Center. Do not retry the operation."
+                                        ToolDispatcher.ToolResult.Error(
+                                            message = "Calendar proposal is awaiting explicit review and approval in Trust Center. Do not retry the operation.",
+                                            code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.APPROVAL_REQUIRED,
+                                            approval = com.airi.assistant.agent.loop.tool.ToolApprovalContext(
+                                                approvalId = pending.proposal.approvalId.orEmpty(),
+                                                taskId = pending.proposal.taskId,
+                                                runId = pending.proposal.runId,
+                                                stepId = pending.proposal.stepId,
+                                                kind = com.airi.assistant.agent.loop.tool.ApprovalKind.CALENDAR_CREATE,
+                                                actionId = toolStepId,
+                                            ),
                                         )
                                     }
                                     is CalendarCreateRuntime.ProposalResult.Rejected -> ToolDispatcher.ToolResult.Error(pending.reason)

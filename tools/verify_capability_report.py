@@ -17,6 +17,8 @@ runtime = text("app/src/main/java/com/airi/assistant/agent/loop/AgentLoopTaskRun
 loop = text("app/src/main/java/com/airi/assistant/agent/loop/AgentLoop.kt")
 schema = text("app/src/main/java/com/airi/assistant/agent/loop/tool/ToolSchema.kt")
 dispatcher = text("app/src/main/java/com/airi/assistant/agent/loop/tool/ToolDispatcher.kt")
+artifact_runtime = text("app/src/main/java/com/airi/assistant/attachments/ArtifactGenerationRuntime.kt")
+media_service = text("app/src/main/java/com/airi/assistant/attachments/MediaArtifactService.kt")
 verifier = text("app/src/main/java/com/airi/assistant/agent/loop/tool/ToolResultVerifier.kt")
 viewmodel = text("app/src/main/java/com/airi/assistant/ui/viewmodel/ChatViewModel.kt")
 
@@ -40,7 +42,13 @@ check(
     and "toolName, selectedToolSchema, toolResult" in loop,
 )
 check("image prompt schema exists", "GENERATE_IMAGE_FROM_PROMPT" in schema and "generate_image_from_prompt" in dispatcher)
-check("image prompt is verified on disk", "generateImageFromPrompt" in dispatcher and "verifyArtifact(it.artifactId)" in dispatcher)
+check(
+    "image prompt is verified on disk",
+    "generate_image_from_prompt" in dispatcher
+    and "generateImageFromPrompt" in artifact_runtime
+    and "suspend fun generateImageFromPrompt" in media_service
+    and "verifyArtifact(it.artifactId)" in dispatcher,
+)
 check("dispatcher rejects unowned artifact writes", "durableExecutionContext == null || !userApproved" in dispatcher and "ARTIFACT_TOOLS" in dispatcher)
 check("read screen readiness is surfaced", 'result["read_screen"]' in viewmodel and "AccessibilityReadiness.inspect" in viewmodel)
 check("skill load reports readiness", "SkillLoadReadiness" in dispatcher and "enable_skill_runtime" in dispatcher)

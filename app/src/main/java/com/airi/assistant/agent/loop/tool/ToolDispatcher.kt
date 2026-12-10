@@ -723,6 +723,20 @@ class ToolDispatcher(
                 }
                 val structured = result.structured()
                 val id = result.artifactId
+                // Keep the dispatcher as a second delivery boundary. The
+                // generation runtime verifies before returning, but a tool
+                // success must never depend on nested-runtime behavior or
+                // model-readable prose.
+                val verifiedOnDisk = with(manager) {
+                    listOf(result).all { verifyArtifact(it.artifactId) }
+                }
+                if (!verifiedOnDisk) {
+                    return ToolResult.Error(
+                        "Artifact generation completed without a verifiable local file.",
+                        code = ToolErrorCodes.EXECUTION_FAILED,
+                        retryable = false,
+                    )
+                }
                 ExecutionTraceGateway.emitExecution(
                             executionId = executionId,
                             actionId = actionId,

@@ -4,6 +4,7 @@ import com.airi.assistant.agent.loop.tool.BuiltinTools
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.zip.ZipInputStream
 
 class UnifiedArtifactContractTest {
     @Test
@@ -44,5 +45,29 @@ class UnifiedArtifactContractTest {
         assertEquals("text/html", html.mimeType)
         assertTrue(json.bytes.toString(Charsets.UTF_8).contains("ok"))
         assertTrue(html.bytes.toString(Charsets.UTF_8).contains("AIRI"))
+    }
+
+    @Test
+    fun generatedOfficeAndOdfFormatsAreOpenablePackagesAndPdfIsGeneratable() {
+        assertTrue(DocumentFormatRegistry.generatable("pdf"))
+        val generated = listOf(
+            DocumentGenerator.generate("report.docx", "AIRI document"),
+            DocumentGenerator.generate("table.xlsx", "name,value\nAIRI,1"),
+            DocumentGenerator.generate("slides.odp", "Title\n---\nSecond slide"),
+            DocumentGenerator.generate("deck.pptx", "Title\n---\nSecond slide"),
+        )
+        generated.forEach { document ->
+            assertTrue("${document.fileName} must not be empty", document.bytes.isNotEmpty())
+            val entries = ZipInputStream(document.bytes.inputStream()).use { zip ->
+                val names = mutableSetOf<String>()
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    names += entry.name
+                }
+                names
+            }
+            assertTrue("${document.fileName} must be a non-empty package", entries.isNotEmpty())
+            assertTrue("${document.fileName} must include content types", "[Content_Types].xml" in entries || "content.xml" in entries)
+        }
     }
 }

@@ -28,7 +28,9 @@ object DocumentFormatRegistry {
         Format("yaml", setOf("application/yaml", "text/yaml"), Family.TEXT, true, true),
         Format("yml", setOf("application/yaml", "text/yaml"), Family.TEXT, true, true),
         Format("log", setOf("text/plain"), Family.TEXT, true, true),
-        Format("pdf", setOf("application/pdf"), Family.PDF, true, false),
+        // PDF has a real local generator (DocumentGenerator.generate). Keep
+        // discovery and validation aligned with the executable route.
+        Format("pdf", setOf("application/pdf"), Family.PDF, true, true),
         Format("docx", setOf("application/vnd.openxmlformats-officedocument.wordprocessingml.document"), Family.OOXML, true, true),
         Format("xlsx", setOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"), Family.OOXML, true, true),
         Format("pptx", setOf("application/vnd.openxmlformats-officedocument.presentationml.presentation"), Family.OOXML, true, true),

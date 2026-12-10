@@ -265,22 +265,12 @@ class CloudBackend(
                 Log.w(TAG, "AIRI CLOUD_FAILOVER from=${providerQueue[attemptIdx-1].name} to=${provider.name}")
             }
 
-            if ((request.requiresStructuredOutput || request.structuredOutput != null) &&
-                !StructuredOutputJson.hasNativeGuarantee(provider)
-            ) {
-                lastError = "Structured Output is not verified for ${provider.displayName}; refusing an unguaranteed fallback"
-                if (requestedProvider != null) {
-                    onFailure(ExecutionFailure(
-                        type = ExecutionFailure.Type.PROVIDER_REJECTED,
-                        stage = ExecutionFailure.Stage.PREPARATION,
-                        code = "structured_output_not_supported_by_provider",
-                        providerId = provider.name.lowercase(),
-                        recoveryAction = ExecutionFailure.RecoveryAction.CHANGE_PROVIDER,
-                    ))
-                    return
-                }
-                continue
-            }
+            // Structured-output admission is model/capability based and happens
+            // before this backend. Do not reject by provider name here: OpenRouter
+            // and custom adapters may expose the same native JSON contract, while
+            // models without native support must be allowed to use the canonical
+            // JSON/fence fallback path. Provider protocol errors remain fail-closed
+            // through validation and the adapter's safe error mapping.
 
             if (!circuitBreaker.tryAcquire(provider)) {
                 val waitSeconds = (circuitBreaker.remainingCooldownMs(provider) + 999L) / 1000L

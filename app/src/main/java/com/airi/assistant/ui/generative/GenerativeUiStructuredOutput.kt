@@ -4,6 +4,7 @@ import com.airi.assistant.execution.ExecutionRequest
 import com.airi.assistant.execution.Capability
 import com.airi.assistant.execution.ModelCapabilityEngine
 import com.airi.assistant.execution.ModelCapabilityDescriptor
+import com.airi.assistant.execution.cloud.OpenRouterModelRegistry
 
 /** Provider-neutral schema for the native render_ui document. */
 object GenerativeUiStructuredOutput {
@@ -48,19 +49,25 @@ object GenerativeUiStructuredOutput {
         // structured-output contract. Only explicit model capability evidence
         // may admit the generative UI route.
         return descriptor.isReady(Capability.STRUCTURED_OUTPUT) ||
-            descriptor.isReady(Capability.JSON_OUTPUT) ||
-            descriptor.providerId.lowercase() in setOf("openai", "gemini", "anthropic")
+            descriptor.isReady(Capability.JSON_OUTPUT)
     }
 
     /** Capability-first lookup for call sites that have model identity but no cached descriptor. */
-    fun supportsModel(providerId: String, modelId: String): Boolean =
-        supportsModel(ModelCapabilityEngine.fromProvider(providerId, modelId)) ||
-            modelId.lowercase().contains("structured") || modelId.lowercase().contains("ui")
+    fun supportsModel(providerId: String, modelId: String): Boolean {
+        val descriptor = ModelCapabilityEngine.fromProvider(providerId, modelId)
+        if (supportsModel(descriptor)) return true
+        // OpenRouter is a transport, not a capability. Its live model catalog is
+        // the only provider-specific evidence accepted at this boundary.
+        return providerId.equals("openrouter", ignoreCase = true) &&
+            modelId in OpenRouterModelRegistry.structuredOutputCapableSnapshot()
+    }
 
-    /** Legacy boundary for callers that have not yet assembled a descriptor. */
+    /**
+     * Legacy boundary retained for source compatibility. Provider identity alone
+     * is deliberately never evidence of GenUI compatibility.
+     */
     @Deprecated("Pass ModelCapabilityDescriptor when available")
-    fun supportedProvider(providerId: String): Boolean =
-        providerId.trim().lowercase() in setOf("openai", "anthropic", "gemini")
+    fun supportedProvider(providerId: String): Boolean = false
 
     /** Converts a provider's native JSON response into AIRI's canonical renderable form. */
     fun toFence(response: String): String? {
@@ -76,9 +83,10 @@ object GenerativeUiStructuredOutput {
             else -> raw
         }
         if (!json.startsWith("{") || !json.endsWith("}")) return null
-        return runCatching {
-            org.json.JSONObject(json)
-            "```airi-ui\n$json\n```"
-        }.getOrNull()
+        val candidate = "```airi-ui\n$json\n```"
+        return when (GenerativeUiCompiler.compileDetailed(candidate)) {
+            is GenerativeUiCompileResult.Accepted -> candidate
+            is GenerativeUiCompileResult.Rejected -> null
+        }
     }
 }

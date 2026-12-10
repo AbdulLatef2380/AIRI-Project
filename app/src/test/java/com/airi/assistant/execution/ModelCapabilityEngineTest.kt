@@ -107,6 +107,20 @@ class ModelCapabilityEngineTest {
         assertEquals(CapabilityStatus.UNKNOWN, kimi.status(Capability.IMAGE_UNDERSTANDING))
     }
 
+    @Test fun providerAndModelNamesDoNotClaimStructuredOutput() {
+        val firstParty = ModelCapabilityEngine.fromCloud(CloudProvider.OPENAI, "unreviewed-model")
+        val custom = ModelCapabilityEngine.fromProvider("openrouter", "model-with-structured-in-name")
+        assertEquals(CapabilityStatus.UNKNOWN, firstParty.status(Capability.STRUCTURED_OUTPUT))
+        assertEquals(CapabilityStatus.UNKNOWN, custom.status(Capability.STRUCTURED_OUTPUT))
+        assertEquals(CapabilityStatus.UNKNOWN, custom.status(Capability.JSON_OUTPUT))
+    }
+
+    @Test fun localModelsDoNotClaimNativeSchemaFromTextGeneration() {
+        val descriptor = ModelCapabilityEngine.fromLocal(local("plain"), textCaps, mmprojLoaded = false)
+        assertEquals(CapabilityStatus.UNKNOWN, descriptor.status(Capability.STRUCTURED_OUTPUT))
+        assertEquals(CapabilityStatus.UNKNOWN, descriptor.status(Capability.JSON_OUTPUT))
+    }
+
     @Test fun extractedPromptTextDoesNotRequireNativeMimeTransport() {
         val gemini = ModelCapabilityEngine.fromCloud(CloudProvider.GEMINI, "gemini-2.5-flash")
         val anthropic = ModelCapabilityEngine.fromCloud(CloudProvider.ANTHROPIC, "claude-sonnet-4-5")

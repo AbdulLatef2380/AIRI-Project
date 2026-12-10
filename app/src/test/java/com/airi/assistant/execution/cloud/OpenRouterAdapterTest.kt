@@ -41,4 +41,15 @@ class OpenRouterAdapterTest {
     fun defaultRouteUsesCurrentFreeCatalogModel() {
         assertEquals("qwen/qwen3.8-27b:free", OpenRouterAdapter.DEFAULT_MODEL)
     }
+
+    @Test
+    fun structuredCapabilityIsModelSpecificInCatalog() {
+        val body = """{"data":[
+            {"id":"provider/model-a","supported_parameters":["tools","response_format"]},
+            {"id":"provider/model-b","supported_parameters":["tools"]}
+        ]}"""
+
+        assertEquals(setOf("provider/model-a"), OpenRouterModelRegistry.parseStructuredOutputCapableIds(body))
+        assertEquals(setOf("provider/model-a", "provider/model-b"), OpenRouterModelRegistry.parseToolCapableIds(body))
+    }
 }

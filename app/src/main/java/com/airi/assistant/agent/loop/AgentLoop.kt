@@ -332,8 +332,7 @@ the tool returns an actual error.
         val generativeUiRequested = com.airi.assistant.agent.request.RequestExecutionPolicy.generativeUiEnabled(
             requestMode,
             com.airi.assistant.product.GenerativeUiIntent.suggestsStructuredOutput(input),
-        ) &&
-            com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportsModel(providerId, modelId)
+        )
         val canonicalCodeTask = !promptReviewOnly &&
             (requestPlan?.kind == RequestPlan.Kind.CODE_TASK || effectiveRequireToolOnFirstStep)
         val effectiveRequiredTools = if (promptReviewOnly) emptySet() else (canonicalRequiredTools.orEmpty() +
@@ -911,7 +910,6 @@ the tool returns an actual error.
                 )
 
                 if (!promptReviewOnly && queuedToolCall == null &&
-                    com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportsModel(providerId, modelId) &&
                     com.airi.assistant.product.GenerativeUiIntent.suggestsStructuredOutput(input)
                 ) {
                     com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.toFence(rawResponse)?.let {

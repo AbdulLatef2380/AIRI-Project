@@ -30,7 +30,7 @@ def source_checks() -> list[tuple[str, bool]]:
     chat = (ROOT / "app/src/main/java/com/airi/assistant/ui/screens/ChatScreen.kt").read_text(encoding="utf-8")
     return [
         ("GEN-UI rollout experiment exists", "gen_ui_rollout_v1" in experiment),
-        ("GEN-UI rollout is closed by default", "variantA    = \"false\"" in experiment and "GEN_UI_ROLLOUT" in experiment),
+        ("GEN-UI rollout is enabled by default", "variantA    = \"true\"" in experiment and "variantB    = \"true\"" in experiment and "GEN_UI_ROLLOUT" in experiment),
         ("renderer has explicit rollout input", "generativeUiEnabled: Boolean" in renderer),
         ("disabled rollout preserves text fallback", "!generativeUiEnabled ||" in renderer),
         ("ChatScreen reads the rollout", "ExperimentManager.getBool(ExperimentManager.GEN_UI_ROLLOUT)" in chat),

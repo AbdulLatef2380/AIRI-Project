@@ -61,10 +61,9 @@ class RenderUiToolTest {
     }
 
     @Test
-    fun structuredOutputIsRestrictedToNativeFirstPartyProviders() {
-        assertTrue(GenerativeUiStructuredOutput.supportedProvider("openai"))
-        assertTrue(GenerativeUiStructuredOutput.supportedProvider("gemini"))
-        assertTrue(GenerativeUiStructuredOutput.supportedProvider("anthropic"))
+    fun providerNameAloneNeverProvesStructuredOutputSupport() {
+        assertTrue(!GenerativeUiStructuredOutput.supportedProvider("openai"))
+        assertTrue(!GenerativeUiStructuredOutput.supportedProvider("gemini"))
         assertTrue(!GenerativeUiStructuredOutput.supportedProvider("openrouter"))
         assertTrue(!GenerativeUiStructuredOutput.supportedProvider("local"))
     }
@@ -79,6 +78,15 @@ class RenderUiToolTest {
         val unknownCustom = ModelCapabilityEngine.fromProvider("custom", "plain-model")
         assertTrue(GenerativeUiStructuredOutput.supportsModel(customNative))
         assertTrue(!GenerativeUiStructuredOutput.supportsModel(unknownCustom))
-        assertTrue(GenerativeUiStructuredOutput.supportsModel("custom", "ui-model"))
+        assertTrue(!GenerativeUiStructuredOutput.supportsModel("custom", "ui-model"))
+    }
+
+    @Test
+    fun syntacticallyValidButUnsupportedJsonIsNotNormalized() {
+        assertNull(
+            GenerativeUiStructuredOutput.toFence(
+                """{"version":1,"blocks":[{"type":"unknown","id":"x"}]}""",
+            ),
+        )
     }
 }

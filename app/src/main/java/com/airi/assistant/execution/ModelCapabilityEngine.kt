@@ -335,7 +335,7 @@ object ModelCapabilityEngine {
         val normalizedModel = modelId.normalizeId()
         val profile = matchingProfile(normalizedProvider, normalizedModel)
         val named = normalizedModel.isNotBlank()
-        val declared = cloudBaseline(named, normalizedProvider).toMutableMap()
+        val declared = cloudBaseline(named).toMutableMap()
         if (profile != null) declared.putAll(profile.declared)
 
         val runtime = runtimeEvidence.toMutableMap()
@@ -615,22 +615,13 @@ object ModelCapabilityEngine {
         return userMatch ?: builtinProfiles.firstOrNull { it.matches(providerId, modelId) }
     }
 
-    private fun cloudBaseline(named: Boolean, providerId: String): Map<Capability, CapabilityStatus> {
+    private fun cloudBaseline(named: Boolean): Map<Capability, CapabilityStatus> {
         val unknown = Capability.entries.associateWith { CapabilityStatus.UNKNOWN }.toMutableMap()
         unknown[Capability.TEXT_INPUT] = if (named) CapabilityStatus.SUPPORTED else CapabilityStatus.UNKNOWN
         unknown[Capability.TEXT_GENERATION] = if (named) CapabilityStatus.SUPPORTED else CapabilityStatus.UNKNOWN
         unknown[Capability.STREAMING] = if (named) CapabilityStatus.SUPPORTED else CapabilityStatus.UNKNOWN
-        val nativeToolTransport = if (named && providerId in setOf("gemini", "openai", "anthropic")) {
-            CapabilityStatus.SUPPORTED
-        } else {
-            CapabilityStatus.UNKNOWN
-        }
-        unknown[Capability.TOOL_CALLING] = nativeToolTransport
-        unknown[Capability.FUNCTION_CALLING] = nativeToolTransport
-        if (named && providerId in setOf("gemini", "openai", "anthropic")) {
-            unknown[Capability.STRUCTURED_OUTPUT] = CapabilityStatus.SUPPORTED
-            unknown[Capability.JSON_OUTPUT] = CapabilityStatus.SUPPORTED
-        }
+        // Provider/model identity is not capability evidence. Adapter and model
+        // profiles (or runtime discovery) must supply these values explicitly.
         return unknown
     }
 
@@ -654,8 +645,10 @@ object ModelCapabilityEngine {
         put(Capability.TOOL_CALLING, if (capabilities.toolCalling) CapabilityStatus.SUPPORTED else CapabilityStatus.UNKNOWN)
         put(Capability.FUNCTION_CALLING, if (capabilities.toolCalling) CapabilityStatus.SUPPORTED else CapabilityStatus.UNKNOWN)
         put(Capability.STREAMING, CapabilityStatus.SUPPORTED)
-        put(Capability.STRUCTURED_OUTPUT, CapabilityStatus.SUPPORTED)
-        put(Capability.JSON_OUTPUT, CapabilityStatus.SUPPORTED)
+        // Local text generation can use the canonical JSON fence fallback, but
+        // native schema enforcement is unknown until the loaded runtime proves it.
+        put(Capability.STRUCTURED_OUTPUT, CapabilityStatus.UNKNOWN)
+        put(Capability.JSON_OUTPUT, CapabilityStatus.UNKNOWN)
         put(Capability.LONG_CONTEXT, if (model.contextSize >= 8192) CapabilityStatus.SUPPORTED else CapabilityStatus.SUPPORTED_WITH_LIMITS)
     }
 
@@ -697,8 +690,10 @@ object ModelCapabilityEngine {
             put(Capability.OCR, CapabilityStatus.UNSUPPORTED)
             put(Capability.TOOL_CALLING, CapabilityStatus.SUPPORTED)
             put(Capability.FUNCTION_CALLING, CapabilityStatus.SUPPORTED)
-            put(Capability.STRUCTURED_OUTPUT, CapabilityStatus.UNKNOWN)
-            put(Capability.JSON_OUTPUT, CapabilityStatus.UNKNOWN)
+            // Native structured output is a model-specific property and is not
+            // inferred from the transport provider.
+            put(Capability.STRUCTURED_OUTPUT, CapabilityStatus.SUPPORTED)
+            put(Capability.JSON_OUTPUT, CapabilityStatus.SUPPORTED)
         }
         return ModelCapabilityProfile(
         profileId = id,

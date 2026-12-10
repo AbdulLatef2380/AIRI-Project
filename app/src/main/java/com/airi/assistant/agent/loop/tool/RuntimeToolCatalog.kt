@@ -21,6 +21,10 @@ object RuntimeToolCatalog {
     data class FilteredTool(
         val toolName: String,
         val reason: Reason,
+        /** Preserve the real readiness state; filtering must not turn auth/policy into absence. */
+        val readiness: RuntimeToolContract.Readiness = RuntimeToolContract.Readiness.NOT_READY,
+        val detail: String? = null,
+        val nextAction: String? = null,
     )
 
     data class StatusOverride(
@@ -34,6 +38,14 @@ object RuntimeToolCatalog {
         NOT_REQUESTED,
         CONNECTOR_NOT_REQUESTED,
     }
+
+    private fun filtered(contract: RuntimeToolContract, reason: Reason): FilteredTool = FilteredTool(
+        toolName = contract.schema.name,
+        reason = reason,
+        readiness = contract.readiness,
+        detail = contract.reason,
+        nextAction = contract.nextAction,
+    )
 
     fun assemble(
         builtins: List<ToolSchema>,
@@ -82,8 +94,8 @@ object RuntimeToolCatalog {
                 contract.source == RuntimeToolContract.Source.CONNECTOR &&
                     contract.readiness == RuntimeToolContract.Readiness.AVAILABLE && connectorRequested ->
                     exposed += contract
-                contract.source == RuntimeToolContract.Source.CONNECTOR -> filtered += FilteredTool(
-                    contract.schema.name,
+                contract.source == RuntimeToolContract.Source.CONNECTOR -> filtered += filtered(
+                    contract,
                     if (connectorRequested) Reason.NOT_READY else Reason.CONNECTOR_NOT_REQUESTED,
                 )
                 contract.schema.name == ToolSchema.MEMORY_SAVE_TOOL_NAME -> {
@@ -92,8 +104,8 @@ object RuntimeToolCatalog {
                     ) {
                         exposed += contract
                     } else {
-                        filtered += FilteredTool(
-                            contract.schema.name,
+                        filtered += filtered(
+                            contract,
                             if (contract.readiness == RuntimeToolContract.Readiness.AVAILABLE) Reason.NOT_REQUESTED else Reason.NOT_READY,
                         )
                     }
@@ -103,7 +115,7 @@ object RuntimeToolCatalog {
                         contract.schema.name in deviceTargetedBuiltins ||
                         contract.schema.name in generationTargetedBuiltins ||
                         contract.schema.name in setOf("terminal_execute", "write_file")) -> exposed += contract
-                else -> filtered += FilteredTool(contract.schema.name, Reason.NOT_READY)
+                else -> filtered += filtered(contract, Reason.NOT_READY)
             }
         }
 

@@ -121,6 +121,8 @@ class RuntimeToolCatalogTest {
         assertTrue(result.schemas.isEmpty())
         assertEquals(RuntimeToolContract.Readiness.REQUIRES_AUTH, result.candidates.single().readiness)
         assertEquals(RuntimeToolCatalog.Reason.NOT_READY, result.filtered.single().reason)
+        assertEquals(RuntimeToolContract.Readiness.REQUIRES_AUTH, result.filtered.single().readiness)
+        assertEquals("Google data scope is missing", result.filtered.single().detail)
         val inventory = RuntimeCapabilityInventory.from(result, emptySet())
         assertEquals(RuntimeCapabilityInventory.Availability.AUTH_REQUIRED, inventory.entries.single().availability)
     }
@@ -153,6 +155,8 @@ class RuntimeToolCatalogTest {
         assertTrue(result.schemas.isEmpty())
         assertEquals(RuntimeToolContract.Readiness.REQUIRES_AUTH, result.candidates.single().readiness)
         assertEquals(RuntimeToolCatalog.Reason.NOT_READY, result.filtered.single().reason)
+        assertEquals(RuntimeToolContract.Readiness.REQUIRES_AUTH, result.filtered.single().readiness)
+        assertEquals("Google authorization required", result.filtered.single().detail)
     }
 
     @Test

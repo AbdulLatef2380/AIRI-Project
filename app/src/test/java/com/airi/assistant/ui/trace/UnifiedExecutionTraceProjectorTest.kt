@@ -117,6 +117,28 @@ class UnifiedExecutionTraceProjectorTest {
     }
 
     @Test
+    fun `archived direct response milestones remain admitted without live activity`() {
+        val projection = UnifiedExecutionTraceProjector.projectProjection(
+            executionId = "run-direct-archive",
+            traceEntries = listOf(
+                trace("run-direct-archive", 1, 1_000, ExecutionTraceKind.EXECUTION_STARTED, "Request accepted")
+                    .copy(machineTag = "runtime_request_accepted"),
+                trace("run-direct-archive", 2, 1_001, ExecutionTraceKind.EXECUTION_STARTED, "Model call completed")
+                    .copy(machineTag = "runtime_model_call_completed"),
+                trace("run-direct-archive", 3, 1_002, ExecutionTraceKind.COMPLETED, "Response produced")
+                    .copy(machineTag = "runtime_response_produced"),
+            ),
+            activityEvents = emptyList(),
+            planningTaskLabel = "Planning",
+            executionCompletedLabel = "Completed",
+        )
+
+        assertTrue(projection.admitted)
+        assertEquals(UnifiedExecutionMode.DIRECT, projection.executionMode)
+        assertEquals(3, projection.events.size)
+    }
+
+    @Test
     fun `task tree attaches tool to one real step and keeps action identity`() {
         val projection = UnifiedExecutionTraceProjector.projectProjection(
             executionId = "run-tree",

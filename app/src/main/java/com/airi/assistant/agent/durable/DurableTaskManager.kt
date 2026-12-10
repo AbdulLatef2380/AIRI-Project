@@ -1753,6 +1753,9 @@ class DurableTaskWorker(
                 totalNodes = current.plan.size.coerceAtLeast(1),
                 executionId = executionId,
                 sessionId = current.projectId ?: taskId,
+                taskId = taskId,
+                runId = current.currentRunId,
+                stepId = current.currentStepId,
             )
             val context = com.airi.assistant.agent.subagent.SubAgentContext(
                 sessionId = current.projectId ?: taskId,

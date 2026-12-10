@@ -70,6 +70,7 @@ class AgentLoopProductionEntryPointContractTest {
         val scheduled = File(root, "app/src/main/java/com/airi/assistant/agent/scheduler/ScheduledAgentWorker.kt").readText()
         val voice = File(root, "app/src/main/java/com/airi/assistant/voice/LiveVoiceService.kt").readText()
         val dispatcher = File(root, "app/src/main/java/com/airi/assistant/agent/loop/tool/ToolDispatcher.kt").readText()
+        val agentLoop = File(root, "app/src/main/java/com/airi/assistant/agent/loop/AgentLoop.kt").readText()
         val executor = File(root, "app/src/main/java/com/airi/assistant/ai/tools/ToolExecutor.kt").readText()
         val skillService = File(root, "app/src/main/java/com/airi/assistant/domain/skill/SkillService.kt").readText()
         val worker = File(root, "app/src/main/java/com/airi/assistant/ai/agent/background/AgentWorker.kt").readText()
@@ -84,6 +85,7 @@ class AgentLoopProductionEntryPointContractTest {
         assertTrue("skill execution must use the firewall-gated ToolExecutor", skillService.contains("ToolExecutor(context)"))
         assertTrue("legacy skill execution must publish a canonical tool request", skillService.contains("ExecutionStatusBus.onToolRequested"))
         assertTrue("legacy skill execution must publish a canonical tool terminal", skillService.contains("ExecutionStatusBus.onToolCompleted"))
+        assertTrue("AgentLoop graph traces must retain the caller-owned message identity", agentLoop.contains("messageId = messageId.toLongOrNull()"))
         assertTrue("periodic background execution must use the firewall-gated ToolExecutor", worker.contains("ToolExecutor(appContext)"))
     }
 

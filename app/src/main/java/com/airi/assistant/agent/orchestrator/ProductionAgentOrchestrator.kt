@@ -355,6 +355,9 @@ class ProductionAgentOrchestrator(
             totalNodes = plan.tasks.size,
             executionId = executionId,
             sessionId = plan.tasks.firstOrNull()?.context?.sessionId.orEmpty(),
+            taskId = executionId,
+            runId = executionId,
+            stepId = plan.tasks.firstOrNull()?.id,
         )
         publishState()
 

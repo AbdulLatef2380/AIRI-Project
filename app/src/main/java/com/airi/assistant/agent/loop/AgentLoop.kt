@@ -613,6 +613,7 @@ the tool returns an actual error.
                 totalNodes = admission.plannedStepCount,
                 executionId = executionId,
                 sessionId = sessionId,
+                messageId = messageId.toLongOrNull(),
             )
             isPlanPublished = true
         }
@@ -1051,6 +1052,7 @@ the tool returns an actual error.
                             totalNodes = 0,
                             executionId = executionId,
                             sessionId = sessionId,
+                            messageId = messageId.toLongOrNull(),
                         )
                         isPlanPublished = true
                     }
@@ -1552,6 +1554,7 @@ the tool returns an actual error.
                         totalNodes = 0,
                         executionId = executionId,
                         sessionId = sessionId,
+                        messageId = messageId.toLongOrNull(),
                     )
                     isPlanPublished = true
                 }

@@ -712,6 +712,9 @@ internal object UnifiedExecutionTraceProjector {
     private fun categoryFor(value: String, kind: ExecutionTraceKind): UnifiedTraceCategory {
         val text = value.lowercase()
         return when {
+            kind in setOf(ExecutionTraceKind.EXECUTION_STARTED, ExecutionTraceKind.COMPLETED) &&
+                value.isNotBlank() &&
+                value.lowercase() in setOf("request accepted", "model call completed", "response produced") -> UnifiedTraceCategory.MODEL
             listOf("file", "read ", "written", "document", ".kt", ".md", ".txt").any(text::contains) -> UnifiedTraceCategory.FILE
             listOf("command", "terminal", "shell", "compile", "gradle", "git ").any(text::contains) -> UnifiedTraceCategory.COMMAND
             listOf("search", "بحث", "web", "url", "research").any(text::contains) -> UnifiedTraceCategory.SEARCH

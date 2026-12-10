@@ -2333,6 +2333,36 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         runCatching {
             val currentEvents = ExecutionStatusBus.traceSnapshot(executionId)
+            // A direct model turn may never open a graph/tool buffer. Keep a bounded public
+            // lifecycle in the message archive so reopening the conversation does not depend on
+            // AgentEventBus.recent or the live ActivityBus. No prompt, reply, or provider payload
+            // is copied into these milestones.
+            val traceEvents = if (currentEvents.isEmpty() && answer.isNotBlank()) listOf(
+                ExecutionTraceEvent(
+                    executionId = executionId,
+                    sequence = 1L,
+                    timestampMs = System.currentTimeMillis(),
+                    kind = ExecutionTraceKind.EXECUTION_STARTED,
+                    summary = "Request accepted",
+                    machineTag = "runtime_request_accepted",
+                ),
+                ExecutionTraceEvent(
+                    executionId = executionId,
+                    sequence = 2L,
+                    timestampMs = System.currentTimeMillis(),
+                    kind = ExecutionTraceKind.EXECUTION_STARTED,
+                    summary = "Model call completed",
+                    machineTag = "runtime_model_call_completed",
+                ),
+                ExecutionTraceEvent(
+                    executionId = executionId,
+                    sequence = 3L,
+                    timestampMs = System.currentTimeMillis(),
+                    kind = ExecutionTraceKind.COMPLETED,
+                    summary = "Response produced",
+                    machineTag = "runtime_response_produced",
+                ),
+            ) else currentEvents
             val terminalKinds = setOf(
                 ExecutionTraceKind.COMPLETED,
                 ExecutionTraceKind.FAILED,
@@ -2342,11 +2372,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 ExecutionTraceKind.APPROVAL_TIMEOUT,
             )
             val events = (if (terminalKind != null &&
-                currentEvents.none { event -> event.kind in terminalKinds }
+                traceEvents.none { event -> event.kind in terminalKinds }
             ) {
-                currentEvents + ExecutionTraceEvent(
+                traceEvents + ExecutionTraceEvent(
                     executionId = executionId,
-                    sequence = (currentEvents.maxOfOrNull { it.sequence } ?: 0L) + 1L,
+                    sequence = (traceEvents.maxOfOrNull { it.sequence } ?: 0L) + 1L,
                     timestampMs = System.currentTimeMillis(),
                     kind = terminalKind,
                     summary = terminalSummary.ifBlank { terminalKind?.name?.lowercase().orEmpty() },
@@ -2354,7 +2384,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     machineTag = "execution_${terminalKind?.name?.lowercase().orEmpty()}",
                 )
             } else {
-                currentEvents
+                traceEvents
             }).map { event ->
                 if (event.messageId == messageId || messageId <= 0L) event
                 else event.copy(messageId = messageId)

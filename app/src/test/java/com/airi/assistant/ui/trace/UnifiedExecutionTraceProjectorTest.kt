@@ -1017,6 +1017,29 @@ class UnifiedExecutionTraceProjectorTest {
         assertTrue((projection.executionRoot?.children?.sumOf { countNodes(it) } ?: 0) <= 256)
     }
 
+    @Test
+    fun `five thousand events retain the terminal outcome outside the bounded task tree`() {
+        val entries = buildList {
+            repeat(4_999) { index ->
+                add(trace("run-five-thousand", index.toLong() + 1L, index.toLong(), ExecutionTraceKind.TOOL_STARTED, "Tool $index", "action-$index"))
+            }
+            add(trace("run-five-thousand", 5_000L, 5_000L, ExecutionTraceKind.COMPLETED, "Execution completed"))
+        }
+
+        val projection = UnifiedExecutionTraceProjector.projectProjection(
+            executionId = "run-five-thousand",
+            traceEntries = entries,
+            activityEvents = emptyList(),
+            planningTaskLabel = "Planning",
+            executionCompletedLabel = "Completed",
+        )
+
+        assertEquals(5_000, projection.events.size)
+        assertEquals(TaskStatus.COMPLETED, projection.events.last().status)
+        assertEquals(TaskStatus.COMPLETED, projection.executionRoot?.event?.status)
+        assertTrue(projection.treeTruncated)
+    }
+
     private fun trace(
         executionId: String,
         sequence: Long,

@@ -406,13 +406,16 @@ the tool returns an actual error.
             }
             val arabic = input.any { it in '\u0600'..'\u06FF' }
             val diagnostic = diagnostics.joinToString("\n") { it.machineLine() }
-            val humanDiagnostic = diagnostics.joinToString("\n") { it.humanLine(arabic) }
+            val userDiagnostic = diagnostics.joinToString("\n") { it.userSafeLine(arabic) }
             val notice = if (arabic) {
-                "تعذر تنفيذ الطلب لأن أداة مطلوبة لم تُقبل في هذه الجلسة.\n$humanDiagnostic\nالتشخيص: $diagnostic"
+                "تعذر تنفيذ الطلب لأن أداة مطلوبة لم تُقبل في هذه الجلسة.\n$userDiagnostic"
             } else {
-                "The request cannot be completed because a required tool was not admitted for this session.\n$humanDiagnostic\nDiagnostic: $diagnostic"
+                "The request cannot be completed because a required tool was not admitted for this session.\n$userDiagnostic"
             }
-            LoggingService.warn(TAG, "REQUIRED_TOOL_ADMISSION_FAILED tools=${missingRequiredTools.joinToString(",")}")
+            LoggingService.warn(
+                TAG,
+                "REQUIRED_TOOL_ADMISSION_FAILED tools=${missingRequiredTools.joinToString(",")} diagnostics=$diagnostic",
+            )
             return LoopResult(
                 finalAnswer = notice,
                 stepsUsed = 0,

@@ -112,7 +112,7 @@ class SkillService(
 
         return try {
             val actionId = skillActionId(executionId, skillLabel, input)
-            traceToolRequested(executionId, actionId, "skill:$skillLabel", skillContext.parentId)
+            traceToolRequested(executionId, actionId, "skill:$skillLabel", null)
             val result    = skillExecutor.tryHandle(input, skillContext)
             val latencyMs = System.currentTimeMillis() - startTime
             if (result != null) {
@@ -122,7 +122,7 @@ class SkillService(
                     toolName = "skill:$skillLabel",
                     outputSummary = "Skill completed",
                     provenance = "skill:$skillLabel",
-                    parentId = skillContext.parentId,
+                    parentId = null,
                 )
                 ExecutionStatusBus.onToolCompleted(executionId, actionId, "skill:$skillLabel", latencyMs)
             } else {

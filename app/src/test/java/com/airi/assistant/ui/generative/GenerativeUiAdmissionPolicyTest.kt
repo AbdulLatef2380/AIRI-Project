@@ -1,7 +1,6 @@
 package com.airi.assistant.ui.generative
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,10 +33,27 @@ class GenerativeUiAdmissionPolicyTest {
         assertEquals(GenerativeUiAdmissionReason.UNSUPPORTED_LANE, decision(lane = false).reason)
     }
 
-    @Test fun localUsesCanonicalFallbackReasonWithoutBeingClaimedAsNativeTransport() {
+    @Test fun localCanonicalFallbackIsAdmittedByCapabilityNeutralPolicy() {
         val result = decision(provider = "local")
-        assertFalse(result.accepted)
-        assertEquals(GenerativeUiAdmissionReason.LOCAL_PROVIDER, result.reason)
+        assertTrue(result.accepted)
+        assertEquals(GenerativeUiAdmissionReason.ACCEPTED, result.reason)
         assertTrue(result.canonical != null)
+    }
+
+    @Test fun nonExecutableProjectionDoesNotRequireDurableTaskIdentity() {
+        val result = GenerativeUiAdmissionPolicy.evaluate(
+            GenerativeUiAdmissionPolicy.Input(
+                normalization = valid,
+                taskId = null,
+                runId = null,
+                executionId = null,
+                laneSupported = true,
+                providerId = "local",
+                requiresExecutionContext = false,
+            ),
+        )
+
+        assertTrue(result.accepted)
+        assertEquals(GenerativeUiAdmissionReason.ACCEPTED, result.reason)
     }
 }

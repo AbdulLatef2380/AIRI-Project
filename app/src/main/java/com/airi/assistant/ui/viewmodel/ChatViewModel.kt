@@ -4986,6 +4986,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 executionId = executionId,
                 laneSupported = true,
                 providerId = requestedProviderId,
+                requiresExecutionContext = false,
             ),
         )
         val admissionReason = admission.reason.takeUnless {
@@ -5000,7 +5001,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 universalRuntimeTrace.uiProjection(
                     executionId = executionId,
                     sessionId = sessionId,
-                    outcome = if (admissionReason == null || admissionReason == com.airi.assistant.ui.generative.GenerativeUiAdmissionReason.LOCAL_PROVIDER)
+                    outcome = if (admissionReason == null)
                         com.airi.assistant.core.UiProjectionOutcome.ACCEPTED
                     else com.airi.assistant.core.UiProjectionOutcome.REJECTED,
                     reason = admissionReason?.name?.lowercase(),

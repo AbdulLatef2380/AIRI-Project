@@ -9,7 +9,6 @@ enum class GenerativeUiAdmissionReason {
     NO_RUN_ID,
     NO_EXECUTION_ID,
     UNSUPPORTED_LANE,
-    LOCAL_PROVIDER,
 }
 
 /**
@@ -25,6 +24,8 @@ object GenerativeUiAdmissionPolicy {
         val executionId: String?,
         val laneSupported: Boolean,
         val providerId: String?,
+        /** Pure UI projection does not perform a side effect and needs no durable task. */
+        val requiresExecutionContext: Boolean = true,
     )
 
     data class Decision(
@@ -45,15 +46,12 @@ object GenerativeUiAdmissionPolicy {
                 return Decision(false, reason)
             }
         }
-        if (input.taskId.isNullOrBlank()) return Decision(false, GenerativeUiAdmissionReason.NO_TASK_ID)
-        if (input.runId.isNullOrBlank()) return Decision(false, GenerativeUiAdmissionReason.NO_RUN_ID)
-        if (input.executionId.isNullOrBlank()) return Decision(false, GenerativeUiAdmissionReason.NO_EXECUTION_ID)
-        if (!input.laneSupported) return Decision(false, GenerativeUiAdmissionReason.UNSUPPORTED_LANE)
-        // Local runtimes use canonical fenced JSON rather than an unproven native
-        // JSON-Schema transport. This is a distinct, observable admission result.
-        if (input.providerId.equals("local", ignoreCase = true)) {
-            return Decision(false, GenerativeUiAdmissionReason.LOCAL_PROVIDER, canonical)
+        if (input.requiresExecutionContext) {
+            if (input.taskId.isNullOrBlank()) return Decision(false, GenerativeUiAdmissionReason.NO_TASK_ID)
+            if (input.runId.isNullOrBlank()) return Decision(false, GenerativeUiAdmissionReason.NO_RUN_ID)
+            if (input.executionId.isNullOrBlank()) return Decision(false, GenerativeUiAdmissionReason.NO_EXECUTION_ID)
         }
+        if (!input.laneSupported) return Decision(false, GenerativeUiAdmissionReason.UNSUPPORTED_LANE)
         return Decision(true, GenerativeUiAdmissionReason.ACCEPTED, canonical)
     }
 }

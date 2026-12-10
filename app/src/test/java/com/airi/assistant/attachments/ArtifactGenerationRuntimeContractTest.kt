@@ -39,6 +39,8 @@ class ArtifactGenerationRuntimeContractTest {
             previewUri = "airi://artifact/artifact-2",
             downloadUri = "content://airi/artifact-2",
             provenance = "media",
+            runId = "run-2",
+            traceId = "trace-2",
             verified = true,
             deliveryState = ArtifactGenerationOutput.DeliveryState.OPEN_AND_SHAREABLE,
         )

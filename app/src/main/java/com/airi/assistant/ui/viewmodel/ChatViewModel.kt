@@ -7877,11 +7877,34 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             finishGeneration(generationId)
                             return@launch
                         }
+                        val messageTaskId = activeDurableTaskId
+                        val messageTaskRunId = messageTaskId?.let {
+                            ServiceLocator.durableTaskManager.getTask(it)?.currentRunId
+                        }
+                        val visionParts = assistantMessageParts(
+                            messageKey = "pending-${java.util.UUID.randomUUID()}",
+                            content = fullText,
+                            sourceTaskId = messageTaskId,
+                            sourceTaskRunId = messageTaskRunId,
+                        )
                         val asstMsg = memoryManager.recordChatMessage(
                             sessionId = sessionId,
                             role = "assistant",
                             content = fullText,
-                            projectId = activeProjectId
+                            projectId = activeProjectId,
+                            taskId = messageTaskId,
+                            taskRunId = messageTaskRunId,
+                            partsJson = ChatMessagePartsCodec.encode(visionParts),
+                            partsJsonForMessageId = { savedId ->
+                                ChatMessagePartsCodec.encode(
+                                    assistantMessageParts(
+                                        messageKey = savedId.toString(),
+                                        content = fullText,
+                                        sourceTaskId = messageTaskId,
+                                        sourceTaskRunId = messageTaskRunId,
+                                    ),
+                                )
+                            },
                         )
                         if (SessionGenerationPolicy.mayPublishToVisibleSession(sessionId, _currentSessionId.value)) {
                             _messages.update {

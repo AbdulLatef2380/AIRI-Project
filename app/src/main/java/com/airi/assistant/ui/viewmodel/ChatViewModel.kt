@@ -4945,18 +4945,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         runId: String?,
     ) {
         com.airi.assistant.ui.generative.GenerativeUiComplianceMetrics.record(requestedProviderId, uiCompilation)
-        val admissionReason = when {
-            uiCompilation is com.airi.assistant.ui.generative.GenerativeUiCompileResult.Rejected &&
-                uiCompilation.reason == com.airi.assistant.ui.generative.GenerativeUiRejectReason.NO_FENCE ->
-                com.airi.assistant.ui.generative.GenerativeUiAdmissionReason.NO_FENCE
-            taskId.isNullOrBlank() -> com.airi.assistant.ui.generative.GenerativeUiAdmissionReason.NO_TASK_ID
-            runId.isNullOrBlank() -> com.airi.assistant.ui.generative.GenerativeUiAdmissionReason.NO_RUN_ID
-            executionId.isBlank() -> com.airi.assistant.ui.generative.GenerativeUiAdmissionReason.NO_EXECUTION_ID
-            requestedProviderId.equals("local", ignoreCase = true) ->
-                com.airi.assistant.ui.generative.GenerativeUiAdmissionReason.LOCAL_PROVIDER
-            uiCompilation is com.airi.assistant.ui.generative.GenerativeUiCompileResult.Rejected ->
-                com.airi.assistant.ui.generative.GenerativeUiAdmissionReason.INVALID_SCHEMA
-            else -> null
+        val admission = com.airi.assistant.ui.generative.GenerativeUiAdmissionPolicy.evaluate(
+            com.airi.assistant.ui.generative.GenerativeUiAdmissionPolicy.Input(
+                normalization = com.airi.assistant.ui.generative.GenerativeUiNormalization.normalize(content),
+                taskId = taskId,
+                runId = runId,
+                executionId = executionId,
+                laneSupported = true,
+                providerId = requestedProviderId,
+            ),
+        )
+        val admissionReason = admission.reason.takeUnless {
+            uiCompilation is com.airi.assistant.ui.generative.GenerativeUiCompileResult.Accepted &&
+                it == com.airi.assistant.ui.generative.GenerativeUiAdmissionReason.ACCEPTED
         }
         admissionReason?.let {
             com.airi.assistant.ui.generative.GenerativeUiComplianceMetrics.recordAdmissionReason(requestedProviderId, it)

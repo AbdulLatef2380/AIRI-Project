@@ -1,0 +1,55 @@
+package com.airi.assistant.agent.loop.tool
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CapabilityExecutionResultTest {
+    @Test
+    fun dispatcherSuccessBecomesVerifiedOrUnverifiedTypedOutput() {
+        val result = ToolDispatcher.ToolResult.Success(
+            output = "artifact",
+            provenance = ToolProvenance.BUILTIN,
+            evidence = ToolDispatcher.ToolResult.Evidence(
+                kind = ToolDispatcher.ToolResult.Evidence.Kind.FILE_DIFF,
+                artifactId = "artifact-1",
+                semanticVerified = true,
+                provenance = ToolProvenance.BUILTIN,
+            ),
+        ).toCapabilityExecutionResult("exec-1", "action-1", "generate_pdf")
+
+        assertTrue(result is CapabilityExecutionResult.Success)
+        val success = result as CapabilityExecutionResult.Success
+        assertEquals("artifact-1", success.output.artifactId)
+        assertTrue(success.output.verified)
+        assertEquals("file_diff", success.output.evidenceKind)
+    }
+
+    @Test
+    fun approvalIsNotCollapsedIntoGenericFailure() {
+        val result = ToolDispatcher.ToolResult.Error(
+            message = "approval",
+            code = ToolErrorCodes.APPROVAL_REQUIRED,
+            confirmationRequest = ToolConfirmationRequest("Confirm", "Details"),
+        ).toCapabilityExecutionResult("exec-1", "action-1", "calendar_create")
+
+        assertEquals(
+            CapabilityExecutionResult.ApprovalRequired("action-1", "action-1"),
+            result,
+        )
+    }
+
+    @Test
+    fun authAndNotReadyRemainDistinctFromUnsupported() {
+        val auth = ToolDispatcher.ToolResult.Error("auth", ToolErrorCodes.AUTH_REQUIRED)
+            .toCapabilityExecutionResult("exec", "action", "connector_google")
+        val notReady = ToolDispatcher.ToolResult.Error("offline", ToolErrorCodes.NOT_CONNECTED)
+            .toCapabilityExecutionResult("exec", "action", "connector_google")
+        val unsupported = ToolDispatcher.ToolResult.Error("unsupported", ToolErrorCodes.UNSUPPORTED)
+            .toCapabilityExecutionResult("exec", "action", "generate_video")
+
+        assertTrue(auth is CapabilityExecutionResult.Unauthorized)
+        assertTrue(notReady is CapabilityExecutionResult.NotReady)
+        assertTrue(unsupported is CapabilityExecutionResult.Unsupported)
+    }
+}

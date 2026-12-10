@@ -10,6 +10,7 @@ import com.airi.assistant.agent.loop.tool.ToolDispatcher
 import com.airi.assistant.agent.loop.tool.ToolSchema
 import com.airi.assistant.agent.loop.tool.ToolSpecAdapter
 import com.airi.assistant.agent.loop.tool.ToolResultVerifier
+import com.airi.assistant.agent.loop.tool.toCapabilityExecutionResult
 import com.airi.assistant.accessibility.security.AccessibilityPolicyGuard
 import com.airi.assistant.ai.OutputBudgetPolicy
 import com.airi.assistant.ai.QueryType
@@ -2146,6 +2147,15 @@ the tool returns an actual error.
                     passed
                 } else false
 
+                // Normalize the final dispatcher result once, after semantic
+                // verification. UI/trace consumers no longer need to infer
+                // readiness, approval, authorization or unsupported states from
+                // provider prose.
+                val normalizedExecutionResult = toolResult.toCapabilityExecutionResult(
+                    executionId = executionId,
+                    actionId = toolStepId,
+                    capability = toolName,
+                )
                 val toolDurationMs = executionClock.nowMs() - toolStartedAtMs
                 val toolEvidence = when (toolResult) {
                     is ToolDispatcher.ToolResult.Success -> toolResult.evidence
@@ -2211,7 +2221,14 @@ the tool returns an actual error.
                     toolLedger.release(toolFingerprint)
                 }
                 activeToolTrace = null
-                val resultCode = (toolResult as? ToolDispatcher.ToolResult.Error)?.code ?: "ok"
+                val resultCode = when (normalizedExecutionResult) {
+                    is com.airi.assistant.agent.loop.tool.CapabilityExecutionResult.Success -> "ok"
+                    is com.airi.assistant.agent.loop.tool.CapabilityExecutionResult.ApprovalRequired -> "approval_required"
+                    is com.airi.assistant.agent.loop.tool.CapabilityExecutionResult.NotReady -> normalizedExecutionResult.reason
+                    is com.airi.assistant.agent.loop.tool.CapabilityExecutionResult.Unauthorized -> "unauthorized"
+                    is com.airi.assistant.agent.loop.tool.CapabilityExecutionResult.Unsupported -> "unsupported"
+                    is com.airi.assistant.agent.loop.tool.CapabilityExecutionResult.Failed -> normalizedExecutionResult.errorCode
+                }
                 val resultProvenance = when (toolResult) {
                     is ToolDispatcher.ToolResult.Success -> toolResult.provenance.name.lowercase()
                     is ToolDispatcher.ToolResult.Error -> toolResult.provenance.name.lowercase()

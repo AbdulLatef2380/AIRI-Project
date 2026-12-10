@@ -692,37 +692,16 @@ class ToolDispatcher(
                     ?: return ToolResult.Error("Missing artifact session scope", code = ToolErrorCodes.PERMISSION_DENIED)
                 val run = executionId ?: durableExecutionContext?.runId
                 val trace = traceId
-                val filename = args["filename"]?.trim()?.takeIf { it.isNotBlank() }
                 val result = try {
-                    when (toolName) {
-                        "generate_presentation" -> GeneratedArtifactService(manager).generatePresentation(ownerSession, filename ?: "airi-presentation.odp", args.getValue("content"), run, trace)
-                        "generate_document" -> GeneratedArtifactService(manager).generateDocument(ownerSession, filename ?: "airi-document.md", args.getValue("content"), runId = run, traceId = trace)
-                        "generate_text_artifact" -> GeneratedArtifactService(manager).generateTextArtifact(ownerSession, filename ?: "airi-artifact.txt", args.getValue("content"), run, trace)
-                        "generate_spreadsheet" -> GeneratedArtifactService(manager).generateSpreadsheet(ownerSession, filename ?: "airi-spreadsheet.xlsx", args.getValue("content"), run, trace)
-                        "generate_pdf" -> GeneratedArtifactService(manager).generatePdf(ownerSession, filename ?: "airi-report.pdf", args.getValue("content"), run, trace)
-                        "generate_website" -> GeneratedArtifactService(manager).generateWebsite(ownerSession, filename ?: "airi-website.html", args.getValue("content"), run, trace)
-                        "generate_app" -> GeneratedArtifactService(manager).generateApp(ownerSession, filename ?: "airi-app-source.zip", args.getValue("content"), run, trace)
-                        "compress_files" -> GeneratedArtifactService(manager).compressFiles(ownerSession, args.getValue("artifact_ids").split(',').map(String::trim).filter(String::isNotBlank), args["filename"] ?: "airi-artifacts.zip", run, trace)
-                        "process_image", "generate_image" -> MediaArtifactService(context, manager).processImage(ownerSession, Uri.parse(args.getValue("uri")), args["filename"] ?: "airi-image.jpg", runId = run, traceId = trace)
-                            .also { check(manager.verifyArtifact(it.artifactId)) { "Image artifact was not verified on disk" } }
-                        "generate_image_from_prompt" -> MediaArtifactService(context, manager).generateImageFromPrompt(ownerSession, args.getValue("prompt"), outputName = args["filename"] ?: "airi-generated-image.jpg", runId = run, traceId = trace)
-                            .also { check(manager.verifyArtifact(it.artifactId)) { "Generated image artifact was not verified on disk" } }
-                        "generate_music_from_prompt" -> MediaArtifactService(context, manager).generateMusicFromPrompt(ownerSession, args.getValue("prompt"), args["filename"] ?: "airi-generated-music.mp3", run, trace)
-                            .also { check(manager.verifyArtifact(it.artifactId)) { "Generated music artifact was not verified on disk" } }
-                        "generate_video_from_prompt" -> MediaArtifactService(context, manager).generateVideoFromPrompt(
-                            ownerSession,
-                            args.getValue("prompt"),
-                            args["filename"] ?: "airi-generated-video.mp4",
-                            args["duration_seconds"]?.toIntOrNull() ?: 5,
-                            args["aspect_ratio"] ?: "16:9",
-                            run,
-                            trace,
-                        ).also { check(manager.verifyArtifact(it.artifactId)) { "Generated video artifact was not verified on disk" } }
-                        "process_audio", "generate_audio" -> MediaArtifactService(context, manager).processAudio(ownerSession, Uri.parse(args.getValue("uri")), args["filename"] ?: "airi-audio.m4a", runId = run, traceId = trace)
-                            .also { check(manager.verifyArtifact(it.artifactId)) { "Audio artifact was not verified on disk" } }
-                        else -> MediaArtifactService(context, manager).processVideo(ownerSession, Uri.parse(args.getValue("uri")), args["filename"] ?: "airi-video.mp4", run, trace)
-                            .also { check(manager.verifyArtifact(it.artifactId)) { "Video artifact was not verified on disk" } }
-                    }
+                    com.airi.assistant.attachments.DefaultArtifactGenerationRuntime(context, manager).generate(
+                        com.airi.assistant.attachments.ArtifactGenerationRequest(
+                            toolName = toolName,
+                            sessionId = ownerSession,
+                            args = args,
+                            runId = run,
+                            traceId = trace,
+                        ),
+                    )
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (mediaFailure: MediaArtifactService.MediaGenerationFailure) {
@@ -740,16 +719,8 @@ class ToolDispatcher(
                             code == ToolErrorCodes.IMAGE_QUOTA,
                     )
                 }
-                val structured = when (result) {
-                            is GeneratedArtifactService.GeneratedArtifactLink -> result.structured()
-                            is MediaArtifactService.MediaArtifactLink -> result.structured()
-                            else -> error("Unsupported artifact result")
-                }
-                val id = when (result) {
-                            is GeneratedArtifactService.GeneratedArtifactLink -> result.artifactId
-                            is MediaArtifactService.MediaArtifactLink -> result.artifactId
-                            else -> null
-                }
+                val structured = result.structured()
+                val id = result.artifactId
                 ExecutionTraceGateway.emitExecution(
                             executionId = executionId,
                             actionId = actionId,
@@ -758,7 +729,7 @@ class ToolDispatcher(
                             category = ActivityCategory.TOOL,
                             machineTag = "artifact_verified",
                 )
-                ToolResult.Success(structured, evidence = ToolResult.Evidence(kind = ToolResult.Evidence.Kind.FILE_DIFF, artifactId = id, semanticVerified = !id.isNullOrBlank(), semanticReference = id))
+                ToolResult.Success(structured, evidence = ToolResult.Evidence(kind = ToolResult.Evidence.Kind.FILE_DIFF, artifactId = id, semanticVerified = result.verified, semanticReference = id))
             }
 
             // ── Skill instructions on demand (report 3, phase 2) ──────────────

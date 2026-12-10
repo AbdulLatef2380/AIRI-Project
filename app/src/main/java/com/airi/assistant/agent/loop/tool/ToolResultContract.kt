@@ -30,6 +30,7 @@ object ToolErrorCodes {
     const val DUPLICATE_CALL = "duplicate_call"
     const val REPEATED_CALL_LOOP = "repeated_call_loop"
     const val DEPENDENCY_UNRESOLVED = "dependency_unresolved"
+    const val RUNTIME_UNAVAILABLE = "runtime_unavailable"
 
     /** Maps provider/tool text to a stable code without exposing raw provider bodies. */
     fun generationFailureCode(toolName: String, message: String?): String {
@@ -94,7 +95,7 @@ object ToolErrorCodes {
 
     fun fromSkillFailure(metadata: Map<String, String>, message: String?): String =
         when (metadata["error_code"]?.lowercase()) {
-            AUTH_REQUIRED, PERMISSION_DENIED, NOT_CONNECTED, APPROVAL_REQUIRED ->
+            AUTH_REQUIRED, PERMISSION_DENIED, NOT_CONNECTED, APPROVAL_REQUIRED, RUNTIME_UNAVAILABLE ->
                 metadata.getValue("error_code").lowercase()
             else -> when {
                 metadata["failure_type"] == "authorization" -> PERMISSION_DENIED

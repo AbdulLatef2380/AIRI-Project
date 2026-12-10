@@ -232,6 +232,7 @@ class SkillToolBridge(
                         "error_code" to when (accessDecision.reason) {
                             SkillInvocationAccessPolicy.DenyReason.CONNECTOR_UNHEALTHY -> "auth_required"
                             SkillInvocationAccessPolicy.DenyReason.APPROVAL_UNAVAILABLE -> "approval_required"
+                            SkillInvocationAccessPolicy.DenyReason.RUNTIME_UNAVAILABLE -> "runtime_unavailable"
                             SkillInvocationAccessPolicy.DenyReason.MISSING_PERMISSION -> "permission_denied"
                             else -> "permission_denied"
                         },

@@ -107,6 +107,16 @@ class SkillInvocationAccessPolicyTest {
     }
 
     @Test
+    fun declaredRuntimeCapabilityIsRejectedWithoutSandboxExecutor() {
+        val decision = SkillInvocationAccessPolicy.authorize(
+            skill = TestSkill(runtimeCapabilities = setOf(SkillRuntimeCapability.TERMINAL)),
+            context = SkillContext(),
+            hasPermission = { true },
+        )
+        assertDeny(decision, SkillInvocationAccessPolicy.DenyReason.RUNTIME_UNAVAILABLE)
+    }
+
+    @Test
     fun skillWithoutRestrictedCapabilitiesIsAllowed() {
         val decision = SkillInvocationAccessPolicy.authorize(
             skill = TestSkill(),
@@ -134,7 +144,8 @@ class SkillInvocationAccessPolicyTest {
         override val requiredPermissions: List<String> = emptyList(),
         override val requiredConnectors: List<String> = emptyList(),
         override val memoryAccess: SkillMemoryAccess = SkillMemoryAccess.NONE,
-        override val modelAccess: SkillModelAccess = SkillModelAccess.NONE
+        override val modelAccess: SkillModelAccess = SkillModelAccess.NONE,
+        override val runtimeCapabilities: Set<SkillRuntimeCapability> = emptySet()
     ) : AiriSkill {
         override val skillId: String = id
         override val isOfficial: Boolean = official

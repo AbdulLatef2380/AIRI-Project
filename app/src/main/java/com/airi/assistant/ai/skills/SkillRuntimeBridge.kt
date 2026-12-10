@@ -31,6 +31,9 @@ class SkillRuntimeBridge(
         artifactWriter = artifactWriter.takeIf { SkillRuntimeCapability.ARTIFACT_WRITE in allowed && SkillRuntimeCapability.ARTIFACT_WRITE in capabilities },
         capabilities = allowed intersect capabilities,
     )
+
+    /** Readiness check used before a skill is admitted; execution methods remain fail-closed. */
+    fun supportsAll(required: Set<SkillRuntimeCapability>): Boolean = required.all { it in capabilities }
     suspend fun executeTerminal(command: String): String =
         terminalExecutor?.invoke(command) ?: unavailable("terminal")
 

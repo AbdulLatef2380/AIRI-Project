@@ -29,6 +29,7 @@ object SkillInvocationAccessPolicy {
         MODEL_UNAVAILABLE,
         CONNECTOR_UNHEALTHY,
         APPROVAL_UNAVAILABLE,
+        RUNTIME_UNAVAILABLE,
     }
 
     fun authorize(
@@ -97,6 +98,19 @@ object SkillInvocationAccessPolicy {
                 reason = DenyReason.MODEL_UNAVAILABLE,
                 userMessage = "Skill '${skill.name}' needs a model, but model access is unavailable.",
                 message = LocalizedText(com.airi.assistant.R.string.skill_denied_model, args = listOf(skill.name), fallback = "Skill '${skill.name}' needs a model, but model access is unavailable.")
+            )
+        }
+
+        // Registration is not an executor. A manifest-declared terminal/file/
+        // artifact capability is admitted only when the sandbox-scoped bridge
+        // can actually provide every requested capability.
+        val requiredRuntime = skill.runtimeCapabilities
+        if (requiredRuntime.isNotEmpty() &&
+            context.runtimeBridge?.supportsAll(requiredRuntime) != true
+        ) {
+            return Decision.Deny(
+                reason = DenyReason.RUNTIME_UNAVAILABLE,
+                userMessage = "Skill '${skill.name}' requires a runtime executor that is unavailable.",
             )
         }
 

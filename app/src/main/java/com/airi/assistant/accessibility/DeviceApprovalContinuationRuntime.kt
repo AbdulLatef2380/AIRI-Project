@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.airi.assistant.agent.durable.ApprovalContinuation
 import com.airi.assistant.agent.durable.ApprovalContinuationStatus
 import com.airi.assistant.agent.durable.ApprovalGrantScope
+import com.airi.assistant.agent.durable.ApprovalResult
 import com.airi.assistant.agent.durable.DurableTaskManager
 import com.airi.assistant.agent.durable.DurableTaskStatus
 import com.airi.assistant.agent.durable.ResumableDeviceAction
@@ -63,6 +64,22 @@ class DeviceApprovalContinuationRuntime(
         val targetFingerprint: String,
         val argumentsHash: String,
         val idempotencyKey: String,
+    )
+
+    /** Typed preparation result; infrastructure failure is not a user denial. */
+    fun requestApprovalResult(
+        execution: AgentLoopExecutionContext,
+        toolName: String,
+        arguments: Map<String, String>,
+        executionId: String,
+    ): ApprovalResult = runCatching {
+        requestApproval(execution, toolName, arguments, executionId)
+    }.fold(
+        onSuccess = { approvalId ->
+            approvalId?.let { ApprovalResult.Pending(it) }
+                ?: ApprovalResult.Unavailable("device_approval_unavailable", recoverable = true)
+        },
+        onFailure = { ApprovalResult.Failed("device_approval_preparation_failed") },
     )
 
     /** Persist exact action data privately, then create and pause its task-owned approval. */
@@ -133,7 +150,7 @@ class DeviceApprovalContinuationRuntime(
             runCatching {
                 durableTaskManager.decideApproval(
                     approvalId = approval.id,
-                    status = TaskApprovalStatus.DENIED,
+                    status = TaskApprovalStatus.REVOKED,
                     scope = ApprovalGrantScope.ONCE,
                     reason = "device_continuation_persistence_failed",
                 )

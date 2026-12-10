@@ -1,5 +1,21 @@
 package com.airi.assistant.agent.durable
 
+/**
+ * Result of preparing or resolving one exact approval request.
+ *
+ * [Denied] is reserved for an explicit user decision. Infrastructure and
+ * lifecycle failures must never be projected as a user rejection, otherwise
+ * the UI can claim that the user denied a prompt that was never shown.
+ */
+sealed interface ApprovalResult {
+    data class Approved(val continuationId: String) : ApprovalResult
+    data class Denied(val reason: String) : ApprovalResult
+    data class Pending(val approvalId: String) : ApprovalResult
+    data class Unavailable(val reason: String, val recoverable: Boolean) : ApprovalResult
+    data class Expired(val approvalId: String) : ApprovalResult
+    data class Failed(val errorCode: String) : ApprovalResult
+}
+
 /** One vocabulary for authorization, approval, execution, and recovery UI. */
 enum class ApprovalLifecycleState {
     ALLOW,

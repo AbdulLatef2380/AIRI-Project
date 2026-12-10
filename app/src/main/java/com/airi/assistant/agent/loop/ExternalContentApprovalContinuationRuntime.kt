@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.airi.assistant.agent.durable.ApprovalContinuation
 import com.airi.assistant.agent.durable.ApprovalContinuationStatus
+import com.airi.assistant.agent.durable.ApprovalResult
 import com.airi.assistant.agent.durable.DurableTaskManager
 import com.airi.assistant.agent.durable.DurableTaskStatus
 import com.airi.assistant.agent.durable.ResumableFileWrite
@@ -45,6 +46,24 @@ class ExternalContentApprovalContinuationRuntime(
         val contentHash: String?,
         val overwrite: Boolean?,
         val idempotencyKey: String,
+    )
+
+    /** Typed preparation result; persistence/ownership failure is not a user denial. */
+    fun requestApprovalResult(
+        execution: AgentLoopExecutionContext,
+        toolName: String,
+        args: Map<String, String>,
+        executionId: String,
+        sessionId: String = execution.sourceSessionId,
+        messageId: String = executionId,
+    ): ApprovalResult = runCatching {
+        requestApproval(execution, toolName, args, executionId, sessionId, messageId)
+    }.fold(
+        onSuccess = { approvalId ->
+            approvalId?.let { ApprovalResult.Pending(it) }
+                ?: ApprovalResult.Unavailable("external_content_approval_unavailable", recoverable = true)
+        },
+        onFailure = { ApprovalResult.Failed("external_content_approval_preparation_failed") },
     )
 
     fun requestApproval(
@@ -97,7 +116,7 @@ class ExternalContentApprovalContinuationRuntime(
             payloadPrefs.edit().putString(payloadKey(approval.id), gson.toJson(payload)).commit()
         }.getOrDefault(false)
         if (!stored || !durableTaskManager.pauseForApproval(execution.taskId, approval.id, continuation)) {
-            durableTaskManager.decideApproval(approval.id, TaskApprovalStatus.DENIED, reason = "external_content_continuation_persistence_failed")
+            durableTaskManager.decideApproval(approval.id, TaskApprovalStatus.REVOKED, reason = "external_content_continuation_persistence_failed")
             removePayload(approval.id)
             return null
         }

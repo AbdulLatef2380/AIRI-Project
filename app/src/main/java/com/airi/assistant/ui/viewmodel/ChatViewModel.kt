@@ -5124,12 +5124,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 agentId = com.airi.assistant.agent.loop.AgentLoopExecutionContext.AGENT_LOOP_PRINCIPAL,
                 sourceSessionId = sessionId,
             )
-            val approvalId = ServiceLocator.deviceApprovalContinuationRuntime.requestApproval(
+            val approvalPreparation = ServiceLocator.deviceApprovalContinuationRuntime.requestApprovalResult(
                 execution = execution,
                 toolName = toolName,
                 arguments = request.arguments,
                 executionId = request.executionId,
-            ) ?: return denied
+            )
+            val approvalId = when (approvalPreparation) {
+                is com.airi.assistant.agent.durable.ApprovalResult.Pending -> approvalPreparation.approvalId
+                is com.airi.assistant.agent.durable.ApprovalResult.Approved -> approvalPreparation.continuationId
+                is com.airi.assistant.agent.durable.ApprovalResult.Expired -> return com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                    com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.EXPIRED,
+                    errorCode = "approval_expired",
+                )
+                is com.airi.assistant.agent.durable.ApprovalResult.Unavailable -> return com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                    com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.UNAVAILABLE,
+                    errorCode = approvalPreparation.reason,
+                )
+                is com.airi.assistant.agent.durable.ApprovalResult.Failed -> return com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                    com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.FAILED,
+                    errorCode = approvalPreparation.errorCode,
+                )
+                is com.airi.assistant.agent.durable.ApprovalResult.Denied -> return denied
+            }
             val arabic = com.airi.assistant.agent.loop.verification.CodeTaskGate.looksArabic(trimmedInput)
             val approved = awaitAccessibilityConfirmation(
                 actionDisplayName = if (arabic) "تنفيذ إجراء على الجهاز" else "Perform device action",
@@ -5147,7 +5164,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 durableApprovalRequired = true,
             )
             if (!approved) return denied
-            return confirmationOutcomeFromResult(ServiceLocator.deviceApprovalContinuationRuntime.resume(approvalId))
+            return confirmationOutcomeFromResult(
+                ServiceLocator.deviceApprovalContinuationRuntime.resume(approvalId),
+                unavailableDecision = com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.FAILED,
+            )
         }
         if (request.kind == com.airi.assistant.agent.loop.tool.ApprovalKind.TERMINAL ||
             request.kind == com.airi.assistant.agent.loop.tool.ApprovalKind.PROJECT_FILE_WRITE
@@ -5163,14 +5183,31 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 agentId = com.airi.assistant.agent.loop.AgentLoopExecutionContext.AGENT_LOOP_PRINCIPAL,
                 sourceSessionId = sessionId,
             )
-            val approvalId = ServiceLocator.externalContentApprovalContinuationRuntime.requestApproval(
+            val approvalPreparation = ServiceLocator.externalContentApprovalContinuationRuntime.requestApprovalResult(
                 execution = execution,
                 toolName = toolName,
                 args = request.arguments,
                 executionId = request.executionId,
                 sessionId = sessionId,
                 messageId = messageId,
-            ) ?: return denied
+            )
+            val approvalId = when (approvalPreparation) {
+                is com.airi.assistant.agent.durable.ApprovalResult.Pending -> approvalPreparation.approvalId
+                is com.airi.assistant.agent.durable.ApprovalResult.Approved -> approvalPreparation.continuationId
+                is com.airi.assistant.agent.durable.ApprovalResult.Expired -> return com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                    com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.EXPIRED,
+                    errorCode = "approval_expired",
+                )
+                is com.airi.assistant.agent.durable.ApprovalResult.Unavailable -> return com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                    com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.UNAVAILABLE,
+                    errorCode = approvalPreparation.reason,
+                )
+                is com.airi.assistant.agent.durable.ApprovalResult.Failed -> return com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                    com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.FAILED,
+                    errorCode = approvalPreparation.errorCode,
+                )
+                is com.airi.assistant.agent.durable.ApprovalResult.Denied -> return denied
+            }
             val arabic = com.airi.assistant.agent.loop.verification.CodeTaskGate.looksArabic(trimmedInput)
             val approved = awaitAccessibilityConfirmation(
                 actionDisplayName = request.action,
@@ -5186,7 +5223,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 durableApprovalRequired = true,
             )
             if (!approved) return denied
-            return confirmationOutcomeFromResult(ServiceLocator.externalContentApprovalContinuationRuntime.resume(approvalId))
+            return confirmationOutcomeFromResult(
+                ServiceLocator.externalContentApprovalContinuationRuntime.resume(approvalId),
+                unavailableDecision = com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.FAILED,
+            )
         }
         val approved = awaitAccessibilityConfirmation(
             actionDisplayName = request.action,
@@ -5207,6 +5247,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun confirmationOutcomeFromResult(
         result: com.airi.assistant.agent.loop.tool.ToolDispatcher.ToolResult?,
+        unavailableDecision: com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision =
+            com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.FAILED,
     ): com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome = when (result) {
         is com.airi.assistant.agent.loop.tool.ToolDispatcher.ToolResult.Success ->
             com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
@@ -5222,7 +5264,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 errorCode = result.code,
             )
         null -> com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
-            com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
+            decision = unavailableDecision,
+            errorCode = "approval_continuation_unavailable",
         )
     }
 

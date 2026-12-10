@@ -235,7 +235,7 @@ the tool returns an actual error.
         val arguments: Map<String, String> = emptyMap(),
     )
 
-    enum class ConfirmationDecision { APPROVED, DENIED, TIMED_OUT }
+    enum class ConfirmationDecision { APPROVED, DENIED, TIMED_OUT, UNAVAILABLE, EXPIRED, FAILED }
 
     /** Result of a consent flow. A durable device handoff returns its execution result so AgentLoop does not replay it. */
     data class ConfirmationOutcome(
@@ -1667,12 +1667,8 @@ the tool returns an actual error.
                     } else {
                         LoggingService.warn(TAG, "AIRI TOOL_BLOCKED_AFTER_UNTRUSTED_CONTENT tool=$toolName approved=false")
                         untrustedRefusal = ToolDispatcher.ToolResult.Error(
-                            if (arabic) {
-                                "لم تتم الموافقة على $toolName بعد قراءة المحتوى الخارجي، فلم يُنفَّذ. أخبر المستخدم بذلك ولا تعد المحاولة."
-                            } else {
-                                "The user did not approve $toolName after external content was read, so it did not run. Tell the user and do not retry."
-                            },
-                            code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
+                            approvalFailureMessage(decision.decision, arabic, toolName),
+                            code = approvalErrorCode(decision.decision),
                         )
                     }
                 }
@@ -1719,8 +1715,8 @@ the tool returns an actual error.
                                 )
                         } else {
                             ToolDispatcher.ToolResult.Error(
-                                "Workspace mutation was not approved; no mutation was executed.",
-                                code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
+                                approvalFailureMessage(decision.decision, arabic, toolName),
+                                code = approvalErrorCode(decision.decision),
                             )
                         }
                     }
@@ -1854,9 +1850,9 @@ the tool returns an actual error.
                             )
                     if (decision.decision != ConfirmationDecision.APPROVED) {
                         ToolDispatcher.ToolResult.Error(
-                                    if (arabic) "لم تتم الموافقة على الإجراء، فلم يُنفَّذ." else "The action was not approved, so it was not executed.",
-                                    code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
-                                )
+                            approvalFailureMessage(decision.decision, arabic, toolName),
+                            code = approvalErrorCode(decision.decision),
+                        )
                     } else {
                         if (decision.toolSucceeded == false) {
                             ToolDispatcher.ToolResult.Error(
@@ -2961,6 +2957,42 @@ the tool returns an actual error.
      * informational only; authorization is carried by [ConfirmationOutcome] and
      * the durable approval record, never by matching this text.
      */
+    private fun approvalFailureMessage(
+        decision: ConfirmationDecision,
+        arabic: Boolean,
+        action: String,
+    ): String = when (decision) {
+        ConfirmationDecision.DENIED -> if (arabic) {
+            "لم تتم الموافقة على $action، فلم يُنفَّذ. أخبر المستخدم بذلك ولا تعد المحاولة."
+        } else {
+            "The user did not approve $action, so it did not run. Tell the user and do not retry."
+        }
+        ConfirmationDecision.TIMED_OUT, ConfirmationDecision.EXPIRED -> if (arabic) {
+            "انتهت صلاحية طلب الموافقة على $action، فلم يُنفَّذ. لا تعد المحاولة تلقائياً."
+        } else {
+            "The approval for $action expired, so it did not run. Do not retry automatically."
+        }
+        ConfirmationDecision.UNAVAILABLE -> if (arabic) {
+            "تعذر تجهيز طلب الموافقة على $action، لذلك لم يُنفَّذ. لم يرفض المستخدم الطلب."
+        } else {
+            "The approval request for $action could not be prepared, so it did not run. The user did not deny it."
+        }
+        ConfirmationDecision.FAILED -> if (arabic) {
+            "تعذر إكمال استمرارية الموافقة على $action، لذلك لم يُنفَّذ. لا تعد المحاولة تلقائياً."
+        } else {
+            "The approval continuation for $action could not be completed, so it did not run. Do not retry automatically."
+        }
+        ConfirmationDecision.APPROVED -> "The approved action was not executed. Do not retry automatically."
+    }
+
+    private fun approvalErrorCode(decision: ConfirmationDecision): String = when (decision) {
+        ConfirmationDecision.DENIED -> ToolErrorCodes.PERMISSION_DENIED
+        ConfirmationDecision.TIMED_OUT, ConfirmationDecision.EXPIRED -> "approval_expired"
+        ConfirmationDecision.UNAVAILABLE -> "approval_unavailable"
+        ConfirmationDecision.FAILED -> ToolErrorCodes.EXECUTION_FAILED
+        ConfirmationDecision.APPROVED -> ToolErrorCodes.EXECUTION_FAILED
+    }
+
     private fun approvalOutcomeText(
         decision: ConfirmationOutcome,
         action: String,
@@ -2973,6 +3005,12 @@ the tool returns an actual error.
                 "Approval outcome: denied. Action was not performed: $normalizedAction. Do not retry."
             ConfirmationDecision.TIMED_OUT ->
                 "Approval outcome: expired. Action was not performed: $normalizedAction. Do not retry."
+            ConfirmationDecision.EXPIRED ->
+                "Approval outcome: expired. Action was not performed: $normalizedAction. Do not retry."
+            ConfirmationDecision.UNAVAILABLE ->
+                "Approval outcome: unavailable. The approval request could not be prepared, so the action was not performed: $normalizedAction. Do not claim that the user denied it."
+            ConfirmationDecision.FAILED ->
+                "Approval outcome: failed. The approval continuation could not be completed, so the action was not performed: $normalizedAction. Do not retry automatically."
         }
     }
 

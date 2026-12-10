@@ -208,6 +208,25 @@ class RuntimeCapabilityInventoryTest {
     }
 
     @Test
+    fun approvalRequirementIsSeparateFromReadiness() {
+        val entry = RuntimeCapabilityInventory.Entry(
+            id = "open_app",
+            family = RuntimeCapabilityInventory.Family.BUILTIN,
+            registered = true,
+            availability = RuntimeCapabilityInventory.Availability.READY,
+            inRequestCatalog = true,
+            exposedToAgent = true,
+            admittedToDispatcher = true,
+            requiresApproval = true,
+        )
+
+        val prompt = RuntimeCapabilityInventory(listOf(entry)).promptBlock("open app")
+        assertEquals(RuntimeCapabilityInventory.Availability.READY, entry.availability)
+        assertTrue(entry.requiresApproval)
+        assertTrue(prompt.contains("approval=required"))
+    }
+
+    @Test
     fun discoveryProjectionCanShowMoreThanTheNormalRelevantSubsetWithoutGrantingAccess() {
         val entries = (1..24).map { index ->
             RuntimeCapabilityInventory.Entry(

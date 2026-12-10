@@ -54,6 +54,8 @@ data class RuntimeCapabilityInventory(
         val exposedToAgent: Boolean,
         /** Readiness plus exposure; final runtime/OS/provider gates still run at invocation. */
         val admittedToDispatcher: Boolean,
+        /** Approval is an execution gate, not a readiness failure and never grants access. */
+        val requiresApproval: Boolean = false,
         val detail: String? = null,
         /** Machine-readable recovery hint, when readiness is not available. */
         val nextAction: String? = null,
@@ -152,7 +154,7 @@ data class RuntimeCapabilityInventory(
                 appendLine("- Relevant registered entries (status fields are independent):")
                 important.forEach { entry ->
                     val lifecycle = entry.lifecycle
-                    append("  • ${entry.id}: registered=${entry.registered}, availability=${entry.availability.name.lowercase()}, in_request_catalog=${entry.inRequestCatalog}, exposed=${entry.exposedToAgent}, dispatcher_admitted=${entry.admittedToDispatcher}, lifecycle=${lifecycle.stages.joinToString(">") { it.name.lowercase() }}, current=${lifecycle.current.name.lowercase()}")
+                    append("  • ${entry.id}: registered=${entry.registered}, availability=${entry.availability.name.lowercase()}, approval=${if (entry.requiresApproval) "required" else "not_required"}, in_request_catalog=${entry.inRequestCatalog}, exposed=${entry.exposedToAgent}, dispatcher_admitted=${entry.admittedToDispatcher}, lifecycle=${lifecycle.stages.joinToString(">") { it.name.lowercase() }}, current=${lifecycle.current.name.lowercase()}")
                     entry.detail?.takeIf(String::isNotBlank)?.let { append("; note=${it.take(MAX_DETAIL_CHARS)}") }
                     entry.nextAction?.takeIf(String::isNotBlank)?.let { append("; next_action=${it.take(MAX_DETAIL_CHARS)}") }
                     if (entry.requiredOAuthScopes.isNotEmpty()) {
@@ -296,6 +298,7 @@ data class RuntimeCapabilityInventory(
                     inRequestCatalog = name in selected,
                     exposedToAgent = name in dispatcherAdmittedNames,
                     admittedToDispatcher = name in dispatcherAdmittedNames && availability == Availability.READY,
+                    requiresApproval = contract.schema.actionClass != ToolSchema.ActionClass.READ,
                     detail = if (name in contextOmittedNames) {
                         "Registered candidate omitted from the model prompt because of the current context budget."
                     } else contract.reason ?: if (

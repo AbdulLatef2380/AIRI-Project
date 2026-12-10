@@ -32,6 +32,14 @@ object GenerativeUiComplianceMetrics {
         }
     }
 
+    /** Records a projection admission reason without changing compiler acceptance counts. */
+    @Synchronized
+    fun recordAdmissionReason(providerId: String, reason: GenerativeUiAdmissionReason) {
+        val counter = values.getOrPut(normalizedProvider(providerId)) { Mutable() }
+        val key = reason.name.lowercase()
+        counter.reasons[key] = (counter.reasons[key] ?: 0L) + 1L
+    }
+
     @Synchronized
     fun snapshot(providerId: String): Snapshot {
         val provider = normalizedProvider(providerId, allowNew = false)

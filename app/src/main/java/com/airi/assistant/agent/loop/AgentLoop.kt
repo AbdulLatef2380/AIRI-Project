@@ -912,8 +912,10 @@ the tool returns an actual error.
                 if (!promptReviewOnly && queuedToolCall == null &&
                     com.airi.assistant.product.GenerativeUiIntent.suggestsStructuredOutput(input)
                 ) {
-                    com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.toFence(rawResponse)?.let {
-                        rawResponse = it
+                    com.airi.assistant.ui.generative.GenerativeUiNormalization.normalize(rawResponse).let { result ->
+                        if (result is com.airi.assistant.ui.generative.GenerativeUiNormalization.Result.Accepted) {
+                            rawResponse = result.value.fencedText
+                        }
                     }
                 }
 

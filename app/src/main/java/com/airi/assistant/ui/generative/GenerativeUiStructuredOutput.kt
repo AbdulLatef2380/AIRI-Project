@@ -52,6 +52,14 @@ object GenerativeUiStructuredOutput {
             descriptor.isReady(Capability.JSON_OUTPUT)
     }
 
+    /** Local text runtimes may use the canonical fence even when native schema transport is unknown. */
+    fun supportsCanonicalFallback(descriptor: ModelCapabilityDescriptor): Boolean =
+        descriptor.providerId.equals("local", ignoreCase = true) &&
+            descriptor.isReady(Capability.TEXT_GENERATION)
+
+    fun supportsPromptContract(descriptor: ModelCapabilityDescriptor): Boolean =
+        supportsModel(descriptor) || supportsCanonicalFallback(descriptor)
+
     /** Capability-first lookup for call sites that have model identity but no cached descriptor. */
     fun supportsModel(providerId: String, modelId: String): Boolean {
         val descriptor = ModelCapabilityEngine.fromProvider(providerId, modelId)
@@ -71,22 +79,7 @@ object GenerativeUiStructuredOutput {
 
     /** Converts a provider's native JSON response into AIRI's canonical renderable form. */
     fun toFence(response: String): String? {
-        val raw = response.trim()
-        val json = when {
-            raw.startsWith("```") && raw.endsWith("```") -> {
-                val firstLineEnd = raw.indexOf('\n')
-                if (firstLineEnd <= 0) return null
-                val language = raw.substring(3, firstLineEnd).trim().lowercase()
-                if (language !in setOf("json", "application/json")) return null
-                raw.substring(firstLineEnd + 1, raw.length - 3).trim()
-            }
-            else -> raw
-        }
-        if (!json.startsWith("{") || !json.endsWith("}")) return null
-        val candidate = "```airi-ui\n$json\n```"
-        return when (GenerativeUiCompiler.compileDetailed(candidate)) {
-            is GenerativeUiCompileResult.Accepted -> candidate
-            is GenerativeUiCompileResult.Rejected -> null
-        }
+        return (GenerativeUiNormalization.normalize(response) as?
+            GenerativeUiNormalization.Result.Accepted)?.value?.fencedText
     }
 }

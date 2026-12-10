@@ -34,12 +34,11 @@ class GeneratedArtifactService(private val artifactManager: ArtifactManager) {
         generate(sessionId, fileName, content, description, agentId, runId, traceId)
     suspend fun generatePresentation(sessionId: String, fileName: String, content: String, runId: String? = null, traceId: String? = null): GeneratedArtifactLink {
         require(content.isNotBlank()) { "Presentation content must not be blank" }
-        require(!fileName.trim().substringAfterLast('.').equals("pptx", ignoreCase = true)) {
-            "PPTX generation is not available locally; request an ODP presentation or use a PPTX-capable export service"
-        }
         val slides = content.split(Regex("(?m)^\\s*---+\\s*$")).count { it.isNotBlank() }
         require(slides in 1..100) { "Presentation must contain between 1 and 100 slides" }
-        return generate(sessionId, ensureExtension(fileName, "odp"), content, "Generated ODP presentation ($slides slides; PPTX is not generated locally)", "presentation_generator", runId, traceId)
+        val extension = fileName.trim().substringAfterLast('.', "").lowercase()
+        val targetExtension = if (extension == "odp" || extension == "pptx") extension else "pptx"
+        return generate(sessionId, ensureExtension(fileName, targetExtension), content, "Generated ${targetExtension.uppercase()} presentation ($slides slides)", "presentation_generator", runId, traceId)
     }
 
     /** Creates a verified UTF-8 artifact for CSV, JSON, Markdown, HTML and plain text. */
@@ -97,6 +96,7 @@ class GeneratedArtifactService(private val artifactManager: ArtifactManager) {
             "odt" -> ArtifactManager.ArtifactType.ODT; "ods" -> ArtifactManager.ArtifactType.ODS
             "odp" -> ArtifactManager.ArtifactType.ODP; "epub" -> ArtifactManager.ArtifactType.EPUB
             "docx" -> ArtifactManager.ArtifactType.DOCX; "xlsx" -> ArtifactManager.ArtifactType.XLSX
+            "pptx" -> ArtifactManager.ArtifactType.PPTX
             "pdf" -> ArtifactManager.ArtifactType.PDF
             else -> return generateText(sessionId, generated.fileName, content, runId, traceId)
         }
@@ -186,7 +186,7 @@ class GeneratedArtifactService(private val artifactManager: ArtifactManager) {
             }
             ArtifactManager.ArtifactType.DOCX, ArtifactManager.ArtifactType.XLSX,
             ArtifactManager.ArtifactType.ODT, ArtifactManager.ArtifactType.ODS,
-            ArtifactManager.ArtifactType.ODP, ArtifactManager.ArtifactType.EPUB,
+            ArtifactManager.ArtifactType.ODP, ArtifactManager.ArtifactType.EPUB, ArtifactManager.ArtifactType.PPTX,
             ArtifactManager.ArtifactType.ARCHIVE -> {
                 val entries = ZipInputStream(bytes.inputStream()).use { input ->
                     buildSet {
@@ -197,9 +197,16 @@ class GeneratedArtifactService(private val artifactManager: ArtifactManager) {
                     }
                 }
                 require(entries.isNotEmpty()) { "Generated archive is empty or corrupt" }
+                if (type == ArtifactManager.ArtifactType.PPTX) {
+                    require(
+                        "[Content_Types].xml" in entries &&
+                            "ppt/presentation.xml" in entries &&
+                            entries.any { it.matches(Regex("ppt/slides/slide\\d+\\.xml")) }
+                    ) { "Generated PPTX package is missing presentation or slide parts" }
+                }
                 if (mimeType != "application/zip") require(
                     "content.xml" in entries || "word/document.xml" in entries ||
-                        "xl/workbook.xml" in entries || "OEBPS/content.opf" in entries
+                        "xl/workbook.xml" in entries || "ppt/presentation.xml" in entries || "OEBPS/content.opf" in entries
                 ) { "Generated document package is missing its primary content part" }
             }
             else -> Unit
@@ -215,7 +222,7 @@ class GeneratedArtifactService(private val artifactManager: ArtifactManager) {
 
     suspend fun updateDocument(artifactId: String, content: String): GeneratedArtifactLink {
         val existing = artifactManager.getArtifact(artifactId) ?: throw IllegalArgumentException("Artifact not found: $artifactId")
-        require(existing.type in setOf(ArtifactManager.ArtifactType.DOCX, ArtifactManager.ArtifactType.XLSX, ArtifactManager.ArtifactType.ODT, ArtifactManager.ArtifactType.ODS, ArtifactManager.ArtifactType.ODP, ArtifactManager.ArtifactType.EPUB, ArtifactManager.ArtifactType.PDF))
+        require(existing.type in setOf(ArtifactManager.ArtifactType.DOCX, ArtifactManager.ArtifactType.XLSX, ArtifactManager.ArtifactType.PPTX, ArtifactManager.ArtifactType.ODT, ArtifactManager.ArtifactType.ODS, ArtifactManager.ArtifactType.ODP, ArtifactManager.ArtifactType.EPUB, ArtifactManager.ArtifactType.PDF))
         val generated = DocumentGenerator.generate(existing.name, content)
         val updated = artifactManager.updateBinaryArtifact(existing.id, generated.bytes) ?: throw IllegalStateException("Artifact could not be updated")
         check(artifactManager.verifyArtifact(updated.id)) { "Updated artifact was not verified on disk" }

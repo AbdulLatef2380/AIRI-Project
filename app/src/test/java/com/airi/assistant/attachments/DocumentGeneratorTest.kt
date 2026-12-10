@@ -78,6 +78,26 @@ class DocumentGeneratorTest {
         assertTrue(content.contains("Slide 2"))
     }
 
+    @Test fun generatesValidPptxPackageWithOneSlidePerSeparator() {
+        val generated = DocumentGenerator.generate("deck.pptx", "العنوان\nالمحتوى\n---\nالشريحة الثانية")
+        assertEquals("application/vnd.openxmlformats-officedocument.presentationml.presentation", generated.mimeType)
+        val entries = zipEntries(generated.bytes)
+        assertTrue("[Content_Types].xml" in entries)
+        assertTrue("ppt/presentation.xml" in entries)
+        assertTrue("ppt/slides/slide1.xml" in entries)
+        assertTrue("ppt/slides/slide2.xml" in entries)
+        assertEquals(2, entries.count { it.matches(Regex("ppt/slides/slide\\d+\\.xml")) })
+        val contentTypes = zipEntry(generated.bytes, "[Content_Types].xml")
+        assertTrue(contentTypes.contains("presentationml.presentation.main+xml"))
+        assertTrue(zipEntry(generated.bytes, "ppt/slides/slide1.xml").contains("العنوان"))
+        assertTrue(zipEntry(generated.bytes, "ppt/slides/slide2.xml").contains("الشريحة الثانية"))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsEmptyPptxContent() {
+        DocumentGenerator.generate("empty.pptx", "   ")
+    }
+
     @Test fun pdfDoesNotReplaceUnicodeWithQuestionMarks() {
         val generated = DocumentGenerator.generate("arabic.pdf", "تقرير AIRI مرحبا")
         val pdf = generated.bytes.toString(Charsets.ISO_8859_1)

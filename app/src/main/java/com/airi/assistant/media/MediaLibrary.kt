@@ -371,6 +371,7 @@ class MediaLibrary(private val context: Context) {
             ArtifactManager.ArtifactType.EPUB            -> "application/epub+zip"
             ArtifactManager.ArtifactType.DOCX            -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             ArtifactManager.ArtifactType.XLSX            -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            ArtifactManager.ArtifactType.PPTX            -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
             ArtifactManager.ArtifactType.PDF             -> "application/pdf"
             ArtifactManager.ArtifactType.IMAGE           -> "image/jpeg"
             ArtifactManager.ArtifactType.AUDIO           -> "audio/mp4"

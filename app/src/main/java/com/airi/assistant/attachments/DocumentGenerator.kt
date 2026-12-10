@@ -18,6 +18,7 @@ object DocumentGenerator {
                 GeneratedDocument(safeName, mimeFor(safeName.substringAfterLast('.').lowercase()), content.toByteArray(StandardCharsets.UTF_8))
             "docx" -> generateDocx(safeName, content)
             "xlsx" -> generateXlsx(safeName, content)
+            "pptx" -> PptxGenerator.generate(safeName, content).let { GeneratedDocument(it.fileName, it.mimeType, it.bytes) }
             "odt" -> generateOdf(safeName, "application/vnd.oasis.opendocument.text", "text", content)
             "ods" -> generateOdf(safeName, "application/vnd.oasis.opendocument.spreadsheet", "spreadsheet", content)
             "odp" -> generateOdf(safeName, "application/vnd.oasis.opendocument.presentation", "presentation", content)

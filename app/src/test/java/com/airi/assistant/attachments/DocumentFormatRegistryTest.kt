@@ -10,6 +10,7 @@ class DocumentFormatRegistryTest {
         assertTrue(DocumentFormatRegistry.readable("application/vnd.oasis.opendocument.text", "notes.odt"))
         assertTrue(DocumentFormatRegistry.readable("application/epub+zip", "book.epub"))
         assertTrue(DocumentFormatRegistry.generatable("md"))
+        assertTrue(DocumentFormatRegistry.generatable("pptx"))
         assertFalse(DocumentFormatRegistry.generatable("pdf"))
         assertFalse(DocumentFormatRegistry.readable("application/msword", "legacy.doc"))
     }

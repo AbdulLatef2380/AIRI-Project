@@ -31,7 +31,7 @@ object DocumentFormatRegistry {
         Format("pdf", setOf("application/pdf"), Family.PDF, true, false),
         Format("docx", setOf("application/vnd.openxmlformats-officedocument.wordprocessingml.document"), Family.OOXML, true, true),
         Format("xlsx", setOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"), Family.OOXML, true, true),
-        Format("pptx", setOf("application/vnd.openxmlformats-officedocument.presentationml.presentation"), Family.OOXML, true, false),
+        Format("pptx", setOf("application/vnd.openxmlformats-officedocument.presentationml.presentation"), Family.OOXML, true, true),
         Format("odt", setOf("application/vnd.oasis.opendocument.text"), Family.ODF, true, true),
         Format("ods", setOf("application/vnd.oasis.opendocument.spreadsheet"), Family.ODF, true, true),
         Format("odp", setOf("application/vnd.oasis.opendocument.presentation"), Family.ODF, true, true),

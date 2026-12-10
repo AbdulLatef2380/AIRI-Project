@@ -68,6 +68,7 @@ class ArtifactManager(
         EPUB          ("epub", ""),
         DOCX          ("docx", ""),
         XLSX          ("xlsx", ""),
+        PPTX          ("pptx", ""),
         PDF           ("pdf",  ""),
         IMAGE         ("bin",  ""),
         AUDIO         ("bin",  ""),
@@ -191,7 +192,7 @@ class ArtifactManager(
         provenance: ArtifactProvenance = ArtifactProvenance(projectId = sessionId),
     ): Artifact = withContext(Dispatchers.IO) {
         require(bytes.size <= MAX_BINARY_ARTIFACT_BYTES) { "Artifact exceeds the 25MB safety limit" }
-        require(type in setOf(ArtifactType.ODT, ArtifactType.ODS, ArtifactType.ODP, ArtifactType.EPUB, ArtifactType.DOCX, ArtifactType.XLSX, ArtifactType.PDF, ArtifactType.IMAGE, ArtifactType.AUDIO, ArtifactType.VIDEO, ArtifactType.ARCHIVE)) {
+        require(type in setOf(ArtifactType.ODT, ArtifactType.ODS, ArtifactType.ODP, ArtifactType.EPUB, ArtifactType.DOCX, ArtifactType.XLSX, ArtifactType.PPTX, ArtifactType.PDF, ArtifactType.IMAGE, ArtifactType.AUDIO, ArtifactType.VIDEO, ArtifactType.ARCHIVE)) {
             "Binary artifact type is not permitted"
         }
         val validatedProvenance = validateProvenance(sessionId, provenance)
@@ -390,7 +391,7 @@ class ArtifactManager(
         ) return@withContext null
         val binaryTypes = setOf(
             ArtifactType.ODT, ArtifactType.ODS, ArtifactType.ODP, ArtifactType.EPUB,
-            ArtifactType.DOCX, ArtifactType.XLSX, ArtifactType.PDF, ArtifactType.IMAGE,
+            ArtifactType.DOCX, ArtifactType.XLSX, ArtifactType.PPTX, ArtifactType.PDF, ArtifactType.IMAGE,
             ArtifactType.AUDIO, ArtifactType.VIDEO, ArtifactType.ARCHIVE,
         )
         if (artifact.type in binaryTypes) {
@@ -626,7 +627,7 @@ class ArtifactManager(
         const val MAX_GENUI_TEXT_PREVIEW_BYTES = 256 * 1024
         private val BINARY_ARTIFACT_TYPES = setOf(
             ArtifactType.ODT, ArtifactType.ODS, ArtifactType.ODP, ArtifactType.EPUB,
-            ArtifactType.DOCX, ArtifactType.XLSX, ArtifactType.PDF, ArtifactType.IMAGE,
+            ArtifactType.DOCX, ArtifactType.XLSX, ArtifactType.PPTX, ArtifactType.PDF, ArtifactType.IMAGE,
             ArtifactType.AUDIO, ArtifactType.VIDEO, ArtifactType.ARCHIVE, ArtifactType.UNKNOWN,
         )
         val VERSION_PATTERN = Regex("version-(\\d+)\\.[A-Za-z0-9]+")
@@ -643,6 +644,7 @@ class ArtifactManager(
             "pdf" -> "application/pdf"
             "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
             "odt" -> "application/vnd.oasis.opendocument.text"
             "ods" -> "application/vnd.oasis.opendocument.spreadsheet"
             "odp" -> "application/vnd.oasis.opendocument.presentation"

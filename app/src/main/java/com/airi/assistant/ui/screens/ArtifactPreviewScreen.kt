@@ -289,6 +289,7 @@ private fun artifactMimeType(artifact: com.airi.assistant.workspace.ArtifactMana
         com.airi.assistant.workspace.ArtifactManager.ArtifactType.TEXT -> "text/plain"
         com.airi.assistant.workspace.ArtifactManager.ArtifactType.DOCX -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         com.airi.assistant.workspace.ArtifactManager.ArtifactType.XLSX -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        com.airi.assistant.workspace.ArtifactManager.ArtifactType.PPTX -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
         com.airi.assistant.workspace.ArtifactManager.ArtifactType.PDF -> "application/pdf"
         com.airi.assistant.workspace.ArtifactManager.ArtifactType.ODT -> "application/vnd.oasis.opendocument.text"
         com.airi.assistant.workspace.ArtifactManager.ArtifactType.ODS -> "application/vnd.oasis.opendocument.spreadsheet"

@@ -1607,13 +1607,20 @@ the tool returns an actual error.
                 ) {
                     durableExecutionContext = executionContextFactory?.createFor(toolName)
                 }
+                val capabilitySnapshot = runtimeCapabilities.firstOrNull { it.id == toolName }
                 val capabilityGatewayDecision = com.airi.assistant.agent.loop.tool.CapabilityExecutionGateway.evaluate(
                     com.airi.assistant.agent.loop.tool.CapabilityExecutionGateway.Request(
                         schema = selectedToolSchema,
-                        registered = selectedToolSchema != null,
+                        registered = selectedToolSchema != null && capabilitySnapshot?.registered != false,
                         exposed = effectiveTools.any { it.name == toolName },
-                        dispatcherRouteAvailable = true,
-                        runtimeReady = true,
+                        // Route existence is established by the selected schema/dispatcher;
+                        // executable is an admission result and must not be reused as route health.
+                        dispatcherRouteAvailable = selectedToolSchema != null,
+                        enabled = capabilitySnapshot?.exists != false,
+                        available = capabilitySnapshot?.healthy != false && capabilitySnapshot?.connected != false,
+                        authorized = capabilitySnapshot?.authenticated != false && capabilitySnapshot?.permitted != false,
+                        // resultReturned is an outcome field, not a readiness prerequisite.
+                        runtimeReady = capabilitySnapshot?.modelCompatible != false,
                         sandboxAvailable = agentSandbox != null,
                         hasDurableExecutionContext = durableExecutionContext != null,
                         explicitlyRequested = toolName == ToolSchema.MEMORY_SAVE_TOOL_NAME && explicitMemorySaveRequested,
@@ -1624,12 +1631,20 @@ the tool returns an actual error.
                 val gatewayRefusal: ToolDispatcher.ToolResult.Error? = when (capabilityGatewayDecision.state) {
                     com.airi.assistant.agent.loop.tool.CapabilityExecutionGateway.State.NOT_REGISTERED,
                     com.airi.assistant.agent.loop.tool.CapabilityExecutionGateway.State.NOT_EXPOSED,
+                    com.airi.assistant.agent.loop.tool.CapabilityExecutionGateway.State.DISABLED,
+                    com.airi.assistant.agent.loop.tool.CapabilityExecutionGateway.State.UNAVAILABLE,
                     com.airi.assistant.agent.loop.tool.CapabilityExecutionGateway.State.NOT_READY,
                     com.airi.assistant.agent.loop.tool.CapabilityExecutionGateway.State.SANDBOX_REQUIRED,
                     com.airi.assistant.agent.loop.tool.CapabilityExecutionGateway.State.DURABLE_CONTEXT_REQUIRED ->
                         ToolDispatcher.ToolResult.Error(
                             "The requested capability is not admitted for this execution context.",
                             code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
+                            provenance = com.airi.assistant.agent.loop.tool.ToolProvenance.SYSTEM,
+                        )
+                    com.airi.assistant.agent.loop.tool.CapabilityExecutionGateway.State.UNAUTHORIZED ->
+                        ToolDispatcher.ToolResult.Error(
+                            "The requested capability is not authorized for this execution.",
+                            code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.AUTH_REQUIRED,
                             provenance = com.airi.assistant.agent.loop.tool.ToolProvenance.SYSTEM,
                         )
                     com.airi.assistant.agent.loop.tool.CapabilityExecutionGateway.State.REGISTERED,

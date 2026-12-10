@@ -69,7 +69,9 @@ class DurableConnectorApprovalGate(
             expiresAtMs = approval.expiresAtMs,
         )
         if (!manager.pauseForApproval(execution.taskId, approval.id, continuation)) {
-            manager.decideApproval(approval.id, TaskApprovalStatus.DENIED, reason = "Continuation persistence rejected")
+            // The user never saw or rejected this request. Revoke the unusable
+            // record instead of manufacturing a user DENIED outcome.
+            manager.decideApproval(approval.id, TaskApprovalStatus.REVOKED, reason = "Continuation persistence rejected")
             return ConnectorOutput.Failure(
                 "approval_continuation_rejected",
                 "The action was not queued because its continuation failed validation.",

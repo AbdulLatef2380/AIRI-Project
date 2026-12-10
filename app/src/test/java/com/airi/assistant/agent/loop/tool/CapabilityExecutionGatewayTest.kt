@@ -9,6 +9,9 @@ class CapabilityExecutionGatewayTest {
         schema: ToolSchema,
         exposed: Boolean = true,
         route: Boolean = true,
+        enabled: Boolean = true,
+        available: Boolean = true,
+        authorized: Boolean = true,
         ready: Boolean = true,
         sandbox: Boolean = true,
         durable: Boolean = false,
@@ -18,6 +21,9 @@ class CapabilityExecutionGatewayTest {
         registered = true,
         exposed = exposed,
         dispatcherRouteAvailable = route,
+        enabled = enabled,
+        available = available,
+        authorized = authorized,
         runtimeReady = ready,
         sandboxAvailable = sandbox,
         hasDurableExecutionContext = durable,
@@ -74,5 +80,22 @@ class CapabilityExecutionGatewayTest {
         assertEquals(CapabilityExecutionGateway.State.APPROVAL_REQUIRED, device.state)
         assertEquals(AgentLoopSideEffectPolicy.Decision.ALLOW_TYPED_CALENDAR_CREATE, device.policy)
         assertTrue(device.requiresApproval)
+    }
+
+    @Test
+    fun registrationEnabledAvailabilityAndAuthorizationAreIndependent() {
+        val schema = BuiltinTools.WEB_SEARCH
+        assertEquals(
+            CapabilityExecutionGateway.State.DISABLED,
+            CapabilityExecutionGateway.evaluate(request(schema, enabled = false)).state,
+        )
+        assertEquals(
+            CapabilityExecutionGateway.State.UNAVAILABLE,
+            CapabilityExecutionGateway.evaluate(request(schema, available = false)).state,
+        )
+        assertEquals(
+            CapabilityExecutionGateway.State.UNAUTHORIZED,
+            CapabilityExecutionGateway.evaluate(request(schema, authorized = false)).state,
+        )
     }
 }

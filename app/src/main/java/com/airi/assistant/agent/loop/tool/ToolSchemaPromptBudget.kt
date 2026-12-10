@@ -27,19 +27,26 @@ object ToolSchemaPromptBudget {
         )
 
         val orderedTools = tools.sortedWith(compareByDescending<ToolSchema> { it.name in requiredToolNames })
-        val chunks = orderedTools.map(::renderTool)
         val selected = mutableListOf<ToolSchema>()
         val selectedChunks = mutableListOf<String>()
         var length = header.length
         val footerReserve = OMITTED_SUFFIX_RESERVE
-        chunks.forEachIndexed { index, chunk ->
-            val hasLaterCandidate = index < chunks.lastIndex
-            val reserve = if (orderedTools[index].name in requiredToolNames) 0
+        orderedTools.forEachIndexed { index, tool ->
+            val chunk = renderTool(tool)
+            val hasLaterCandidate = index < orderedTools.lastIndex
+            val required = tool.name in requiredToolNames
+            // Required tools remain visible even when their verbose schema would consume
+            // the budget. The compact form is still truthful; dispatch validates the full
+            // contract independently before execution.
+            val effectiveChunk = if (required && length + chunk.length > budget) {
+                renderRequiredToolCompact(tool, budget - length)
+            } else chunk
+            val reserve = if (required) 0
                 else if (hasLaterCandidate) footerReserve else 0
-            if (length + chunk.length + reserve <= budget) {
-                selected += orderedTools[index]
-                selectedChunks += chunk
-                length += chunk.length
+            if (effectiveChunk.contains(tool.name) && length + effectiveChunk.length + reserve <= budget) {
+                selected += tool
+                selectedChunks += effectiveChunk
+                length += effectiveChunk.length
             }
         }
 
@@ -47,9 +54,10 @@ object ToolSchemaPromptBudget {
         var block = header + selectedChunks.joinToString("")
         if (omitted > 0) {
             val suffix = "[${omitted} tool schemas omitted by the context budget; omitted tools are not available in this request.]\n"
-            while (block.length + suffix.length > budget && selected.isNotEmpty()) {
-                selected.removeAt(selected.lastIndex)
-                selectedChunks.removeAt(selectedChunks.lastIndex)
+            while (block.length + suffix.length > budget && selected.any { it.name !in requiredToolNames }) {
+                val removable = selected.indexOfLast { it.name !in requiredToolNames }
+                selected.removeAt(removable)
+                selectedChunks.removeAt(removable)
                 omitted++
                 block = header + selectedChunks.joinToString("")
             }
@@ -88,6 +96,13 @@ object ToolSchemaPromptBudget {
                 }
             }}\n")
         }
+    }
+
+    private fun renderRequiredToolCompact(tool: ToolSchema, remaining: Int): String {
+        if (remaining <= 0) return ""
+        val minimal = "• ${tool.name} [required for this request]\n"
+        if (minimal.length <= remaining) return minimal
+        return minimal.take(remaining)
     }
 
     private const val OMITTED_SUFFIX_RESERVE = 110

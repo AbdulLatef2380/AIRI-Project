@@ -5112,10 +5112,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     ): com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome {
         val denied = com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
             com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
+            errorCode = "approval_denied_by_user",
+        )
+        val unavailable = com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+            com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.UNAVAILABLE,
+            errorCode = "approval_context_unavailable",
         )
         if (request.kind == com.airi.assistant.agent.loop.tool.ApprovalKind.DEVICE_ACTION) {
-            val task = ServiceLocator.durableTaskManager.getTask(request.taskId) ?: return denied
-            val toolName = request.toolName ?: return denied
+            val task = ServiceLocator.durableTaskManager.getTask(request.taskId) ?: return unavailable
+            val toolName = request.toolName ?: return unavailable
             val execution = com.airi.assistant.agent.loop.AgentLoopExecutionContext(
                 taskId = task.id,
                 missionId = task.missionId.orEmpty().ifBlank { task.id },
@@ -5173,8 +5178,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (request.kind == com.airi.assistant.agent.loop.tool.ApprovalKind.TERMINAL ||
             request.kind == com.airi.assistant.agent.loop.tool.ApprovalKind.PROJECT_FILE_WRITE
         ) {
-            val task = ServiceLocator.durableTaskManager.getTask(request.taskId) ?: return denied
-            val toolName = request.toolName ?: return denied
+            val task = ServiceLocator.durableTaskManager.getTask(request.taskId) ?: return unavailable
+            val toolName = request.toolName ?: return unavailable
             val execution = com.airi.assistant.agent.loop.AgentLoopExecutionContext(
                 taskId = task.id,
                 missionId = task.missionId.orEmpty().ifBlank { task.id },

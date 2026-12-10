@@ -70,4 +70,22 @@ class ToolSchemaPromptBudgetTest {
         assertTrue(selection.requiredButOmittedToolNames.isEmpty())
         assertEquals("required_tool", selection.tools.first().name)
     }
+
+    @Test
+    fun requiredToolUsesCompactTruthfulSchemaWhenVerboseSchemaDoesNotFit() {
+        val required = ToolSchema(
+            name = "generate_document",
+            description = "x".repeat(2_000),
+            requiredForRequest = true,
+        )
+        val selection = ToolSchemaPromptBudget.select(
+            tools = listOf(required),
+            maxChars = 96,
+            requiredToolNames = setOf(required.name),
+        )
+
+        assertEquals(listOf(required.name), selection.tools.map { it.name })
+        assertTrue(selection.promptBlock.contains(required.name))
+        assertTrue(selection.requiredButOmittedToolNames.isEmpty())
+    }
 }

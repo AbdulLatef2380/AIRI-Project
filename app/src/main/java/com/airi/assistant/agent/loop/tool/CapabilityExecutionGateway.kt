@@ -8,11 +8,14 @@ package com.airi.assistant.agent.loop.tool
  * the typed side-effect policy. The dispatcher and provider runtimes remain
  * authoritative for their own final checks.
  */
-object CapabilityExecutionGateway {
+internal object CapabilityExecutionGateway {
     enum class State {
         REGISTERED,
         NOT_REGISTERED,
         NOT_EXPOSED,
+        DISABLED,
+        UNAVAILABLE,
+        UNAUTHORIZED,
         NOT_READY,
         SANDBOX_REQUIRED,
         DURABLE_CONTEXT_REQUIRED,
@@ -25,6 +28,12 @@ object CapabilityExecutionGateway {
         val registered: Boolean,
         val exposed: Boolean,
         val dispatcherRouteAvailable: Boolean,
+        /** Registration is not the same as an enabled product/runtime feature. */
+        val enabled: Boolean = true,
+        /** Availability is a runtime/provider fact, not an authorization grant. */
+        val available: Boolean = true,
+        /** Authorization is evaluated independently from registration and exposure. */
+        val authorized: Boolean = true,
         val runtimeReady: Boolean = true,
         val sandboxAvailable: Boolean,
         val hasDurableExecutionContext: Boolean,
@@ -47,6 +56,15 @@ object CapabilityExecutionGateway {
         }
         if (!request.exposed) {
             return Decision(State.NOT_EXPOSED, null, false, "tool_not_exposed")
+        }
+        if (!request.enabled) {
+            return Decision(State.DISABLED, null, false, "capability_disabled")
+        }
+        if (!request.available) {
+            return Decision(State.UNAVAILABLE, null, false, "capability_unavailable")
+        }
+        if (!request.authorized) {
+            return Decision(State.UNAUTHORIZED, null, false, "capability_unauthorized")
         }
         if (!request.runtimeReady) {
             return Decision(State.NOT_READY, null, false, "runtime_not_ready")

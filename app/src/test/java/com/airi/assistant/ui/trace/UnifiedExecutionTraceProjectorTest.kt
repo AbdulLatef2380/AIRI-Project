@@ -20,6 +20,39 @@ import kotlin.system.measureNanoTime
 
 class UnifiedExecutionTraceProjectorTest {
     @Test
+    fun `reconciliation keeps canonical compatibility archive and terminal without duplicate rows`() {
+        val executionId = "run-reconcile"
+        val canonical = com.airi.assistant.core.AgentEvent(
+            eventId = "canonical-start",
+            executionId = executionId,
+            sessionId = "session-1",
+            sequence = 1,
+            timestampMs = 1_000,
+            type = com.airi.assistant.core.AgentEvent.Type.TOOL_CALL,
+            title = "Read file",
+            actionId = "action-1",
+            traceKind = ExecutionTraceKind.TOOL_STARTED,
+        )
+        val compatibilityDuplicate = trace(executionId, 1, 1_001, ExecutionTraceKind.TOOL_STARTED, "legacy duplicate", "action-1")
+        val archivedTerminal = trace(executionId, 2, 1_002, ExecutionTraceKind.COMPLETED, "Execution completed")
+
+        val projection = UnifiedExecutionTraceProjector.projectReconciled(
+            executionId = executionId,
+            canonicalEvents = listOf(canonical),
+            compatibilityEntries = listOf(compatibilityDuplicate),
+            archivedEntries = listOf(archivedTerminal),
+            activityEvents = emptyList(),
+            planningTaskLabel = "Planning",
+            executionCompletedLabel = "Completed",
+        )
+
+        assertEquals(2, projection.events.size)
+        assertTrue(projection.events.any { it.actionId == "action-1" })
+        assertTrue(projection.events.any { it.status == TaskStatus.COMPLETED })
+        assertEquals(TaskStatus.COMPLETED, projection.executionRoot?.event?.status)
+    }
+
+    @Test
     fun `admission planning is not a visible task or task count`() {
         val projection = UnifiedExecutionTraceProjector.projectProjection(
             executionId = "run-admission",

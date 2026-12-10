@@ -5,7 +5,6 @@ import com.airi.assistant.core.UniversalTraceEventType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -39,7 +38,7 @@ class RuntimeTraceActivityMapperTest {
     }
 
     @Test
-    fun admissionEventsNeverBecomeUserActivityRows() {
+    fun capabilityAdmissionEventsRemainDiagnosticButRequestIsAccepted() {
         val recorder = UniversalRuntimeTraceRecorder()
         recorder.begin(
             executionId = "runtime-run-2",
@@ -55,9 +54,11 @@ class RuntimeTraceActivityMapperTest {
         assertTrue(events.any { it.eventType == UniversalTraceEventType.CAPABILITY_FILTERED })
         assertTrue(events.any { it.eventType == UniversalTraceEventType.TOOLS_EXPOSED })
         assertTrue(events.any { it.eventType == UniversalTraceEventType.REQUEST_RECEIVED })
+        assertEquals("runtime_request_accepted", RuntimeTraceActivityMapper.map(events.first {
+            it.eventType == UniversalTraceEventType.REQUEST_RECEIVED
+        })?.machineTag)
         events.filter {
             it.eventType in setOf(
-                UniversalTraceEventType.REQUEST_RECEIVED,
                 UniversalTraceEventType.CAPABILITY_FILTERED,
                 UniversalTraceEventType.TOOLS_EXPOSED,
             )
@@ -67,7 +68,7 @@ class RuntimeTraceActivityMapperTest {
     }
 
     @Test
-    fun modelResponseAndParserDiagnosticsNeverBecomeUserActivityRows() {
+    fun modelResponseBecomesRedactedResponseProducedMilestone() {
         val recorder = UniversalRuntimeTraceRecorder()
         val response = recorder.modelResponse(
             executionId = "runtime-private-response",
@@ -78,11 +79,14 @@ class RuntimeTraceActivityMapperTest {
         )
 
         assertEquals(UniversalTraceEventType.MODEL_RESPONSE_RECEIVED, response.eventType)
-        assertNull(RuntimeTraceActivityMapper.map(response))
+        val activity = RuntimeTraceActivityMapper.map(response)
+        assertEquals("runtime_response_produced", activity?.machineTag)
+        assertEquals(ActivityStatus.COMPLETED, activity?.metadata?.status)
+        assertFalse(activity?.detail.orEmpty().contains("private model text"))
     }
 
     @Test
-    fun modelRequestBuiltRemainsDiagnosticOnly() {
+    fun modelRequestBuiltBecomesModelCallStartedMilestone() {
         val recorder = UniversalRuntimeTraceRecorder()
         recorder.begin(
             executionId = "runtime-model-request",
@@ -106,7 +110,8 @@ class RuntimeTraceActivityMapperTest {
             it.eventType == UniversalTraceEventType.MODEL_REQUEST_BUILT
         }
 
-        assertNull(RuntimeTraceActivityMapper.map(event))
+        assertEquals("runtime_model_call_started", RuntimeTraceActivityMapper.map(event)?.machineTag)
+        assertEquals(ActivityStatus.RUNNING, RuntimeTraceActivityMapper.map(event)?.metadata?.status)
     }
 
     @Test

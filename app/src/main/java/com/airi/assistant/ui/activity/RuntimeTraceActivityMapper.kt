@@ -11,14 +11,25 @@ internal object RuntimeTraceActivityMapper {
         val presentation = when (event.eventType) {
             // Admission evidence is diagnostic-only. It must not become a row
             // in the user's activity feed or a fake task in the projection.
-            UniversalTraceEventType.REQUEST_RECEIVED,
+            UniversalTraceEventType.REQUEST_RECEIVED -> Presentation(
+                category = ActivityCategory.ORCHESTRATION,
+                tag = "runtime_request_accepted",
+                metadata = ActivityMetadata(phase = ActivityPhase.LIFECYCLE, status = ActivityStatus.COMPLETED),
+            )
+
             UniversalTraceEventType.CAPABILITY_SNAPSHOT_RESOLVED,
             UniversalTraceEventType.CAPABILITY_FILTERED,
             UniversalTraceEventType.CAPABILITY_STAGE_RECORDED,
             UniversalTraceEventType.TOOLS_EXPOSED,
             UniversalTraceEventType.EXECUTION_PATH_RESOLVED,
-            UniversalTraceEventType.TOOL_PARSE_COMPLETED,
-            UniversalTraceEventType.MODEL_REQUEST_BUILT -> null
+            UniversalTraceEventType.TOOL_PARSE_COMPLETED -> null
+
+            UniversalTraceEventType.MODEL_REQUEST_BUILT -> Presentation(
+                category = ActivityCategory.MODEL,
+                tag = "runtime_model_call_started",
+                detail = details(event, "model", "provider", "promptTokens", "toolCount"),
+                metadata = ActivityMetadata(phase = ActivityPhase.MODEL, status = ActivityStatus.RUNNING),
+            )
 
             UniversalTraceEventType.UI_PROJECTION_COMPLETED -> {
                 if (event.component == "GenerativeUiAction") {
@@ -88,7 +99,29 @@ internal object RuntimeTraceActivityMapper {
             // Individual model responses include intermediate tool-call
             // candidates and parser diagnostics. The final, human-safe
             // response-ready milestone comes from execution completion.
-            UniversalTraceEventType.MODEL_RESPONSE_RECEIVED -> null
+            UniversalTraceEventType.MODEL_RESPONSE_RECEIVED -> Presentation(
+                category = ActivityCategory.MODEL,
+                tag = "runtime_response_produced",
+                // Only bounded metadata is displayed; response text is intentionally excluded.
+                detail = details(event, "length", "parserInputClassification"),
+                metadata = ActivityMetadata(phase = ActivityPhase.MODEL, status = ActivityStatus.COMPLETED),
+            )
+
+            UniversalTraceEventType.EXECUTION_TERMINAL_OUTCOME -> {
+                val outcome = event.outcome.lowercase()
+                val status = when {
+                    outcome.contains("cancel") -> ActivityStatus.CANCELLED
+                    outcome in setOf("failure", "failed", "error", "timeout") -> ActivityStatus.FAILED
+                    else -> ActivityStatus.COMPLETED
+                }
+                Presentation(
+                    category = ActivityCategory.ORCHESTRATION,
+                    tag = if (status == ActivityStatus.COMPLETED) "runtime_execution_completed" else "runtime_execution_${status.name.lowercase()}",
+                    severity = if (status == ActivityStatus.COMPLETED) ActivitySeverity.INFO else ActivitySeverity.ERROR,
+                    detail = details(event, "reason", "terminalState"),
+                    metadata = ActivityMetadata(phase = ActivityPhase.LIFECYCLE, status = status),
+                )
+            }
 
             UniversalTraceEventType.TOOL_SELECTED -> if (event.outcome == "rejected") {
                 Presentation(
@@ -117,9 +150,12 @@ internal object RuntimeTraceActivityMapper {
                 metadata = actionMetadata(event, ActivityStatus.COMPLETED),
             )
 
-            // Continuation and parser milestones are internal implementation
-            // details; the user sees the resulting action or final response.
-            UniversalTraceEventType.MODEL_CONTINUATION_COMPLETED -> null
+            UniversalTraceEventType.MODEL_CONTINUATION_COMPLETED -> Presentation(
+                category = ActivityCategory.MODEL,
+                tag = "runtime_model_call_completed",
+                detail = details(event, "terminalState"),
+                metadata = ActivityMetadata(phase = ActivityPhase.MODEL, status = ActivityStatus.COMPLETED),
+            )
             else -> null
         } ?: return null
 

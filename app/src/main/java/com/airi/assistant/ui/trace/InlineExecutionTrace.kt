@@ -44,28 +44,19 @@ fun InlineExecutionTrace(
         planningTaskLabel,
         executionCompletedLabel,
     ) {
-        if (canonicalEvents.isNotEmpty()) {
-            UnifiedExecutionTraceProjector.projectCanonical(
-                executionId = executionId,
-                events = canonicalEvents,
-                planningTaskLabel = planningTaskLabel,
-                executionCompletedLabel = executionCompletedLabel,
-                titleResolver = { machineTag, fallback ->
-                    localizedTraceTitle(context, machineTag, fallback)
-                },
-            )
-        } else {
-            UnifiedExecutionTraceProjector.projectProjection(
-                executionId = executionId,
-                traceEntries = entries,
-                activityEvents = activityEvents,
-                planningTaskLabel = planningTaskLabel,
-                executionCompletedLabel = executionCompletedLabel,
-                titleResolver = { machineTag, fallback ->
-                    localizedTraceTitle(context, machineTag, fallback)
-                },
-            )
-        }
+        UnifiedExecutionTraceProjector.projectReconciled(
+            executionId = executionId,
+            canonicalEvents = canonicalEvents,
+            compatibilityEntries = entries,
+            // ChatViewModel hydrates entries from ExecutionTraceArchive for historical messages.
+            archivedEntries = emptyList(),
+            activityEvents = activityEvents,
+            planningTaskLabel = planningTaskLabel,
+            executionCompletedLabel = executionCompletedLabel,
+            titleResolver = { machineTag, fallback ->
+                localizedTraceTitle(context, machineTag, fallback)
+            },
+        )
     }
     // Never render an empty or admission-only panel for a direct response.
     // Once a user-visible activity is admitted, the same surface remains

@@ -125,7 +125,33 @@ internal object UnifiedExecutionTraceProjector {
         "file_created", "file_updated", "file_edited", "file_written",
     )
 
-    /** Canonical entry point; legacy feeds remain only as a compatibility fallback. */
+    /**
+     * Reconciles every available feed before projection. Canonical events win only when two
+     * feeds describe the same ordered lifecycle event; compatibility and activity evidence are
+     * still retained when they add an event that canonical delivery did not contain.
+     */
+    fun projectReconciled(
+        executionId: String,
+        canonicalEvents: List<com.airi.assistant.core.AgentEvent>,
+        compatibilityEntries: List<ExecutionTraceEvent>,
+        archivedEntries: List<ExecutionTraceEvent> = emptyList(),
+        activityEvents: List<ActivityEvent>,
+        planningTaskLabel: String,
+        executionCompletedLabel: String,
+        titleResolver: (machineTag: String?, fallback: String) -> String = { _, fallback -> fallback },
+    ): UnifiedExecutionTraceProjection = projectProjection(
+        executionId = executionId,
+        traceEntries = reconcileTraceEntries(
+            canonicalEntries = AgentEventTraceAdapter.toExecutionTrace(canonicalEvents),
+            compatibilityEntries = compatibilityEntries + archivedEntries,
+        ),
+        activityEvents = activityEvents,
+        planningTaskLabel = planningTaskLabel,
+        executionCompletedLabel = executionCompletedLabel,
+        titleResolver = titleResolver,
+    )
+
+    /** Canonical-only compatibility entry point retained for callers outside the Compose UI. */
     fun projectCanonical(
         executionId: String,
         events: List<com.airi.assistant.core.AgentEvent>,
@@ -140,6 +166,26 @@ internal object UnifiedExecutionTraceProjector {
         executionCompletedLabel = executionCompletedLabel,
         titleResolver = titleResolver,
     )
+
+    private fun reconcileTraceEntries(
+        canonicalEntries: List<ExecutionTraceEvent>,
+        compatibilityEntries: List<ExecutionTraceEvent>,
+    ): List<ExecutionTraceEvent> {
+        val result = mutableListOf<ExecutionTraceEvent>()
+        val eventIds = mutableSetOf<String>()
+        val semanticKeys = mutableSetOf<String>()
+        fun add(entry: ExecutionTraceEvent, canonical: Boolean) {
+            if (entry.executionId.isBlank() || entry.summary.isBlank()) return
+            val semanticKey = listOf(entry.executionId, entry.sequence, entry.actionId, entry.kind).joinToString("|")
+            val isNewSemanticEvent = semanticKeys.add(semanticKey)
+            if (eventIds.add(entry.eventId) && (canonical || isNewSemanticEvent)) {
+                result += entry
+            }
+        }
+        canonicalEntries.forEach { add(it, canonical = true) }
+        compatibilityEntries.forEach { add(it, canonical = false) }
+        return result.sortedWith(compareBy<ExecutionTraceEvent> { it.timestampMs }.thenBy { it.sequence }.thenBy { it.eventId })
+    }
 
     fun project(
         executionId: String,
@@ -274,6 +320,11 @@ internal object UnifiedExecutionTraceProjector {
             // Generic model context/request events remain diagnostic-only.
             event.category == UnifiedTraceCategory.MODEL &&
                 (event.machineTag == "runtime_provider_resolved" ||
+                    event.machineTag == "runtime_request_accepted" ||
+                    event.machineTag == "runtime_model_call_started" ||
+                    event.machineTag == "runtime_model_call_completed" ||
+                    event.machineTag == "runtime_response_produced" ||
+                    event.machineTag?.startsWith("runtime_execution_") == true ||
                     event.machineTag?.startsWith("runtime_genui_") == true)
         }
         return UnifiedExecutionTraceProjection(

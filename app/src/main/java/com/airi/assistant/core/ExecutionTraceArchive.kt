@@ -214,6 +214,8 @@ object ExecutionTraceArchive {
     private fun backupFile(target: File): File = File(target.parentFile, target.name + ".bak")
 
     internal fun eventToJson(event: ExecutionTraceEvent): JSONObject = JSONObject().apply {
+        // Additive marker (see PersistedContractVersions): records without it are version 1.
+        put("schemaVersion", PersistedContractVersions.ARCHIVE_EVENT_SCHEMA_VERSION)
         put("executionId", event.executionId)
         put("sequence", event.sequence)
         put("timestampMs", event.timestampMs)
@@ -246,6 +248,14 @@ object ExecutionTraceArchive {
         }) }
     }
 
+    /** Version of one stored event record; a record written before the field existed is version 1. */
+    internal fun schemaVersionOf(json: JSONObject): Int =
+        json.optInt("schemaVersion", PersistedContractVersions.ARCHIVE_EVENT_LEGACY_SCHEMA_VERSION)
+
+    /**
+     * Reads every version. Newer additive fields are ignored; a newer record is still read rather than
+     * dropped, so downgrading never discards trace history.
+     */
     internal fun eventFromJson(json: JSONObject): ExecutionTraceEvent = ExecutionTraceEvent(
         executionId = json.getString("executionId"),
         sequence = json.getLong("sequence"),

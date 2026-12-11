@@ -4285,6 +4285,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             )
 
             try {
+                // Forward the owning durable task to the trace layer so every event of this execution
+                // carries taskId/runId. Gated: with the flag off the trace identity is exactly as before.
+                val loopTaskId = activeDurableTaskId?.takeIf {
+                    com.airi.assistant.core.AgentFeatureFlags.isEnabled(
+                        com.airi.assistant.core.AgentFeatureFlag.CANONICAL_EXECUTION_IDENTITY,
+                    )
+                }
+                val loopTaskRunId = loopTaskId?.let { id ->
+                    runCatching { ServiceLocator.durableTaskManager.getTask(id)?.currentRunId }.getOrNull()
+                }
                 val loopResult = runChatAgentLoop(
                     input = trimmedInput,
                     systemPrompt = fullSystemPrompt,
@@ -4300,6 +4310,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     attachmentTrace = attachmentTrace,
                     platformCapabilitySnapshot = platformSnapshotBlock,
                     requestedExecutionId = traceExecutionId,
+                    durableTaskId = loopTaskId,
+                    durableTaskRunId = loopTaskRunId,
                     messageId = userMessage.id.toString(),
                     planMode = requestPlan.requestMode != com.airi.assistant.agent.request.AgentRequestPlanner.RequestMode.PROMPT_REVIEW &&
                         _isPlanModeActive.value,
@@ -5407,6 +5419,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         attachmentTrace: com.airi.assistant.execution.AttachmentDeliveryTrace?,
         platformCapabilitySnapshot: String,
         requestedExecutionId: String,
+        durableTaskId: String?,
+        durableTaskRunId: String?,
         messageId: String,
         planMode: Boolean,
         requireToolOnFirstStep: Boolean,
@@ -5442,6 +5456,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         attachmentTrace = attachmentTrace,
         platformCapabilitySnapshot = platformCapabilitySnapshot,
         requestedExecutionId = requestedExecutionId,
+        durableTaskId = durableTaskId,
+        durableTaskRunId = durableTaskRunId,
         messageId = messageId,
         planMode = planMode,
         requireToolOnFirstStep = requireToolOnFirstStep,

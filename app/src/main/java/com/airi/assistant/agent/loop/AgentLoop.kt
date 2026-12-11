@@ -308,6 +308,13 @@ the tool returns an actual error.
         requestPlan: RequestPlan? = null,
         /** Explicit cooperative cancellation shared with adapters and tools. */
         cancellationToken: CancellationToken = CancellationToken(),
+        /**
+         * Durable task that owns this execution, forwarded to ExecutionStatusBus so trace events carry
+         * the task identity. Null for executions without a task; never derived from [requestedExecutionId].
+         */
+        durableTaskId: String? = null,
+        /** Run of [durableTaskId] (DurableTask.currentRunId). Only meaningful together with [durableTaskId]. */
+        durableTaskRunId: String? = null,
     ): LoopResult {
         val startMs      = executionClock.nowMs()
         coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { cancellationToken.cancel() }
@@ -618,6 +625,8 @@ the tool returns an actual error.
                 executionId = executionId,
                 sessionId = sessionId,
                 messageId = messageId.toLongOrNull(),
+                taskId = durableTaskId,
+                runId = durableTaskId?.let { durableTaskRunId },
             )
             isPlanPublished = true
         }
@@ -1057,6 +1066,8 @@ the tool returns an actual error.
                             executionId = executionId,
                             sessionId = sessionId,
                             messageId = messageId.toLongOrNull(),
+                            taskId = durableTaskId,
+                            runId = durableTaskId?.let { durableTaskRunId },
                         )
                         isPlanPublished = true
                     }
@@ -1563,6 +1574,8 @@ the tool returns an actual error.
                         executionId = executionId,
                         sessionId = sessionId,
                         messageId = messageId.toLongOrNull(),
+                        taskId = durableTaskId,
+                        runId = durableTaskId?.let { durableTaskRunId },
                     )
                     isPlanPublished = true
                 }

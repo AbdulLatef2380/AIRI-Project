@@ -128,6 +128,14 @@ class AIRIApplication : Application() {
             ServiceLocator.secretVault
             LoggingService.info(TAG, " SecretVault initialized")
 
+            // Agent lifecycle feature flags. Attached before any producer reads one; a failure leaves
+            // the in-memory store, i.e. every flag at its documented default.
+            runCatching {
+                com.airi.assistant.core.AgentFeatureFlags.attach(
+                    com.airi.assistant.core.SharedPreferencesAgentFeatureFlagStore(applicationContext),
+                )
+            }
+
             // Durable agent-log traces and per-message execution traces (file-backed,
             // loaded lazily off the main thread; failures never affect startup).
             runCatching {

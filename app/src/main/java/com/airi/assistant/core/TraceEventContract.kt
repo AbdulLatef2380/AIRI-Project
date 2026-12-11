@@ -13,11 +13,13 @@ object TraceEventContract {
         ExecutionTraceKind.PLANNING -> AgentEvent.Type.PLAN_UPDATED
 
         ExecutionTraceKind.TOOL_REQUESTED,
+        ExecutionTraceKind.TOOL_VALIDATED,
         ExecutionTraceKind.TOOL_STARTED -> AgentEvent.Type.TOOL_CALL
 
         ExecutionTraceKind.TOOL_OUTPUT,
         ExecutionTraceKind.TOOL_COMPLETED,
         ExecutionTraceKind.TOOL_FAILED,
+        ExecutionTraceKind.TOOL_UNKNOWN,
         ExecutionTraceKind.TOOL_CANCELLED -> AgentEvent.Type.TOOL_RESULT
 
         ExecutionTraceKind.WAITING_FOR_APPROVAL,

@@ -655,10 +655,12 @@ internal object UnifiedExecutionTraceProjector {
         ExecutionTraceKind.STEP_STARTED,
         ExecutionTraceKind.STEP_COMPLETED,
         ExecutionTraceKind.TOOL_REQUESTED,
+        ExecutionTraceKind.TOOL_VALIDATED,
         ExecutionTraceKind.TOOL_STARTED,
         ExecutionTraceKind.TOOL_OUTPUT,
         ExecutionTraceKind.TOOL_COMPLETED,
         ExecutionTraceKind.TOOL_FAILED,
+        ExecutionTraceKind.TOOL_UNKNOWN,
         ExecutionTraceKind.TOOL_CANCELLED,
         ExecutionTraceKind.WAITING_FOR_APPROVAL,
         ExecutionTraceKind.POLICY_DECISION,
@@ -783,7 +785,8 @@ internal object UnifiedExecutionTraceProjector {
     private fun ExecutionTraceKind.toTaskStatus(traceStatus: ExecutionTraceStatus? = null): TaskStatus = when (this) {
         ExecutionTraceKind.EXECUTION_STARTED, ExecutionTraceKind.PLAN_CREATED,
         ExecutionTraceKind.REASONING_NOTE, ExecutionTraceKind.PLANNING, ExecutionTraceKind.STEP_STARTED,
-        ExecutionTraceKind.TOOL_REQUESTED, ExecutionTraceKind.TOOL_STARTED, ExecutionTraceKind.TOOL_OUTPUT,
+        ExecutionTraceKind.TOOL_REQUESTED, ExecutionTraceKind.TOOL_VALIDATED,
+        ExecutionTraceKind.TOOL_STARTED, ExecutionTraceKind.TOOL_OUTPUT,
         ExecutionTraceKind.VERIFICATION_STARTED,
         ExecutionTraceKind.RECOVERING, ExecutionTraceKind.REFLECTING,
         ExecutionTraceKind.POLICY_DECISION -> TaskStatus.RUNNING
@@ -793,7 +796,7 @@ internal object UnifiedExecutionTraceProjector {
         ExecutionTraceKind.APPROVAL_EXECUTED -> if (traceStatus == ExecutionTraceStatus.FAILED) TaskStatus.FAILED else TaskStatus.COMPLETED
         ExecutionTraceKind.STEP_COMPLETED, ExecutionTraceKind.TOOL_COMPLETED,
         ExecutionTraceKind.VERIFICATION_PASSED, ExecutionTraceKind.COMPLETED -> TaskStatus.COMPLETED
-        ExecutionTraceKind.TOOL_FAILED, ExecutionTraceKind.VERIFICATION_FAILED,
+        ExecutionTraceKind.TOOL_FAILED, ExecutionTraceKind.TOOL_UNKNOWN, ExecutionTraceKind.VERIFICATION_FAILED,
         ExecutionTraceKind.FAILED, ExecutionTraceKind.TIMED_OUT, ExecutionTraceKind.APPROVAL_TIMEOUT,
         ExecutionTraceKind.APPROVAL_EXPIRED,
         ExecutionTraceKind.APPROVAL_REJECTED,

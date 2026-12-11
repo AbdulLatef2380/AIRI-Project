@@ -238,10 +238,12 @@ object ChatExecutionTraceMapper {
             ExecutionTraceKind.STEP_COMPLETED,
             ExecutionTraceKind.COMPLETED -> AgentStepType.TASK_STEP to (event.status == com.airi.assistant.core.ExecutionTraceStatus.COMPLETED)
             ExecutionTraceKind.TOOL_REQUESTED,
+            ExecutionTraceKind.TOOL_VALIDATED,
             ExecutionTraceKind.TOOL_STARTED,
             ExecutionTraceKind.TOOL_OUTPUT,
             ExecutionTraceKind.TOOL_COMPLETED -> AgentStepType.TOOL to (event.status == com.airi.assistant.core.ExecutionTraceStatus.COMPLETED)
             ExecutionTraceKind.TOOL_FAILED -> AgentStepType.TOOL to false
+            ExecutionTraceKind.TOOL_UNKNOWN -> AgentStepType.TOOL to false
             ExecutionTraceKind.TOOL_CANCELLED -> AgentStepType.TOOL to false
             ExecutionTraceKind.POLICY_DECISION,
             ExecutionTraceKind.APPROVAL_REQUESTED,

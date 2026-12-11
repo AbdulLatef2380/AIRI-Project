@@ -491,11 +491,25 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     ): Boolean {
         val existing = taskCache[taskId] ?: return false
         val waiting = existing.waitForExternalOperation(operation, nowMs) ?: return false
-        putTask(waiting)
+        if (!putTask(waiting)) return false
         reconcileExternalOperationWork(nowMs)
         // True means the external intent is durably recorded, even if recovery
         // immediately pauses it for manual reconciliation. Callers must not resubmit.
         return true
+    }
+
+    @Synchronized
+    fun requestExternalOperationCancellation(
+        taskId: String,
+        operationId: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        val existing = taskCache[taskId] ?: return false
+        val requested = existing.requestExternalCancellation(operationId, nowMs) ?: return false
+        if (!putTask(requested)) return false
+        return taskCache[taskId]?.externalOperations?.any {
+            it.operationId == operationId && it.cancellationState == ExternalOperationCancellationState.REQUESTED
+        } == true
     }
 
     /** Commit a side-effect intent before invoking a connector. */
@@ -549,6 +563,54 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
         } == true
     }
 
+    /**
+     * Records the opaque agent invocation itself as an effect boundary before
+     * entering agent code. If the process dies before a definitive completion,
+     * the run becomes UNKNOWN and cannot be replayed automatically.
+     */
+    @Synchronized
+    fun beginAgentInvocation(taskId: String, runId: String, stepId: String, agentId: String, nowMs: Long = System.currentTimeMillis()): String? {
+        val task = taskCache[taskId] ?: return null
+        if (task.status != DurableTaskStatus.RUNNING || task.currentRunId != runId || task.currentStepId != stepId) return null
+        val operationId = "agent-invocation:$runId:$stepId"
+        val key = "agent-run:$runId:$stepId"
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("$taskId|$runId|$stepId|$agentId".toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val intent = DurableOperation(
+            operationId = operationId,
+            taskId = taskId,
+            runId = runId,
+            stepId = stepId,
+            actionId = "opaque-agent-execution",
+            idempotencyKey = key,
+            payloadSha256 = digest,
+            provider = "agent:${agentId.take(100)}",
+            preparedAtMs = nowMs,
+            updatedAtMs = nowMs,
+        )
+        if (!prepareOperation(taskId, intent, nowMs) ||
+            !claimOperation(taskId, operationId, nowMs) ||
+            !dispatchOperation(taskId, operationId, nowMs)
+        ) return null
+        return operationId
+    }
+
+    @Synchronized
+    fun finishAgentInvocation(
+        taskId: String,
+        operationId: String,
+        status: DurableOperationStatus,
+        reason: String = "",
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean = completeOperation(
+        taskId = taskId,
+        operationId = operationId,
+        status = status,
+        safeError = reason.take(160),
+        nowMs = nowMs,
+    )
+
     /** Persist an observation with a due-time CAS; true confirms persistence, false means stale or rejected. */
     @Synchronized
     fun recordExternalOperationCheck(
@@ -569,8 +631,8 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
             expectedNextPollAt = expectedNextPollAt,
             nowMs = nowMs
         ) ?: return false
-        putTask(updated)
-        reconcileExternalOperationWork(nowMs)
+        if (!putTask(updated, scheduleOutbox = status.isTerminal)) return false
+        if (status.isTerminal) drainTaskOutbox() else reconcileExternalOperationWork(nowMs)
         return true
     }
 
@@ -1432,8 +1494,51 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
                             }
                     }
                 }
+                is ExternalOperationRecoveryAction.ScheduleCancellation -> {
+                    val currentTask = taskCache[action.taskId]
+                    val operation = currentTask?.externalOperations?.firstOrNull { it.operationId == action.operationId }
+                    if (currentTask == null || operation == null) return@forEach
+                    if (ExternalOperationPollerRegistry.get(operation.externalProvider) == null) {
+                        missingAdapter++
+                        if (pauseExternalOperationForReconciliation(
+                                action.taskId,
+                                action.operationId,
+                                ExternalOperationRecoveryIssue.CANCELLATION_UNAVAILABLE,
+                                nowMs,
+                            )
+                        ) needsReconciliation++
+                    } else {
+                        runCatching {
+                            externalOperationWorkScheduler.schedule(
+                                taskId = action.taskId,
+                                operationId = action.operationId,
+                                runAtMs = action.runAtMs,
+                                nowMs = nowMs,
+                                cancelExternal = true,
+                                expectedPollAtMs = action.expectedPollAtMs,
+                            )
+                        }.onSuccess { scheduled++ }
+                            .onFailure { error ->
+                                scheduleFailures++
+                                Log.e(TAG, "Could not enqueue external cancellation operationId=${action.operationId}", error)
+                            }
+                    }
+                }
                 is ExternalOperationRecoveryAction.NeedsReconciliation -> {
-                    if (pauseExternalOperationForReconciliation(
+                    val operation = taskCache[action.taskId]?.externalOperations
+                        ?.firstOrNull { it.operationId == action.operationId }
+                    if (action.reason == ExternalOperationRecoveryIssue.OPERATION_DEADLINE_REACHED &&
+                        operation?.timeoutPolicy?.action == ExternalOperationTimeoutAction.REPORT_FAILURE_TO_TASK
+                    ) {
+                        if (recordExternalOperationCheck(
+                                taskId = action.taskId,
+                                operationId = action.operationId,
+                                status = ExternalOperationStatus.FAILED,
+                                expectedNextPollAt = operation.nextPollAt,
+                                nowMs = nowMs,
+                            )
+                        ) needsReconciliation++
+                    } else if (pauseExternalOperationForReconciliation(
                             action.taskId,
                             action.operationId,
                             action.reason,
@@ -1783,6 +1888,7 @@ class DurableTaskWorker(
         manager.updateCheckpoint(taskId, lease.checkpointData, 0, "Starting step ${lease.stepId}…")
         var executionId = taskId
         var traceAdapter: com.airi.assistant.agent.subagent.SubAgentTraceAdapter? = null
+        var agentInvocationOperationId: String? = null
         return try {
             val current = manager.getTask(taskId) ?: return Result.failure()
             executionId = current.currentRunId ?: taskId
@@ -1819,7 +1925,16 @@ class DurableTaskWorker(
                 context = context,
                 agentId = agent.capability.agentId,
             )
-            agent.execute(current.input, context).collect { event ->
+            val executionInput = if (DurableTaskContinuationInput.shouldUse(current)) {
+                DurableTaskContinuationInput.build(current)
+            } else current.input
+            agentInvocationOperationId = manager.beginAgentInvocation(
+                taskId = taskId,
+                runId = current.currentRunId ?: error("Missing durable run identity"),
+                stepId = current.currentStepId ?: error("Missing durable step identity"),
+                agentId = agent.capability.agentId,
+            ) ?: error("Could not durably claim the agent invocation; refusing to execute")
+            agent.execute(executionInput, context).collect { event ->
                 traceAdapter?.accept(event)
                 when (event) {
                     is com.airi.assistant.agent.subagent.AgentEvent.Complete -> finalResult = event.result
@@ -1831,6 +1946,12 @@ class DurableTaskWorker(
             }
             failure?.let { error(it) }
             if (finalResult.isBlank()) error("Agent completed without a result")
+            if (!manager.finishAgentInvocation(
+                    taskId,
+                    requireNotNull(agentInvocationOperationId),
+                    DurableOperationStatus.SUCCEEDED,
+                )
+            ) error("Could not durably record agent completion")
             manager.markCompleted(taskId, finalResult)
             com.airi.assistant.core.ExecutionStatusBus.onGraphCompleted(success = true, executionId = executionId)
             Result.success()
@@ -1840,6 +1961,9 @@ class DurableTaskWorker(
             // automatic replay, because prior side effects may be ambiguous.
             // DurableTaskManager.cancel() writes CANCELLED before cancellation,
             // so markWorkerInterrupted will not resurrect an explicit cancel.
+            agentInvocationOperationId?.let { operationId ->
+                manager.finishAgentInvocation(taskId, operationId, DurableOperationStatus.UNKNOWN, "worker-cancelled")
+            }
             manager.markWorkerInterrupted(
                 taskId = taskId,
                 reason = e.message ?: "Worker execution interrupted"
@@ -1850,6 +1974,14 @@ class DurableTaskWorker(
             throw e
         } catch (e: Throwable) {
             Log.e(TAG, "DurableTaskWorker failed taskId=$taskId: ${e.message}", e)
+            agentInvocationOperationId?.let { operationId ->
+                manager.finishAgentInvocation(
+                    taskId,
+                    operationId,
+                    DurableOperationStatus.UNKNOWN,
+                    e.message ?: "agent-outcome-unknown",
+                )
+            }
             traceAdapter?.accept(
                 com.airi.assistant.agent.subagent.AgentEvent.Failed(
                     reason = e.message ?: "durable task failed",

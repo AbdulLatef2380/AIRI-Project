@@ -16,7 +16,9 @@ class P0C5C7ContractTest {
         input = "continue",
         plan = listOf(TaskPlanStep(id = "step-1", title = "AgentLoop")),
     ).beginRun("run-1", "step-1", nowMs = 100L).updateStep(
-        "step-1", checkpointData = "checkpoint-1", nowMs = 150L,
+        "step-1",
+        checkpointData = DurableExecutionCheckpointCodec.encode(DurableExecutionCheckpoint(1, "step-1", true, "checkpoint-1")),
+        nowMs = 150L,
     )
 
     @Test
@@ -24,7 +26,7 @@ class P0C5C7ContractTest {
         val paused = runningTask().pauseForUser("stop button", nowMs = 200L)!!
         assertEquals(DurableTaskStatus.PAUSED, paused.status)
         assertEquals(TaskPauseReason.USER, paused.pauseReason)
-        assertEquals("checkpoint-1", paused.checkpointData)
+        assertEquals("checkpoint-1", DurableExecutionCheckpointCodec.decode(paused.checkpointData)?.continuationData)
         assertFalse(paused.isTerminal)
         assertEquals(TaskRunStatus.PAUSED, paused.runs.single().status)
     }
@@ -46,7 +48,7 @@ class P0C5C7ContractTest {
         assertEquals("chat-task", resumed.id)
         assertEquals("run-2", resumed.currentRunId)
         assertNotEquals("run-1", resumed.currentRunId)
-        assertEquals("checkpoint-1", resumed.checkpointData)
+        assertEquals("checkpoint-1", DurableExecutionCheckpointCodec.decode(resumed.checkpointData)?.continuationData)
     }
 
     @Test

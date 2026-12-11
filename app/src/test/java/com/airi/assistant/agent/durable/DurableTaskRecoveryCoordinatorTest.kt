@@ -80,7 +80,7 @@ class DurableTaskRecoveryCoordinatorTest {
             nowMs = 6_000L
         )
 
-        assertEquals(listOf("queued"), plan.queuedTaskIds)
+        assertEquals(listOf("queued", continuationReady.id), plan.queuedTaskIds)
         assertEquals(listOf("external"), plan.waitingExternalTaskIds)
         assertTrue(plan.interruptedTasks.isEmpty())
         assertEquals(
@@ -88,7 +88,7 @@ class DurableTaskRecoveryCoordinatorTest {
             plan.untouchedTaskIds.toSet()
         )
         assertEquals(DurableTaskStatus.WAITING_EXTERNAL, externalWait.status)
-        assertEquals(DurableTaskStatus.READY_FOR_CONTINUATION, continuationReady.status)
+        assertEquals(DurableTaskStatus.QUEUED, continuationReady.status)
         assertEquals(DurableTaskStatus.COMPLETED, completed.status)
     }
 

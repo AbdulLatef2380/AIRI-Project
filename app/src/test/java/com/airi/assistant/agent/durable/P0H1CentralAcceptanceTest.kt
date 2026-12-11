@@ -133,12 +133,17 @@ class P0H1CentralAcceptanceTest {
             expectedNextPollAt = 3_000L,
             nowMs = 3_100L,
         ) ?: error("external result must be accepted")
-        assertEquals(DurableTaskStatus.READY_FOR_CONTINUATION, current.status)
+        assertEquals(DurableTaskStatus.QUEUED, current.status)
         assertEquals("artifact://ci-42", current.externalOperations.single().resultReference)
 
-        // Run 3 consumes the external result. It is a new run, never a replay of run 2.
-        current = current.resume("run-3", "analyze CI result", nowMs = 3_200L)
-            .updateStep("verify", 65, "verification started", "checkpoint-verify-v1", 3_300L)
+        // The terminal result schedules a fresh run on the next pending step.
+        // The worker builds its input from durable history, never the original prompt.
+        current = current.beginRun("run-3", current.currentStepId, nowMs = 3_200L)
+            .updateStep(
+                "verify", 65, "verification started",
+                DurableExecutionCheckpointCodec.encode(DurableExecutionCheckpoint(1, "verify", true, "checkpoint-verify-v1")),
+                3_300L,
+            )
         store.commit(current)
         assertEquals(originalTaskId, current.id)
         assertEquals(3, current.runs.size)
@@ -155,7 +160,11 @@ class P0H1CentralAcceptanceTest {
 
         // Resume after process death, then simulate provider quota exhaustion.
         current = secondRecovery.resume("run-4", "retry verification after recovery", nowMs = 3_600L)
-            .updateStep("verify", 75, "provider quota reached", "checkpoint-quota", 3_700L)
+            .updateStep(
+                "verify", 75, "provider quota reached",
+                DurableExecutionCheckpointCodec.encode(DurableExecutionCheckpoint(1, "verify", true, "checkpoint-quota")),
+                3_700L,
+            )
         current = current.pauseForBudget(
             BudgetPauseReason.TASK_TOKEN_BUDGET_EXHAUSTED,
             nowMs = 3_800L,

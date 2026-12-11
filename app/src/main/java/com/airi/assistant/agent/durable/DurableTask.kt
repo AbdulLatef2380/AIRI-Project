@@ -222,7 +222,7 @@ data class DurableTask(
     fun resume(
         runId: String,
         userInstruction: String = "",
-        stepId: String? = currentStepId ?: plan.firstOrNull { it.status == TaskStepStatus.PENDING }?.id,
+        stepId: String? = null,
         providerId: String? = null,
         modelId: String? = null,
         providerConfigurationChanged: Boolean = false,
@@ -242,9 +242,15 @@ data class DurableTask(
         require(externalOperations.none { it.externalStatus == ExternalOperationStatus.UNKNOWN }) {
             "Cannot resume while an external operation has an unknown outcome"
         }
+        require(operations.none {
+            it.status == DurableOperationStatus.CLAIMED ||
+                it.status == DurableOperationStatus.DISPATCHED ||
+                it.status == DurableOperationStatus.UNKNOWN
+        }) { "Cannot resume while a side-effect operation has an unresolved outcome" }
         require(checkpointSchemaVersion == CURRENT_CHECKPOINT_SCHEMA_VERSION) {
             "Unsupported checkpoint schema version $checkpointSchemaVersion"
         }
+        val safeStepId = DurableTaskReconciler.requireSafeResume(this, stepId)
         val resumed = copy(
             status = DurableTaskStatus.RUNNING,
             pauseReason = null,
@@ -255,7 +261,7 @@ data class DurableTask(
             finishedAtMs = -1L,
             updatedAtMs = nowMs,
             currentRunId = runId,
-            currentStepId = stepId,
+            currentStepId = safeStepId,
             continuationInstruction = userInstruction.take(MAX_CONTINUATION_INSTRUCTION_CHARS),
             runs = runs + TaskRun(
                 id = runId,
@@ -267,7 +273,7 @@ data class DurableTask(
                 status = TaskRunStatus.RUNNING
             ),
             plan = plan.map { step ->
-                if (step.id == stepId && step.status in setOf(TaskStepStatus.PENDING, TaskStepStatus.PAUSED)) {
+                if (step.id == safeStepId && step.status in setOf(TaskStepStatus.PENDING, TaskStepStatus.PAUSED)) {
                     step.copy(runId = runId, status = TaskStepStatus.RUNNING, startedAtMs = step.startedAtMs.takeIf { it > 0 } ?: nowMs)
                 } else step
             }
@@ -278,7 +284,7 @@ data class DurableTask(
                 summary = "Explicit continuation run started",
                 detail = if (userInstruction.isBlank()) "checkpoint-resume" else "user-guided-resume",
                 runId = runId,
-                stepId = stepId,
+                stepId = safeStepId,
                 recordedAtMs = nowMs
             )
         )
@@ -686,7 +692,14 @@ data class DurableTask(
                 if (operation.operationId == operationId) operation.copy(
                     externalStatus = ExternalOperationStatus.UNKNOWN,
                     nextPollAt = null,
-                    reconciliationRequiredReason = safeReason
+                    reconciliationRequiredReason = safeReason,
+                    reconciliationResult = ExternalOperationReconciliationResult.UNVERIFIABLE,
+                    cancellationState = when (safeReason) {
+                        ExternalOperationRecoveryIssue.CANCELLATION_REJECTED.name -> ExternalOperationCancellationState.REJECTED
+                        ExternalOperationRecoveryIssue.CANCELLATION_UNAVAILABLE.name,
+                        ExternalOperationRecoveryIssue.CANCELLATION_OUTCOME_UNKNOWN.name -> ExternalOperationCancellationState.UNKNOWN
+                        else -> operation.cancellationState
+                    },
                 ) else operation
             }
         )
@@ -738,32 +751,51 @@ data class DurableTask(
             lastCheckedAt = nowMs,
             resultReference = resultReference ?: current.resultReference,
             pollAttemptCount = current.pollAttemptCount + 1,
-            reconciliationRequiredReason = null
+            reconciliationRequiredReason = null,
+            cancellationState = if (externalStatus == ExternalOperationStatus.CANCELLED) {
+                ExternalOperationCancellationState.CONFIRMED
+            } else current.cancellationState,
+            reconciliationResult = when (externalStatus) {
+                ExternalOperationStatus.SUCCEEDED -> ExternalOperationReconciliationResult.SUCCEEDED
+                ExternalOperationStatus.FAILED -> ExternalOperationReconciliationResult.FAILED
+                ExternalOperationStatus.CANCELLED -> ExternalOperationReconciliationResult.CANCELLED
+                ExternalOperationStatus.UNKNOWN -> ExternalOperationReconciliationResult.UNVERIFIABLE
+                ExternalOperationStatus.SUBMITTED, ExternalOperationStatus.RUNNING -> ExternalOperationReconciliationResult.PENDING
+            },
         )
         val terminal = externalStatus.isTerminal
+        val updatedPlan = plan.map { step ->
+            if (step.id != current.stepId || step.runId != current.runId) step else when (externalStatus) {
+                ExternalOperationStatus.SUCCEEDED -> step.copy(
+                    status = TaskStepStatus.COMPLETED,
+                    completedAtMs = nowMs,
+                    error = "",
+                )
+                ExternalOperationStatus.FAILED, ExternalOperationStatus.CANCELLED -> step.copy(
+                    status = TaskStepStatus.FAILED,
+                    completedAtMs = nowMs,
+                    error = "External operation ${externalStatus.name.lowercase()}",
+                )
+                else -> step.copy(status = TaskStepStatus.WAITING_TIMER)
+            }
+        }
+        val nextStep = if (terminal) updatedPlan.firstOrNull { it.status == TaskStepStatus.PENDING } else null
+        val analysisStep = if (terminal && nextStep == null) {
+            TaskPlanStep(
+                id = "external-result-${operationId.hashCode().toUInt().toString(16)}",
+                title = "Analyze external operation result",
+                status = TaskStepStatus.PENDING,
+            )
+        } else null
+        val continuationStepId = nextStep?.id ?: analysisStep?.id
         val updated = copy(
-            status = if (terminal) DurableTaskStatus.READY_FOR_CONTINUATION else DurableTaskStatus.WAITING_TIMER,
+            status = if (terminal) DurableTaskStatus.QUEUED else DurableTaskStatus.WAITING_TIMER,
             updatedAtMs = nowMs,
             finishedAtMs = -1L,
-            progressMessage = if (terminal) "External operation finished; awaiting a safe continuation"
+            currentStepId = continuationStepId ?: currentStepId,
+            progressMessage = if (terminal) "External result verified; continuation queued"
                 else "Waiting to check ${current.externalProvider} again",
-            plan = plan.map { step ->
-                if (step.id == current.stepId && step.runId == current.runId) {
-                    when (externalStatus) {
-                        ExternalOperationStatus.SUCCEEDED -> step.copy(
-                            status = TaskStepStatus.COMPLETED,
-                            completedAtMs = nowMs,
-                            error = ""
-                        )
-                        ExternalOperationStatus.FAILED, ExternalOperationStatus.CANCELLED -> step.copy(
-                            status = TaskStepStatus.FAILED,
-                            completedAtMs = nowMs,
-                            error = "External operation ${externalStatus.name.lowercase()}"
-                        )
-                        else -> step.copy(status = TaskStepStatus.WAITING_TIMER)
-                    }
-                } else step
-            },
+            plan = updatedPlan + listOfNotNull(analysisStep),
             externalOperations = externalOperations.map {
                 if (it.operationId == operationId) updatedOperation else it
             }
@@ -772,13 +804,28 @@ data class DurableTask(
             TaskTimelineEvent(
                 type = if (terminal) TaskTimelineEventType.EXTERNAL_OPERATION_COMPLETED
                     else TaskTimelineEventType.EXTERNAL_OPERATION_CHECKED,
-                summary = if (terminal) "External operation completed; task awaits a safe continuation"
+                summary = if (terminal) "External result verified; a new continuation run is queued"
                     else "External operation remains pending",
                 detail = externalStatus.name,
                 runId = current.runId,
                 stepId = current.stepId,
                 recordedAtMs = nowMs
             )
+        )
+    }
+
+    fun requestExternalCancellation(operationId: String, nowMs: Long = System.currentTimeMillis()): DurableTask? {
+        if (status !in setOf(DurableTaskStatus.WAITING_EXTERNAL, DurableTaskStatus.WAITING_TIMER)) return null
+        val current = externalOperations.firstOrNull { it.operationId == operationId } ?: return null
+        if (current.externalStatus.isTerminal || current.cancellationState != ExternalOperationCancellationState.NONE) return null
+        return copy(
+            externalOperations = externalOperations.map {
+                if (it.operationId == operationId) it.copy(
+                    cancellationState = ExternalOperationCancellationState.REQUESTED,
+                    lastCheckedAt = nowMs,
+                ) else it
+            },
+            updatedAtMs = nowMs,
         )
     }
 
@@ -1012,7 +1059,17 @@ data class DurableTask(
     fun withDeserializationDefaults(): DurableTask = copy(
         priority = priority.coerceIn(-100, 100),
         resourceAccess = resourceAccess ?: TaskResourceAccess.WRITE,
-        externalOperations = externalOperations.orEmpty(),
+        externalOperations = externalOperations.orEmpty().map { operation ->
+            operation.copy(
+                externalStatus = operation.externalStatus ?: ExternalOperationStatus.UNKNOWN,
+                timeoutPolicy = operation.timeoutPolicy ?: ExternalOperationTimeoutPolicy(),
+                retryPolicy = operation.retryPolicy ?: ExternalOperationRetryPolicy(),
+                cancellationState = operation.cancellationState ?: ExternalOperationCancellationState.NONE,
+                reconciliationResult = operation.reconciliationResult
+                    ?: ExternalOperationReconciliationResult.NOT_CHECKED,
+                pollAttemptCount = operation.pollAttemptCount.coerceAtLeast(0),
+            )
+        },
         generativeUiActions = generativeUiActions.orEmpty(),
         checkpointSchemaVersion = checkpointSchemaVersion.takeIf { it > 0 } ?: CURRENT_CHECKPOINT_SCHEMA_VERSION
     )
@@ -1121,8 +1178,25 @@ data class ExternalOperation(
     val retryPolicy: ExternalOperationRetryPolicy = ExternalOperationRetryPolicy(),
     val cancellationState: ExternalOperationCancellationState = ExternalOperationCancellationState.NONE,
     val pollAttemptCount: Int = 0,
-    val reconciliationRequiredReason: String? = null
-)
+    val reconciliationRequiredReason: String? = null,
+    /** Provider-supported request key; null when the provider has no idempotency facility. */
+    val idempotencyKey: String? = null,
+    /** Optional provider webhook/event identity used to deduplicate callbacks. */
+    val webhookReference: String? = null,
+    val reconciliationResult: ExternalOperationReconciliationResult = ExternalOperationReconciliationResult.NOT_CHECKED,
+) {
+    /** Name used by provider-facing APIs; the legacy persisted field remains source-compatible. */
+    val providerOperationId: String? get() = externalReferenceId
+}
+
+enum class ExternalOperationReconciliationResult {
+    NOT_CHECKED,
+    PENDING,
+    SUCCEEDED,
+    FAILED,
+    CANCELLED,
+    UNVERIFIABLE,
+}
 
 data class ExternalOperationTimeoutPolicy(
     val deadlineAt: Long = Long.MAX_VALUE,

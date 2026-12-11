@@ -99,6 +99,13 @@ class DurableTaskRoomStoreTest {
         assertEquals(1, database.durableTaskDao().stepCount(imported.id))
         assertEquals(1, database.durableTaskDao().externalOperationCount(imported.id))
         assertEquals(1, database.durableTaskDao().operationCount(imported.id))
+        val externalOperation = imported.externalOperations.single()
+        assertEquals("job-123", externalOperation.providerOperationId)
+        assertEquals("external-key-$runId", externalOperation.idempotencyKey)
+        assertEquals("webhook-$runId", externalOperation.webhookReference)
+        assertEquals(ExternalOperationReconciliationResult.PENDING, externalOperation.reconciliationResult)
+        assertEquals(8, externalOperation.retryPolicy.maxAttempts)
+        assertEquals(1_700_000_300_000L, externalOperation.timeoutPolicy.deadlineAt)
         val journal = database.durableTaskDao().events(imported.id)
         assertEquals(1, journal.size)
         assertEquals(DurableTaskEventEntity.SOURCE_TASK_TIMELINE, journal.single().source)
@@ -417,6 +424,18 @@ class DurableTaskRoomStoreTest {
                     externalReferenceId = "job-123",
                     startedAt = 1_700_000_000_000L,
                     nextPollAt = 1_700_000_060_000L,
+                    timeoutPolicy = ExternalOperationTimeoutPolicy(
+                        deadlineAt = 1_700_000_300_000L,
+                        action = ExternalOperationTimeoutAction.CANCEL_EXTERNAL,
+                    ),
+                    retryPolicy = ExternalOperationRetryPolicy(
+                        maxAttempts = 8,
+                        initialBackoffMs = 2_000L,
+                        maxBackoffMs = 60_000L,
+                    ),
+                    idempotencyKey = "external-key-$runId",
+                    webhookReference = "webhook-$runId",
+                    reconciliationResult = ExternalOperationReconciliationResult.PENDING,
                 )
             ),
             operations = listOf(

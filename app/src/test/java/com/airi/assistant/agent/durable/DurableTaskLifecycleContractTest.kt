@@ -39,7 +39,13 @@ class DurableTaskLifecycleContractTest {
     @Test
     fun explicitResumeCreatesExactlyOneFreshRunAndPreservesCheckpoint() {
         val paused = runningTask()
-            .updateStep("step-1", checkpointData = "checkpoint-v1", nowMs = 1_500L)
+            .updateStep(
+                "step-1",
+                checkpointData = DurableExecutionCheckpointCodec.encode(
+                    DurableExecutionCheckpoint(1, "step-1", true, "checkpoint-v1")
+                ),
+                nowMs = 1_500L,
+            )
             .pauseAfterWorkerStop("process-death", nowMs = 2_000L)
 
         val resumed = paused.resume(
@@ -49,7 +55,7 @@ class DurableTaskLifecycleContractTest {
         )
 
         assertEquals(DurableTaskStatus.RUNNING, resumed.status)
-        assertEquals("checkpoint-v1", resumed.checkpointData)
+        assertEquals("checkpoint-v1", DurableExecutionCheckpointCodec.decode(resumed.checkpointData)?.continuationData)
         assertEquals("run-2", resumed.currentRunId)
         assertEquals(2, resumed.runs.size)
         assertEquals(TaskRunStatus.PAUSED, resumed.runs.first().status)
@@ -116,7 +122,7 @@ class DurableTaskLifecycleContractTest {
     }
 
     @Test
-    fun externalOperationYieldsRunWaitsDurablyThenRequiresSafeContinuation() {
+    fun externalOperationYieldsRunThenQueuesNewAnalysisAfterDurableTerminalResult() {
         val operation = ExternalOperation(
             operationId = "op-1",
             taskId = "task-lifecycle",
@@ -180,11 +186,13 @@ class DurableTaskLifecycleContractTest {
             expectedNextPollAt = 5_000L,
             nowMs = 5_100L
         )!!
-        assertEquals(DurableTaskStatus.READY_FOR_CONTINUATION, ready.status)
+        assertEquals(DurableTaskStatus.QUEUED, ready.status)
         assertFalse(ready.isTerminal)
         assertEquals("run-1", ready.currentRunId)
         assertEquals(TaskRunStatus.WAITING_EXTERNAL, ready.runs.single().status)
-        assertEquals(TaskStepStatus.COMPLETED, ready.plan.single().status)
+        assertEquals(TaskStepStatus.COMPLETED, ready.plan.first().status)
+        assertEquals(TaskStepStatus.PENDING, ready.plan.last().status)
+        assertTrue(ready.currentStepId != "step-1")
         assertEquals("artifact://ci/job-42", ready.externalOperations.single().resultReference)
         assertNull(ready.externalOperations.single().nextPollAt)
         assertNull(
@@ -196,6 +204,7 @@ class DurableTaskLifecycleContractTest {
             )
         )
         assertTrue(runCatching { ready.beginRun("run-2", "step-1", nowMs = 7_000L) }.isFailure)
+        assertEquals(TaskRunStatus.RUNNING, ready.beginRun("run-2", ready.currentStepId, nowMs = 7_000L).runs.last().status)
     }
 
     @Test

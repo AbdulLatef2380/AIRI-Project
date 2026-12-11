@@ -131,4 +131,54 @@ class ExternalOperationRecoveryCoordinatorTest {
                 .all { it.reason == ExternalOperationRecoveryIssue.OWNERSHIP_MISMATCH }
         )
     }
+
+    @Test
+    fun timeoutPoliciesReportFailureRequestUserOrScheduleOneCancellation() {
+        val cancel = waitingTask(operation().copy(
+            timeoutPolicy = ExternalOperationTimeoutPolicy(
+                deadlineAt = 3_000L,
+                action = ExternalOperationTimeoutAction.CANCEL_EXTERNAL,
+            )
+        ))
+        val userAction = waitingTask(operation().copy(
+            timeoutPolicy = ExternalOperationTimeoutPolicy(
+                deadlineAt = 3_000L,
+                action = ExternalOperationTimeoutAction.REQUIRE_USER_ACTION,
+            )
+        ))
+        val plan = ExternalOperationRecoveryCoordinator.plan(listOf(cancel, userAction), nowMs = 3_000L)
+
+        assertEquals(
+            ExternalOperationRecoveryAction.ScheduleCancellation(
+                taskId = cancel.id,
+                operationId = "operation-1",
+                runAtMs = 3_000L,
+                expectedPollAtMs = 5_000L,
+            ),
+            plan.actions[0],
+        )
+        assertEquals(
+            ExternalOperationRecoveryAction.NeedsReconciliation(
+                userAction.id,
+                "operation-1",
+                ExternalOperationRecoveryIssue.USER_ACTION_REQUIRED,
+            ),
+            plan.actions[1],
+        )
+    }
+
+    @Test
+    fun interruptedCancellationIsNotDispatchedAgain() {
+        val requested = waitingTask(operation().copy(cancellationState = ExternalOperationCancellationState.REQUESTED))
+        val action = ExternalOperationRecoveryCoordinator.plan(listOf(requested), nowMs = 21_000L).actions.single()
+
+        assertEquals(
+            ExternalOperationRecoveryAction.NeedsReconciliation(
+                requested.id,
+                "operation-1",
+                ExternalOperationRecoveryIssue.CANCELLATION_OUTCOME_UNKNOWN,
+            ),
+            action,
+        )
+    }
 }

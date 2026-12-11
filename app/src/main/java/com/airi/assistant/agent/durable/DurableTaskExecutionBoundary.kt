@@ -16,8 +16,7 @@ object DurableTaskExecutionBoundary {
             "Unknown external operation outcome requires reconciliation before execution"
         }
         require(task.operations.none {
-            it.status == DurableOperationStatus.CLAIMED ||
-                it.status == DurableOperationStatus.UNKNOWN
+            !it.status.isTerminal
         }) {
             "An ambiguous side-effect operation requires reconciliation before execution"
         }
@@ -27,7 +26,10 @@ object DurableTaskExecutionBoundary {
                 it.status == TaskStepStatus.PENDING || it.status == TaskStepStatus.PAUSED
             }
         require(step != null) { "Queued task has no executable plan step" }
-        require(step.status == TaskStepStatus.PENDING || step.status == TaskStepStatus.PAUSED) {
+        val validatedCheckpoint = DurableExecutionCheckpointCodec.decode(task.checkpointData)
+        require(step.status == TaskStepStatus.PENDING ||
+            (step.status == TaskStepStatus.PAUSED && validatedCheckpoint?.stepId == step.id)
+        ) {
             "Generic worker cannot replay step ${step.id} in status ${step.status}"
         }
 

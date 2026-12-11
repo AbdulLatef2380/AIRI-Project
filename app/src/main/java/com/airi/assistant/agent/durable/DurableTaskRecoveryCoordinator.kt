@@ -17,12 +17,25 @@ object DurableTaskRecoveryCoordinator {
         val interruptedTasks = tasks.mapNotNull { task ->
             if (task.status != DurableTaskStatus.RUNNING) return@mapNotNull null
 
-            task.pauseAfterWorkerStop(PROCESS_INTERRUPTION_REASON, nowMs)
+            val assessment = DurableTaskReconciler.assess(task)
+            val paused = task.pauseAfterWorkerStop(PROCESS_INTERRUPTION_REASON, nowMs).copy(
+                operations = task.operations.map { operation ->
+                    if (operation.status == DurableOperationStatus.CLAIMED ||
+                        operation.status == DurableOperationStatus.DISPATCHED
+                    ) operation.copy(
+                        status = DurableOperationStatus.UNKNOWN,
+                        safeError = "process-interrupted-during-provider-operation",
+                        completedAtMs = nowMs,
+                        updatedAtMs = nowMs,
+                    ) else operation
+                },
+            )
+            paused
                 .appendTimeline(
                     TaskTimelineEvent(
                         type = TaskTimelineEventType.TASK_PAUSED,
                         summary = "Process recovery paused an interrupted run",
-                        detail = "Safe continuation is required before execution resumes",
+                        detail = "${assessment.disposition.name.lowercase()}: ${assessment.reason}",
                         runId = task.currentRunId,
                         stepId = task.currentStepId,
                         recordedAtMs = nowMs

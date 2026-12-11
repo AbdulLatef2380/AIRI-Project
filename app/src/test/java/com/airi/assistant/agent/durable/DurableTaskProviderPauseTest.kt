@@ -13,7 +13,11 @@ class DurableTaskProviderPauseTest {
         agentId = "agent-loop",
         input = "same request",
         plan = listOf(TaskPlanStep(id = "step-1", title = "run")),
-    ).beginRun(runId = "run-1", stepId = "step-1", nowMs = 10L)
+    ).beginRun(runId = "run-1", stepId = "step-1", nowMs = 10L).updateStep(
+        stepId = "step-1",
+        checkpointData = DurableExecutionCheckpointCodec.encode(DurableExecutionCheckpoint(1, "step-1", true, "provider-retry-cursor")),
+        nowMs = 15L,
+    )
 
     @Test
     fun permanentProviderFailurePausesAndCanResumeOnANewRun() {

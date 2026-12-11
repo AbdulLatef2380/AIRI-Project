@@ -1816,7 +1816,15 @@ class DurableTaskWorker(
                 projectId = current.projectId,
                 worldState = emptyMap(),
                 grantedPermissions = emptyList(),
-                parentTaskId = taskId,
+                // Preserve persisted parent identity for child tasks. A root
+                // durable task is its own ownership boundary rather than an
+                // untracked anonymous execution.
+                parentTaskId = current.parentTaskId ?: taskId,
+                parentTaskRunId = current.parentRunId ?: executionId,
+                parentStepId = current.currentStepId ?: taskId,
+                spawnedByExecutionId = executionId,
+                childTaskId = current.id,
+                childTaskRunId = current.currentRunId ?: executionId,
                 nestingDepth = 0,
                 dependencyResults = current.checkpointData.takeIf { it.isNotBlank() }
                     ?.let { mapOf("checkpoint" to it) } ?: emptyMap(),

@@ -89,6 +89,19 @@ data class SubAgentContext(
      */
     val parentTaskId: String = "",
 
+    /** Durable run identity of the parent task. */
+    val parentTaskRunId: String = "",
+
+    /** Plan step that spawned this child. */
+    val parentStepId: String = "",
+
+    /** Execution that performed the delegation. */
+    val spawnedByExecutionId: String = "",
+
+    /** Durable identity of this child task and its run. */
+    val childTaskId: String = "",
+    val childTaskRunId: String = "",
+
     /**
      * Nesting depth (0 = top-level user request, 1 = sub-task, …).
      * Prevents infinite delegation chains. Max depth = 3.
@@ -109,6 +122,9 @@ data class SubAgentContext(
     val parentId: String? = null,
     /** Stable action identity for this sub-agent invocation. */
     val actionId: String = "",
+
+    /** Shared cancellation signal; children observe the same signal as their parent. */
+    val cancellation: SubAgentCancellation = SubAgentCancellation(),
 ) {
     companion object {
         const val MAX_NESTING_DEPTH = 3

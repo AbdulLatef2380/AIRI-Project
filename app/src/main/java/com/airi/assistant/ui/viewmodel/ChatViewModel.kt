@@ -4264,6 +4264,27 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     val uiCompilation = precompiledUi
                         ?: com.airi.assistant.ui.generative.GenerativeUiCompiler.compileDetailed(content)
                     if (uiCompilation is com.airi.assistant.ui.generative.GenerativeUiCompileResult.Accepted) {
+                        val durableDocumentId = "genui_${messageKey.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(64)}"
+                        val durableDocument = runCatching {
+                            com.airi.assistant.ui.generative.GenUiDocumentFactory.fromResponse(
+                                response = content,
+                                documentId = durableDocumentId,
+                                taskId = taskId,
+                                taskRunId = taskRunId,
+                                messageId = messageKey.toLongOrNull() ?: 0L,
+                                rendererVersion = "airi-renderer-v1",
+                                artifactReferences = generatedArtifacts.mapNotNull { artifact ->
+                                    artifact.contentHash.takeIf { it.matches(Regex("[a-fA-F0-9]{64}")) }?.let { hash ->
+                                        com.airi.assistant.ui.generative.GenUiArtifactReference(artifact.id, artifact.projectId, hash)
+                                    }
+                                },
+                            )?.takeIf { it.messageId > 0L }
+                        }.getOrNull()
+                        val documentReference = durableDocument?.let { document ->
+                            com.airi.assistant.ui.generative.GenUiDocumentStore(
+                                java.io.File(appContext.filesDir, "workspace/genui"),
+                            ).save(document).takeIf { it }?.let { "genui://${document.taskId}/${document.documentId}" }
+                        }
                         parts += GenUiMessagePart(
                             id = "$messageKey:genui",
                             order = order++,
@@ -4271,6 +4292,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             sourceMessageId = messageKey,
                             sourceTaskId = taskId,
                             sourceRunId = taskRunId,
+                            documentReference = documentReference,
                             sourceExecutionId = traceExecutionId,
                         )
                     }

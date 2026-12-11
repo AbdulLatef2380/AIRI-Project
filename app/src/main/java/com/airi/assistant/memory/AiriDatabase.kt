@@ -58,6 +58,7 @@ import java.io.File
  *   v14 → v15: Added durable side-effect operation ledger projection.
  *   v15 → v16: Added task/run references to episodic messages.
  *   v16 → v17: Added optional typed message parts; legacy content remains authoritative.
+ *   v20 → v21: Extended durable_task_events with the canonical event contract while retaining legacy columns.
 
  *
  * [exportBackup] copies the live database file to a destination [File] using
@@ -84,7 +85,7 @@ import java.io.File
         DurableTaskEventEntity::class,
         DurableOperationEntity::class
     ],
-    version = 20,
+    version = 21,
     exportSchema = true
 )
 @TypeConverters(AuditLogTypeConverters::class)
@@ -507,6 +508,25 @@ abstract class AiriDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_20_21 = object : Migration(20, 21) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE durable_task_events ADD COLUMN eventType TEXT NOT NULL DEFAULT 'task.legacy'")
+                db.execSQL("ALTER TABLE durable_task_events ADD COLUMN schemaVersion INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE durable_task_events ADD COLUMN occurredAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE durable_task_events ADD COLUMN recordedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE durable_task_events ADD COLUMN taskRunId TEXT")
+                db.execSQL("ALTER TABLE durable_task_events ADD COLUMN parentId TEXT")
+                db.execSQL("ALTER TABLE durable_task_events ADD COLUMN actionId TEXT")
+                db.execSQL("ALTER TABLE durable_task_events ADD COLUMN payloadRef TEXT")
+                db.execSQL("ALTER TABLE durable_task_events ADD COLUMN payloadPreview TEXT")
+                db.execSQL("ALTER TABLE durable_task_events ADD COLUMN durability TEXT NOT NULL DEFAULT 'GOVERNING'")
+                db.execSQL("UPDATE durable_task_events SET occurredAt=recordedAtMs, recordedAt=recordedAtMs, taskRunId=runId, payloadPreview=summary WHERE occurredAt=0")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_durable_task_events_taskId_taskRunId_sequence ON durable_task_events(taskId, taskRunId, sequence)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_durable_task_events_taskId_eventType_recordedAtMs ON durable_task_events(taskId, eventType, recordedAtMs)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_durable_task_events_eventId ON durable_task_events(eventId)")
+            }
+        }
+
         internal fun migrations(): Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -526,7 +546,8 @@ abstract class AiriDatabase : RoomDatabase() {
             MIGRATION_16_17,
             MIGRATION_17_18,
             MIGRATION_18_19,
-            MIGRATION_19_20
+            MIGRATION_19_20,
+            MIGRATION_20_21
         )
 
         fun getDatabase(context: Context): AiriDatabase {

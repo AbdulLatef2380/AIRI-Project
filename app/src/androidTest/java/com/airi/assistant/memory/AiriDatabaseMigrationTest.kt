@@ -76,7 +76,7 @@ class AiriDatabaseMigrationTest {
         assertTrue("durable_task_events" in tables)
         assertTrue("durable_task_outbox" in tables)
         assertTrue("durable_task_imports" in tables)
-        assertEquals(20, database!!.openHelper.writableDatabase.version)
+        assertEquals(21, database!!.openHelper.writableDatabase.version)
         val messageColumns = database!!.openHelper.writableDatabase.query(
             "PRAGMA table_info('episodic_memory')"
         ).use { cursor -> buildSet { while (cursor.moveToNext()) add(cursor.getString(cursor.getColumnIndexOrThrow("name"))) } }
@@ -94,10 +94,17 @@ class AiriDatabaseMigrationTest {
         }
         assertTrue("source" in eventColumns)
         assertTrue("idempotencyKey" in eventColumns)
+        assertTrue(setOf(
+            "eventType", "schemaVersion", "occurredAt", "recordedAt", "taskRunId",
+            "parentId", "actionId", "payloadRef", "payloadPreview", "durability"
+        ).all { it in eventColumns })
         val eventIndices = database!!.openHelper.writableDatabase.query(
             "PRAGMA index_list('durable_task_events')"
         ).use { cursor -> buildSet { while (cursor.moveToNext()) add(cursor.getString(1)) } }
         assertTrue("index_durable_task_events_taskId_idempotencyKey" in eventIndices)
+        assertTrue("index_durable_task_events_eventId" in eventIndices)
+        assertTrue("index_durable_task_events_taskId_taskRunId_sequence" in eventIndices)
+        assertTrue("index_durable_task_events_taskId_eventType_recordedAtMs" in eventIndices)
         val taskIndices = database!!.openHelper.writableDatabase.query(
             "PRAGMA index_list('durable_tasks')"
         ).use { cursor ->

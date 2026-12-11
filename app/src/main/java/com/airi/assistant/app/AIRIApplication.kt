@@ -154,10 +154,24 @@ class AIRIApplication : Application() {
                     turnTicks = com.airi.assistant.core.ExecutionStatusBus.modelTurnTicks,
                 ).start(applicationScope)
                 com.airi.assistant.data.run.AgentRunStore.init(applicationContext)
+                // Canonical durable history is the only durable write path for task-scoped events.
+                // AgentRunStore below is a derived read model and is fed only after this boundary.
+                val taskEventWriter = com.airi.assistant.agent.durable.TaskEventWriter(
+                    com.airi.assistant.agent.durable.TaskEventRepository(
+                        AiriDatabase.getDatabase(applicationContext),
+                    )
+                )
+                val taskEventProjector = com.airi.assistant.agent.durable.TaskEventProjector()
                 applicationScope.launch {
                     com.airi.assistant.core.AgentEventBus.events.collect { event ->
                         runCatching {
-                            com.airi.assistant.data.run.AgentRunStore.recordLiveEvent(event)
+                            val result = taskEventWriter.append(event)
+                            // Non-task agent events predate the durable-task contract. Keep their
+                            // existing AgentRun compatibility path; task-scoped events are projected
+                            // only after the canonical writer accepted or deduplicated them.
+                            if (event.taskId == null || result !is com.airi.assistant.agent.durable.TaskEventWriter.WriteResult.Rejected) {
+                                taskEventProjector.project(event)
+                            }
                         }.onFailure {
                             // Persistence diagnostics must remain visible without changing the run outcome.
                             LoggingService.warn(TAG, "AgentEvent persistence failed type=${event.type} cause=${it.javaClass.simpleName}")

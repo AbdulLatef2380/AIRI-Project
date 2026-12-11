@@ -203,6 +203,9 @@ data class DurableOperationEntity(
         Index(value = ["taskId", "sequence"], name = "index_durable_task_events_taskId_sequence"),
         Index(value = ["taskId", "type", "recordedAtMs"], name = "index_durable_task_events_taskId_type_recordedAtMs"),
         Index(value = ["taskId", "idempotencyKey"], name = "index_durable_task_events_taskId_idempotencyKey", unique = true),
+        Index(value = ["taskId", "taskRunId", "sequence"], name = "index_durable_task_events_taskId_taskRunId_sequence"),
+        Index(value = ["taskId", "eventType", "recordedAtMs"], name = "index_durable_task_events_taskId_eventType_recordedAtMs"),
+        Index(value = ["eventId"], name = "index_durable_task_events_eventId", unique = true),
     ],
 )
 data class DurableTaskEventEntity(
@@ -217,9 +220,21 @@ data class DurableTaskEventEntity(
     val recordedAtMs: Long,
     val source: String = "TASK_TIMELINE",
     val idempotencyKey: String = eventId,
+    /** Canonical event contract. Legacy columns above remain for old task screens/imports. */
+    val eventType: String = "task.legacy",
+    val schemaVersion: Int = 1,
+    val occurredAt: Long = recordedAtMs,
+    val recordedAt: Long = recordedAtMs,
+    val taskRunId: String? = runId,
+    val parentId: String? = null,
+    val actionId: String? = null,
+    val payloadRef: String? = null,
+    val payloadPreview: String? = null,
+    val durability: String = "GOVERNING",
 ) {
     companion object {
         const val SOURCE_TASK_TIMELINE = "TASK_TIMELINE"
+        const val SOURCE_CANONICAL = "CANONICAL"
     }
 }
 @Dao
@@ -283,11 +298,26 @@ interface DurableTaskRoomDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     fun insertEvents(rows: List<DurableTaskEventEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertCanonicalEvent(row: DurableTaskEventEntity): Long
+
+    @Query("SELECT * FROM durable_task_events WHERE eventId=:eventId LIMIT 1")
+    fun eventById(eventId: String): DurableTaskEventEntity?
+
+    @Query("SELECT COALESCE(MAX(sequence), 0) FROM durable_task_events WHERE taskId=:taskId")
+    fun maxEventSequence(taskId: String): Long
+
+    @Query("UPDATE durable_tasks SET status=:status, updatedAtMs=:updatedAtMs, stateVersion=stateVersion+1 WHERE taskId=:taskId AND status NOT IN ('COMPLETED','FAILED','CANCELLED')")
+    fun transitionTaskStatus(taskId: String, status: String, updatedAtMs: Long): Int
+
     @Query("DELETE FROM durable_task_events WHERE taskId=:taskId")
     fun deleteEvents(taskId: String)
 
     @Query("SELECT * FROM durable_task_events WHERE taskId=:taskId ORDER BY sequence, eventId")
     fun events(taskId: String): List<DurableTaskEventEntity>
+
+    @Query("SELECT * FROM durable_task_events WHERE taskId=:taskId AND source='TASK_TIMELINE' ORDER BY sequence, eventId")
+    fun legacyTimelineEvents(taskId: String): List<DurableTaskEventEntity>
 
     @Query("SELECT COUNT(*) FROM durable_task_runs WHERE taskId=:taskId")
     fun runCount(taskId: String): Int
@@ -585,7 +615,9 @@ class DurableTaskRoomStore(
         val expectedEvents = task.timeline.mapIndexed { index, event ->
             toEventEntity(task.id, index, event)
         }
-        val existingEvents = dao.events(task.id)
+        // Canonical rows are append-only history and must never be compacted by the bounded
+        // legacy task snapshot projection.
+        val existingEvents = dao.legacyTimelineEvents(task.id)
         if (existingEvents.size > expectedEvents.size ||
             existingEvents.zip(expectedEvents).any { (existing, expected) -> existing != expected }
         ) {
@@ -628,7 +660,7 @@ class DurableTaskRoomStore(
         check(dao.operationCount(task.id) == task.operations.size) {
             "Operation ledger projection count mismatch for task=${task.id}"
         }
-        val journal = dao.events(task.id)
+        val journal = dao.legacyTimelineEvents(task.id)
         check(journal.size == task.timeline.size) { "Event journal count mismatch for task=${task.id}" }
         val projectedTypes = DurableTaskEventProjection.rebuild(journal).map { it.type }
         check(projectedTypes == task.timeline.map { it.type }) {

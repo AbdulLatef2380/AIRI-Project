@@ -3514,4 +3514,12 @@
     <string name="run_message_linked">Linked chat message</string>
     <string name="run_started_finished">Started %1$s · finished %2$s</string>
     <string name="run_diagnostic_code">Diagnostic: %1$s</string>
+
+    <!-- Task continuity actions -->
+    <string name="run_continue_task">Continue task</string>
+    <string name="run_new_mission">Start new mission</string>
+    <string name="run_pause_task">Pause task</string>
+    <string name="run_cancel_task">Cancel run</string>
+    <string name="run_continue_blocked_unknown">Cannot continue until the unknown operation is reconciled</string>
+    <string name="run_waiting_reason">Waiting for your approval: %1$s</string>
 </resources>

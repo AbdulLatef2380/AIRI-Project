@@ -3449,4 +3449,12 @@
     <string name="run_message_linked">رسالة محادثة مرتبطة</string>
     <string name="run_started_finished">بدأ %1$s · انتهى %2$s</string>
     <string name="run_diagnostic_code">التشخيص: %1$s</string>
+
+    <!-- Task continuity actions -->
+    <string name="run_continue_task">متابعة المهمة</string>
+    <string name="run_new_mission">بدء مهمة جديدة</string>
+    <string name="run_pause_task">إيقاف المهمة مؤقتًا</string>
+    <string name="run_cancel_task">إلغاء التشغيل</string>
+    <string name="run_continue_blocked_unknown">لا يمكن المتابعة حتى تتم مصالحة العملية المجهولة</string>
+    <string name="run_waiting_reason">بانتظار موافقتك: %1$s</string>
 </resources>

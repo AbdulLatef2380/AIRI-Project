@@ -338,7 +338,7 @@ private fun StatusBadge(status: RunStatus) {
     val successColor = traceSuccessColor()
     val (label, color) = when (status) {
         RunStatus.RUNNING -> stringResource(R.string.run_status_running) to CosmicAccent
-        RunStatus.WAITING -> stringResource(R.string.run_status_waiting) to warningColor
+        RunStatus.WAITING -> stringResource(R.string.run_status_waiting) to traceWarningColor()
         RunStatus.COMPLETED -> stringResource(R.string.run_status_completed) to successColor
         RunStatus.INTERRUPTED -> stringResource(R.string.run_status_interrupted) to AiriTheme.onSurfaceVariant
         RunStatus.FAILED -> stringResource(R.string.run_status_failed) to failureColor

@@ -36,7 +36,7 @@ object ExecutionTraceExport {
             body = body(selected, safeMetadata, exportedAtMs)
         }
         val truncated = selected.size < candidates.size || body.length() > bodyLimit
-        val canonical = body.take(bodyLimit)
+        val canonical = body.toString().take(bodyLimit)
         return JSONObject().apply {
             put("schemaVersion", SCHEMA_VERSION)
             put("exportedAtMs", exportedAtMs)

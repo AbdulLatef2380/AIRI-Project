@@ -3191,4 +3191,12 @@
     <string name="run_message_linked">Mensaje de chat vinculado</string>
     <string name="run_started_finished">Inició %1$s · terminó %2$s</string>
     <string name="run_diagnostic_code">Diagnóstico: %1$s</string>
+
+    <!-- Task continuity actions -->
+    <string name="run_continue_task">Continuar tarea</string>
+    <string name="run_new_mission">Iniciar nueva misión</string>
+    <string name="run_pause_task">Pausar tarea</string>
+    <string name="run_cancel_task">Cancelar ejecución</string>
+    <string name="run_continue_blocked_unknown">No se puede continuar hasta reconciliar la operación desconocida</string>
+    <string name="run_waiting_reason">Esperando tu aprobación: %1$s</string>
 </resources>

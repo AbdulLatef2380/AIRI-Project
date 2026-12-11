@@ -810,6 +810,10 @@ fun AiriApp() {
                         val runContext = androidx.compose.ui.platform.LocalContext.current
                         val feedbackStore = remember { com.airi.assistant.ui.run.RunFeedbackStore.from(runContext) }
                         val runTrace = runTraces.firstOrNull { it.id == runId || it.traceId == runId }
+                        val durableTask = runTrace?.timeline
+                            ?.firstNotNullOfOrNull { it.taskId?.takeIf(String::isNotBlank) }
+                            ?.let { taskId -> ServiceLocator.durableTaskManager.getTask(taskId) }
+                        val continuity = runTrace?.let { trace -> com.airi.assistant.ui.run.buildRunContinuity(trace, durableTask) }
                         val approvalRequest = runAgentState.confirmationRequest
                         // The gate belongs to this run only when the execution ids match (Part 5 §3.6).
                         val approval = if (runTrace != null && approvalRequest != null &&
@@ -876,6 +880,24 @@ fun AiriApp() {
                             onStop = if (runTrace != null && runTrace.inProgress && runGenerating &&
                                 (runTrace.executionId.isBlank() || runTrace.executionId == runAgentState.executionId)
                             ) ({ chatViewModel.cancelGeneration() }) else null,
+                            continuity = continuity,
+                            onContinueTask = { value ->
+                                val result = com.airi.assistant.agent.durable.ChatTaskCommandBoundary(
+                                    ServiceLocator.durableTaskManager
+                                ).continueExistingTask(value.command(), java.util.UUID.randomUUID().toString())
+                                if (result is com.airi.assistant.agent.durable.TaskContinuityCommandExecutor.Result.Resumed) goToChat()
+                            },
+                            onNewMission = {
+                                chatViewModel.clearMessages()
+                                goToChat()
+                            },
+                            onPause = continuity?.takeIf { it.taskId.isNotBlank() }?.let { value ->
+                                {
+                                    com.airi.assistant.agent.durable.ChatTaskCommandBoundary(
+                                        ServiceLocator.durableTaskManager
+                                    ).pauseForUser(value.taskId)
+                                }
+                            },
                             reason = feedbackStore.reasonFor(runId),
                             onReason = { reason -> feedbackStore.setReason(runId, reason) },
                         )

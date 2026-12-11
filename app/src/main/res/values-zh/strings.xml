@@ -3174,4 +3174,12 @@
     <string name="run_message_linked">已关联聊天消息</string>
     <string name="run_started_finished">开始 %1$s · 结束 %2$s</string>
     <string name="run_diagnostic_code">诊断：%1$s</string>
+
+    <!-- Task continuity actions -->
+    <string name="run_continue_task">继续任务</string>
+    <string name="run_new_mission">开始新任务</string>
+    <string name="run_pause_task">暂停任务</string>
+    <string name="run_cancel_task">取消运行</string>
+    <string name="run_continue_blocked_unknown">在对未知操作完成对账前无法继续</string>
+    <string name="run_waiting_reason">等待你的批准：%1$s</string>
 </resources>

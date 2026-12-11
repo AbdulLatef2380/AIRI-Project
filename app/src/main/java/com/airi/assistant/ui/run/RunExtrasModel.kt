@@ -1,6 +1,10 @@
 package com.airi.assistant.ui.run
 
 import com.airi.assistant.ai.agent.trace.AgentTrace
+import com.airi.assistant.agent.durable.DurableTask
+import com.airi.assistant.agent.durable.DurableTaskStatus
+import com.airi.assistant.agent.durable.ExternalOperationStatus
+import com.airi.assistant.agent.durable.TaskCommand
 import com.airi.assistant.ai.agent.trace.ModelTurnSteps
 import kotlin.math.ceil
 
@@ -181,7 +185,30 @@ fun approvalAppliesTo(trace: AgentTrace, approvalExecutionId: String): Boolean =
 
 enum class FollowUp { EXPLAIN_STEPS, RETRY_FAILED, VERIFY_AGAIN }
 
-data class RunFooter(val followUps: List<FollowUp>, val canRerun: Boolean)
+data class RunContinuity(
+    val taskId: String,
+    val expectedStateVersion: Long,
+    val checkpointId: String?,
+    val blockedReason: String? = null,
+) {
+    val canContinue: Boolean get() = blockedReason == null && taskId.isNotBlank() && expectedStateVersion >= 0L && checkpointId != null
+    fun command(): TaskCommand.ContinueExistingTask = TaskCommand.ContinueExistingTask(taskId, expectedStateVersion, checkpointId)
+}
+
+fun buildRunContinuity(trace: AgentTrace, task: DurableTask?): RunContinuity? {
+    val taskId = task?.id ?: trace.timeline.firstNotNullOfOrNull { it.taskId?.takeIf(String::isNotBlank) } ?: return null
+    val durable = task ?: return RunContinuity(taskId, -1L, null, "task-not-loaded")
+    val checkpointId = durable.checkpointData.takeIf { it.isNotBlank() }?.let { "checkpoint:${durable.stateVersion}" }
+    val blocked = when {
+        durable.status !in setOf(DurableTaskStatus.PAUSED, DurableTaskStatus.PAUSED_BUDGET, DurableTaskStatus.READY_FOR_CONTINUATION) -> "task-not-resumable"
+        durable.externalOperations.any { it.externalStatus == ExternalOperationStatus.UNKNOWN } -> "unknown-external-outcome"
+        checkpointId == null -> "checkpoint-unavailable"
+        else -> null
+    }
+    return RunContinuity(durable.id, durable.stateVersion, checkpointId, blocked)
+}
+
+data class RunFooter(val followUps: List<FollowUp>, val canRerun: Boolean, val continuity: RunContinuity? = null)
 
 fun buildFooter(trace: AgentTrace): RunFooter {
     if (trace.inProgress) return RunFooter(emptyList(), canRerun = false)

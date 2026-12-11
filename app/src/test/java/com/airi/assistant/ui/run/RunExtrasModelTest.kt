@@ -3,6 +3,10 @@ package com.airi.assistant.ui.run
 import com.airi.assistant.ai.agent.trace.AgentStep
 import com.airi.assistant.ai.agent.trace.AgentStepType
 import com.airi.assistant.ai.agent.trace.AgentTrace
+import com.airi.assistant.agent.durable.DurableTask
+import com.airi.assistant.agent.durable.DurableTaskStatus
+import com.airi.assistant.agent.durable.ExternalOperation
+import com.airi.assistant.agent.durable.ExternalOperationStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -113,6 +117,38 @@ class RunExtrasModelTest {
 
     @Test fun blankInputCannotBeRerun() {
         assertFalse(buildFooter(trace(input = "  ")).canRerun)
+    }
+
+    @Test fun continueRequiresResumableTaskAndCheckpoint() {
+        val paused = DurableTask(
+            id = "task-1", title = "task", description = "task", agentId = "agent", input = "input",
+            status = DurableTaskStatus.PAUSED, stateVersion = 7L, checkpointData = "safe-checkpoint",
+        )
+        val continuity = buildRunContinuity(trace(success = false), paused)
+        assertNotNull(continuity)
+        assertTrue(continuity!!.canContinue)
+        assertEquals("task-1", continuity.command().taskId)
+        assertEquals(7L, continuity.command().expectedStateVersion)
+        assertNotNull(continuity.command().checkpointId)
+    }
+
+    @Test fun terminalTaskCannotContinue() {
+        val terminal = DurableTask(id = "task-2", title = "task", description = "task", agentId = "agent", input = "input", status = DurableTaskStatus.COMPLETED, checkpointData = "checkpoint")
+        assertFalse(buildRunContinuity(trace(), terminal)!!.canContinue)
+    }
+
+    @Test fun unknownExternalOutcomeCannotContinue() {
+        val task = DurableTask(
+            id = "task-3", title = "task", description = "task", agentId = "agent", input = "input",
+            status = DurableTaskStatus.PAUSED, checkpointData = "checkpoint",
+            externalOperations = listOf(
+                ExternalOperation(
+                    operationId = "op-1", taskId = "task-3", runId = "run-1", stepId = "step-1",
+                    externalProvider = "ci", externalStatus = ExternalOperationStatus.UNKNOWN, startedAt = 1L,
+                )
+            ),
+        )
+        assertFalse(buildRunContinuity(trace(), task)!!.canContinue)
     }
 
     // ── chat run card ──────────────────────────────────────────────────────────────────────

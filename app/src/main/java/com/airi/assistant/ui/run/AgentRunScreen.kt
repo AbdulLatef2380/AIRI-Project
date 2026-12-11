@@ -138,6 +138,13 @@ data class RunScreenActions(
     val onGrantPermission: () -> Unit = {},
     /** Stops the live run; null (hides the button) when this run is not the one generating now. */
     val onStop: (() -> Unit)? = null,
+    /** Explicit durable continuation; the caller owns task/version/checkpoint admission. */
+    val continuity: RunContinuity? = null,
+    val onContinueTask: ((RunContinuity) -> Unit)? = null,
+    /** Starts a separate mission and must never mutate the displayed task. */
+    val onNewMission: (() -> Unit)? = null,
+    /** Pauses the durable task while retaining its checkpoint. */
+    val onPause: (() -> Unit)? = null,
     /** Saved reason behind a thumbs-down, and the setter; a null setter hides the reason chips. */
     val reason: RatingReason? = null,
     val onReason: ((RatingReason) -> Unit)? = null,
@@ -217,7 +224,7 @@ private fun RunContent(
     val decisions = remember(trace) { buildDecisions(trace) }
     val modelItems = remember(trace) { buildModelItems(trace) }
     val feed = remember(rows, modelItems) { buildFeed(rows, modelItems) }
-    val footer = remember(trace) { buildFooter(trace) }
+    val footer = remember(trace, actions.continuity) { buildFooter(trace).copy(continuity = actions.continuity) }
     val workspace = remember(rows) { buildWorkspaceSheet(rows) }
     var showWorkspace by remember { mutableStateOf(false) }
     val approval = actions.approval
@@ -234,7 +241,7 @@ private fun RunContent(
     val showBanner = waitingApproval || cancelled
     val itemCount = (if (showBanner) 1 else 0) + (if (plan != null) 1 else 0) + modelItems.size + rows.size +
         (if (approval != null) 1 else 0) + (if (decisions.isNotEmpty()) 1 else 0) +
-        (if (showResult) 1 else 0) + (if (footer.canRerun || footer.followUps.isNotEmpty()) 1 else 0) + 1
+        (if (showResult) 1 else 0) + (if (footer.canRerun || footer.followUps.isNotEmpty() || footer.continuity?.canContinue == true || actions.onNewMission != null || actions.onPause != null) 1 else 0) + 1
     // A pending approval stops the timeline: it scrolls into view and the list stays there.
     LaunchedEffect(feed.size, running, follow, approval != null) {
         if (running && (follow || approval != null)) listState.animateScrollToItem((itemCount - 1).coerceAtLeast(0))
@@ -288,7 +295,7 @@ private fun RunContent(
             if (showResult) item(key = "result") {
                 ResultSection(trace, onOpenMessage)
             }
-            if (footer.canRerun || footer.followUps.isNotEmpty()) item(key = "footer") {
+            if (footer.canRerun || footer.followUps.isNotEmpty() || footer.continuity?.canContinue == true || actions.onNewMission != null || actions.onPause != null) item(key = "footer") {
                 FooterSection(trace, footer, actions)
             }
             item(key = "end") { Spacer(Modifier.height(72.dp)) }
@@ -842,10 +849,37 @@ internal fun ApprovalCardView(
 private fun FooterSection(trace: AgentTrace, footer: RunFooter, actions: RunScreenActions) {
     val context = LocalContext.current
     val copied = stringResource(R.string.agent_logs_copied)
+    val continuity = footer.continuity
+    val continueTask = actions.onContinueTask
+    val newMission = actions.onNewMission
     // submitFeedback persists the vote but does not re-emit the message, so the tap is mirrored here.
     var selected by remember(actions.feedback) { mutableStateOf(actions.feedback) }
     SectionCard {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (continuity?.canContinue == true && continueTask != null) {
+                Button(
+                    onClick = { continueTask.invoke(continuity) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Outlined.Replay, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.run_continue_task), fontSize = 13.sp)
+                }
+            }
+            if (actions.onPause != null && trace.inProgress) {
+                OutlinedButton(onClick = { actions.onPause.invoke() }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Outlined.PauseCircle, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.run_pause_task), fontSize = 13.sp)
+                }
+            }
+            if (newMission != null && !trace.inProgress) {
+                OutlinedButton(onClick = { newMission.invoke() }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Outlined.AutoAwesome, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.run_new_mission), fontSize = 13.sp)
+                }
+            }
             footer.followUps.forEach { followUp ->
                 val label = stringResource(
                     when (followUp) {

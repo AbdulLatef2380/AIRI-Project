@@ -805,7 +805,10 @@ data class DurableTask(
             missionId = missionId ?: id,
             projectId = projectId,
             runId = approval.runId ?: currentRunId,
-            stepId = approval.stepId ?: currentStepId
+            stepId = approval.stepId ?: currentStepId,
+            taskRunId = approval.taskRunId ?: approval.runId ?: currentRunId,
+            actionId = approval.actionId.ifBlank { approval.action },
+            stateVersion = approval.stateVersion.takeIf { it >= 0L } ?: stateVersion
         )
         return copy(
             approvalIds = (approvalIds + ownedApproval.id).distinct(),
@@ -896,6 +899,7 @@ data class DurableTask(
             continuation.runId != resolvedRunId ||
             continuation.stepId != resolvedStepId ||
             continuation.projectId != projectId ||
+            (continuation.stateVersion >= 0L && continuation.stateVersion != stateVersion) ||
             !owned.isSafeToPersist() ||
             owned.isExpired(nowMs)
         ) return null

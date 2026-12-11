@@ -188,7 +188,7 @@ class DurableTaskRoomStoreTest {
         val after = database.durableTaskDao().task(id)!!
         assertEquals(initial.stateVersion, after.stateVersion)
         assertEquals(initial.status.name, after.status)
-        assertEquals(initial.payloadJson, after.payloadJson)
+        assertEquals(DurableTaskJsonCodec().encode(listOf(initial)), after.payloadJson)
     }
 
     @Test

@@ -6,6 +6,7 @@ import android.util.Log
 import com.airi.assistant.memory.dao.ArtifactDao
 import com.airi.assistant.memory.entity.ArtifactEntity
 import com.airi.assistant.agent.durable.DurableTaskManager
+import com.airi.assistant.execution.privacy.PrivacyGuard
 import com.airi.assistant.ui.activity.ActivityCategory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -90,10 +91,13 @@ class ArtifactManager(
         val sessionId:   String,
         /** Project owner. Legacy records normalize to their session ID. */
         val projectId:   String = sessionId,
+        val ownerUserId: String = "anonymous",
         /** Optional durable execution owner; task implies matching run and step. */
         val taskId:      String? = null,
         val runId:       String? = null,
+        val taskRunId:   String? = runId,
         val stepId:      String? = null,
+        val sourceExecutionId: String? = null,
         /** Bounded identifiers, not raw tool/model requests or provider payloads. */
         val toolId:      String? = null,
         val modelId:     String? = null,
@@ -114,7 +118,10 @@ class ArtifactManager(
         val description: String = "",
         val agentId:     String = "",
         /** Non-null if a preview snapshot exists (e.g. first 512 chars). */
-        val previewSnippet: String? = null
+        val previewSnippet: String? = null,
+        val retentionPolicy: String = ArtifactProvenance.DEFAULT_RETENTION_POLICY,
+        val redactionStatus: String = ArtifactProvenance.REDACTION_APPLIED,
+        val storageLocation: String = ArtifactProvenance.PRIVATE_APP_STORAGE,
     )
 
     private val artifacts   = ConcurrentHashMap<String, Artifact>()
@@ -134,6 +141,9 @@ class ArtifactManager(
         provenance: ArtifactProvenance = ArtifactProvenance(projectId = sessionId)
     ): Artifact = withContext(Dispatchers.IO) {
         val validatedProvenance = validateProvenance(sessionId, provenance)
+        val safeContent = PrivacyGuard.redactForStorage(content, MAX_BINARY_ARTIFACT_BYTES.toInt())
+        val contentBytes = safeContent.toByteArray(Charsets.UTF_8)
+        require(contentBytes.size <= MAX_BINARY_ARTIFACT_BYTES) { "Artifact exceeds the 25MB safety limit" }
         val id      = UUID.randomUUID().toString().take(8)
         val dir     = File(context.filesDir, "workspace/artifacts/$sessionId").also { it.mkdirs() }
         val safeName = safeArtifactName(name)
@@ -145,28 +155,34 @@ class ArtifactManager(
             "$id-$safeName.$safeExtension"
         }
         val file    = File(dir, physicalName)
-        file.writeText(content, Charsets.UTF_8)
+        file.writeBytes(contentBytes)
 
         val artifact = Artifact(
             id             = id,
             sessionId      = sessionId,
+            ownerUserId    = validatedProvenance.ownerUserId,
             projectId      = validatedProvenance.projectId,
             taskId         = validatedProvenance.taskId,
             runId          = validatedProvenance.runId,
+            taskRunId      = validatedProvenance.taskRunId,
             stepId         = validatedProvenance.stepId,
+            sourceExecutionId = validatedProvenance.sourceExecutionId,
             toolId         = validatedProvenance.toolId,
             modelId        = validatedProvenance.modelId,
             provenanceSummary = validatedProvenance.summary,
-            contentHash    = sha256(content),
+            contentHash    = sha256(contentBytes),
             name           = safeName,
             mimeType       = mimeTypeForExtension(safeExtension),
             physicalExtension = safeExtension,
             type           = type,
             filePath       = file.absolutePath,
             sizeBytes      = file.length(),
-            description    = description,
+            description    = PrivacyGuard.redactForStorage(description, 480),
             agentId        = agentId,
-            previewSnippet = content.take(512)
+            previewSnippet = safeContent.take(512),
+            retentionPolicy = validatedProvenance.retentionPolicy,
+            redactionStatus = validatedProvenance.redactionStatus,
+            storageLocation = validatedProvenance.storageLocation,
         )
         artifacts[id] = artifact
         publishAll()
@@ -195,6 +211,7 @@ class ArtifactManager(
         require(type in setOf(ArtifactType.ODT, ArtifactType.ODS, ArtifactType.ODP, ArtifactType.EPUB, ArtifactType.DOCX, ArtifactType.XLSX, ArtifactType.PPTX, ArtifactType.PDF, ArtifactType.IMAGE, ArtifactType.AUDIO, ArtifactType.VIDEO, ArtifactType.ARCHIVE)) {
             "Binary artifact type is not permitted"
         }
+        require(contentTypeMatches(type, mimeType, bytes)) { "Artifact content does not match its declared type" }
         val validatedProvenance = validateProvenance(sessionId, provenance)
         val id = UUID.randomUUID().toString().take(8)
         val dir = File(context.filesDir, "workspace/artifacts/$sessionId").also { it.mkdirs() }
@@ -203,13 +220,18 @@ class ArtifactManager(
         file.writeBytes(bytes)
         val artifact = Artifact(
             id = id, sessionId = sessionId, projectId = validatedProvenance.projectId,
-            taskId = validatedProvenance.taskId, runId = validatedProvenance.runId, stepId = validatedProvenance.stepId,
+            ownerUserId = validatedProvenance.ownerUserId,
+            taskId = validatedProvenance.taskId, runId = validatedProvenance.runId, taskRunId = validatedProvenance.taskRunId,
+            stepId = validatedProvenance.stepId, sourceExecutionId = validatedProvenance.sourceExecutionId,
             toolId = validatedProvenance.toolId, modelId = validatedProvenance.modelId,
             provenanceSummary = validatedProvenance.summary, contentHash = sha256(bytes), name = safeName,
             mimeType = mimeType.trim().substringBefore(';').lowercase().ifBlank { "application/octet-stream" },
             physicalExtension = safeName.substringAfterLast('.', type.ext).lowercase(),
-            type = type, filePath = file.absolutePath, sizeBytes = file.length(), description = "$description [$mimeType]",
+            type = type, filePath = file.absolutePath, sizeBytes = file.length(), description = "${PrivacyGuard.redactForStorage(description, 480)} [$mimeType]",
             agentId = agentId, previewSnippet = null,
+            retentionPolicy = validatedProvenance.retentionPolicy,
+            redactionStatus = "uninspected_binary",
+            storageLocation = validatedProvenance.storageLocation,
         )
         artifacts[id] = artifact
         publishAll()
@@ -233,6 +255,13 @@ class ArtifactManager(
         return downloadUriForArtifact(artifact)
     }
 
+    /** Share/open URI only after both project and user ownership have been checked. */
+    fun downloadUriForOwner(id: String, projectId: String, ownerUserId: String): Uri? {
+        val artifact = artifacts[id]?.takeIf { it.projectId == projectId && it.ownerUserId == ownerUserId }
+            ?: return null
+        return downloadUriForArtifact(artifact)
+    }
+
     private fun downloadUriForArtifact(artifact: Artifact): Uri? {
         val file = File(artifact.filePath)
         if (!file.isFile || !file.canonicalPath.startsWith(File(context.filesDir, "workspace/artifacts").canonicalPath + File.separator)) return null
@@ -243,15 +272,19 @@ class ArtifactManager(
         val existing = artifacts[id] ?: return@withContext null
         val file = File(existing.filePath)
         if (!file.exists()) return@withContext null
+        val safeContent = PrivacyGuard.redactForStorage(newContent, MAX_BINARY_ARTIFACT_BYTES.toInt())
+        val contentBytes = safeContent.toByteArray(Charsets.UTF_8)
+        require(contentBytes.size <= MAX_BINARY_ARTIFACT_BYTES) { "Artifact exceeds the 25MB safety limit" }
         val history = historyFile(existing, existing.version).also { it.parentFile?.mkdirs() }
         file.copyTo(history, overwrite = true)
-        file.writeText(newContent, Charsets.UTF_8)
+        file.writeBytes(contentBytes)
         val updated = existing.copy(
             sizeBytes      = file.length(),
-            contentHash    = sha256(newContent),
+            contentHash    = sha256(contentBytes),
             updatedAtMs    = System.currentTimeMillis(),
             version        = existing.version + 1,
-            previewSnippet = newContent.take(512)
+            previewSnippet = safeContent.take(512),
+            redactionStatus = ArtifactProvenance.REDACTION_APPLIED,
         )
         artifacts[id] = updated
         publishAll()
@@ -268,6 +301,7 @@ class ArtifactManager(
     suspend fun updateBinaryArtifact(id: String, bytes: ByteArray): Artifact? = withContext(Dispatchers.IO) {
         require(bytes.size <= MAX_BINARY_ARTIFACT_BYTES) { "Artifact exceeds the 25MB safety limit" }
         val existing = artifacts[id] ?: return@withContext null
+        require(contentTypeMatches(existing.type, existing.mimeType, bytes)) { "Artifact content does not match its declared type" }
         val file = File(existing.filePath)
         if (!file.exists()) return@withContext null
         val history = historyFile(existing, existing.version).also { it.parentFile?.mkdirs() }
@@ -321,6 +355,7 @@ class ArtifactManager(
 
     suspend fun readContentForProject(id: String, projectId: String): String? = withContext(Dispatchers.IO) {
         val artifact = getArtifactForProject(id, projectId) ?: return@withContext null
+        if (!verifyArtifact(id)) return@withContext null
         runCatching { File(artifact.filePath).readText(Charsets.UTF_8) }.getOrNull()
     }
 
@@ -359,6 +394,7 @@ class ArtifactManager(
 
     suspend fun readContent(id: String): String? = withContext(Dispatchers.IO) {
         val artifact = artifacts[id] ?: return@withContext null
+        if (!verifyArtifact(id)) return@withContext null
         runCatching { File(artifact.filePath).readText(Charsets.UTF_8) }.getOrNull()
     }
 
@@ -454,6 +490,14 @@ class ArtifactManager(
         ioScope.launch { artifactDao?.deleteById(id) }
     }
 
+    /** Deletes only when both project and user ownership match the artifact. */
+    fun deleteArtifactForOwner(id: String, projectId: String, ownerUserId: String): Boolean {
+        val artifact = artifacts[id] ?: return false
+        if (artifact.projectId != projectId || artifact.ownerUserId != ownerUserId) return false
+        deleteArtifact(id)
+        return true
+    }
+
     fun deleteSession(sessionId: String) {
         val keys = artifacts.values.filter { it.sessionId == sessionId }.map { it.id }
         keys.forEach { deleteArtifact(it) }
@@ -473,12 +517,18 @@ class ArtifactManager(
             dao.getAll().forEach { entity ->
                 val provenance = ArtifactProvenance(
                     projectId = entity.projectId.ifBlank { entity.sessionId },
+                    ownerUserId = entity.ownerUserId.ifBlank { "anonymous" },
                     taskId = entity.taskId,
                     runId = entity.runId,
+                    taskRunId = entity.taskRunId ?: entity.runId,
                     stepId = entity.stepId,
+                    sourceExecutionId = entity.sourceExecutionId,
                     toolId = entity.toolId,
                     modelId = entity.modelId,
                     summary = entity.provenanceSummary,
+                    retentionPolicy = entity.retentionPolicy,
+                    redactionStatus = entity.redactionStatus,
+                    storageLocation = entity.storageLocation,
                 )
                 if (!isPersistedProvenanceOwned(entity.id, entity.sessionId, provenance)) return@forEach
                 val file = runCatching { File(entity.filePath).canonicalFile }.getOrNull() ?: return@forEach
@@ -551,6 +601,26 @@ class ArtifactManager(
         .digest(value)
         .joinToString("") { byte -> "%02x".format(byte) }
 
+    private fun contentTypeMatches(type: ArtifactType, mimeType: String, bytes: ByteArray): Boolean {
+        val mime = mimeType.substringBefore(';').trim().lowercase()
+        return when (type) {
+            ArtifactType.PDF -> mime == "application/pdf" && bytes.size >= 5 && bytes.copyOfRange(0, 5).toString(Charsets.US_ASCII) == "%PDF-"
+            ArtifactType.IMAGE -> mime.startsWith("image/") && (
+                bytes.copyOfRange(0, minOf(bytes.size, 8)).contentEquals(byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) ||
+                    (bytes.size >= 3 && bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte() && bytes[2] == 0xff.toByte())
+                )
+            ArtifactType.AUDIO -> mime.startsWith("audio/") && (bytes.startsWithAscii("ID3") || bytes.startsWithAscii("RIFF") || bytes.startsWithAscii("OggS"))
+            ArtifactType.VIDEO -> mime.startsWith("video/") && bytes.size >= 8 && bytes.copyOfRange(4, 8).toString(Charsets.US_ASCII) == "ftyp"
+            ArtifactType.ODT, ArtifactType.ODS, ArtifactType.ODP, ArtifactType.EPUB, ArtifactType.DOCX, ArtifactType.XLSX, ArtifactType.PPTX, ArtifactType.ARCHIVE ->
+                (mime == "application/zip" || mime.endsWith("+zip") || mime.startsWith("application/vnd.openxmlformats-officedocument.") || mime.startsWith("application/vnd.oasis.opendocument.") || type == ArtifactType.ARCHIVE) &&
+                    bytes.size >= 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()
+            else -> false
+        }
+    }
+
+    private fun ByteArray.startsWithAscii(prefix: String): Boolean = size >= prefix.length &&
+        copyOfRange(0, prefix.length).toString(Charsets.US_ASCII) == prefix
+
     private fun historyDirectory(artifact: Artifact): File =
         File(File(artifact.filePath).parentFile, ".history/${artifact.id}")
 
@@ -575,9 +645,12 @@ class ArtifactManager(
         id             = id,
         sessionId      = sessionId,
         projectId      = projectId,
+        ownerUserId    = ownerUserId,
         taskId         = taskId,
         runId          = runId,
+        taskRunId      = taskRunId,
         stepId         = stepId,
+        sourceExecutionId = sourceExecutionId,
         toolId         = toolId,
         modelId        = modelId,
         provenanceSummary = provenanceSummary,
@@ -593,16 +666,22 @@ class ArtifactManager(
         version        = version,
         description    = description,
         agentId        = agentId,
-        previewSnippet = previewSnippet
+        previewSnippet = previewSnippet,
+        retentionPolicy = retentionPolicy,
+        redactionStatus = redactionStatus,
+        storageLocation = storageLocation,
     )
 
     private fun ArtifactEntity.toArtifact() = Artifact(
         id             = id,
         sessionId      = sessionId,
         projectId      = projectId.ifBlank { sessionId },
+        ownerUserId    = ownerUserId.ifBlank { "anonymous" },
         taskId         = taskId,
         runId          = runId,
+        taskRunId      = taskRunId ?: runId,
         stepId         = stepId,
+        sourceExecutionId = sourceExecutionId,
         toolId         = toolId,
         modelId        = modelId,
         provenanceSummary = provenanceSummary,
@@ -618,7 +697,10 @@ class ArtifactManager(
         version        = version,
         description    = description,
         agentId        = agentId,
-        previewSnippet = previewSnippet
+        previewSnippet = previewSnippet,
+        retentionPolicy = retentionPolicy,
+        redactionStatus = redactionStatus,
+        storageLocation = storageLocation,
     )
 
     companion object {

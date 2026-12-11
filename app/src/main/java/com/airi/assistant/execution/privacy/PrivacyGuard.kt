@@ -99,6 +99,24 @@ object PrivacyGuard {
             .limitTo(maximumChars.coerceIn(1, 1_000), "trace_truncated", stripped)
     }
 
+    /**
+     * Storage boundary for text that is larger than a trace preview. It redacts first and only then
+     * applies the caller's bound, so a secret can never be written merely because it occurs after a
+     * preview limit. The returned text is suitable for local files and metadata, not for cloud calls.
+     */
+    fun redactForStorage(value: String, maximumChars: Int): String {
+        require(maximumChars > 0) { "maximumChars must be positive" }
+        val stripped = mutableListOf<String>()
+        return sanitizeText(value, stripped)
+            .replaceTracked(TRACE_SECRET_REGEX, "[SECRET_REDACTED]", "trace_secret", stripped)
+            .replaceTracked(USER_SECRET_BLOCK_REGEX, "[USER_SECRET_REDACTED]", "user_secret", stripped)
+            .limitTo(maximumChars, "storage_truncated", stripped)
+    }
+
+    /** Redacts map values before a tool/model/provider payload crosses a storage boundary. */
+    fun redactMap(values: Map<String, String>, maximumValueChars: Int = 1_000): Map<String, String> =
+        values.mapValues { (key, value) -> redactTraceField(key, redactForStorage(value, maximumValueChars)) }
+
     /** Redacts trace payload values whose field name itself is sensitive. */
     fun redactTraceField(fieldName: String, value: String): String =
         if (TRACE_SECRET_FIELD_REGEX.containsMatchIn(fieldName)) "[SECRET_REDACTED]"
@@ -208,6 +226,10 @@ object PrivacyGuard {
 
     private val TRACE_SECRET_REGEX = Regex(
         """(?i)(?:authorization|proxy-authorization|cookie|set-cookie|password|passwd|secret|token|access[_-]?token|refresh[_-]?token|client[_-]?secret)\s*[:=]\s*[^\s,;]{1,240}"""
+    )
+
+    private val USER_SECRET_BLOCK_REGEX = Regex(
+        """(?is)(?:\[\[USER_SECRET\]\]|<user_secret>).*?(?:\[\[/USER_SECRET\]\]|</user_secret>)"""
     )
 
     private val PRIVATE_IP_REGEX = Regex(

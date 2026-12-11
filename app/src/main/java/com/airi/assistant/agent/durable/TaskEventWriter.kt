@@ -4,6 +4,7 @@ import com.airi.assistant.core.CanonicalEventMapper
 import com.airi.assistant.core.CanonicalMapping
 import com.airi.assistant.core.CanonicalTaskEvent
 import com.airi.assistant.core.AgentEvent
+import com.airi.assistant.execution.privacy.PrivacyGuard
 
 /**
  * Canonical event boundary. Every durable event enters AiriDatabase through this class.
@@ -46,20 +47,20 @@ class TaskEventWriter(private val repository: TaskEventRepository) {
         }
 
     private fun redact(event: CanonicalTaskEvent): CanonicalTaskEvent = event.copy(
-        payloadPreview = event.payloadPreview?.let(::safeText),
-        payloadRef = event.payloadRef?.let(::safeIdentifier),
+        payloadPreview = event.payloadPreview?.let { PrivacyGuard.redactForStorage(it, CanonicalTaskEvent.MAX_PAYLOAD_PREVIEW_CHARS) },
+        payloadRef = event.payloadRef?.let(::safeReference),
         parentId = event.parentId?.let(::safeIdentifier),
         actionId = event.actionId?.let(::safeIdentifier),
     )
 
-    private fun safeText(value: String): String {
-        val compact = value.replace(Regex("\\s+"), " ").trim().take(CanonicalTaskEvent.MAX_PAYLOAD_PREVIEW_CHARS)
-        return if (SENSITIVE_PATTERN.containsMatchIn(compact)) "Sensitive detail redacted" else compact
-    }
-
     private fun safeIdentifier(value: String): String = value.trim().take(256)
 
+    private fun safeReference(value: String): String? {
+        val normalized = value.trim()
+        return normalized.takeIf { it.length <= CanonicalTaskEvent.MAX_PAYLOAD_REF_CHARS &&
+            it.matches(Regex("[A-Za-z0-9_.:-]+")) }
+    }
+
     companion object {
-        private val SENSITIVE_PATTERN = Regex("(?i)(api[_ -]?key|password|secret|authorization|bearer\\s+[a-z0-9._-]+)")
     }
 }

@@ -2,6 +2,7 @@ package com.airi.assistant.agent.durable
 
 import com.airi.assistant.core.AgentEvent
 import com.airi.assistant.core.CanonicalTaskEvent
+import com.airi.assistant.core.UserEvidenceEntry
 import com.airi.assistant.data.run.AgentRunStore
 import kotlinx.coroutines.CancellationException
 
@@ -14,6 +15,14 @@ class TaskEventProjector(
     /** Fault injection for the crash window after read-model commit and before outbox acknowledgement. */
     private val afterProjectionBeforeAck: (() -> Unit)? = null,
 ) {
+    /**
+     * Builds the user-safe evidence record. Developer diagnostics never enter this
+     * projection; callers that need provider/model/retry data must use the internal
+     * diagnostics path explicitly.
+     */
+    fun userEvidence(event: CanonicalTaskEvent): UserEvidenceEntry? =
+        UserEvidenceEntry.from(event)
+
     /** Compatibility trace path: it deliberately accepts only unscoped legacy events. */
     suspend fun project(event: AgentEvent) {
         if (event.taskId == null) AgentRunStore.recordLiveEvent(event)

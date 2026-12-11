@@ -3,6 +3,7 @@ package com.airi.assistant.agent.loop.tool
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import com.airi.assistant.execution.privacy.PrivacyGuard
 
 /**
  * Part 5 §4/§6: before/after snapshots of every file `write_file` changes, so the run screen can show
@@ -18,9 +19,8 @@ import java.security.MessageDigest
  *  - Bounded: content is capped at [MAX_SNAPSHOT_CHARS], a run keeps at most [MAX_SNAPSHOTS_PER_RUN]
  *    snapshots, and only the newest [MAX_RUNS] runs are kept ([prune]).
  *  - Recording never throws and never blocks a write: the caller ignores a `false` result.
- *  - The contents are the same text the user already has in `agent_files/`; they are NOT passed
- *    through the trace redaction (that works on short previews, not on whole documents). They are
- *    deleted with the run, with "clear logs" and with account deletion.
+ *  - Snapshot content is redacted by [PrivacyGuard.redactForStorage] before either file is written;
+ *    it is deleted with the run, with "clear logs" and with account deletion.
  */
 object AgentFileHistory {
     const val DIRECTORY_NAME = "agent_file_history"
@@ -76,7 +76,9 @@ object AgentFileHistory {
     ): Boolean {
         val folder = folderName(executionId) ?: return false
         val name = AgentFileWriter.sanitizeName(fileName) ?: return false
-        if (before != null && before == after) return false
+        val safeBefore = before?.let { PrivacyGuard.redactForStorage(it, MAX_SNAPSHOT_CHARS) }
+        val safeAfter = PrivacyGuard.redactForStorage(after, MAX_SNAPSHOT_CHARS)
+        if (safeBefore != null && safeBefore == safeAfter) return false
         return try {
             val dir = File(root, folder)
             if (!dir.exists() && !dir.mkdirs()) return false
@@ -84,8 +86,8 @@ object AgentFileHistory {
             if (existing.size >= MAX_SNAPSHOTS_PER_RUN) return false
             val seq = (existing.maxOrNull() ?: 0) + 1
             val stem = "%03d".format(seq)
-            File(dir, stem + AFTER).writeText(after.take(MAX_SNAPSHOT_CHARS), Charsets.UTF_8)
-            if (before != null) File(dir, stem + BEFORE).writeText(before.take(MAX_SNAPSHOT_CHARS), Charsets.UTF_8)
+            File(dir, stem + AFTER).writeText(safeAfter, Charsets.UTF_8)
+            if (safeBefore != null) File(dir, stem + BEFORE).writeText(safeBefore, Charsets.UTF_8)
             // Commit marker last.
             File(dir, stem + META).writeText("ts=$nowMs\nname=$name\n", Charsets.UTF_8)
             dir.setLastModified(nowMs)

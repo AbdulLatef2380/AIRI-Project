@@ -29,9 +29,12 @@ data class ArtifactEntity(
     val id:             String,
     val sessionId:      String,
     val projectId:      String,
+    val ownerUserId:    String,
     val taskId:         String?,
     val runId:          String?,
+    val taskRunId:      String?,
     val stepId:         String?,
+    val sourceExecutionId: String?,
     val toolId:         String?,
     val modelId:        String?,
     val provenanceSummary: String,
@@ -47,5 +50,8 @@ data class ArtifactEntity(
     val version:        Int,
     val description:    String,
     val agentId:        String,
-    val previewSnippet: String?
+    val previewSnippet: String?,
+    val retentionPolicy: String,
+    val redactionStatus: String,
+    val storageLocation: String,
 )

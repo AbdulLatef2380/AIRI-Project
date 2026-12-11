@@ -87,7 +87,7 @@ import java.io.File
         DurableOperationEntity::class,
         DurableTaskLeaseEntity::class
     ],
-    version = 24,
+    version = 25,
     exportSchema = true
 )
 @TypeConverters(AuditLogTypeConverters::class)
@@ -561,6 +561,20 @@ abstract class AiriDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_24_25 = object : Migration(24, 25) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE workspace_artifact ADD COLUMN ownerUserId TEXT NOT NULL DEFAULT 'anonymous'")
+                db.execSQL("ALTER TABLE workspace_artifact ADD COLUMN taskRunId TEXT")
+                db.execSQL("ALTER TABLE workspace_artifact ADD COLUMN sourceExecutionId TEXT")
+                db.execSQL("ALTER TABLE workspace_artifact ADD COLUMN retentionPolicy TEXT NOT NULL DEFAULT 'session'")
+                db.execSQL("ALTER TABLE workspace_artifact ADD COLUMN redactionStatus TEXT NOT NULL DEFAULT 'applied'")
+                db.execSQL("ALTER TABLE workspace_artifact ADD COLUMN storageLocation TEXT NOT NULL DEFAULT 'private_app_files'")
+                db.execSQL("UPDATE workspace_artifact SET taskRunId=runId WHERE taskRunId IS NULL")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_workspace_artifact_ownerUserId ON workspace_artifact(ownerUserId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_workspace_artifact_sourceExecutionId ON workspace_artifact(sourceExecutionId)")
+            }
+        }
+
         internal fun migrations(): Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -584,7 +598,8 @@ abstract class AiriDatabase : RoomDatabase() {
             MIGRATION_20_21,
             MIGRATION_21_22,
             MIGRATION_22_23,
-            MIGRATION_23_24
+            MIGRATION_23_24,
+            MIGRATION_24_25
         )
 
         fun getDatabase(context: Context): AiriDatabase {

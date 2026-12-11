@@ -2,6 +2,7 @@ package com.airi.assistant.agent.multiagent
 
 import com.airi.assistant.ui.activity.ActivityCategory
 import com.airi.assistant.core.ExecutionTraceGateway
+import com.airi.assistant.execution.privacy.PrivacyGuard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -10,6 +11,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 /**
  * SharedCognitiveBus — inter-agent communication channel.
@@ -18,9 +20,13 @@ import kotlinx.coroutines.launch
  * to topics they care about. The bus is the ONLY communication path
  * between agents — no direct references.
  *
- * Integrated with [AgentActivityBus] for user-visible orchestration feed.
+ * Integrated with [AgentActivityBus] for user-visible, redacted orchestration feed.
  */
 object SharedCognitiveBus {
+
+    private const val MAX_SUMMARY_CHARS = 240
+    private fun safeIdentifier(value: String): String = value.trim().take(80)
+        .replace(Regex("[^A-Za-z0-9_.:-]"), "_")
 
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
@@ -32,11 +38,18 @@ object SharedCognitiveBus {
     val messages: SharedFlow<AgentMessage> = _messages.asSharedFlow()
 
     fun publish(message: AgentMessage) {
+        val correlated = message.copy(
+            correlationId = message.correlationId ?: "bus:${UUID.randomUUID()}",
+        )
         scope.launch {
-            _messages.emit(message)
+            _messages.emit(correlated)
+            val safeSummary = PrivacyGuard.redactForTrace(correlated.summary, MAX_SUMMARY_CHARS)
             ExecutionTraceGateway.emit(
-                message  = "[${message.fromAgentId}→${message.topic}] ${message.summary.take(60)}",
-                category = ActivityCategory.ORCHESTRATION
+                message  = "[${safeIdentifier(correlated.fromAgentId)}→${safeIdentifier(correlated.topic)}] $safeSummary",
+                category = ActivityCategory.ORCHESTRATION,
+                executionId = correlated.executionId,
+                parentId = correlated.parentExecutionId,
+                actionId = correlated.correlationId,
             )
         }
     }
@@ -81,7 +94,12 @@ data class AgentMessage(
     val summary:     String,
     val type:        Type     = Type.EVENT,
     val timestampMs: Long     = System.currentTimeMillis(),
-    val correlationId: String? = null   // links requests to responses
+    val correlationId: String? = null,  // normalized by publish; links requests to responses
+    val executionId: String? = null,
+    val parentExecutionId: String? = null,
+    val taskId: String? = null,
+    val taskRunId: String? = null,
+    val sourceMessageId: Long? = null,
 ) {
     enum class Type { REQUEST, RESULT, EVENT, ERROR, CAPABILITY_QUERY }
 }

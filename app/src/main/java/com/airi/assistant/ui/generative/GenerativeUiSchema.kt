@@ -229,6 +229,7 @@ enum class GenerativeUiRejectReason {
     DUPLICATE_ID,
     LIMIT_EXCEEDED,
     INVALID_SCHEMA,
+    UNSUPPORTED_RENDERER,
 
     /** A form asked for a credential or another secret (password, PIN, card number, token...). */
     SENSITIVE_INPUT,

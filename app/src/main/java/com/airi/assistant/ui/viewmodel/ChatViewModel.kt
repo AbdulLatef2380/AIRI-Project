@@ -4272,7 +4272,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 taskId = taskId,
                                 taskRunId = taskRunId,
                                 messageId = messageKey.toLongOrNull() ?: 0L,
-                                rendererVersion = "airi-renderer-v1",
+                                rendererVersion = com.airi.assistant.ui.generative.GenUiRendererCompatibility.CURRENT_RENDERER_VERSION,
                                 artifactReferences = generatedArtifacts.mapNotNull { artifact ->
                                     artifact.contentHash.takeIf { it.matches(Regex("[a-fA-F0-9]{64}")) }?.let { hash ->
                                         com.airi.assistant.ui.generative.GenUiArtifactReference(artifact.id, artifact.projectId, hash)

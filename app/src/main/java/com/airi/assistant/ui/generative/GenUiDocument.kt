@@ -34,6 +34,11 @@ data class GenUiDocument(
 
     /** Re-enters the existing strict compiler; unknown components/actions fail closed. */
     fun compileForRender(): GenerativeUiCompileResult {
+        when (val compatibility = GenUiRendererCompatibility.check(this)) {
+            GenUiRendererCompatibility.Result.Compatible -> Unit
+            is GenUiRendererCompatibility.Result.LegacyFallback ->
+                return GenerativeUiCompileResult.Rejected(GenerativeUiRejectReason.UNSUPPORTED_RENDERER)
+        }
         if (validationStatus != GenUiValidationStatus.VALID) return GenerativeUiCompileResult.Rejected(GenerativeUiRejectReason.INVALID_SCHEMA)
         return GenerativeUiCompiler.compile("```airi-ui\n$componentTree\n```")?.let {
             GenerativeUiCompileResult.Accepted(it)

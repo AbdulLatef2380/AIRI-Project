@@ -70,6 +70,12 @@ object ExecutionTraceArchive {
         messageIds.mapNotNull { id -> entries[id]?.let { id to it } }.toMap()
     }
 
+    /** Exports only the requested archived evidence; payloads are redacted by the exporter. */
+    fun export(messageIds: Collection<Long>, metadata: Map<String, String> = emptyMap()): String {
+        val events = getAll(messageIds).values.flatten()
+        return ExecutionTraceExport.toJson(events, metadata)
+    }
+
     /** Deletes the durable trace belonging to one chat message. */
     fun deleteMessage(messageId: Long) {
         if (messageId <= 0L) return

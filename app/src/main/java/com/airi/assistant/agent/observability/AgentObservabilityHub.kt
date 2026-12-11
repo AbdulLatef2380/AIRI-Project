@@ -59,6 +59,7 @@ class AgentObservabilityHub {
         // after dispatch, not merely counted at the pre-execution ToolCall stage.
         hubScope.launch {
             ExecutionStatusBus.trace.collect { trace ->
+                update { copy(metrics = AgentObservabilityMetrics.from(trace)) }
                 trace.lastOrNull { it.kind == ExecutionTraceKind.TOOL_FAILED }
                     ?.let { recordConnectorFailure(it) }
             }
@@ -265,6 +266,7 @@ class AgentObservabilityHub {
         val recentConnectorFailures: List<ConnectorFailureRecord> = emptyList(),
         val activeSpanCount: Int = 0,
         val completedSpans: List<TraceSpan> = emptyList(),
+        val metrics: AgentObservabilityMetrics = AgentObservabilityMetrics(),
         val graphSnapshot: GraphSnapshot? = null
     )
 

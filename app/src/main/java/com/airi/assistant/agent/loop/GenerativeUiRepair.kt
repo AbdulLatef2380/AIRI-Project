@@ -68,6 +68,7 @@ object GenerativeUiRepairPolicy {
                 "${l.MIN_ROUTE_STOPS}-${l.MAX_ROUTE_STOPS} route stops, ${l.MIN_FORM_FIELDS}-${l.MAX_FORM_FIELDS} form fields"
             GenerativeUiRejectReason.INVALID_SCHEMA -> "a field had the wrong type, was missing, or a table row did not match its headers"
             GenerativeUiRejectReason.SENSITIVE_INPUT -> "a form field asked for a password, PIN, card number or access token; remove that field, AIRI never collects credentials through a form"
+            GenerativeUiRejectReason.UNSUPPORTED_RENDERER -> "the saved document targets a renderer that is not installed; answer in plain text"
             GenerativeUiRejectReason.NO_FENCE,
             GenerativeUiRejectReason.OVERSIZE -> "the block was not usable"
         }

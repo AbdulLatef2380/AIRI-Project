@@ -59,11 +59,15 @@ class GenerativeUiStateStore(context: Context? = null, ownerScopeId: String = "d
 
     @Synchronized
     fun actionPhase(messageId: String?, actionId: String): ActionPhase? =
-        actions[actionKey(messageId, actionId)]
+        actions[actionKey(messageId, actionId)] ?: restoreActionPhase(messageId, actionId)?.also {
+            actions[actionKey(messageId, actionId)] = it
+        }
 
     @Synchronized
     fun setActionPhase(messageId: String?, actionId: String, phase: ActionPhase) {
-        actions[actionKey(messageId, actionId)] = phase
+        val key = actionKey(messageId, actionId)
+        actions[key] = phase
+        persistActionPhase(key, phase)
         while (actions.size > MAX_ACTIONS) {
             val eldest = actions.keys.iterator()
             eldest.next()
@@ -172,6 +176,7 @@ class GenerativeUiStateStore(context: Context? = null, ownerScopeId: String = "d
         private const val PREFERENCES_NAME = "genui_safe_state_v1"
         private const val ENTRY_TTL_MS = 7L * 24L * 60L * 60L * 1000L
         private const val MAX_PERSISTED_KEYS = 256
+        private const val MAX_PERSISTED_ACTIONS = 128
         private const val MAX_ITEMS_INDEX = 1_000
 
     }
@@ -188,7 +193,7 @@ class GenerativeUiStateStore(context: Context? = null, ownerScopeId: String = "d
         safe.put("selectedIndex", state.selectedIndex.coerceIn(-1, MAX_ITEMS_INDEX))
         val now = System.currentTimeMillis()
         val editor = prefs.edit().putString(key, safe.toString())
-        val keys = prefs.all.keys.filter { it.startsWith(stateNamespace) }
+        val keys = prefs.all.keys.filter { it.startsWith(stateNamespace) && ":action:" !in it }
         keys.forEach { persistedKey ->
             val age = runCatching {
                 JSONObject(prefs.getString(persistedKey, null).orEmpty()).optLong("savedAt", 0L)
@@ -198,6 +203,26 @@ class GenerativeUiStateStore(context: Context? = null, ownerScopeId: String = "d
         val retained = keys.filter { it != key }.takeLast(MAX_PERSISTED_KEYS - 1)
         keys.filter { it != key && it !in retained }.forEach(editor::remove)
         editor.apply()
+    }
+
+    /** Only the bounded lifecycle phase is durable; action payloads never enter preferences. */
+    private fun persistActionPhase(key: String, phase: ActionPhase) {
+        val prefs = preferences ?: return
+        val editor = prefs.edit().putString(key, phase.name)
+        val actionKeys = prefs.all.keys.filter { it.startsWith(stateNamespace) && ":action:" in it && it != key }
+        val retained = actionKeys.takeLast((MAX_PERSISTED_ACTIONS - 1).coerceAtLeast(0)).toSet()
+        actionKeys.filter { it !in retained }.forEach(editor::remove)
+        editor.apply()
+    }
+
+    private fun restoreActionPhase(messageId: String?, actionId: String): ActionPhase? {
+        val key = actionKey(messageId, actionId)
+        val raw = preferences?.getString(key, null) ?: return null
+        return runCatching { ActionPhase.valueOf(raw) }.getOrNull()
+            ?: run {
+                preferences?.edit()?.remove(key)?.apply()
+                null
+            }
     }
 
     private fun restoreSafeState(key: String): State? {

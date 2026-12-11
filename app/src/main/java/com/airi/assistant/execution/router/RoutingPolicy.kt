@@ -60,6 +60,7 @@ object RoutingPolicy {
         EXPLICIT_CLOUD_TARGET,
         CLOUD_BUDGET_EXHAUSTED,
         NETWORK_UNAVAILABLE,
+        EXTERNAL_OPERATION_IN_FLIGHT,
         HYBRID_LOCAL_DEFAULT
     }
 
@@ -82,10 +83,23 @@ object RoutingPolicy {
 
         val mode    = prefs.effectiveMode    // already applies privacy + perm gates
         val privacy = prefs.privacyLevel
-        val fallbackEnabled = prefs.offlineFallbackEnabled
+        val fallbackEnabled = prefs.offlineFallbackEnabled && request.allowBackendFallback
 
         val explicitCloudTarget = request.requestedProviderId.isNotBlank() &&
             !request.requestedProviderId.equals("local", ignoreCase = true)
+
+        // A model retry cannot safely change the owner of an unresolved external
+        // operation. Keep the request on its admitted backend and fail closed if
+        // that backend is no longer present; never replay the operation on a
+        // different engine.
+        if (request.externalOperationInFlight) {
+            val active = listOf(local, cloud).firstOrNull { it.id == request.activeBackendId }
+            return if (active != null) {
+                Selection(listOf(active), "External operation in flight — backend switching disabled", DecisionReason.EXTERNAL_OPERATION_IN_FLIGHT)
+            } else {
+                Selection(listOf(local), "External operation owner unavailable — fail closed", DecisionReason.EXTERNAL_OPERATION_IN_FLIGHT)
+            }
+        }
 
         // ── Rule 1 + 2: hard local gates ──────────────────────────────────────
         if (!request.allowCloud ||
@@ -108,6 +122,13 @@ object RoutingPolicy {
         if (explicitCloudTarget) {
             val candidates = if (fallbackEnabled && local.isAvailable) listOf(cloud, local) else listOf(cloud)
             return Selection(candidates, "Explicit cloud target=${request.requestedProviderId}", DecisionReason.EXPLICIT_CLOUD_TARGET)
+        }
+
+        val cloudBudgetExceeded = prefs.isCloudBudgetExhausted ||
+            (prefs.maxDailyCloudTokens > 0 &&
+                request.estimatedTotalTokens > (prefs.maxDailyCloudTokens - prefs.cloudTokensUsedToday).coerceAtLeast(0))
+        if (cloudBudgetExceeded) {
+            return Selection(listOf(local), "Cloud token budget exhausted — local only", DecisionReason.CLOUD_BUDGET_EXHAUSTED)
         }
 
         // ── Rule 4: caller signals offline ────────────────────────────────────

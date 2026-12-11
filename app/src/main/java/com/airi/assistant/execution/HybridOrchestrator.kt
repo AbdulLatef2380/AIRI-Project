@@ -435,7 +435,10 @@ class HybridOrchestrator(
                 return@withLock
             }
             activeBackend_ = null
-            if (attemptBuffer.isNotEmpty()) break
+            if (attemptBuffer.isNotEmpty() ||
+                ownedRequest.externalOperationInFlight ||
+                !ownedRequest.allowBackendFallback
+            ) break
         }
 
         // All backends exhausted.

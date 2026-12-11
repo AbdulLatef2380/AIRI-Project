@@ -36,6 +36,7 @@ data class CapabilityProfile(
     val supportsAccessibilityActions: Boolean = false,
     val supportsVoiceRealtime:        Boolean = false,
     val supportsStructuredOutput:     Boolean = false,
+    val supportsResumableExecution:   Boolean = false,
     val maxContextTokens:             Int     = 2048,
     val estimatedFirstTokenMs:        Int     = 3000
 ) {
@@ -54,6 +55,7 @@ data class CapabilityProfile(
         if (request.requiresLongContext    && !supportsLongContext)     return false
         if (request.requiresOffline        && !supportsOffline)        return false
         if (request.requiresStructuredOutput && !supportsStructuredOutput) return false
+        if (request.requiresResumableExecution && !supportsResumableExecution) return false
         // An unknown estimate (0) is allowed for legacy callers, but once the
         // request carries an estimate, reject it before dispatch rather than
         // waiting for a native prefill or provider 400/context error.
@@ -104,6 +106,7 @@ data class CapabilityProfile(
             supportsAccessibilityActions = true,
             supportsVoiceRealtime        = false,
             supportsStructuredOutput     = true,
+            supportsResumableExecution   = true,
             maxContextTokens             = 1536,   // conservative; replaced by forLocalModel after load
             estimatedFirstTokenMs        = 4000
         )
@@ -137,6 +140,7 @@ data class CapabilityProfile(
             supportsAccessibilityActions = true,
             supportsVoiceRealtime        = false,
             supportsStructuredOutput     = true,
+            supportsResumableExecution   = true,
             maxContextTokens             = budget.nCtx,
             estimatedFirstTokenMs        = 4000
         )
@@ -152,6 +156,7 @@ data class CapabilityProfile(
             supportsAccessibilityActions = false,
             supportsVoiceRealtime        = false,
             supportsStructuredOutput     = true,
+            supportsResumableExecution   = true,
             maxContextTokens             = 128_000,
             estimatedFirstTokenMs        = 800
         )

@@ -198,15 +198,75 @@ class RoutingPolicyTest {
         assertEquals(RoutingPolicy.DecisionReason.LOCAL_CAPABILITY_MISMATCH, selection.reason)
     }
 
+    @Test
+    fun cloudBudgetRoutesNonExplicitRequestToLocal() {
+        val local = backend("local", ExecOrigin.LOCAL, available = true, CapabilityProfile.LOCAL_CPU)
+        val cloud = backend("cloud", ExecOrigin.CLOUD, available = true, CapabilityProfile.CLOUD_STREAMING)
+
+        val selection = RoutingPolicy.select(
+            request = ExecutionRequest(prompt = "large request", estimatedPromptTokens = 900),
+            signals = signals(online = true),
+            prefs = prefs(mode = ExecutionMode.HYBRID, cloudBudgetExhausted = false, maxCloudTokens = 1_000, usedCloudTokens = 500),
+            local = local,
+            cloud = cloud,
+        )
+
+        assertEquals(listOf(local), selection.backends)
+        assertEquals(RoutingPolicy.DecisionReason.CLOUD_BUDGET_EXHAUSTED, selection.reason)
+    }
+
+    @Test
+    fun unresolvedExternalOperationPinsTheAdmittedBackend() {
+        val local = backend("local", ExecOrigin.LOCAL, available = true, CapabilityProfile.LOCAL_CPU)
+        val cloud = backend("cloud", ExecOrigin.CLOUD, available = true, CapabilityProfile.CLOUD_STREAMING)
+
+        val selection = RoutingPolicy.select(
+            request = ExecutionRequest(
+                prompt = "continue safely",
+                externalOperationInFlight = true,
+                activeBackendId = "cloud",
+            ),
+            signals = signals(online = true),
+            prefs = prefs(mode = ExecutionMode.HYBRID),
+            local = local,
+            cloud = cloud,
+        )
+
+        assertEquals(listOf(cloud), selection.backends)
+        assertEquals(RoutingPolicy.DecisionReason.EXTERNAL_OPERATION_IN_FLIGHT, selection.reason)
+    }
+
+    @Test
+    fun explicitNoFallbackNeverTriesSecondBackend() {
+        val local = backend("local", ExecOrigin.LOCAL, available = true, CapabilityProfile.LOCAL_CPU)
+        val cloud = backend("cloud", ExecOrigin.CLOUD, available = true, CapabilityProfile.CLOUD_STREAMING)
+
+        val selection = RoutingPolicy.select(
+            request = ExecutionRequest(prompt = "one backend only", allowBackendFallback = false),
+            signals = signals(online = true),
+            prefs = prefs(mode = ExecutionMode.CLOUD_ONLY, offlineFallback = true),
+            local = local,
+            cloud = cloud,
+        )
+
+        assertEquals(listOf(cloud), selection.backends)
+    }
+
     private fun prefs(
         mode: ExecutionMode,
         offlineFallback: Boolean = true,
-        internetPermission: Boolean = true
+        internetPermission: Boolean = true,
+        cloudBudgetExhausted: Boolean = false,
+        maxCloudTokens: Int = 50_000,
+        usedCloudTokens: Int = 0,
     ) = FakeRoutingPreferences(
         effectiveMode = mode,
         privacyLevel = PrivacyLevel.BALANCED,
         internetPermissionGranted = internetPermission,
-        offlineFallbackEnabled = offlineFallback
+        offlineFallbackEnabled = offlineFallback,
+        isCloudBudgetExhausted = cloudBudgetExhausted,
+        maxDailyCloudTokens = maxCloudTokens,
+        cloudTokensUsedToday = usedCloudTokens,
     )
 
     private fun signals(online: Boolean) = DeviceSignals(

@@ -63,6 +63,14 @@ data class ExecutionRequest(
     val cancellationToken:        CancellationToken = CancellationToken.NONE,
     /** Explicit privacy/routing boundary for this request. */
     val allowCloud:               Boolean    = true,
+    /** A backend switch is unsafe while an external operation has unknown outcome. */
+    val externalOperationInFlight: Boolean   = false,
+    /** Backend that owns the unresolved external operation, when known. */
+    val activeBackendId:          String     = "",
+    /** The caller requires a backend that can preserve continuation identity. */
+    val requiresResumableExecution: Boolean = false,
+    /** Disable model fallback for an explicitly isolated execution. */
+    val allowBackendFallback:      Boolean   = true,
     /** Optional provider-aware media-token estimate; null retains conservative legacy estimation. */
     val estimatedMultimodalTokens: Int?      = null,
 ) {
@@ -161,6 +169,9 @@ data class ExecutionRequest(
         if (requestedModelId.isNotBlank()) append(" model=$requestedModelId")
         if (resolvedProviderId.isNotBlank()) append(" resolvedProvider=$resolvedProviderId")
         if (resolvedModelId.isNotBlank()) append(" resolvedModel=$resolvedModelId")
+        if (externalOperationInFlight) append(" externalOperationInFlight=true")
+        if (requiresResumableExecution) append(" resumable=true")
+        if (!allowBackendFallback) append(" fallback=disabled")
         if (conversationHistory.isNotEmpty()) append(" history=${conversationHistory.size}")
         if (toolDefinitions.isNotEmpty()) append(" toolDefs=${toolDefinitions.size}")
     }

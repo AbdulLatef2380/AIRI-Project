@@ -67,6 +67,34 @@ class AgentRunListInsightsTest {
         assertFalse(t.matchesQuery("nothing-here"))
     }
 
+    @Test fun searchMatchesExecutionMessageTaskAndErrorIdentifiers() {
+        val t = AgentTrace(
+            id = "run-123",
+            traceId = "trace-456",
+            executionId = "execution-789",
+            messageId = 42L,
+            steps = listOf(tool("external_tool").copy(actionId = "action-9")),
+            timeline = listOf(
+                com.airi.assistant.core.ExecutionTraceEvent(
+                    executionId = "execution-789",
+                    sequence = 1L,
+                    timestampMs = 1L,
+                    kind = com.airi.assistant.core.ExecutionTraceKind.TOOL_FAILED,
+                    summary = "tool failed",
+                    errorCode = "provider_timeout",
+                    taskId = "task-321",
+                ),
+            ),
+        )
+        assertTrue(t.matchesQuery("run-123"))
+        assertTrue(t.matchesQuery("trace-456"))
+        assertTrue(t.matchesQuery("execution-789"))
+        assertTrue(t.matchesQuery("42"))
+        assertTrue(t.matchesQuery("task-321"))
+        assertTrue(t.matchesQuery("provider_timeout"))
+        assertTrue(t.matchesQuery("action-9"))
+    }
+
     @Test fun countForMatchesFilters() {
         val running = AgentTrace(originalInput = "a", inProgress = true)
         val failed = AgentTrace(originalInput = "b", success = false)

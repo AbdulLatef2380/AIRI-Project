@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -56,6 +57,10 @@ import com.airi.assistant.ui.trace.traceSuccessColor
 import com.airi.assistant.ui.trace.traceWarningColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.paging.compose.collectAsLazyPagingItems
+import com.airi.assistant.data.run.AgentRunEntity
+import com.airi.assistant.data.run.AgentRunRebuilder
+import com.airi.assistant.data.run.AgentRunStore
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,6 +97,29 @@ fun AgentTraceDetailScreen(
     // is live they come from the bus; afterwards from the bus history or the per-message archive.
     val liveEvents by ExecutionStatusBus.trace.collectAsState()
     val activityEvents by AgentActivityBus.recentEvents.collectAsState()
+    val pagedHistoricalEvents = remember(t.id) { AgentRunStore.pagingEvents(t.id) }
+        .collectAsLazyPagingItems()
+    val headerRun = remember(t.id, t.timestamp, t.executionId) {
+        AgentRunEntity(
+            id = t.id,
+            title = t.originalInput,
+            status = if (t.success) "COMPLETED" else "FAILED",
+            startedAtMs = t.timestamp,
+            model = t.model,
+            provider = t.provider,
+            request = t.originalInput,
+            answer = t.finalResult,
+            executionId = t.executionId,
+            sessionId = t.sessionId,
+            messageId = t.messageId,
+        )
+    }
+    val pagedEventsSnapshot = remember(pagedHistoricalEvents.itemCount) {
+        (0 until pagedHistoricalEvents.itemCount).mapNotNull { pagedHistoricalEvents.peek(it) }
+    }
+    val pagedTraceEvents = remember(pagedEventsSnapshot) {
+        pagedEventsSnapshot.map { AgentRunRebuilder.toExecutionEvent(headerRun, it) }
+    }
     val storedEvents by produceState<List<ExecutionTraceEvent>?>(null, t.executionId, t.messageId) {
         value = withContext(Dispatchers.IO) {
             ExecutionStatusBus.traceSnapshot(t.executionId).ifEmpty {
@@ -100,14 +128,16 @@ fun AgentTraceDetailScreen(
         }
     }
     val usingLive = t.executionId.isNotBlank() && liveEvents.firstOrNull()?.executionId == t.executionId
-    val events = if (usingLive) liveEvents else storedEvents.orEmpty()
+    val events = if (usingLive) liveEvents else storedEvents.orEmpty().ifEmpty { pagedTraceEvents }
     // Until the stored events are read, do not flash the raw step list and then swap it for the timeline.
-    val eventsLoading = !usingLive && storedEvents == null && t.executionId.isNotBlank()
+    val eventsLoading = !usingLive && storedEvents == null &&
+        pagedHistoricalEvents.itemCount == 0 && t.executionId.isNotBlank()
     val hasUnified = remember(t.executionId, events, activityEvents) {
         executionTraceAdmitted(t.executionId, events, activityEvents)
     }
     var rawToggle by remember(t.id) { mutableStateOf<Boolean?>(null) }
     val showRawSteps = rawToggle ?: (!hasUnified && !eventsLoading)
+    val hasHistoricalSteps = pagedHistoricalEvents.itemCount > 0
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -351,7 +381,7 @@ fun AgentTraceDetailScreen(
                     }
                 }
             }
-            if (t.steps.isNotEmpty()) {
+            if (t.steps.isNotEmpty() || hasHistoricalSteps) {
                 item {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -375,14 +405,30 @@ fun AgentTraceDetailScreen(
                     }
                 }
                 if (showRawSteps) {
-                    itemsIndexed(t.steps) { idx, step ->
-                        // One root per item: several siblings in a lazy item would overlap.
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (t.droppedSteps > 0 && idx == t.droppedAtIndex.coerceIn(0, t.steps.size)) {
-                                DroppedStepsMarker(t.droppedSteps)
+                    if (hasHistoricalSteps && t.steps.isEmpty()) {
+                        items(
+                            count = pagedHistoricalEvents.itemCount,
+                            key = { index -> pagedHistoricalEvents.peek(index)?.eventId ?: "event-$index" },
+                        ) { index ->
+                            val event = pagedHistoricalEvents[index]
+                            event?.let {
+                                val step = AgentRunRebuilder.toStep(it, index)
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    AgentStepCard(index = index, step = step, onClick = { stepDetail = step })
+                                    StepFileCards(step)
+                                }
                             }
-                            AgentStepCard(index = idx, step = step, onClick = { stepDetail = step })
-                            StepFileCards(step)
+                        }
+                    } else {
+                        itemsIndexed(t.steps) { idx, step ->
+                            // One root per item: several siblings in a lazy item would overlap.
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (t.droppedSteps > 0 && idx == t.droppedAtIndex.coerceIn(0, t.steps.size)) {
+                                    DroppedStepsMarker(t.droppedSteps)
+                                }
+                                AgentStepCard(index = idx, step = step, onClick = { stepDetail = step })
+                                StepFileCards(step)
+                            }
                         }
                     }
                 }

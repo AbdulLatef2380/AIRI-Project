@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
+import androidx.paging.PagingData
 
 /** Derived read model only. The canonical task journal lives in AiriDatabase. */
 object AgentRunStore {
@@ -198,12 +201,31 @@ object AgentRunStore {
     fun observeRunsOrEmpty(): Flow<List<AgentRunEntity>> =
         database?.runDao()?.observeRuns() ?: kotlinx.coroutines.flow.flowOf(emptyList())
 
+    /** Searches indexed run/event metadata; event bodies are loaded only for matching runs. */
+    suspend fun searchRuns(query: String): List<AgentRunEntity> =
+        database?.runDao()?.searchRuns(query.trim()).orEmpty()
+
     fun observeEvents(runId: String): Flow<List<AgentRunEventEntity>> = dao().observeEvents(runId)
 
     suspend fun loadTrace(id: String): AgentTrace? {
         val runDao = database?.runDao() ?: return null
         val run = runDao.observeRun(id).first() ?: return null
         return AgentRunRebuilder.toTrace(run, runDao.observeEvents(id).first())
+    }
+
+    /** Loads only the bounded run header; event bodies are fetched through [pagingEvents]. */
+    suspend fun loadTraceHeader(id: String): AgentTrace? {
+        val runDao = database?.runDao() ?: return null
+        val run = runDao.observeRun(id).first() ?: return null
+        return AgentRunRebuilder.toTrace(run, emptyList())
+    }
+
+    /** Historical events are paged from Room and never materialized as one 10,000-row list. */
+    fun pagingEvents(runId: String, pageSize: Int = DEFAULT_PAGE_SIZE): Flow<PagingData<AgentRunEventEntity>> {
+        val current = database ?: return kotlinx.coroutines.flow.flowOf(PagingData.empty())
+        return Pager(PagingConfig(pageSize = pageSize.coerceIn(20, MAX_PAGE_SIZE), enablePlaceholders = false)) {
+            current.runDao().pageEvents(runId)
+        }.flow
     }
 
     suspend fun deleteIfReady(id: String) { database?.runDao()?.deleteRun(id) }

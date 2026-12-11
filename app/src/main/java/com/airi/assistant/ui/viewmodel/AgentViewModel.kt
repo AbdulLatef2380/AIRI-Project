@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -39,6 +40,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
      * cached by id so a row is read back once.
      */
     private val roomOnly = MutableStateFlow<Map<String, AgentTrace>>(emptyMap())
+    private var searchJob: Job? = null
 
     /**
      * The one list the run list, the deep link and the detail selection read: live and recent runs from
@@ -63,7 +65,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 val wanted = rows.map { it.id }.toSet()
                 val added = rows.filter { it.id !in known }.mapNotNull { row ->
                     val trace = try {
-                        withContext(Dispatchers.IO) { AgentRunStore.loadTrace(row.id) }
+                        withContext(Dispatchers.IO) { AgentRunStore.loadTraceHeader(row.id) }
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -119,6 +121,25 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectTrace(trace: AgentTrace?) {
         _selectedTrace.value = trace
+    }
+
+    /** Loads full event timelines only for historical runs matched by an event-level search. */
+    fun searchArchivedRuns(query: String) {
+        searchJob?.cancel()
+        if (query.isBlank()) return
+        searchJob = viewModelScope.launch(Dispatchers.IO) {
+            val matches = try {
+                AgentRunStore.searchRuns(query)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            val loaded = matches.mapNotNull { row ->
+                AgentRunStore.loadTrace(row.id)?.let { row.id to it }
+            }.toMap()
+            if (loaded.isNotEmpty()) roomOnly.value = roomOnly.value + loaded
+        }
     }
 
     fun clearLogs() {

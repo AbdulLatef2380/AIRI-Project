@@ -98,7 +98,10 @@ fun AgentLogsScreen(
         if (searchOpen && traces.isNotEmpty()) {
             OutlinedTextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = {
+                    query = it
+                    viewModel.searchArchivedRuns(it)
+                },
                 singleLine = true,
                 placeholder = { Text(stringResource(R.string.agent_logs_search_hint), fontSize = 13.sp) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),

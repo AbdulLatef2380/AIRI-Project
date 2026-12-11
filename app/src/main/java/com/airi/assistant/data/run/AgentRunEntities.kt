@@ -12,6 +12,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.paging.PagingSource
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -209,11 +210,42 @@ interface AgentRunDao {
     @Query("SELECT * FROM agent_run ORDER BY (status = 'RUNNING') DESC, startedAtMs DESC")
     fun observeRuns(): Flow<List<AgentRunEntity>>
 
+    /** Searches headers and indexed event metadata without materialising every event row. */
+    @Query("""
+        SELECT DISTINCT r.* FROM agent_run AS r
+        LEFT JOIN agent_run_event AS e ON e.runId = r.id
+        WHERE r.id LIKE '%' || :query || '%'
+           OR r.title LIKE '%' || :query || '%'
+           OR r.request LIKE '%' || :query || '%'
+           OR r.answer LIKE '%' || :query || '%'
+           OR r.executionId LIKE '%' || :query || '%'
+           OR r.sessionId LIKE '%' || :query || '%'
+           OR r.canonicalTaskId LIKE '%' || :query || '%'
+           OR r.taskRunId LIKE '%' || :query || '%'
+           OR e.eventId LIKE '%' || :query || '%'
+           OR e.taskId LIKE '%' || :query || '%'
+           OR e.taskRunId LIKE '%' || :query || '%'
+           OR e.type LIKE '%' || :query || '%'
+           OR e.title LIKE '%' || :query || '%'
+           OR e.inputPreview LIKE '%' || :query || '%'
+           OR e.outputPreview LIKE '%' || :query || '%'
+           OR e.errorCode LIKE '%' || :query || '%'
+           OR e.actionId LIKE '%' || :query || '%'
+           OR e.parentId LIKE '%' || :query || '%'
+        ORDER BY (r.status = 'RUNNING') DESC, r.startedAtMs DESC
+        LIMIT 200
+    """)
+    suspend fun searchRuns(query: String): List<AgentRunEntity>
+
     @Query("SELECT * FROM agent_run WHERE id = :id")
     fun observeRun(id: String): Flow<AgentRunEntity?>
 
     @Query("SELECT * FROM agent_run_event WHERE runId = :runId ORDER BY sequence ASC")
     fun observeEvents(runId: String): Flow<List<AgentRunEventEntity>>
+
+    /** Keyset-equivalent Room paging source; only the visible window is read by Compose. */
+    @Query("SELECT * FROM agent_run_event WHERE runId = :runId ORDER BY sequence ASC, eventId ASC")
+    fun pageEvents(runId: String): PagingSource<Int, AgentRunEventEntity>
 
     @Query("DELETE FROM agent_run WHERE id = :id")
     suspend fun deleteRun(id: String)

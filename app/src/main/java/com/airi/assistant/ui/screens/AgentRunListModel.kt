@@ -165,12 +165,24 @@ internal fun AgentTrace.matchesQuery(query: String): Boolean {
     if (needle.isEmpty()) return true
     return originalInput.contains(needle, ignoreCase = true) ||
         finalResult.contains(needle, ignoreCase = true) ||
+        id.contains(needle, ignoreCase = true) ||
+        traceId.contains(needle, ignoreCase = true) ||
+        executionId.contains(needle, ignoreCase = true) ||
+        messageId?.toString()?.contains(needle, ignoreCase = true) == true ||
         model.orEmpty().contains(needle, ignoreCase = true) ||
         provider.orEmpty().contains(needle, ignoreCase = true) ||
         resolvedModel.orEmpty().contains(needle, ignoreCase = true) ||
         resolvedProvider.orEmpty().contains(needle, ignoreCase = true) ||
         agentId.contains(needle, ignoreCase = true) ||
-        steps.any { it.type != AgentStepType.MODEL_TURN && it.name.contains(needle, ignoreCase = true) }
+        steps.any { it.type != AgentStepType.MODEL_TURN &&
+            (it.name.contains(needle, ignoreCase = true) ||
+                it.error.orEmpty().contains(needle, ignoreCase = true) ||
+                it.actionId.orEmpty().contains(needle, ignoreCase = true) ||
+                it.parentId.orEmpty().contains(needle, ignoreCase = true)) } ||
+        timeline.any { event ->
+            listOf(event.taskId, event.runId, event.stepId, event.actionId, event.errorCode, event.machineTag)
+                .filterNotNull().any { it.contains(needle, ignoreCase = true) }
+        }
 }
 
 /** Number of runs the given filter would show; drives the counts on the filter chips. */

@@ -3027,6 +3027,13 @@
     <string name="task_tracking_wait_timer">En espera de la próxima comprobación programada.</string>
     <string name="task_tracking_waiting_reason">Motivo de espera/pausa</string>
     <string name="generative_ui_accessible_response_layout">%1$s, diseño %2$s</string>
+    <string name="generative_ui_interactive_verified">Documento interactivo verificado</string>
+    <string name="generative_ui_static_verified">Documento estático verificado</string>
+    <string name="generative_ui_open_expanded">Abrir ampliado</string>
+    <string name="generative_ui_source">Tarea %1$s · Ejecución %2$s · Ejecución técnica %3$s</string>
+    <string name="generative_ui_artifacts">Artefactos relacionados</string>
+    <string name="generative_ui_open_artifact">Abrir artefacto %1$s</string>
+    <string name="generative_ui_validation_failed">No se pudo verificar este documento generado; se mantiene disponible solo como texto.</string>
     <string name="generative_ui_state_selected">seleccionado</string>
     <string name="generative_ui_state_not_selected">no seleccionado</string>
     <string name="generative_ui_state_checked">marcado</string>

@@ -3010,6 +3010,13 @@
     <string name="task_tracking_wait_timer">正在等待下一次定时检查。</string>
     <string name="task_tracking_waiting_reason">等待/暂停原因</string>
     <string name="generative_ui_accessible_response_layout">%1$s，%2$s布局</string>
+    <string name="generative_ui_interactive_verified">已验证的交互式文档</string>
+    <string name="generative_ui_static_verified">已验证的静态文档</string>
+    <string name="generative_ui_open_expanded">打开扩展视图</string>
+    <string name="generative_ui_source">任务 %1$s · 运行 %2$s · 执行 %3$s</string>
+    <string name="generative_ui_artifacts">相关制品</string>
+    <string name="generative_ui_open_artifact">打开制品 %1$s</string>
+    <string name="generative_ui_validation_failed">无法验证此生成文档，因此仅以文本形式显示。</string>
     <string name="generative_ui_state_selected">已选择</string>
     <string name="generative_ui_state_not_selected">未选择</string>
     <string name="generative_ui_state_checked">已选中</string>

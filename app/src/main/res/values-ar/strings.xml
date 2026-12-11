@@ -3293,6 +3293,13 @@
     <string name="media_creation_settings_unsupported">لا يوفّر %1$s حاليًا مسارًا مفعّلًا لتوليد الموسيقى أو الفيديو في AIRI. استخدم Google Gemini للموسيقى والفيديو، أو OpenRouter للفيديو.</string>
     <string name="media_creation_settings_unselected">اختر Google Gemini للموسيقى أو الفيديو، أو OpenRouter للفيديو، ثم احفظ مفتاح ذلك المزود. سيستخدم AIRI مفتاح المزود النشط المشفر على الجهاز.</string>
     <string name="generative_ui_accessible_response_layout">%1$s، تخطيط %2$s</string>
+    <string name="generative_ui_interactive_verified">وثيقة تفاعلية تم التحقق منها</string>
+    <string name="generative_ui_static_verified">وثيقة ثابتة تم التحقق منها</string>
+    <string name="generative_ui_open_expanded">فتح في مساحة موسعة</string>
+    <string name="generative_ui_source">المهمة %1$s · التشغيل %2$s · التنفيذ %3$s</string>
+    <string name="generative_ui_artifacts">الآثار المرتبطة</string>
+    <string name="generative_ui_open_artifact">فتح الأثر %1$s</string>
+    <string name="generative_ui_validation_failed">تعذر التحقق من هذه الوثيقة التوليدية، لذلك ستبقى متاحة كنص فقط.</string>
     <string name="generative_ui_state_selected">محدد</string>
     <string name="generative_ui_state_not_selected">غير محدد</string>
     <string name="generative_ui_state_checked">محدد</string>

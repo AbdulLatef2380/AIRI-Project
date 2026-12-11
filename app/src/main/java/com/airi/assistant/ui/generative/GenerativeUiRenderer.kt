@@ -40,6 +40,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -75,6 +77,22 @@ import com.airi.assistant.ui.components.AttachmentPreviewData
 import com.airi.assistant.workspace.ArtifactManager
 
 @Composable
+fun GenerativeUiValidationFailure(modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = AiriTheme.error.copy(alpha = 0.10f),
+        shape = AIRIShapes.md,
+    ) {
+        Text(
+            text = stringResource(R.string.generative_ui_validation_failed),
+            color = AiriTheme.error,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(10.dp),
+        )
+    }
+}
+
+@Composable
 fun GenerativeUiRenderer(
     compiled: CompiledGenerativeUi,
     modifier: Modifier = Modifier,
@@ -89,6 +107,8 @@ fun GenerativeUiRenderer(
     artifactProjectId: String = "",
     artifactManager: ArtifactManager? = null,
     onOpenArtifact: (String) -> Unit = {},
+    artifactReferences: List<GenUiArtifactReference> = emptyList(),
+    allowExpand: Boolean = true,
 ) {
     val effectiveStateStore = stateStore ?: remember { GenerativeUiStateStore() }
     val actionVersion by effectiveStateStore.actionVersion.collectAsState()
@@ -97,6 +117,12 @@ fun GenerativeUiRenderer(
     val document = compiled.document
     val accessibleResponseLabel = document.title ?: stringResource(R.string.generative_ui_accessible_response)
     var pendingAction by remember(compiled) { mutableStateOf<GenerativeUiAction?>(null) }
+    var expanded by remember(compiled) { mutableStateOf(false) }
+    val hasInteractiveContent = document.blocks.any { block ->
+        block is GenerativeUiBlock.Actions || block is GenerativeUiBlock.Form ||
+            block is GenerativeUiBlock.Approval || block is GenerativeUiBlock.Rating ||
+            block is GenerativeUiBlock.Cards && block.items.any { it.actionId != null }
+    }
     val requestAction: (GenerativeUiAction) -> Unit = { pendingAction = it }
     pendingAction?.let { action ->
         AlertDialog(
@@ -121,6 +147,36 @@ fun GenerativeUiRenderer(
                 }
             },
         )
+    }
+    if (expanded && allowExpand) {
+        Dialog(
+            onDismissRequest = { expanded = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                shape = AIRIShapes.lg,
+                color = AiriTheme.background,
+            ) {
+                GenerativeUiRenderer(
+                    compiled = compiled,
+                    modifier = Modifier.fillMaxWidth(),
+                    onAction = onAction,
+                    onLocalAction = onLocalAction,
+                    sourceExecutionId = sourceExecutionId,
+                    sourceMessageId = sourceMessageId,
+                    sourceTaskId = sourceTaskId,
+                    sourceRunId = sourceRunId,
+                    stateStore = effectiveStateStore,
+                    layoutDecision = layoutDecision?.copy(mode = GenerativeUiLayoutMode.EXPANDED),
+                    artifactProjectId = artifactProjectId,
+                    artifactManager = artifactManager,
+                    onOpenArtifact = onOpenArtifact,
+                    artifactReferences = artifactReferences,
+                    allowExpand = false,
+                )
+            }
+        }
     }
     Card(
         modifier = modifier
@@ -154,8 +210,34 @@ fun GenerativeUiRenderer(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
             key(actionVersion) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(
+                        if (hasInteractiveContent) R.string.generative_ui_interactive_verified
+                        else R.string.generative_ui_static_verified,
+                    ),
+                    color = AiriTheme.primary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                if (allowExpand) {
+                    OutlinedButton(
+                        onClick = { expanded = true },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    ) { Text(stringResource(R.string.generative_ui_open_expanded), fontSize = 11.sp) }
+                }
+            }
             document.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
             document.description?.let { Text(it, color = AiriTheme.onSurfaceVariant, fontSize = 13.sp) }
+            Text(
+                text = stringResource(R.string.generative_ui_source, sourceTaskId.orEmpty(), sourceRunId.orEmpty(), sourceExecutionId.orEmpty()),
+                color = AiriTheme.onSurfaceVariant,
+                fontSize = 10.sp,
+            )
             document.blocks.forEach { block ->
                 // The closed catalog is also checked at the final rendering boundary.
                 // A future/unknown block cannot silently become an arbitrary Compose node.
@@ -178,6 +260,19 @@ fun GenerativeUiRenderer(
                     is GenerativeUiBlock.Approval -> ApprovalBlock(block, requestAction, sourceExecutionId, sourceMessageId, sourceTaskId, sourceRunId, document.version, GenerativeUiStateStore.key(sourceMessageId, block.id, document.version), effectiveStateStore)
                     is GenerativeUiBlock.DiffViewer -> ArtifactDiffBlock(block, artifactManager, artifactProjectId, onOpenArtifact)
                     is GenerativeUiBlock.DataWorkspace -> ArtifactDataBlock(block, artifactManager, artifactProjectId, onOpenArtifact)
+                }
+            }
+            if (artifactReferences.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.generative_ui_artifacts),
+                    color = AiriTheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                )
+                artifactReferences.forEach { reference ->
+                    TextButton(onClick = { onOpenArtifact(reference.artifactId) }) {
+                        Text(stringResource(R.string.generative_ui_open_artifact, reference.artifactId), fontSize = 11.sp)
+                    }
                 }
             }
             }

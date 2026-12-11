@@ -2655,6 +2655,13 @@
     <string name="generative_ui_date_placeholder">YYYY-MM-DD</string>
     <string name="generative_ui_accessible_response">Interactive AIRI response</string>
     <string name="generative_ui_accessible_response_layout">%1$s, %2$s layout</string>
+    <string name="generative_ui_interactive_verified">Verified interactive document</string>
+    <string name="generative_ui_static_verified">Verified static document</string>
+    <string name="generative_ui_open_expanded">Open expanded</string>
+    <string name="generative_ui_source">Task %1$s · Run %2$s · Execution %3$s</string>
+    <string name="generative_ui_artifacts">Related artifacts</string>
+    <string name="generative_ui_open_artifact">Open artifact %1$s</string>
+    <string name="generative_ui_validation_failed">This generated document could not be verified, so it remains available as text only.</string>
     <string name="generative_ui_state_selected">selected</string>
     <string name="generative_ui_state_not_selected">not selected</string>
     <string name="generative_ui_state_checked">checked</string>

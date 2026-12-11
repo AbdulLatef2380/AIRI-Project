@@ -3607,6 +3607,13 @@ fun AiBubble(
     }
     val textDirection = remember(text) { chatTextDirection(text) }
     val avatarAtEnd = remember(text) { ChatPresentationPolicy.assistantAvatarAtEnd(text) }
+    val genUiArtifactReferences = remember(artifactReferences) {
+        artifactReferences.mapNotNull { artifact ->
+            artifact.contentHash.takeIf { it.matches(Regex("[a-fA-F0-9]{64}")) }?.let { hash ->
+                com.airi.assistant.ui.generative.GenUiArtifactReference(artifact.id, artifact.projectId, hash)
+            }
+        }
+    }
     val responseGesture = if (isSelectingText) {
         Modifier
     } else {
@@ -3728,6 +3735,7 @@ fun AiBubble(
                                     artifactProjectId = artifactProjectId,
                                     artifactManager = ServiceLocator.artifactManager,
                                     onOpenArtifact = onPreviewArtifact,
+                                    genUiArtifactReferences = genUiArtifactReferences,
                                 )
                             }
                             Column(modifier = Modifier.fillMaxWidth()) {

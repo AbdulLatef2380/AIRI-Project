@@ -35,11 +35,13 @@ import com.airi.assistant.ui.theme.AiriTheme
 import com.airi.assistant.ui.generative.GenerativeUiAction
 import com.airi.assistant.ui.generative.GenerativeUiCompiler
 import com.airi.assistant.ui.generative.GenerativeUiRenderer
+import com.airi.assistant.ui.generative.GenerativeUiValidationFailure
 import com.airi.assistant.ui.generative.GenerativeUiStateStore
 import com.airi.assistant.ui.generative.GenerativeUiMessageProjectionPolicy
 import com.airi.assistant.ui.generative.GenerativeUiCorrelation
 import com.airi.assistant.ui.generative.GenerativeUiLayoutDecision
 import com.airi.assistant.ui.generative.GenerativeUiLayoutDecisionPolicy
+import com.airi.assistant.ui.generative.GenUiArtifactReference
 import com.airi.assistant.memory.entity.ChatMessagePart
 import com.airi.assistant.memory.entity.ChatMessagePartsCodec
 import com.airi.assistant.workspace.ArtifactManager
@@ -66,6 +68,7 @@ fun ContentAwareMessageRenderer(
     artifactProjectId: String = "",
     artifactManager: ArtifactManager? = null,
     onOpenArtifact: (String) -> Unit = {},
+    genUiArtifactReferences: List<GenUiArtifactReference> = emptyList(),
     /** Component default stays enabled for isolated previews/tests; ChatScreen supplies rollout. */
     generativeUiEnabled: Boolean = true,
     suppressInteractiveUi: Boolean = false,
@@ -101,6 +104,7 @@ fun ContentAwareMessageRenderer(
                     artifactProjectId = artifactProjectId,
                     artifactManager = artifactManager,
                     onOpenArtifact = onOpenArtifact,
+                    genUiArtifactReferences = genUiArtifactReferences,
                     generativeUiEnabled = generativeUiEnabled,
                     suppressInteractiveUi = true,
                 )
@@ -126,6 +130,7 @@ fun ContentAwareMessageRenderer(
                     artifactProjectId = artifactProjectId,
                     artifactManager = artifactManager,
                     onOpenArtifact = onOpenArtifact,
+                    genUiArtifactReferences = genUiArtifactReferences,
                     generativeUiEnabled = generativeUiEnabled,
                     suppressInteractiveUi = suppressInteractiveUi,
                 )
@@ -267,8 +272,12 @@ fun ContentAwareMessageRenderer(
                 artifactProjectId = artifactProjectId,
                 artifactManager = artifactManager,
                 onOpenArtifact = onOpenArtifact,
+                artifactReferences = genUiArtifactReferences,
             )
         } else {
+            if (generativeUiEnabled && rendererText.contains("```airi-ui", ignoreCase = true)) {
+                GenerativeUiValidationFailure(modifier = Modifier.fillMaxWidth())
+            }
             plan.units.forEach { unit ->
                 key(unit.id) {
                     val target = unit.toContentTarget(plan.messageId)

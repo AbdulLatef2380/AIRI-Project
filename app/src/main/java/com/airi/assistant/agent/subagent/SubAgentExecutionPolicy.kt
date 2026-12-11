@@ -65,7 +65,7 @@ object SubAgentDelegationPolicy {
         if (!parent.canDelegate || parent.cancellation.isCancelled()) return null
         val childDepth = parent.nestingDepth + 1
         if (childDepth > budget.maxDepth) return null
-        val timeout = minTimeout(parent.timeoutMs, requestedTimeoutMs)
+        val timeout = minTimeout(minTimeout(parent.timeoutMs, requestedTimeoutMs), budget.timeoutMs)
         val tokens = minOf(parent.remainingCloudTokenBudget, requestedTokenBudget, budget.tokenBudget)
         if (timeout == 0L || tokens < 0) return null
         val tools = parent.allowedTools.toSet().intersect(requestedTools.ifEmpty { parent.allowedTools.toSet() })

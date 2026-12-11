@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.generative
 
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,8 +20,17 @@ class GenerativeUiNormalizationTest {
     }
 
     @Test fun providerEnvelopesNormalizeWithoutProviderSpecificRendererCode() {
-        val openAi = """{"output_text":"```airi-ui\n$json\n```"}"""
-        val gemini = """{"candidates":[{"content":{"parts":[{"text":"```airi-ui\n$json\n```"}]}}]}"""
+        val fenced = "```airi-ui\n$json\n```"
+        val openAi = JSONObject().put("output_text", fenced).toString()
+        val gemini = JSONObject().put(
+            "candidates",
+            JSONArray().put(
+                JSONObject().put(
+                    "content",
+                    JSONObject().put("parts", JSONArray().put(JSONObject().put("text", fenced))),
+                ),
+            ),
+        ).toString()
 
         val first = GenerativeUiNormalization.normalize(openAi)
         val second = GenerativeUiNormalization.normalize(gemini)

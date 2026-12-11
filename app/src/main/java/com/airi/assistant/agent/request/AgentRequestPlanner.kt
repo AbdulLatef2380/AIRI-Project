@@ -112,11 +112,30 @@ object AgentRequestPlanner {
         }
         val understanding = StructuredTaskUnderstanding.understand(text)
         val runtimeIntent = CapabilityIntentDetector.detect(text)
+        val concreteArtifactGeneration = runtimeIntent.capabilities.any {
+            it in setOf(
+                Capability.IMAGE_GENERATE,
+                Capability.VIDEO_GENERATE,
+                Capability.MUSIC_GENERATE,
+                Capability.PRESENTATION_GENERATE,
+                Capability.DOCUMENT_GENERATE,
+                Capability.WEBSITE_GENERATE,
+                Capability.APP_GENERATE,
+            )
+        }
         val capabilities = buildSet {
             addAll(understanding.requiredCapabilities)
             addAll(runtimeIntent.capabilities)
+            // A concrete artifact-generation route owns the requested output
+            // contract. Do not also require generic file writing merely because
+            // the phrasing contains "write/create a PDF" or another file target.
+            if (concreteArtifactGeneration) {
+                remove(Capability.FILE_WRITE)
+                remove(Capability.CODE_TASK)
+            }
         }
         val kind = when {
+            concreteArtifactGeneration -> RequestPlan.Kind.ACTION
             understanding.taskType == StructuredTaskUnderstanding.TaskType.CODE_GENERATION ||
                 understanding.taskType == StructuredTaskUnderstanding.TaskType.CODE_ANALYSIS ||
                 understanding.taskType == StructuredTaskUnderstanding.TaskType.CODE_EXECUTION ||

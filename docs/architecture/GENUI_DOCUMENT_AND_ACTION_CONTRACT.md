@@ -21,3 +21,7 @@ GenUI مستند عرض مرتبط برسالة ومهمة وتشغيل وإجر
 ## التحقق
 
 يجب أن تغطي الاختبارات schema hardening، normalization، source gate، execution graph، state persistence، action admission، وإعادة الفتح بعد process recreation. لا يُسجل نجاح UI اعتمادًا على وجود renderer فقط؛ يلزم دليل Android عند ادعاء سلوك اللمس أو TalkBack.
+
+قبل dispatch، يجب أن يكون معرف الإجراء مسجلاً للمكوّن الحالي ومسموحًا في قائمة العقود. الإجراء الذي يحتاج موافقة يظل طلبًا للعرض، ولا يمنح renderer أو المستند نفسه سلطة تنفيذ. تُرفض الموافقة أو action المبنية على `stateVersion` قديم عند boundary الدائم، ويعاد تحميل الحالة قبل إظهار action قابلة للتنفيذ.
+
+إعادة فتح مستند GenUI تبدأ بالتحقق من schema وrenderer والمصدر وعلاقات action/artifact من جديد؛ لا يعاد استخدام نتيجة compile سابقة. فشل تحميل artifact أو hash أو MIME أو owner يقدّم حالة unavailable ويمنع الفتح. حفظ المستند واستعادته في JVM لا يثبت إعادة فتح محادثة بعد قتل عملية Android؛ يلزم اختبار instrumentation يشمل قاعدة الرسائل والrenderer والartifact resolver.

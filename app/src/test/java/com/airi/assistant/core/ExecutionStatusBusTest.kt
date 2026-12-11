@@ -54,7 +54,13 @@ class ExecutionStatusBusTest {
         assertTrue(events.all { it.taskId == "task-1" && it.runId == "run-1" && it.messageId == 77L })
         val actionEvents = events.filter { it.actionId == "action-1" }
         assertEquals(
-            listOf(ExecutionTraceKind.TOOL_STARTED, ExecutionTraceKind.TOOL_OUTPUT, ExecutionTraceKind.TOOL_COMPLETED),
+            listOf(
+                ExecutionTraceKind.TOOL_REQUESTED,
+                ExecutionTraceKind.TOOL_VALIDATED,
+                ExecutionTraceKind.TOOL_STARTED,
+                ExecutionTraceKind.TOOL_OUTPUT,
+                ExecutionTraceKind.TOOL_COMPLETED,
+            ),
             actionEvents.map { it.kind },
         )
         assertTrue(actionEvents.all { it.actionId == "action-1" })
@@ -78,7 +84,7 @@ class ExecutionStatusBusTest {
         assertEquals(listOf("step-1", "step-1"), stepEvents.map { it.actionId })
         assertEquals("step_started", stepEvents[0].machineTag)
         assertEquals("step_completed", stepEvents[1].machineTag)
-        assertEquals("tool_call", ExecutionStatusBus.trace.value.first { it.actionId == "tool-1" }.machineTag)
+        assertEquals("tool_requested", ExecutionStatusBus.trace.value.first { it.actionId == "tool-1" }.machineTag)
         ExecutionStatusBus.reset()
     }
 
@@ -665,6 +671,7 @@ class ExecutionStatusBusTest {
         val executionId = "approval-wait-test"
         ExecutionStatusBus.reset()
         ExecutionStatusBus.onGraphStarted("Send report", 1, executionId)
+        ExecutionStatusBus.onToolStarted(executionId, "tool-1", "send_report")
         ExecutionStatusBus.onApprovalWaiting(executionId, "tool-1", "approval-1", "Send report", 10_000L)
 
         assertFalse(ExecutionStatusBus.status.value.isWorking)
@@ -685,6 +692,7 @@ class ExecutionStatusBusTest {
         val executionId = "approval-timeout-test"
         ExecutionStatusBus.reset()
         ExecutionStatusBus.onGraphStarted("Publish", 1, executionId)
+        ExecutionStatusBus.onToolStarted(executionId, "tool-1", "publish")
         ExecutionStatusBus.onApprovalWaiting(executionId, "tool-1", "approval-1", "Publish")
         ExecutionStatusBus.onApprovalTimedOut(executionId, "tool-1", "approval-1")
 
@@ -701,6 +709,7 @@ class ExecutionStatusBusTest {
         val executionId = "approval-cancel-live-test"
         ExecutionStatusBus.reset()
         ExecutionStatusBus.onGraphStarted("Write file", 1, executionId)
+        ExecutionStatusBus.onToolStarted(executionId, "tool-1", "write_file")
         ExecutionStatusBus.onApprovalWaiting(executionId, "tool-1", "approval-1", "Write file")
 
         ExecutionStatusBus.onApprovalCancelled("approval-1", "tool-1", "Denied by user")
@@ -715,6 +724,7 @@ class ExecutionStatusBusTest {
         val executionId = "approval-terminal-admission-test"
         ExecutionStatusBus.reset()
         ExecutionStatusBus.onGraphStarted("Publish", 1, executionId)
+        ExecutionStatusBus.onToolStarted(executionId, "tool-1", "publish")
         ExecutionStatusBus.onApprovalWaiting(executionId, "tool-1", "approval-1", "Publish")
         ExecutionStatusBus.onApprovalCancelled("approval-1", "tool-1", "Denied")
 
@@ -732,6 +742,7 @@ class ExecutionStatusBusTest {
         val executionId = "approval-completion-race-test"
         ExecutionStatusBus.reset()
         ExecutionStatusBus.onGraphStarted("Create event", 1, executionId)
+        ExecutionStatusBus.onToolStarted(executionId, "tool-1", "calendar_create")
         ExecutionStatusBus.onApprovalWaiting(executionId, "tool-1", "approval-1", "Create event")
 
         ExecutionStatusBus.onGraphCompleted(success = true, executionId = executionId)

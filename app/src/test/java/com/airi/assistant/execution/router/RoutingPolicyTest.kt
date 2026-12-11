@@ -252,6 +252,56 @@ class RoutingPolicyTest {
         assertEquals(listOf(cloud), selection.backends)
     }
 
+    @Test
+    fun hybridDefaultKeepsLocalPrimaryAndCloudFallbackInOrder() {
+        val local = backend("local", ExecOrigin.LOCAL, available = true, CapabilityProfile.LOCAL_CPU)
+        val cloud = backend("cloud", ExecOrigin.CLOUD, available = true, CapabilityProfile.CLOUD_STREAMING)
+
+        val selection = RoutingPolicy.select(
+            request = ExecutionRequest(prompt = "simple request"),
+            signals = signals(online = true),
+            prefs = prefs(mode = ExecutionMode.HYBRID),
+            local = local,
+            cloud = cloud,
+        )
+
+        assertEquals(listOf(local, cloud), selection.backends)
+        assertEquals(RoutingPolicy.DecisionReason.HYBRID_LOCAL_DEFAULT, selection.reason)
+    }
+
+    @Test
+    fun cloudPrimaryKeepsLocalFallbackForTransientBackendFailure() {
+        val local = backend("local", ExecOrigin.LOCAL, available = true, CapabilityProfile.LOCAL_CPU)
+        val cloud = backend("cloud", ExecOrigin.CLOUD, available = true, CapabilityProfile.CLOUD_STREAMING)
+
+        val selection = RoutingPolicy.select(
+            request = ExecutionRequest(prompt = "cloud-only request"),
+            signals = signals(online = true),
+            prefs = prefs(mode = ExecutionMode.CLOUD_ONLY, offlineFallback = true),
+            local = local,
+            cloud = cloud,
+        )
+
+        assertEquals(listOf(cloud, local), selection.backends)
+        assertEquals(RoutingPolicy.DecisionReason.CLOUD_ONLY_ONLINE, selection.reason)
+    }
+
+    @Test
+    fun unavailableFallbackIsOmittedRatherThanRetried() {
+        val local = backend("local", ExecOrigin.LOCAL, available = true, CapabilityProfile.LOCAL_CPU)
+        val cloud = backend("cloud", ExecOrigin.CLOUD, available = false, CapabilityProfile.CLOUD_STREAMING)
+
+        val selection = RoutingPolicy.select(
+            request = ExecutionRequest(prompt = "simple request"),
+            signals = signals(online = true),
+            prefs = prefs(mode = ExecutionMode.HYBRID),
+            local = local,
+            cloud = cloud,
+        )
+
+        assertEquals(listOf(local), selection.backends)
+    }
+
     private fun prefs(
         mode: ExecutionMode,
         offlineFallback: Boolean = true,

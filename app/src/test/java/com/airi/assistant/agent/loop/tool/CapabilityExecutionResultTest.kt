@@ -55,7 +55,7 @@ class CapabilityExecutionResultTest {
         )
 
         assertEquals(
-            CapabilityExecutionResult.ApprovalRequired("action-1", "action-1"),
+            CapabilityExecutionResult.ApprovalRequired("approval-calendar-1", "action-1"),
             result.toCapabilityExecutionResult("exec-1", "action-1", "calendar_create"),
         )
         assertEquals("approval-calendar-1", result.approval?.approvalId)

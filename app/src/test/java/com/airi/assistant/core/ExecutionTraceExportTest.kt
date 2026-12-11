@@ -39,7 +39,7 @@ class ExecutionTraceExportTest {
 
     @Test
     fun exportDeduplicatesAndBoundsEvents() {
-        val event = ExecutionTraceEvent("run", 1, 1, ExecutionTraceKind.PLANNING, "plan")
+        val event = ExecutionTraceEvent("run", 1, 1, ExecutionTraceKind.PLANNING, summary = "plan")
         val json = ExecutionTraceExport.toJson(listOf(event, event))
         assertTrue(json.contains("\"eventCount\":1"))
         assertTrue(json.length <= ExecutionTraceExport.MAX_EXPORT_CHARS)

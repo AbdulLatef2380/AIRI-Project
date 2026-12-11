@@ -18,7 +18,7 @@ class ExecutionToolTraceLifecycle {
         var terminalSuccessful: Boolean? = null,
     )
 
-    private enum class Stage { REQUESTED, VALIDATED, STARTED, OUTPUT, TERMINAL, VERIFYING, VERIFIED }
+    private enum class Stage { REQUESTED, VALIDATED, STARTED, OUTPUT, VERIFYING, VERIFIED, VERIFICATION_FAILED, TERMINAL }
 
     @Synchronized
     fun begin(executionId: String) {
@@ -87,7 +87,9 @@ class ExecutionToolTraceLifecycle {
     @Synchronized
     fun admitOutput(executionId: String, actionId: String, toolName: String): Boolean {
         val action = actionFor(executionId, actionId, toolName) ?: return false
-        if (action.stage != Stage.STARTED) return false
+        if (action.stage != Stage.STARTED ||
+            (action.approvalRequired && (!action.approvalDecided || !action.approvalApproved))
+        ) return false
         action.stage = Stage.OUTPUT
         return true
     }
@@ -95,9 +97,9 @@ class ExecutionToolTraceLifecycle {
     @Synchronized
     fun admitTerminal(executionId: String, actionId: String, toolName: String, successful: Boolean): Boolean {
         val action = actionFor(executionId, actionId, toolName) ?: return false
-        if (action.stage !in setOf(Stage.OUTPUT, Stage.VALIDATED)) return false
-        if (action.stage == Stage.VALIDATED && successful) return false
-        if (action.approvalRequired && !action.approvalDecided && action.stage == Stage.VALIDATED) return false
+        if (action.stage !in setOf(Stage.STARTED, Stage.OUTPUT, Stage.VERIFIED, Stage.VERIFICATION_FAILED)) return false
+        if (successful && action.stage !in setOf(Stage.OUTPUT, Stage.VERIFIED)) return false
+        if (action.approvalRequired && (!action.approvalDecided || (successful && !action.approvalApproved))) return false
         action.terminalSuccessful = successful
         action.stage = Stage.TERMINAL
         return true
@@ -106,16 +108,21 @@ class ExecutionToolTraceLifecycle {
     @Synchronized
     fun requireVerification(executionId: String, actionId: String, toolName: String): Boolean {
         val action = actionFor(executionId, actionId, toolName) ?: return false
-        if (action.stage != Stage.TERMINAL) return false
+        if (action.stage !in setOf(Stage.STARTED, Stage.OUTPUT)) return false
         action.stage = Stage.VERIFYING
         return true
     }
 
     @Synchronized
-    fun completeVerification(executionId: String, actionId: String, toolName: String): Boolean {
+    fun completeVerification(
+        executionId: String,
+        actionId: String,
+        toolName: String,
+        passed: Boolean = true,
+    ): Boolean {
         val action = actionFor(executionId, actionId, toolName) ?: return false
         if (action.stage != Stage.VERIFYING) return false
-        action.stage = Stage.VERIFIED
+        action.stage = if (passed) Stage.VERIFIED else Stage.VERIFICATION_FAILED
         return true
     }
 

@@ -74,6 +74,40 @@
 
 تثبت اختبارات JVM عقد القرار وسياسات recovery، واختبار Room يغطي المعاملات وoutbox والإسقاط وcursor. لكنها لا تثبت قتل عملية Android فعلياً عند كل حد؛ اختبار `DurableTaskProcessDeathTest` يعيد إنشاء المدير داخل عملية instrumentation نفسها. تبقى إعادة تشغيل process/WorkManager على جهاز أو emulator ودليل JUnit مرفق شرطاً قبل أي claim تشغيل شامل، ولذلك تظل الحالة `NOT_VERIFIED` هنا.
 
+## 7.4 توجيه local/cloud
+
+| الحالة | مصدر واختبار المصدر | حالة التغطية | دليل التشغيل |
+|---|---|---|---|
+| نموذج محلي غير متاح، وقدرات النموذج/الرؤية/tool calling غير كافية | `RoutingPolicyTest`, `ModelCapabilityEngineTest`, `CapabilityProfileStabilityTest` | سياسات الاختيار والقدرات موجودة؛ اختبار المزود الفعلي غير موجود | `NOT_VERIFIED` |
+| ضغط ذاكرة محلي / انقطاع stream / timeout / quota سحابية | `MemoryPressurePolicyTest`, `CloudRequestBudgetTest`, `CloudErrorMapperTest`, `OpenAISseParserTest` | سياسات وخطأ transport مغطاة على مستوى الوحدات؛ لا تجربة end-to-end لكل backend | `NOT_VERIFIED` |
+| structured output غير صالح أو اختلاف capabilities | `StructuredOutputJsonTest`, `NativeToolCallParserTest`, `ModelCapabilityEngineTest` | تحويلات وعقود parser موجودة؛ استجابة مزود حية غير مثبتة | `NOT_VERIFIED` |
+| تخطيط local→cloud وcloud→local، أو حذف fallback غير المتاح | `RoutingPolicyTest.hybridDefaultKeepsLocalPrimaryAndCloudFallbackInOrder`, `cloudPrimaryKeepsLocalFallbackForTransientBackendFailure`, `unavailableFallbackIsOmittedRatherThanRetried` | تحقق من ترتيب سياسة التوجيه فقط؛ fallback بعد إخفاق backend غير مثبت باختبار orchestration | `NOT_VERIFIED` |
+| عملية خارجية غير محسومة أو output جزئي | `RoutingPolicyTest.unresolvedExternalOperationPinsTheAdmittedBackend`, `ExecutionIntegrityTest` | يحظر التوجيه البديل/تكرار البصمة داخل ledger المحلي؛ ربط ledger الدائم مع `AgentLoop` وتبديل backend غير مثبت باختبار متكامل | `NOT_VERIFIED` |
+
+لا توثق هذه الحالات نجاح runtime. خصوصاً لا يُسمح بتحويل فشل backend إلى replay عندما بقي side effect أو tool call بلا نتيجة حاسمة. قياسات latency وOOM على جهاز، واختبارات provider حقيقية، ما زالت خارج الدليل المتاح.
+
+## 7.5 وثائق وإجراءات GenUI
+
+| الحالة | مصدر واختبار المصدر | حالة التغطية | دليل التشغيل |
+|---|---|---|---|
+| مستند صحيح، schema/renderer غير مدعوم، عنصر أو مكون خارج allowlist، payload أو عمق غير صالح | `GenerativeUiCompilerTest`, `GenerativeUiSchemaHardeningTest`, `GenUiRendererCompatibilityTest`, `GenUiDocumentStoreTest` | عقود schema والتوافق والحفظ موجودة | `NOT_VERIFIED` |
+| إجراء غير مسجل/محظور، source غير موثوق، طلب موافقة | `PendingGenerativeUiActionGateTest`, `GenerativeUiRendererTest`, `Phase75GenUiVerificationTest` | حواجز source/contract واختبار رفض العقود موجودة؛ دورة موافقة UI فعلية غير مثبتة هنا | `NOT_VERIFIED` |
+| stateVersion قديم | `Phase75GenUiVerificationTest.continuationRejectsStaleStateVersion`, عقود `TaskContinuityCommandGate` | يغطي رفض continuation ذات نسخة قديمة؛ لا يوجد بعد اختبار تفاعل renderer/action يحمل نسخة قديمة | `NOT_VERIFIED` |
+| reopen واستعادة مستند محفوظ أو فشل artifact | `GenUiDocumentStoreTest`, `Phase75GenUiVerificationTest`, `GenUiArtifactWorkspaceTest` (Android) | اختبار store جديد والتحقق fail-closed لمعرف artifact مفقود؛ Android test يغطي hash mismatch والملكية؛ لا يغطي UI restoration بعد قتل OS process | `NOT_VERIFIED` |
+
+اختبار الاستعادة على ملف store لا يثبت إعادة فتح المحادثة من قاعدة الرسائل أو تفاعل renderer. يلزم Android instrumentation لاختبار دورة واجهة كاملة، واختبار artifact حقيقي للتحقق من hash وMIME والملكية.
+
+## 7.6 الأمان والخصوصية
+
+| الحالة | مصدر واختبار المصدر | حالة التغطية | دليل التشغيل |
+|---|---|---|---|
+| API key أو access token أو password في event/preview/export | `PrivacyGuardTest`, `PrivacyGuardTraceRedactionTest`, `ChatExecutionTracePrivacyTest`, `Phase76PrivacyBoundaryRegressionTest` | حواجز التنقيح ومنع النص الخام موجودة؛ ملف الاختبارات الجديد لم يُثبت تشغيله بعد | `NOT_VERIFIED` |
+| Artifact من مشروع/مهمة/تشغيل/خطوة أخرى، hash أو MIME غير صالح | `ArtifactProvenanceTest`, `ArtifactReferenceResolverTest`, `GenUiArtifactWorkspaceTest.verifiesBinaryArtifactIntegrityBeforePreviewUriCanBeUsed`, `GenUiArtifactWorkspaceTest.rejectsBinaryArtifactWithUnexpectedMimeOrContentSignature` (Android) | اختبارات المصدر تغطي المشروع غير المالك، hash tampering ورفض MIME/signature غير متوافقين عند الإدخال؛ نتائج Android لم تُشغّل | `NOT_VERIFIED` |
+| capability غير مصرح بها أو approval منتهية/قديمة | `CapabilityAdmissionEvaluatorTest`, `ApprovalLifecycleContractTest`, `ApprovalResultContractTest`, `ExternalContentContinuationContractTest` | سياسات admission وlifecycle موجودة؛ إثبات المنفذ الخارجي يتطلب integration | `NOT_VERIFIED` |
+| إجراء GenUI غير مسجل أو raw code / export حساس | `GenerativeUiSecurityHardeningTest`, `Phase76PrivacyBoundaryRegressionTest` | compiler وexport policy مغطاة في المصدر؛ لم يُثبت تشغيل الملفات الجديدة بعد | `NOT_VERIFIED` |
+
+وجود policy أو test source لا يثبت سلامة التشغيل الفعلية. يجب إرفاق تقارير JVM/Android للنتائج المحلية، وإبقاء الحالات المرتبطة بملفات أو providers حية `NOT_VERIFIED` إلى حين اختبارها.
+
 ## أوامر التحقق
 
 ```bash
@@ -84,3 +118,15 @@ python3 -m compileall scripts
 ```
 
 في بيئة لا تحتوي Android SDK، تبقى اختبارات Gradle وRoom وTalkBack مصنفة `NOT_VERIFIED`. لا تُحوّل هذه الحالة إلى نجاح مصدرّي أو نجاح جهاز.
+
+## حالة تحقق فرع المرحلة — 2026-12-12
+
+| البوابة | النتيجة المثبتة | الحالة |
+|---|---|---|
+| استرداد الموافقة وcontinuation وGenUI والحفظ | مجموعة مركزة سابقة: 35 اختباراً ناجحاً | `PASS` محلياً قبل آخر إصلاحات التوجيه |
+| دورة status/trace والتحقق | `ExecutionStatusBusTest` و`ExecutionToolTraceLifecycleTest` نجحا؛ كما نجحت اختبارات `CommandRouterTraceTest`, `SubAgentTraceAdapterTest`, `SubAgentExecutionPolicyTest`, `AgentLoopVerticalIntegrationTest`, `ProductionAgentOrchestratorReliabilityTest`, `GenerativeUiRepairPolicyTest` في تشغيل لاحق | `PASS` محلياً |
+| مجموعة اختبار الوحدة كاملة | تشغيل بعد إصلاحات trace/sub-agent: 2,793 اختباراً، 10 إخفاقات، 1 متخطى. بعد إصلاحات إضافية شُغلت مجموعة مركزة من 117 اختباراً؛ بقي إخفاق واحد في `RuntimeToolCatalogTest.websiteAndAppGenerationAreExposedOnlyForTheirExplicitIntent` لأن `generate_app` يظهر عند طلب الموقع | `NOT_PASS`؛ يلزم إصلاح وإعادة التشغيل الكامل |
+| Android instrumentation compile | `:app:compileDebugAndroidTestKotlin` نجح قبل آخر تعديلات التوجيه | يحتاج إعادة تشغيل بعد التغييرات النهائية؛ لا يوجد تشغيل instrumentation على جهاز |
+| الجهاز / مزود حي / الأداء | لا دليل جهاز أو بيانات اعتماد مزود أو قياس فعلي | `NOT_VERIFIED` |
+
+هذه النتائج تخص الفرع والنسخة المحلية المذكورين ولا تثبت CI أو تشغيل Android فعلياً. لا ترفع أي بند خارجي عن `NOT_VERIFIED` دون تقرير صالح.

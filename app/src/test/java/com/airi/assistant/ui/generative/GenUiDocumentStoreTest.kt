@@ -1,6 +1,7 @@
 package com.airi.assistant.ui.generative
 
 import java.nio.file.Files
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -51,7 +52,12 @@ class GenUiDocumentStoreTest {
         val store = GenUiDocumentStore(root)
         assertTrue(store.save(document()))
         val file = root.resolve("task-1/doc-1.json")
-        file.writeText(file.readText().replace("\"type\":\"stat\"", "\"type\":\"raw_code\""))
+        val stored = JSONObject(file.readText())
+        stored.put(
+            "componentTree",
+            stored.getString("componentTree").replace("\"type\":\"stat\"", "\"type\":\"raw_code\""),
+        )
+        file.writeText(stored.toString())
         assertFalse(store.load("task-1", "doc-1") != null)
     }
 

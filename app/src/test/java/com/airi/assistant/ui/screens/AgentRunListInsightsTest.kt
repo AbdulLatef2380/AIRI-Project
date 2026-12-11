@@ -72,6 +72,7 @@ class AgentRunListInsightsTest {
             id = "run-123",
             traceId = "trace-456",
             executionId = "execution-789",
+            originalInput = "search trace identifiers",
             messageId = 42L,
             steps = listOf(tool("external_tool").copy(actionId = "action-9")),
             timeline = listOf(

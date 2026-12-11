@@ -46,12 +46,15 @@ object ModelCenterDispatchPolicy {
         if (catalog.isEmpty()) {
             return ModelDispatchDecision.LegacyFallback(activeProviderId, legacyModelId)
         }
-        val candidateCatalog = if (catalog.any { it.providerId == activeProviderId }) {
-            catalog.filter { it.providerId == activeProviderId }
-        } else if (legacyModelId.isNotBlank()) {
-            return ModelDispatchDecision.LegacyFallback(activeProviderId, legacyModelId)
-        } else {
-            catalog
+        val activeProviderModels = catalog.filter { it.providerId == activeProviderId }
+        // Preserve the configured provider when its catalog is present. If it is
+        // absent, a strict/free request explicitly permits selection from another
+        // discovered provider; otherwise keep the established legacy model route.
+        val candidateCatalog = when {
+            activeProviderModels.isNotEmpty() -> activeProviderModels
+            selection.strictFree || selection.maxInputPerMillionUsd != null ||
+                selection.maxOutputPerMillionUsd != null -> catalog
+            else -> return ModelDispatchDecision.LegacyFallback(activeProviderId, legacyModelId)
         }
         val selected = candidateCatalog.select(selection, effectiveConstraints)
         if (selected != null) return ModelDispatchDecision.Selected(selected)

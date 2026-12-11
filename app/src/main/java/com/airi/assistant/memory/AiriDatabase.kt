@@ -52,7 +52,7 @@ import java.io.File
      *   v7 → v8: Added memory provenance, scope, confidence, retention, and privacy metadata.
      *   v8 → v9: Added project/task/run/step/tool/model provenance to workspace artifacts.
      *   v9 → v10: Normalized episodic-memory index names to match the Room entities.
-     *   v10 → v11: Added durable opt-in memory-sync outbox mutations (the schema was version = 11 at this milestone; current schema remains v18).
+     *   v10 → v11: Added durable opt-in memory-sync outbox mutations.
      *   v11 → v12: Added durable agent task snapshots, dispatch outbox, and legacy-import marker.
      *   v12 → v13: Added optimistic stateVersion CAS for durable task writes.
  *   v13 → v14: Added durable event source and idempotency keys.

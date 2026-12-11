@@ -84,22 +84,29 @@ class CapabilityVerticalSliceTest {
         val blocked = TerminalCapabilityNegotiation.project(true, true, false, true, true, true)
         assertEquals(RuntimeCapabilityInventory.Availability.BLOCKED, blocked.availability)
 
-        val lifecycle = ExecutionToolTraceLifecycle().also { it.begin("terminal-exec") }
-        assertTrue(lifecycle.admitStart("terminal-exec", "terminal-action"))
-        assertTrue(lifecycle.requireVerification("terminal-exec", "terminal-action"))
+        val lifecycle = ExecutionToolTraceLifecycle().also {
+            it.begin("terminal-exec")
+            assertTrue(it.admitRequest("terminal-exec", "terminal-action", "terminal_execute"))
+            assertTrue(it.admitValidated("terminal-exec", "terminal-action", "terminal_execute", passed = true))
+            assertTrue(it.admitStart("terminal-exec", "terminal-action", "terminal_execute"))
+            assertTrue(it.admitOutput("terminal-exec", "terminal-action", "terminal_execute"))
+        }
         // Timeout/failure is terminal and does not become a successful completion.
-        assertTrue(lifecycle.admitTerminal("terminal-exec", "terminal-action", successful = false))
-        assertFalse(lifecycle.admitTerminal("terminal-exec", "terminal-action", successful = true))
+        assertTrue(lifecycle.admitTerminal("terminal-exec", "terminal-action", "terminal_execute", successful = false))
+        assertFalse(lifecycle.admitTerminal("terminal-exec", "terminal-action", "terminal_execute", successful = true))
         lifecycle.begin("terminal-restarted")
-        assertFalse(lifecycle.admitTerminal("terminal-exec", "terminal-action", successful = false))
+        assertFalse(lifecycle.admitTerminal("terminal-exec", "terminal-action", "terminal_execute", successful = false))
     }
 
     private fun assertValidTrace(executionId: String, actionId: String) {
         val lifecycle = ExecutionToolTraceLifecycle().also { it.begin(executionId) }
-        assertTrue(lifecycle.admitStart(executionId, actionId))
-        assertTrue(lifecycle.requireVerification(executionId, actionId))
-        assertTrue(lifecycle.completeVerification(executionId, actionId, passed = true))
-        assertTrue(lifecycle.admitTerminal(executionId, actionId, successful = true))
-        assertFalse(lifecycle.admitStart(executionId, actionId))
+        assertTrue(lifecycle.admitRequest(executionId, actionId, "test_tool"))
+        assertTrue(lifecycle.admitValidated(executionId, actionId, "test_tool", passed = true))
+        assertTrue(lifecycle.admitStart(executionId, actionId, "test_tool"))
+        assertTrue(lifecycle.admitOutput(executionId, actionId, "test_tool"))
+        assertTrue(lifecycle.requireVerification(executionId, actionId, "test_tool"))
+        assertTrue(lifecycle.completeVerification(executionId, actionId, "test_tool"))
+        assertTrue(lifecycle.admitTerminal(executionId, actionId, "test_tool", successful = true))
+        assertFalse(lifecycle.admitStart(executionId, actionId, "test_tool"))
     }
 }

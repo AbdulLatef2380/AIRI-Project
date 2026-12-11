@@ -102,18 +102,20 @@ class ApprovalLifecycleContractTest {
             id = "approval-1", taskId = task.id, action = "write", actionId = "write",
             description = "Write", riskLevel = "HIGH", expiresAtMs = 10_000L,
             runId = "run-1", taskRunId = "run-1", stepId = "step-1",
-            status = TaskApprovalStatus.APPROVED, stateVersion = 1L,
+            status = TaskApprovalStatus.PENDING, stateVersion = 1L,
         )
         val continuation = ApprovalContinuation(
             approvalId = approval.id, taskId = task.id, runId = "run-1", taskRunId = "run-1",
             stepId = "step-1", expiresAtMs = 10_000L, stateVersion = 1L,
             invocation = ResumableConnectorInvocation("fake", "write", idempotencyKey = "key-1"),
         )
-        val paused = task.copy(
-            status = DurableTaskStatus.PAUSED, pauseReason = TaskPauseReason.APPROVAL,
-            approvals = listOf(approval), approvalContinuations = listOf(continuation),
+        val paused = task.requestApproval(approval)
+            .pauseForApproval("approval-1", continuation, nowMs = 1_500L)
+            ?: error("valid approval continuation must pause")
+        val approved = paused.decideApproval(
+            "approval-1", TaskApprovalStatus.APPROVED, ApprovalGrantScope.ONCE, nowMs = 1_700L,
         )
-        val claimed = paused.claimApprovedContinuation("approval-1", resumedRunId = "run-2", nowMs = 2_000L)
+        val claimed = approved.claimApprovedContinuation("approval-1", resumedRunId = "run-2", nowMs = 2_000L)
 
         assertTrue(claimed != null)
         assertEquals(null, claimed!!.first.claimApprovedContinuation("approval-1", nowMs = 2_001L))

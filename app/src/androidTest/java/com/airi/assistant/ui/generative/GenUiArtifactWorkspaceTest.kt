@@ -13,6 +13,18 @@ class GenUiArtifactWorkspaceTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test
+    fun missingArtifactIsUnavailableBeforeAnyFileIsOpened() = runBlocking {
+        val manager = ArtifactManager(context)
+        val result = GenUiArtifactWorkspace.data(
+            manager,
+            projectId = "genui-missing-${System.nanoTime()}",
+            artifactId = "missing-artifact",
+            format = "csv",
+        )
+        assertTrue(result is GenUiArtifactWorkspaceResult.Unavailable)
+    }
+
+    @Test
     fun loadsBoundedDataAndDiffOnlyFromVerifiedArtifactsOwnedByProject() = runBlocking {
         val manager = ArtifactManager(context)
         val project = "genui-test-${System.nanoTime()}"
@@ -54,15 +66,42 @@ class GenUiArtifactWorkspaceTest {
     fun verifiesBinaryArtifactIntegrityBeforePreviewUriCanBeUsed() = runBlocking {
         val manager = ArtifactManager(context)
         val project = "genui-binary-${System.nanoTime()}"
+        val pngSignature = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
         try {
             val image = manager.createBinaryArtifact(
                 project, "image.png", ArtifactManager.ArtifactType.IMAGE,
-                byteArrayOf(1, 2, 3, 4), "image/png",
+                pngSignature, "image/png",
             )
             assertTrue(manager.verifyArtifact(image.id))
             assertTrue(manager.downloadUriForProject(image.id, "another-project") == null)
             File(image.filePath).writeBytes(byteArrayOf(4, 3, 2, 1))
             assertTrue(!manager.verifyArtifact(image.id))
+        } finally {
+            manager.deleteSession(project)
+        }
+    }
+
+    @Test
+    fun rejectsBinaryArtifactWithUnexpectedMimeOrContentSignature() = runBlocking {
+        val manager = ArtifactManager(context)
+        val project = "genui-mime-${System.nanoTime()}"
+        val pngSignature = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
+        try {
+            val mismatchedMime = runCatching {
+                manager.createBinaryArtifact(
+                    project, "image.png", ArtifactManager.ArtifactType.IMAGE,
+                    pngSignature, "application/pdf",
+                )
+            }
+            assertTrue(mismatchedMime.isFailure)
+
+            val mismatchedSignature = runCatching {
+                manager.createBinaryArtifact(
+                    project, "image.png", ArtifactManager.ArtifactType.IMAGE,
+                    byteArrayOf(1, 2, 3, 4), "image/png",
+                )
+            }
+            assertTrue(mismatchedSignature.isFailure)
         } finally {
             manager.deleteSession(project)
         }

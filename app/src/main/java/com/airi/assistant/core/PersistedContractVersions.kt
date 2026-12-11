@@ -49,17 +49,17 @@ object PersistedContractVersions {
             name = AIRI_DATABASE,
             store = "Room airi database (durable_tasks, durable_task_events, durable_task_outbox, durable_operations, ...)",
             versioning = Versioning.ROOM_DATABASE_VERSION,
-            currentVersion = 20,
+            currentVersion = 25,
             oldestReadableVersion = 1,
             governing = true,
-            note = "Governing store. exportSchema = true; schemas are exported to app/schemas (the checked-in copy currently stops at 14.json, see PHASE1 inventory). " +
+            note = "Governing store. exportSchema = true; schemas are exported to app/schemas through the current checked-in schema. " +
                 "No fallbackToDestructiveMigration.",
         ),
         Contract(
             name = AGENT_RUN_PROJECTION_DB,
             store = "Room airi_agent_runs.db (agent_run, agent_run_event)",
             versioning = Versioning.ROOM_DATABASE_VERSION,
-            currentVersion = 3,
+            currentVersion = 4,
             oldestReadableVersion = 1,
             governing = false,
             note = "Read model. It still has fallbackToDestructiveMigration(true) because until phase 2 " +

@@ -34,9 +34,21 @@ class GenerativeUiRepairPolicyTest {
     fun onlyNonRetryableReasonsAreExcluded() {
         assertFalse(GenerativeUiRepairPolicy.isRepairable(GenerativeUiRejectReason.NO_FENCE))
         assertFalse(GenerativeUiRepairPolicy.isRepairable(GenerativeUiRejectReason.OVERSIZE))
-        GenerativeUiRejectReason.values()
-            .filterNot { it == GenerativeUiRejectReason.NO_FENCE || it == GenerativeUiRejectReason.OVERSIZE }
-            .forEach { assertTrue(it.name, GenerativeUiRepairPolicy.isRepairable(it)) }
+        assertFalse(GenerativeUiRepairPolicy.isRepairable(GenerativeUiRejectReason.UNSUPPORTED_RENDERER))
+        val expectedRepairable = setOf(
+            GenerativeUiRejectReason.UNCLOSED_FENCE,
+            GenerativeUiRejectReason.BAD_JSON,
+            GenerativeUiRejectReason.BAD_VERSION,
+            GenerativeUiRejectReason.UNKNOWN_KEY,
+            GenerativeUiRejectReason.UNKNOWN_BLOCK,
+            GenerativeUiRejectReason.BAD_ID,
+            GenerativeUiRejectReason.DUPLICATE_ID,
+            GenerativeUiRejectReason.LIMIT_EXCEEDED,
+            GenerativeUiRejectReason.INVALID_SCHEMA,
+            GenerativeUiRejectReason.SENSITIVE_INPUT,
+        )
+        val actualRepairable = GenerativeUiRejectReason.values().filter(GenerativeUiRepairPolicy::isRepairable).toSet()
+        assertEquals(expectedRepairable, actualRepairable)
     }
 
     @Test

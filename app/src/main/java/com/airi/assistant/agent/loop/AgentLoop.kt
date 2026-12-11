@@ -742,6 +742,13 @@ the tool returns an actual error.
                     if (timeSucceeded) "deterministic_success" else "deterministic_failure",
                 )
             }
+            ExecutionStatusBus.onToolOutput(
+                executionId = executionId,
+                actionId = actionId,
+                toolName = "current_time",
+                outputSummary = timeText,
+                provenance = "device_clock",
+            )
             when (timeResult) {
                 is ToolDispatcher.ToolResult.Success -> {
                     ExecutionStatusBus.onVerificationStarted(
@@ -1191,6 +1198,13 @@ the tool returns an actual error.
                             is ToolDispatcher.ToolResult.Success -> result.output
                             is ToolDispatcher.ToolResult.Error -> "Error [${result.code}]: ${result.message}"
                         }
+                        ExecutionStatusBus.onToolOutput(
+                            executionId = executionId,
+                            actionId = actionId,
+                            toolName = request.toolName,
+                            outputSummary = resultText,
+                            parentId = batchStepId,
+                        )
                         ExecutionStatusBus.onVerificationStarted(
                             executionId = executionId,
                             actionId = actionId,
@@ -2220,6 +2234,19 @@ the tool returns an actual error.
                             } else ""
                 }
 
+                if (!approvalPending) {
+                    val toolProvenance = when (toolResult) {
+                        is ToolDispatcher.ToolResult.Success -> toolResult.provenance
+                        is ToolDispatcher.ToolResult.Error -> toolResult.provenance
+                    }
+                    ExecutionStatusBus.onToolOutput(
+                        executionId = executionId,
+                        actionId = toolStepId,
+                        toolName = toolName,
+                        outputSummary = resultText,
+                        provenance = toolProvenance.name.lowercase(),
+                    )
+                }
                 val verificationPassed = if (!approvalPending) {
                     ExecutionStatusBus.onVerificationStarted(
                         executionId = executionId,

@@ -16,8 +16,10 @@ class AiriIdentityProfileTest {
             displayName = "Current AIRI Model",
             providerId = provider,
             runtimeId = provider,
-            declared = mapOf(Capability.IMAGE_UNDERSTANDING to vision),
-            runtime = mapOf(Capability.IMAGE_UNDERSTANDING to vision),
+            declared = mapOf(Capability.IMAGE_UNDERSTANDING to vision) +
+                if (provider == "openai") mapOf(Capability.JSON_OUTPUT to CapabilityStatus.SUPPORTED) else emptyMap(),
+            runtime = mapOf(Capability.IMAGE_UNDERSTANDING to vision) +
+                if (provider == "openai") mapOf(Capability.JSON_OUTPUT to CapabilityStatus.SUPPORTED) else emptyMap(),
             confidence = CapabilityConfidence.VERIFIED,
         )
 

@@ -407,6 +407,9 @@ object ExecutionStatusBus {
         parentId: String? = null,
     ) {
         synchronized(traceLock) {
+            if (!isOpenExecution(executionId) ||
+                (_status.value.executionId == executionId && _status.value.cancellationRequested)
+            ) return
             // Compatibility for older producers: preserve a truthful ordered
             // request/validation record rather than admitting an orphan start.
             val lifecycle = toolTraceLifecycles[executionId] ?: return
@@ -556,7 +559,9 @@ object ExecutionStatusBus {
         val admitted = synchronized(traceLock) {
             actionId == "final_answer" || run {
                 val toolName = toolTraceLifecycles[executionId]?.toolName(executionId, actionId) ?: return@run false
-                val completed = toolTraceLifecycles[executionId]?.completeVerification(executionId, actionId, toolName) == true
+                val completed = toolTraceLifecycles[executionId]?.completeVerification(
+                    executionId, actionId, toolName, passed,
+                ) == true
                 if (completed) toolTraceContexts[executionId]?.remove(actionId)
                 completed
             }
@@ -859,10 +864,12 @@ object ExecutionStatusBus {
         parentId: String? = null,
     ) {
         if (!isOpenExecution(executionId) || actionId.isBlank()) return
-        onToolOutput(
+        appendTrace(
             executionId = executionId,
+            kind = ExecutionTraceKind.TOOL_OUTPUT,
+            summary = "Sub-agent output",
             actionId = actionId,
-            toolName = "subagent_output",
+            machineTag = "tool_output",
             outputSummary = outputSummary,
             provenance = provenance.take(80),
             parentId = parentId,

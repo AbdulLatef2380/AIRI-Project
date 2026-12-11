@@ -356,7 +356,7 @@ class RuntimeToolCatalogTest {
             intent = CapabilityIntentDetector.detect(website), requestText = website,
         )
         assertTrue(websiteResult.schemas.any { it.name == "generate_website" })
-        assertFalse(websiteResult.schemas.any { it.name == "generate_app" })
+        assertFalse("unexpected tools=${websiteResult.schemas.map { it.name }}", websiteResult.schemas.any { it.name == "generate_app" })
         assertTrue(websiteResult.requiredToolNames.contains("generate_website"))
 
         val app = "انشئ تطبيق جوال لإدارة المصروفات"

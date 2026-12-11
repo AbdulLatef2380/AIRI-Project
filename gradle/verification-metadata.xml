@@ -6421,12 +6421,99 @@
             <sha256 value="10ba5b5cbea7f5c8758be4fdaec60a3545e891a1130d830a442b88cf5336a885" origin="Fetched from dl.google.com"/>
          </artifact>
       </component>
-         <component group="androidx.tracing" name="tracing-ktx" version="1.2.0">
+      <component group="androidx.tracing" name="tracing-ktx" version="1.2.0">
          <artifact name="tracing-ktx-1.2.0.aar">
             <sha256 value="c33f9cbd931e6190ca38aa09bf8a7a8a19391d4b0fb7a7605a6b59f2d42580d1" origin="Fetched from dl.google.com"/>
          </artifact>
          <artifact name="tracing-ktx-1.2.0.module">
             <sha256 value="39288b23c71a4391132aec9951f5e27f41727a2cdff69c6e4b4ece49f63e540c" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-livedata-ktx" version="2.7.0">
+         <artifact name="lifecycle-livedata-ktx-2.7.0.module">
+            <sha256 value="91f54b4edad12a251b94942b609559c951d0608ed44b50d4afecb6532e8da24f" origin="Verified against https://dl.google.com/dl/android/maven2/"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-livedata-ktx" version="2.8.7">
+         <artifact name="lifecycle-livedata-ktx-2.8.7.module">
+            <sha256 value="4190ab23e13bbcd6cc3f5d0737b45f83a4004104780a897cfd8697e02421c895" origin="Verified against https://dl.google.com/dl/android/maven2/"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-livedata-ktx" version="2.9.0">
+         <artifact name="lifecycle-livedata-ktx-2.9.0.aar">
+            <sha256 value="578720de6d3a9f4bae022366b18bbada436f7dcc14e720200cefa2498c1e3dee" origin="Verified against https://dl.google.com/dl/android/maven2/"/>
+         </artifact>
+         <artifact name="lifecycle-livedata-ktx-2.9.0.module">
+            <sha256 value="f18a3fbdd563fffacca4649243d34b508a4d467acd0b8e7d678a7f81af930591" origin="Verified against https://dl.google.com/dl/android/maven2/"/>
+         </artifact>
+      </component>
+      <component group="androidx.paging" name="paging-common" version="3.3.6">
+         <artifact name="paging-common-3.3.6.module">
+            <sha256 value="95a30f2e54a12fce51e9f2f30cc111fab6b216e041dbd8c26d86629c18b57c76" origin="Verified against https://dl.google.com/dl/android/maven2/"/>
+         </artifact>
+      </component>
+      <component group="androidx.paging" name="paging-common-android" version="3.3.6">
+         <artifact name="paging-common-release.aar">
+            <sha256 value="792a0dd40a6d0c51f4935482d8aeb740136b80e60ae15cda7db2a24d37b669ce" origin="Verified against https://dl.google.com/dl/android/maven2/"/>
+         </artifact>
+         <artifact name="paging-common-android-3.3.6.module">
+            <sha256 value="74889cfb53fac9c09e4af751201ca17e01ca229b51db87f109be1f36efd6585c" origin="Verified against https://dl.google.com/dl/android/maven2/"/>
+         </artifact>
+      </component>
+      <component group="androidx.paging" name="paging-common-ktx" version="3.3.6">
+         <artifact name="paging-common-ktx-3.3.6.jar">
+            <sha256 value="c6deada2fac53b8ea6523dbda77597b128006674616f140f04df23264c6d1aa3" origin="Verified against https://dl.google.com/dl/android/maven2/"/>
+         </artifact>
+         <artifact name="paging-common-ktx-3.3.6.module">
+            <sha256 value="5f2f50230e47bad2f07e216306fa8c697bb3238be929b362af8bb6ecc975acb6" origin="Verified against https://dl.google.com/dl/android/maven2/"/>
+         </artifact>
+      </component>
+      <component group="androidx.paging" name="paging-compose" version="3.3.6">
+         <artifact name="paging-compose-3.3.6.module">
+            <sha256 value="539b544c4092c8e7c3b4be356af6c91f2e12247979b704aff9ddd6b72d9f213a" origin="Verified against https://dl.google.com/dl/android/maven2/"/>
+         </artifact>
+      </component>
+      <component group="androidx.paging" name="paging-compose-android" version="3.3.6">
+         <artifact name="paging-compose-release.aar">
+            <sha256 value="c21f60e6b8a2bd86eb2083e42de6430eb017976bc780133c66d44ed423180192" origin="Verified against https://dl.google.com/dl/android/maven2/"/>
+         </artifact>
+         <artifact name="paging-compose-android-3.3.6.module">
+            <sha256 value="093dbee67b1cfbae2c603aa939d7a17d8a226a1c095f2d4944088ffa7e79a5f1" origin="Verified against https://dl.google.com/dl/android/maven2/"/>
+         </artifact>
+      </component>
+      <component group="androidx.paging" name="paging-runtime" version="3.3.6">
+         <artifact name="paging-runtime-3.3.6.aar">
+            <sha256 value="1f7c0dbf894f8623ad0716c45964340dd1913f3321958b1fc1a06b12bacee271" origin="Verified against https://dl.google.com/dl/android/maven2/"/>
+         </artifact>
+         <artifact name="paging-runtime-3.3.6.module">
+            <sha256 value="7456ed4d2fbcf5b18a0a302ce2b6023300d3c81b835b8ed90cef447df19838ff" origin="Verified against https://dl.google.com/dl/android/maven2/"/>
+         </artifact>
+      </component>
+      <component group="androidx.recyclerview" name="recyclerview" version="1.2.1">
+         <artifact name="recyclerview-1.2.1.aar">
+            <sha256 value="a1ea0329ee6d938305dfd0f8ce5c48dea2aac14e5606d23e7fb60afcfb655d6e" origin="Verified against https://dl.google.com/dl/android/maven2/"/>
+         </artifact>
+         <artifact name="recyclerview-1.2.1.module">
+            <sha256 value="23542c8c85cc58fafe0ae8cba201e6c9e01b4c6799223340a2d6a51d7784828c" origin="Verified against https://dl.google.com/dl/android/maven2/"/>
+         </artifact>
+      </component>
+      <component group="androidx.room" name="room-paging" version="2.8.4">
+         <artifact name="room-paging-2.8.4.aar">
+            <sha256 value="7d85d0ae1f30f125c3f7d2e13f0768c04752dcabae49f06e4f771ec434a10552" origin="Verified against https://dl.google.com/dl/android/maven2/"/>
+         </artifact>
+         <artifact name="room-paging-2.8.4.module">
+            <sha256 value="66bc2ccdc4502eda6771b8480485b485de1a17b0fe1ffa304945b5e54810b4d3" origin="Verified against https://dl.google.com/dl/android/maven2/"/>
+         </artifact>
+         <artifact name="room-paging-2.8.4.pom">
+            <sha256 value="d6f601d54724096c65c2460db893711c6da6a7749761ebfea9fa352f7eec1160" origin="Verified against https://dl.google.com/dl/android/maven2/"/>
+         </artifact>
+      </component>
+      <component group="androidx.room" name="room-paging-android" version="2.8.4">
+         <artifact name="room-paging-android-2.8.4.module">
+            <sha256 value="ae9459d0e5ca2368782a8a20d49a9081a948aca580d910c5c0e1f5c2ee4cf4be" origin="Verified against https://dl.google.com/dl/android/maven2/"/>
+         </artifact>
+         <artifact name="room-paging.aar">
+            <sha256 value="a459735434922d92eec7808054393a5b1e7950e04f0d77d027b43be9021b51d5" origin="Verified against https://dl.google.com/dl/android/maven2/"/>
          </artifact>
       </component>
    </components>

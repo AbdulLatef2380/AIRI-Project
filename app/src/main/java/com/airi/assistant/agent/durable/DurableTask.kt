@@ -830,6 +830,7 @@ data class DurableTask(
         val effectiveStatus = if (existing.expiresAtMs <= nowMs) TaskApprovalStatus.EXPIRED else status
         if (effectiveStatus == TaskApprovalStatus.PENDING) return this
         return copy(
+        stateVersion = stateVersion + 1L,
         approvals = approvals.map { approval ->
             if (approval.id == approvalId) {
                 approval.copy(
@@ -906,6 +907,7 @@ data class DurableTask(
 
         return copy(
             status = DurableTaskStatus.PAUSED,
+            stateVersion = stateVersion + 1L,
             pauseReason = TaskPauseReason.APPROVAL,
             updatedAtMs = nowMs,
             progressMessage = "Waiting for approval",

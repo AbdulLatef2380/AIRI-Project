@@ -502,7 +502,19 @@ object CapabilityIntentDetector {
             val isDocumentVerb = isCreationVerb || variants[verbIndex].any { it in documentOnlyVerbs }
             if (!isDocumentVerb) continue
             val window = (verbIndex + 1)..minOf(tokens.lastIndex, verbIndex + MAX_VERB_TO_NOUN_DISTANCE)
-            fun nounIn(nouns: Set<String>): Boolean = window.any { index -> variants[index].any { it in nouns } }
+            fun nounIn(nouns: Set<String>): Boolean {
+                if (window.any { index -> variants[index].any { it in nouns } }) return true
+                val multiWordNouns = nouns.filter { ' ' in it }
+                return multiWordNouns.any { phrase ->
+                    val phraseTokens = phrase.split(' ')
+                    val lastStart = minOf(tokens.lastIndex - phraseTokens.lastIndex, verbIndex + MAX_VERB_TO_NOUN_DISTANCE)
+                    (verbIndex + 1..lastStart).any { start ->
+                        phraseTokens.indices.all { offset ->
+                            variants[start + offset].any { it == phraseTokens[offset] }
+                        }
+                    }
+                }
+            }
             if (isCreationVerb) {
                 if (nounIn(imageNouns)) found += Capability.IMAGE_GENERATE
                 if (nounIn(videoNouns)) found += Capability.VIDEO_GENERATE

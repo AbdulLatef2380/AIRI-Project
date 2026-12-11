@@ -271,6 +271,62 @@ class UniversalRuntimeTraceTest {
     }
 
     @Test
+    fun genUiLifecycleCarriesStableExecutionIdentityAndDocumentMetadata() {
+        val recorder = UniversalRuntimeTraceRecorder()
+        recorder.begin("exec-genui", "session-genui", "model", "provider", "test", "input", emptyList())
+
+        recorder.genUiLifecycle(
+            stage = GenUiLifecycleStage.ACTION_REQUESTED,
+            executionId = "exec-genui",
+            sessionId = "session-genui",
+            taskId = "task-1",
+            taskRunId = "run-1",
+            stepId = "step-1",
+            actionId = "approve",
+            messageId = 42L,
+            genUiDocumentId = "42:genui",
+            schemaVersion = 1,
+            artifactRefs = listOf("artifact-1"),
+        )
+
+        val event = recorder.events.last { it.eventType == UniversalTraceEventType.GENUI_ACTION_REQUESTED }
+        assertEquals("task-1", event.taskId)
+        assertEquals("run-1", event.runId)
+        assertEquals("step-1", event.stepId)
+        assertEquals(42L, event.messageId)
+        assertEquals("42:genui", event.genUiDocumentId)
+        assertEquals(1, event.schemaVersion)
+        assertEquals(listOf("artifact-1"), event.artifactRefs)
+        assertEquals(TraceFieldClassification.PUBLIC, event.fieldClassifications["taskId"])
+    }
+
+    @Test
+    fun duplicateGenUiActionCallbackIsIdempotentPerStage() {
+        val recorder = UniversalRuntimeTraceRecorder()
+        recorder.begin("exec-genui-duplicate", "session-genui", "model", "provider", "test", "input", emptyList())
+
+        repeat(2) {
+            recorder.genUiLifecycle(
+                stage = GenUiLifecycleStage.ACTION_REQUESTED,
+                executionId = "exec-genui-duplicate",
+                sessionId = "session-genui",
+                taskId = "task-1",
+                taskRunId = "run-1",
+                stepId = "step-1",
+                actionId = "action-1",
+                messageId = 42L,
+                genUiDocumentId = "42:genui",
+                schemaVersion = 1,
+            )
+        }
+
+        assertEquals(
+            1,
+            recorder.events.count { it.eventType == UniversalTraceEventType.GENUI_ACTION_REQUESTED },
+        )
+    }
+
+    @Test
     fun memoryAndProviderEvidenceStoresCountsAndRedactsFallbackReason() {
         val recorder = UniversalRuntimeTraceRecorder()
         recorder.begin("exec-evidence", "session-evidence", "model", "provider", "test", "input", emptyList())

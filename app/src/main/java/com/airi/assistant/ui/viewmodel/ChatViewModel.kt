@@ -3016,6 +3016,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             accepted = true,
             fieldNames = action.fields.keys,
         )
+        universalRuntimeTrace.genUiLifecycle(
+            stage = com.airi.assistant.core.GenUiLifecycleStage.ACTION_EXECUTED,
+            executionId = executionId,
+            sessionId = _currentSessionId.value,
+            taskId = action.sourceTaskId,
+            taskRunId = action.sourceRunId,
+            stepId = null,
+            actionId = action.id,
+            messageId = action.sourceMessageId?.toLongOrNull(),
+            genUiDocumentId = "${action.sourceMessageId.orEmpty()}:genui",
+            schemaVersion = action.schemaVersion,
+        )
     }
 
     private fun stageGenerativeUiAction(action: com.airi.assistant.ui.generative.GenerativeUiAction): Boolean {
@@ -3054,6 +3066,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             recordRejectedGenerativeUiAction(action, source.executionTraceId, currentSession)
             return false
         }
+        universalRuntimeTrace.genUiLifecycle(
+            stage = com.airi.assistant.core.GenUiLifecycleStage.ACTION_REQUESTED,
+            executionId = source.executionTraceId.orEmpty(),
+            sessionId = currentSession,
+            taskId = sourceIdentity.taskId,
+            taskRunId = sourceIdentity.runId,
+            stepId = null,
+            actionId = verified.id,
+            messageId = source.id,
+            genUiDocumentId = "${source.id}:genui",
+            schemaVersion = verified.schemaVersion,
+        )
         val approvalBlock = com.airi.assistant.ui.generative.GenerativeUiCompiler.compile(source.text)
             ?.document?.blocks
             ?.filterIsInstance<com.airi.assistant.ui.generative.GenerativeUiBlock.Approval>()
@@ -3087,7 +3111,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         com.airi.assistant.agent.durable.ApprovalGrantScope.ONCE,
                     )
                 }.getOrDefault(false)
-                if (!accepted) _generationNotice.tryEmit(R.string.generative_ui_action_rejected)
+                if (accepted && decision != com.airi.assistant.agent.durable.ApprovalDecisionRequest.Decision.DENY) {
+                    universalRuntimeTrace.genUiLifecycle(
+                        stage = com.airi.assistant.core.GenUiLifecycleStage.ACTION_APPROVED,
+                        executionId = sourceIdentity.executionId.orEmpty(),
+                        sessionId = currentSession,
+                        taskId = sourceIdentity.taskId,
+                        taskRunId = sourceIdentity.runId,
+                        stepId = null,
+                        actionId = verified.id,
+                        messageId = source.id,
+                        genUiDocumentId = "${source.id}:genui",
+                        schemaVersion = verified.schemaVersion,
+                    )
+                } else {
+                    if (!accepted) _generationNotice.tryEmit(R.string.generative_ui_action_rejected)
+                    recordRejectedGenerativeUiAction(verified, source.executionTraceId, currentSession)
+                }
             }
             return true
         }
@@ -3135,6 +3175,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             GenerativeUiStateStore.ActionPhase.FAILED,
         )
         if (executionId.isNullOrBlank()) return
+        universalRuntimeTrace.genUiLifecycle(
+            stage = com.airi.assistant.core.GenUiLifecycleStage.ACTION_FAILED,
+            executionId = executionId,
+            sessionId = sessionId,
+            taskId = action.sourceTaskId,
+            taskRunId = action.sourceRunId,
+            stepId = null,
+            actionId = action.id,
+            messageId = action.sourceMessageId?.toLongOrNull(),
+            genUiDocumentId = "${action.sourceMessageId.orEmpty()}:genui",
+            schemaVersion = action.schemaVersion,
+            accepted = false,
+            reason = "validation_rejected",
+        )
         universalRuntimeTrace.uiInteraction(
             executionId = executionId,
             sessionId = sessionId,

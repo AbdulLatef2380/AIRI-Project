@@ -496,6 +496,20 @@ the tool returns an actual error.
             permissionProfile = permissionProfile,
             requestedTraceId = traceId,
         )
+        if (generativeUiRequested) {
+            runtimeTrace?.genUiLifecycle(
+                stage = com.airi.assistant.core.GenUiLifecycleStage.REQUESTED,
+                executionId = executionId,
+                sessionId = sessionId,
+                taskId = durableTaskId,
+                taskRunId = durableTaskRunId,
+                stepId = null,
+                actionId = null,
+                messageId = messageId.toLongOrNull(),
+                genUiDocumentId = "$executionId:genui",
+                schemaVersion = 1,
+            )
+        }
         requestPlan?.let { plan ->
             com.airi.assistant.core.AgentEventBus.emit(
                 com.airi.assistant.core.AgentEvent(
@@ -1272,6 +1286,44 @@ the tool returns an actual error.
                         }
                         if (outcome.request.toolName == "render_ui" && result is ToolDispatcher.ToolResult.Success) {
                             renderedUiFinal = effectiveResultText
+                            val genUiActionId = batchActionIds.getValue(outcome.request.id)
+                            val genUiDocumentId = "${messageId.ifBlank { executionId }}:genui"
+                            runtimeTrace?.genUiLifecycle(
+                                stage = com.airi.assistant.core.GenUiLifecycleStage.SPEC_PROPOSED,
+                                executionId = executionId,
+                                sessionId = sessionId,
+                                taskId = durableTaskId,
+                                taskRunId = durableTaskRunId,
+                                stepId = batchStepId,
+                                actionId = genUiActionId,
+                                messageId = messageId.toLongOrNull(),
+                                genUiDocumentId = genUiDocumentId,
+                                schemaVersion = 1,
+                            )
+                            runtimeTrace?.genUiLifecycle(
+                                stage = com.airi.assistant.core.GenUiLifecycleStage.SPEC_VALIDATED,
+                                executionId = executionId,
+                                sessionId = sessionId,
+                                taskId = durableTaskId,
+                                taskRunId = durableTaskRunId,
+                                stepId = batchStepId,
+                                actionId = genUiActionId,
+                                messageId = messageId.toLongOrNull(),
+                                genUiDocumentId = genUiDocumentId,
+                                schemaVersion = 1,
+                            )
+                            runtimeTrace?.genUiLifecycle(
+                                stage = com.airi.assistant.core.GenUiLifecycleStage.RENDERED,
+                                executionId = executionId,
+                                sessionId = sessionId,
+                                taskId = durableTaskId,
+                                taskRunId = durableTaskRunId,
+                                stepId = batchStepId,
+                                actionId = genUiActionId,
+                                messageId = messageId.toLongOrNull(),
+                                genUiDocumentId = genUiDocumentId,
+                                schemaVersion = 1,
+                            )
                         }
                         if (result is ToolDispatcher.ToolResult.Success &&
                             AccessibilityPolicyGuard.isExternalContentTool(outcome.request.toolName)

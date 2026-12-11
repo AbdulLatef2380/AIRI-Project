@@ -461,6 +461,40 @@ class UniversalRuntimeTraceRecorder(
         },
     )
 
+    /** Records a GenUI lifecycle milestone in the same execution stream as tools and model turns. */
+    fun genUiLifecycle(
+        stage: GenUiLifecycleStage,
+        executionId: String,
+        sessionId: String,
+        taskId: String?,
+        taskRunId: String?,
+        stepId: String?,
+        actionId: String?,
+        messageId: Long?,
+        genUiDocumentId: String,
+        schemaVersion: Int,
+        artifactRefs: List<String> = emptyList(),
+        accepted: Boolean = true,
+        reason: String? = null,
+    ) = record(
+        eventType = stage.eventType,
+        executionId = executionId,
+        sessionId = sessionId,
+        component = "GenerativeUi",
+        outcome = if (accepted) "accepted" else "rejected",
+        actionId = actionId,
+        taskId = taskId,
+        runId = taskRunId,
+        stepId = stepId,
+        messageId = messageId,
+        genUiDocumentId = genUiDocumentId,
+        schemaVersion = schemaVersion,
+        artifactRefs = artifactRefs,
+        attributes = buildMap {
+            reason?.let { put("reason", RuntimeTraceRedaction.safeReason(it)) }
+        },
+    )
+
     fun intentStage(
         executionId: String,
         sessionId: String,
@@ -494,6 +528,11 @@ class UniversalRuntimeTraceRecorder(
         actionId: String? = null,
         runId: String? = null,
         stepId: String? = null,
+        taskId: String? = null,
+        messageId: Long? = null,
+        genUiDocumentId: String? = null,
+        schemaVersion: Int? = null,
+        artifactRefs: List<String> = emptyList(),
     ): UniversalRuntimeTraceEvent {
         var duplicate = false
         val event = synchronized(lock) {
@@ -518,6 +557,11 @@ class UniversalRuntimeTraceRecorder(
                 actionId = actionId?.let(RuntimeTraceRedaction::token),
                 runId = runId?.let(RuntimeTraceRedaction::token),
                 stepId = stepId?.let(RuntimeTraceRedaction::token),
+                taskId = taskId?.let(RuntimeTraceRedaction::token),
+                messageId = messageId?.takeIf { it > 0L },
+                genUiDocumentId = genUiDocumentId?.let(RuntimeTraceRedaction::token),
+                schemaVersion = schemaVersion?.takeIf { it > 0 },
+                artifactRefs = artifactRefs.map(RuntimeTraceRedaction::token).distinct().take(32),
                 toolNames = toolNames.map(RuntimeTraceRedaction::token),
                 capabilities = capabilities.map { capability -> capability.copy(
                     id = RuntimeTraceRedaction.token(capability.id),
@@ -537,7 +581,12 @@ class UniversalRuntimeTraceRecorder(
                         "sessionId" to TraceFieldClassification.PUBLIC,
                         "runId" to TraceFieldClassification.PUBLIC,
                         "stepId" to TraceFieldClassification.PUBLIC,
+                        "taskId" to TraceFieldClassification.PUBLIC,
+                        "messageId" to TraceFieldClassification.PUBLIC,
                         "actionId" to TraceFieldClassification.PUBLIC,
+                        "genUiDocumentId" to TraceFieldClassification.PUBLIC,
+                        "schemaVersion" to TraceFieldClassification.PUBLIC,
+                        "artifactRefs" to TraceFieldClassification.REDACTED,
                         "component" to TraceFieldClassification.PUBLIC,
                         "outcome" to TraceFieldClassification.PUBLIC,
                         "toolNames" to TraceFieldClassification.REDACTED,
@@ -578,6 +627,15 @@ class UniversalRuntimeTraceRecorder(
             UniversalTraceEventType.TOOL_FINISHED,
             UniversalTraceEventType.TOOL_FAILED,
             UniversalTraceEventType.TOOL_CANCELLED -> "$actionId:TOOL_TERMINAL"
+            UniversalTraceEventType.GENUI_REQUESTED,
+            UniversalTraceEventType.GENUI_SPEC_PROPOSED,
+            UniversalTraceEventType.GENUI_SPEC_VALIDATED,
+            UniversalTraceEventType.GENUI_RENDERED,
+            UniversalTraceEventType.GENUI_ACTION_REQUESTED,
+            UniversalTraceEventType.GENUI_ACTION_APPROVED,
+            UniversalTraceEventType.GENUI_ACTION_EXECUTED,
+            UniversalTraceEventType.GENUI_ACTION_FAILED,
+            UniversalTraceEventType.GENUI_ARTIFACT_CREATED -> "$actionId:${eventType.name}"
             else -> null
         }
     }
@@ -621,6 +679,27 @@ enum class UniversalTraceEventType {
     MODEL_PROVIDER_RESOLVED,
     INTENT_STAGE_RECORDED,
     EXECUTION_TERMINAL_OUTCOME,
+    GENUI_REQUESTED,
+    GENUI_SPEC_PROPOSED,
+    GENUI_SPEC_VALIDATED,
+    GENUI_RENDERED,
+    GENUI_ACTION_REQUESTED,
+    GENUI_ACTION_APPROVED,
+    GENUI_ACTION_EXECUTED,
+    GENUI_ACTION_FAILED,
+    GENUI_ARTIFACT_CREATED,
+}
+
+enum class GenUiLifecycleStage(val eventType: UniversalTraceEventType) {
+    REQUESTED(UniversalTraceEventType.GENUI_REQUESTED),
+    SPEC_PROPOSED(UniversalTraceEventType.GENUI_SPEC_PROPOSED),
+    SPEC_VALIDATED(UniversalTraceEventType.GENUI_SPEC_VALIDATED),
+    RENDERED(UniversalTraceEventType.GENUI_RENDERED),
+    ACTION_REQUESTED(UniversalTraceEventType.GENUI_ACTION_REQUESTED),
+    ACTION_APPROVED(UniversalTraceEventType.GENUI_ACTION_APPROVED),
+    ACTION_EXECUTED(UniversalTraceEventType.GENUI_ACTION_EXECUTED),
+    ACTION_FAILED(UniversalTraceEventType.GENUI_ACTION_FAILED),
+    ARTIFACT_CREATED(UniversalTraceEventType.GENUI_ARTIFACT_CREATED),
 }
 
 enum class CapabilityRuntimeStage {
@@ -669,6 +748,11 @@ data class UniversalRuntimeTraceEvent(
     val actionId: String? = null,
     val runId: String? = null,
     val stepId: String? = null,
+    val taskId: String? = null,
+    val messageId: Long? = null,
+    val genUiDocumentId: String? = null,
+    val schemaVersion: Int? = null,
+    val artifactRefs: List<String> = emptyList(),
     val toolNames: List<String> = emptyList(),
     val capabilities: List<CapabilitySnapshotEntry> = emptyList(),
     val attributes: Map<String, String> = emptyMap(),

@@ -256,6 +256,16 @@ private fun RunFilterChips(traces: List<AgentTrace>, selected: RunFilter, onSele
                             RunFilter.RUNNING -> R.string.run_filter_running
                             RunFilter.FAILED -> R.string.run_filter_failed
                             RunFilter.HAS_FILES -> R.string.run_filter_files
+                            RunFilter.PLANNING -> R.string.run_filter_planning
+                            RunFilter.MODEL -> R.string.run_filter_model
+                            RunFilter.TOOLS -> R.string.run_filter_tools
+                            RunFilter.APPROVALS -> R.string.run_filter_approvals
+                            RunFilter.GENUI -> R.string.run_filter_genui
+                            RunFilter.ARTIFACTS -> R.string.run_filter_artifacts
+                            RunFilter.ERRORS -> R.string.run_filter_errors
+                            RunFilter.RECOVERY -> R.string.run_filter_recovery
+                            RunFilter.EXTERNAL_OPERATIONS -> R.string.run_filter_external_operations
+                            RunFilter.SUBAGENTS -> R.string.run_filter_subagents
                         }
                     )
                     val count = counts[option] ?: 0
@@ -465,11 +475,15 @@ private fun RunCard(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = when (insights.mode) {
+                        text = when (insights.executionSource) {
                             "local" -> stringResource(R.string.run_execution_local)
                             "cloud" -> stringResource(R.string.run_execution_cloud)
+                            "hybrid" -> stringResource(R.string.run_execution_hybrid)
+                            "fallback" -> stringResource(R.string.run_execution_fallback)
+                            "provider_unavailable" -> stringResource(R.string.run_execution_provider_unavailable)
+                            "waiting_network" -> stringResource(R.string.run_execution_waiting_network)
                             else -> stringResource(R.string.run_execution_unknown)
-                        }, color = AiriTheme.onSurfaceVariant, fontSize = 10.sp,
+                        }, color = if (insights.fallbackOccurred || insights.providerUnavailable || insights.waitingForNetwork) traceWarningColor() else AiriTheme.onSurfaceVariant, fontSize = 10.sp,
                     )
                     if (trace.messageId != null) Text(stringResource(R.string.run_message_linked), color = AiriTheme.onSurfaceVariant, fontSize = 10.sp)
                     if (insights.subagentCount > 0) Text(stringResource(R.string.run_subagents, insights.subagentCount), color = CosmicAccent, fontSize = 10.sp)

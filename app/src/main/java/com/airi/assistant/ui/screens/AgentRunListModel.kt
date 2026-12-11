@@ -17,7 +17,11 @@ import java.util.TimeZone
  */
 internal enum class RunStatus { RUNNING, WAITING, COMPLETED, INTERRUPTED, FAILED }
 
-internal enum class RunFilter { ALL, RUNNING, FAILED, HAS_FILES }
+internal enum class RunFilter {
+    ALL, RUNNING, FAILED, HAS_FILES,
+    PLANNING, MODEL, TOOLS, APPROVALS, GENUI, ARTIFACTS, ERRORS, RECOVERY,
+    EXTERNAL_OPERATIONS, SUBAGENTS,
+}
 
 internal data class RunCounters(val files: Int, val commands: Int, val tools: Int) {
     val total: Int get() = files + commands + tools
@@ -34,6 +38,10 @@ internal data class RunInsights(
     val subagentCount: Int,
     val hasArtifacts: Boolean,
     val hasGenUi: Boolean,
+    val executionSource: String,
+    val fallbackOccurred: Boolean,
+    val providerUnavailable: Boolean,
+    val waitingForNetwork: Boolean,
     val requiresReconciliation: Boolean,
     val diagnosticSummary: String?,
 ) {
@@ -82,6 +90,22 @@ internal fun AgentTrace.runInsights(): RunInsights {
     val reconciliation = events.any { it.kind == com.airi.assistant.core.ExecutionTraceKind.TOOL_UNKNOWN } || steps.any { it.orphanedParent }
     val finishedAt = events.lastOrNull { it.status == com.airi.assistant.core.ExecutionTraceStatus.COMPLETED ||
         it.status == com.airi.assistant.core.ExecutionTraceStatus.FAILED || it.status == com.airi.assistant.core.ExecutionTraceStatus.CANCELLED }?.timestampMs
+    val fallback = !fallbackReason.isNullOrBlank() ||
+        (requestedProvider != null && resolvedProvider != null && requestedProvider != resolvedProvider) ||
+        (requestedModel != null && resolvedModel != null && requestedModel != resolvedModel)
+    val providerUnavailable = events.any { "${it.summary} ${it.errorCode}".lowercase().let { text -> listOf("provider unavailable", "no provider", "provider_unavailable").any(text::contains) } }
+    val waitingNetwork = events.any { it.status == com.airi.assistant.core.ExecutionTraceStatus.WAITING && "${it.summary} ${it.provenance}".lowercase().let { text -> listOf("network", "offline", "connection", "شبكة").any(text::contains) } }
+    val localEvidence = events.any { "${it.provenance} ${it.summary}".contains("local", ignoreCase = true) }
+    val cloudEvidence = events.any { "${it.provenance} ${it.summary}".contains("cloud", ignoreCase = true) || it.provenance?.contains("provider:", ignoreCase = true) == true }
+    val executionSource = when {
+        fallback -> "fallback"
+        waitingNetwork -> "waiting_network"
+        providerUnavailable -> "provider_unavailable"
+        localEvidence && cloudEvidence -> "hybrid"
+        cloudEvidence || resolvedProvider != null -> "cloud"
+        localEvidence || resolvedModel != null -> "local"
+        else -> "unknown"
+    }
     return RunInsights(
         mode = when {
             events.any { it.provenance?.contains("cloud", ignoreCase = true) == true } -> "cloud"
@@ -96,6 +120,10 @@ internal fun AgentTrace.runInsights(): RunInsights {
         subagentCount = subagents,
         hasArtifacts = artifact,
         hasGenUi = genUi,
+        executionSource = executionSource,
+        fallbackOccurred = fallback,
+        providerUnavailable = providerUnavailable,
+        waitingForNetwork = waitingNetwork,
         requiresReconciliation = reconciliation,
         diagnosticSummary = events.firstOrNull { !it.errorCode.isNullOrBlank() }?.errorCode,
     )
@@ -238,6 +266,16 @@ internal fun AgentTrace.matchesFilter(filter: RunFilter): Boolean = when (filter
     RunFilter.RUNNING -> inProgress
     RunFilter.FAILED -> !inProgress && runStatus() == RunStatus.FAILED
     RunFilter.HAS_FILES -> runCounters().files > 0
+    RunFilter.PLANNING -> timeline.any { it.kind in setOf(com.airi.assistant.core.ExecutionTraceKind.PLAN_CREATED, com.airi.assistant.core.ExecutionTraceKind.PLANNING, com.airi.assistant.core.ExecutionTraceKind.STEP_STARTED, com.airi.assistant.core.ExecutionTraceKind.STEP_COMPLETED) } || steps.any { it.type == AgentStepType.PLAN || it.type == AgentStepType.TASK_STEP }
+    RunFilter.MODEL -> steps.any { it.type == AgentStepType.MODEL_TURN } || timeline.any { it.provenance?.contains("model", ignoreCase = true) == true || it.machineTag?.startsWith("runtime_model_") == true }
+    RunFilter.TOOLS -> runCounters().tools > 0 || steps.any { it.type == AgentStepType.SKILL || it.type == AgentStepType.TOOL }
+    RunFilter.APPROVALS -> timeline.any { it.kind.name.startsWith("APPROVAL_") || it.kind == com.airi.assistant.core.ExecutionTraceKind.WAITING_FOR_APPROVAL }
+    RunFilter.GENUI -> runInsights().hasGenUi
+    RunFilter.ARTIFACTS -> runInsights().hasArtifacts
+    RunFilter.ERRORS -> hasErrors || timeline.any { it.status == com.airi.assistant.core.ExecutionTraceStatus.FAILED }
+    RunFilter.RECOVERY -> timeline.any { it.kind == com.airi.assistant.core.ExecutionTraceKind.RECOVERING || it.kind == com.airi.assistant.core.ExecutionTraceKind.REFLECTING }
+    RunFilter.EXTERNAL_OPERATIONS -> timeline.any { event -> "${event.summary} ${event.provenance} ${event.machineTag}".lowercase().let { text -> listOf("external", "connector", "network", "cloud", "browser", "upload", "download", "شبكة").any(text::contains) } }
+    RunFilter.SUBAGENTS -> runInsights().subagentCount > 0
 }
 
 /** Title is the first non-blank line of the request. */

@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.activity
 
+import android.text.format.DateUtils
 import com.airi.assistant.ui.theme.AIRIShapes
 import com.airi.assistant.ui.theme.AiriTheme
 import com.airi.assistant.ui.trace.isGenerativeUiTag
@@ -576,6 +577,14 @@ private fun ActivityEventRow(
                 Text(
                     text = stringResource(R.string.agent_trace_event_completed_in, formatTraceDuration(durationMs)),
                     color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                )
+            }
+            event.timestampMs.takeIf { it > 0L }?.let { timestampMs ->
+                Text(
+                    text = DateUtils.formatDateTime(null, timestampMs, DateUtils.FORMAT_SHOW_TIME),
+                    color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
                 )

@@ -27,7 +27,8 @@ class AgentRunListModelTest {
         inProgress: Boolean = false,
         steps: List<AgentStep> = emptyList(),
         result: String = "",
-    ) = AgentTrace(originalInput = input, timestamp = at, success = success, inProgress = inProgress, steps = steps, finalResult = result)
+        timeline: List<ExecutionTraceEvent> = emptyList(),
+    ) = AgentTrace(originalInput = input, timestamp = at, success = success, inProgress = inProgress, steps = steps, finalResult = result, timeline = timeline)
 
     @Test fun statusMapsFromTraceFlags() {
         assertEquals(RunStatus.RUNNING, trace(inProgress = true).runStatus())
@@ -85,6 +86,55 @@ class AgentRunListModelTest {
         assertEquals(setOf(live.id), ids(RunFilter.RUNNING))
         assertEquals(setOf(failed.id), ids(RunFilter.FAILED))
         assertEquals(setOf(ok.id), ids(RunFilter.HAS_FILES))
+    }
+
+    @Test fun lifecycleFiltersRecogniseCanonicalCategoriesAndEvidence() {
+        fun event(kind: ExecutionTraceKind, status: ExecutionTraceStatus = ExecutionTraceStatus.COMPLETED, summary: String = kind.name, provenance: String? = null) =
+            ExecutionTraceEvent("e", 1, now, kind, status, summary, provenance = provenance)
+
+        val planning = trace(steps = listOf(AgentStep(0, AgentStepType.PLAN, "plan")))
+        val model = trace(timeline = listOf(event(ExecutionTraceKind.STEP_STARTED, provenance = "runtime:model")))
+        val tools = trace(steps = listOf(tool("search")))
+        val approvals = trace(timeline = listOf(event(ExecutionTraceKind.APPROVAL_REQUESTED, ExecutionTraceStatus.WAITING)))
+        val genUi = trace(steps = listOf(tool("genui_render")))
+        val artifacts = trace(steps = listOf(tool("write_artifact")))
+        val errors = trace(success = false, timeline = listOf(event(ExecutionTraceKind.TOOL_FAILED, ExecutionTraceStatus.FAILED)))
+        val recovery = trace(timeline = listOf(event(ExecutionTraceKind.RECOVERING)))
+        val external = trace(timeline = listOf(event(ExecutionTraceKind.TOOL_STARTED, summary = "External connector call", provenance = "connector:github")))
+        val subagents = trace(timeline = listOf(event(ExecutionTraceKind.TOOL_UNKNOWN, provenance = "subagent:research")))
+        val all = listOf(planning, model, tools, approvals, genUi, artifacts, errors, recovery, external, subagents)
+
+        fun matches(filter: RunFilter) = all.filter { it.matchesFilter(filter) }.toSet()
+        assertTrue(planning in matches(RunFilter.PLANNING))
+        assertTrue(model in matches(RunFilter.MODEL))
+        assertTrue(tools in matches(RunFilter.TOOLS))
+        assertTrue(approvals in matches(RunFilter.APPROVALS))
+        assertTrue(genUi in matches(RunFilter.GENUI))
+        assertTrue(artifacts in matches(RunFilter.ARTIFACTS))
+        assertTrue(errors in matches(RunFilter.ERRORS))
+        assertTrue(recovery in matches(RunFilter.RECOVERY))
+        assertTrue(external in matches(RunFilter.EXTERNAL_OPERATIONS))
+        assertTrue(subagents in matches(RunFilter.SUBAGENTS))
+    }
+
+    @Test fun executionSourceDistinguishesHybridFallbackUnavailableAndNetworkWait() {
+        fun event(provenance: String, summary: String = "done", status: ExecutionTraceStatus = ExecutionTraceStatus.COMPLETED) =
+            ExecutionTraceEvent("e", 1, now, ExecutionTraceKind.TOOL_COMPLETED, status, summary, provenance = provenance)
+
+        val hybrid = trace().copy(timeline = listOf(event("local:model"), event("cloud:provider", summary = "cloud done", status = ExecutionTraceStatus.COMPLETED)))
+        assertEquals("hybrid", hybrid.runInsights().executionSource)
+
+        val fallback = trace().copy(fallbackReason = "provider unavailable")
+        assertEquals("fallback", fallback.runInsights().executionSource)
+        assertTrue(fallback.runInsights().fallbackOccurred)
+
+        val unavailable = trace().copy(timeline = listOf(event("cloud:provider", "provider unavailable", ExecutionTraceStatus.FAILED)))
+        assertEquals("provider_unavailable", unavailable.runInsights().executionSource)
+        assertTrue(unavailable.runInsights().providerUnavailable)
+
+        val waiting = trace().copy(timeline = listOf(event("network", "waiting for network", ExecutionTraceStatus.WAITING)))
+        assertEquals("waiting_network", waiting.runInsights().executionSource)
+        assertTrue(waiting.runInsights().waitingForNetwork)
     }
 
     @Test fun searchMatchesInputResultAndModel() {

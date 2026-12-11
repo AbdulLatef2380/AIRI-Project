@@ -234,6 +234,15 @@ fun AgentTraceDetailScreen(
                             "cloud" -> stringResource(R.string.run_execution_cloud)
                             else -> stringResource(R.string.run_execution_unknown)
                         })
+                        TraceMetadataRow(stringResource(R.string.run_execution_source), when (insights.executionSource) {
+                            "local" -> stringResource(R.string.run_execution_local)
+                            "cloud" -> stringResource(R.string.run_execution_cloud)
+                            "hybrid" -> stringResource(R.string.run_execution_hybrid)
+                            "fallback" -> stringResource(R.string.run_execution_fallback)
+                            "provider_unavailable" -> stringResource(R.string.run_execution_provider_unavailable)
+                            "waiting_network" -> stringResource(R.string.run_execution_waiting_network)
+                            else -> stringResource(R.string.run_execution_unknown)
+                        })
                         insights.latestEvent?.let { TraceMetadataRow(stringResource(R.string.run_latest_event, "").substringBefore(":"), it) }
                         if (insights.pendingApprovals > 0) TraceMetadataRow(stringResource(R.string.task_approvals), stringResource(R.string.run_pending_approvals, insights.pendingApprovals))
                         if (insights.pendingExternalOperations > 0) TraceMetadataRow(stringResource(R.string.run_pending_external, "").substringBefore(":"), insights.pendingExternalOperations.toString())

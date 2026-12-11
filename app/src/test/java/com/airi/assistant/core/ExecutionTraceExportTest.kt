@@ -26,11 +26,15 @@ class ExecutionTraceExportTest {
         )
 
         assertTrue(json.contains("sha256"))
-        assertTrue(json.contains("task-1"))
-        assertTrue(json.contains("step-1"))
+        assertFalse(json.contains("task-1"))
+        assertFalse(json.contains("step-1"))
         assertFalse(json.contains("super-secret-value"))
         assertFalse(json.contains("abc123456"))
         assertFalse(json.contains("/home/user/private.txt"))
+        assertFalse(json.contains("Read file /home/user/private.txt"))
+        assertFalse(json.contains("inputParams"))
+        assertTrue(json.contains("inputParamKeys"))
+        assertTrue(json.contains("evidenceSummary"))
     }
 
     @Test
@@ -38,5 +42,6 @@ class ExecutionTraceExportTest {
         val event = ExecutionTraceEvent("run", 1, 1, ExecutionTraceKind.PLANNING, "plan")
         val json = ExecutionTraceExport.toJson(listOf(event, event))
         assertTrue(json.contains("\"eventCount\":1"))
+        assertTrue(json.length <= ExecutionTraceExport.MAX_EXPORT_CHARS)
     }
 }

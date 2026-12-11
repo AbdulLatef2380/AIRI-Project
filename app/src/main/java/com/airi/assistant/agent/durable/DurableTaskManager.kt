@@ -829,7 +829,12 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
             requestedAtMs = now,
             expiresAtMs = now + expiresInMs.coerceIn(MIN_APPROVAL_EXPIRY_MS, MAX_APPROVAL_EXPIRY_MS),
             runId = resolvedRunId,
-            stepId = resolvedStepId
+            stepId = resolvedStepId,
+            taskRunId = resolvedRunId,
+            actionId = safeTimelineText(action),
+            // putTask advances the aggregate once for this request; bind the
+            // approval to the committed version, not the pre-mutation snapshot.
+            stateVersion = task.stateVersion + 1L
         )
         updateTask(taskId) {
             requestApproval(approval).appendTimeline(
@@ -993,6 +998,16 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
         request: ApprovalDecisionRequest,
         scope: ApprovalGrantScope = ApprovalGrantScope.ONCE,
     ): Boolean {
+        val owned = findApproval(request.approvalId) ?: return false
+        val ownedTask = owned.first
+        val ownedApproval = owned.second
+        if (request.taskId != null && request.taskId != ownedTask.id) return false
+        if (request.taskRunId != null && request.taskRunId != ownedApproval.taskRunId.orEmpty()) return false
+        if (request.stepId != null && request.stepId != ownedApproval.stepId.orEmpty()) return false
+        if (request.actionId != null && request.actionId != ownedApproval.actionId) return false
+        if (request.expectedStateVersion != null && request.expectedStateVersion != ownedTask.stateVersion) return false
+        if (ownedApproval.taskRunId.isNullOrBlank() || ownedApproval.stepId.isNullOrBlank() || ownedApproval.actionId.isBlank()) return false
+        if (ownedApproval.stateVersion >= 0L && ownedApproval.stateVersion != ownedTask.stateVersion) return false
         val note = request.boundedNote()
         val reason = when (request.decision) {
             ApprovalDecisionRequest.Decision.APPROVE -> note

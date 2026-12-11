@@ -833,7 +833,8 @@ data class DurableTask(
                     status = effectiveStatus,
                     grantScope = scope,
                     decisionReason = reason,
-                    decidedAtMs = nowMs
+                    decidedAtMs = nowMs,
+                    stateVersion = stateVersion + 1L
                 )
             } else {
                 approval
@@ -846,7 +847,7 @@ data class DurableTask(
             ) {
                 continuation.reject(reason.ifBlank { "Approval ${effectiveStatus.name.lowercase()}" }, nowMs)
             } else {
-                continuation
+                continuation.copy(stateVersion = stateVersion + 1L)
             }
         },
         updatedAtMs = nowMs
@@ -882,11 +883,16 @@ data class DurableTask(
             projectId = projectId,
             runId = resolvedRunId,
             stepId = resolvedStepId,
+            taskRunId = resolvedRunId,
+            stateVersion = stateVersion,
             expiresAtMs = minOf(continuation.expiresAtMs, approval.expiresAtMs)
         )
         if (
             approval.runId != resolvedRunId ||
             approval.stepId != resolvedStepId ||
+            approval.taskRunId != resolvedRunId ||
+            approval.actionId.isBlank() ||
+            approval.stateVersion != stateVersion ||
             continuation.runId != resolvedRunId ||
             continuation.stepId != resolvedStepId ||
             continuation.projectId != projectId ||
@@ -899,7 +905,11 @@ data class DurableTask(
             pauseReason = TaskPauseReason.APPROVAL,
             updatedAtMs = nowMs,
             progressMessage = "Waiting for approval",
-            approvalContinuations = approvalContinuations.filterNot { it.id == owned.id } + owned,
+            approvals = approvals.map { existing ->
+                if (existing.id == approvalId) existing.copy(stateVersion = stateVersion + 1L) else existing
+            },
+            approvalContinuations = approvalContinuations.filterNot { it.id == owned.id } +
+                owned.copy(stateVersion = stateVersion + 1L),
             plan = plan.map { step ->
                 if (step.id == resolvedStepId && step.runId == resolvedRunId) {
                     step.copy(status = TaskStepStatus.PAUSED)
@@ -932,6 +942,9 @@ data class DurableTask(
             currentStepId != continuation.stepId ||
             approval.runId != continuation.runId ||
             approval.stepId != continuation.stepId ||
+            approval.taskRunId != continuation.taskRunId ||
+            approval.stateVersion != stateVersion ||
+            continuation.stateVersion != stateVersion ||
             continuation.taskId != id ||
             continuation.missionId != (missionId ?: id) ||
             continuation.projectId != projectId ||
@@ -1245,7 +1258,13 @@ data class TaskApproval(
     val decisionReason: String = "",
     val decidedAtMs: Long = -1L,
     val runId: String? = null,
-    val stepId: String? = null
+    val stepId: String? = null,
+    /** Canonical run identity; runId is retained for legacy records. */
+    val taskRunId: String? = null,
+    /** Stable action identity; display labels are not authorization identities. */
+    val actionId: String = "",
+    /** Aggregate version captured when this approval was requested. */
+    val stateVersion: Long = -1L
 )
 
 enum class TaskTimelineEventType {

@@ -29,14 +29,20 @@ object MissionKernel {
                 missionId = approval.missionId.takeIf(String::isNotBlank) ?: resolvedMissionId,
                 projectId = approval.projectId ?: task.projectId,
                 runId = approval.runId ?: task.currentRunId,
-                stepId = approval.stepId ?: task.currentStepId
+                stepId = approval.stepId ?: task.currentStepId,
+                taskRunId = approval.taskRunId ?: approval.runId ?: task.currentRunId,
+                actionId = approval.actionId.ifBlank { approval.action },
+                stateVersion = if (approval.stateVersion >= 0L) approval.stateVersion else task.stateVersion
             )
         }
         val normalizedContinuations = task.approvalContinuations.map { continuation ->
             continuation.copy(
                 taskId = continuation.taskId.takeIf(String::isNotBlank) ?: task.id,
                 missionId = continuation.missionId.takeIf(String::isNotBlank) ?: resolvedMissionId,
-                projectId = continuation.projectId ?: task.projectId
+                projectId = continuation.projectId ?: task.projectId,
+                taskRunId = continuation.taskRunId.ifBlank { continuation.runId },
+                stateVersion = if (continuation.stateVersion >= 0L) continuation.stateVersion else
+                    task.approvals.firstOrNull { it.id == continuation.approvalId }?.stateVersion ?: task.stateVersion
             )
         }
         return task.copy(
@@ -79,7 +85,9 @@ object MissionKernel {
                 (approval.stepId != null && task.plan.none { step ->
                     step.id == approval.stepId && step.runId == approval.runId
                 }) ||
-                (approval.runId != null && approval.stepId == null)
+                (approval.runId != null && approval.stepId == null) ||
+                approval.actionId.isBlank() ||
+                (approval.stateVersion >= 0L && approval.stateVersion > task.stateVersion)
         }?.let { approval ->
             return MissionOwnershipValidation.Invalid("Approval ${approval.id} does not belong to task/project/mission/run/step")
         }
@@ -97,6 +105,8 @@ object MissionKernel {
                 approval.projectId != continuation.projectId ||
                 approval.runId != continuation.runId ||
                 approval.stepId != continuation.stepId ||
+                approval.taskRunId != continuation.taskRunId ||
+                approval.stateVersion != continuation.stateVersion ||
                 !continuation.isSafeToPersist()
         }?.let { continuation ->
             return MissionOwnershipValidation.Invalid("Continuation ${continuation.id} is not bound to its approval/task/project/run/step")

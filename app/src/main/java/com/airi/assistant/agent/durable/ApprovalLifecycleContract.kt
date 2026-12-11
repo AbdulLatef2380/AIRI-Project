@@ -40,6 +40,12 @@ data class ApprovalDecisionRequest(
     val decision: Decision,
     val note: String = "",
     val alternative: String? = null,
+    /** Exact durable coordinates supplied by the rendered approval surface. */
+    val taskId: String? = null,
+    val taskRunId: String? = null,
+    val stepId: String? = null,
+    val actionId: String? = null,
+    val expectedStateVersion: Long? = null,
 ) {
     enum class Decision { APPROVE, DENY, ALTERNATIVE }
 
@@ -63,7 +69,10 @@ data class ApprovalUiProjection(
     val missionId: String,
     val projectId: String?,
     val runId: String?,
+    val taskRunId: String?,
     val stepId: String?,
+    val actionId: String,
+    val stateVersion: Long,
     val action: String,
     val description: String,
     val riskLevel: String,
@@ -102,7 +111,10 @@ data class ApprovalUiProjection(
                 missionId = approval.missionId.ifBlank { task.missionId.orEmpty() },
                 projectId = approval.projectId ?: task.projectId,
                 runId = approval.runId,
+                taskRunId = approval.taskRunId,
                 stepId = approval.stepId,
+                actionId = approval.actionId,
+                stateVersion = approval.stateVersion,
                 action = approval.action,
                 description = approval.description,
                 riskLevel = approval.riskLevel,

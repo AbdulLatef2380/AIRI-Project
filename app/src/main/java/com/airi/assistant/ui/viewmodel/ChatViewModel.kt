@@ -331,6 +331,7 @@ data class AgentState(
         /** Exact durable ownership coordinates; never inferred from display text. */
         val taskId:            String = "",
         val runId:             String = "",
+        val expectedStateVersion: Long = -1L,
         val stepId:            String = "",
         val actionId:          String = "",
         /** Bounded user-facing context for the approval card. */
@@ -1869,6 +1870,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     else com.airi.assistant.agent.durable.ApprovalDecisionRequest.Decision.DENY,
                     note = note,
                     alternative = alternative,
+                    taskId = request.taskId,
+                    taskRunId = request.runId,
+                    stepId = request.stepId,
+                    actionId = request.actionId,
+                    expectedStateVersion = request.expectedStateVersion.takeIf { it >= 0L },
                 ),
                 com.airi.assistant.agent.durable.ApprovalGrantScope.ONCE,
             )
@@ -2016,6 +2022,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val durableApproval = request.taskId.takeIf { it.isNotBlank() }?.let { taskId ->
             ServiceLocator.durableTaskManager.findApproval(request.approvalId)
                 ?.takeIf { (task, _) -> task.id == taskId }
+        }
+        durableApproval?.let { (task, approval) ->
+            _agentState.update { state ->
+                state.copy(confirmationRequest = request.copy(
+                    expectedStateVersion = task.stateVersion,
+                    taskId = task.id,
+                    runId = approval.taskRunId ?: approval.runId.orEmpty(),
+                    stepId = approval.stepId.orEmpty(),
+                    actionId = approval.actionId,
+                ))
+            }
         }
         if (request.executionId.isNotBlank()) {
             ExecutionStatusBus.onApprovalWaiting(
@@ -3101,12 +3118,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
             viewModelScope.launch(Dispatchers.IO) {
                 val accepted = runCatching {
+                    val durable = ServiceLocator.durableTaskManager.findApproval(approvalBlock.approvalId)
+                    val durableTask = durable?.first
+                    val durableApproval = durable?.second
                     ServiceLocator.durableTaskManager.decideApproval(
                         com.airi.assistant.agent.durable.ApprovalDecisionRequest(
                             approvalId = approvalBlock.approvalId,
                             decision = decision,
                             note = verified.fields["note"].orEmpty(),
                             alternative = verified.fields["alternative"],
+                            taskId = durableTask?.id ?: approvalBlock.taskId,
+                            taskRunId = durableApproval?.taskRunId ?: approvalBlock.runId,
+                            stepId = durableApproval?.stepId ?: approvalBlock.stepId,
+                            actionId = durableApproval?.actionId ?: approvalBlock.actionId,
+                            expectedStateVersion = durableTask?.stateVersion,
                         ),
                         com.airi.assistant.agent.durable.ApprovalGrantScope.ONCE,
                     )

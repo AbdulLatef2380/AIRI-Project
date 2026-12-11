@@ -20,6 +20,10 @@ data class ApprovalContinuation(
     val projectId: String? = null,
     val runId: String,
     val stepId: String,
+    /** Canonical run identity; runId is retained for legacy persisted records. */
+    val taskRunId: String = runId,
+    /** Aggregate version at the approval boundary. */
+    val stateVersion: Long = -1L,
     /** Present only for a connector side effect. */
     val invocation: ResumableConnectorInvocation? = null,
     /** Present only for a local managed-project text revision. */

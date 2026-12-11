@@ -34,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -156,21 +157,37 @@ class AIRIApplication : Application() {
                 com.airi.assistant.data.run.AgentRunStore.init(applicationContext)
                 // Canonical durable history is the only durable write path for task-scoped events.
                 // AgentRunStore below is a derived read model and is fed only after this boundary.
-                val taskEventWriter = com.airi.assistant.agent.durable.TaskEventWriter(
-                    com.airi.assistant.agent.durable.TaskEventRepository(
-                        AiriDatabase.getDatabase(applicationContext),
-                    )
+                val taskEventRepository = com.airi.assistant.agent.durable.TaskEventRepository(
+                    AiriDatabase.getDatabase(applicationContext),
                 )
-                val taskEventProjector = com.airi.assistant.agent.durable.TaskEventProjector()
+                val taskEventWriter = com.airi.assistant.agent.durable.TaskEventWriter(taskEventRepository)
+                val taskEventProjector = com.airi.assistant.agent.durable.TaskEventProjector(taskEventRepository)
+                // Reconstruct the disposable read model on every process start, then keep retrying
+                // durable projection commands. Neither replay nor AgentRunDatabase backpressure
+                // blocks the live AgentEventBus collector.
+                applicationScope.launch {
+                    taskEventProjector.rebuildAll()
+                    while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+                        taskEventProjector.drainPending()
+                        kotlinx.coroutines.delay(30_000L)
+                    }
+                }
                 applicationScope.launch {
                     com.airi.assistant.core.AgentEventBus.events.collect { event ->
                         runCatching {
                             val result = taskEventWriter.append(event)
-                            // Non-task agent events predate the durable-task contract. Keep their
-                            // existing AgentRun compatibility path; task-scoped events are projected
-                            // only after the canonical writer accepted or deduplicated them.
-                            if (event.taskId == null || result !is com.airi.assistant.agent.durable.TaskEventWriter.WriteResult.Rejected) {
-                                taskEventProjector.project(event)
+                            when {
+                                event.taskId == null -> taskEventProjector.project(event)
+                                result is com.airi.assistant.agent.durable.TaskEventWriter.WriteResult.Inserted ->
+                                    applicationScope.launch {
+                                        ServiceLocator.reconcileCanonicalTaskState(requireNotNull(event.taskId))
+                                        taskEventProjector.projectCanonical(result.event)
+                                    }
+                                result is com.airi.assistant.agent.durable.TaskEventWriter.WriteResult.Duplicate ->
+                                    applicationScope.launch {
+                                        ServiceLocator.reconcileCanonicalTaskState(requireNotNull(event.taskId))
+                                        taskEventProjector.projectCanonical(result.event)
+                                    }
                             }
                         }.onFailure {
                             // Persistence diagnostics must remain visible without changing the run outcome.

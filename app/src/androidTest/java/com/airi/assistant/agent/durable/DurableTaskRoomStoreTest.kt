@@ -4,6 +4,9 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.airi.assistant.memory.AiriDatabase
+import com.airi.assistant.core.CanonicalTaskEvent
+import com.airi.assistant.data.run.AgentRunDatabase
+import com.airi.assistant.data.run.AgentRunStore
 import java.io.File
 import java.nio.charset.StandardCharsets
 import org.junit.After
@@ -11,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -22,10 +26,14 @@ class DurableTaskRoomStoreTest {
         .addMigrations(*AiriDatabase.migrations())
         .build()
     private val directory = File(context.cacheDir, "durable-task-room-store-test").apply { mkdirs() }
+    private var runDatabase: AgentRunDatabase? = null
 
     @After
     fun close() {
         database.close()
+        runDatabase?.close()
+        runDatabase = null
+        AgentRunStore.attachDatabaseForTests(null)
         directory.deleteRecursively()
     }
 
@@ -142,6 +150,163 @@ class DurableTaskRoomStoreTest {
     }
 
     @Test
+    fun canonicalEventTaskTransitionAndProjectionOutboxCommitAtomicallyAndDeduplicate() {
+        val id = "canonical-atomic"
+        val initial = task(id)
+        DurableTaskRoomStore(database).persist(initial)
+        val repository = TaskEventRepository(database)
+        val event = canonical(id, "event-atomic", at = initial.updatedAtMs + 10L)
+
+        val inserted = repository.append(event, "RUNNING")
+        assertTrue(inserted is TaskEventRepository.AppendResult.Inserted)
+        val row = database.durableTaskDao().task(id)!!
+        val restored = DurableTaskJsonCodec().decode(row.payloadJson).single()
+        assertEquals(DurableTaskStatus.RUNNING, restored.status)
+        assertEquals(1L, restored.stateVersion)
+        assertEquals(1, database.durableTaskDao().events(id).count { it.source == DurableTaskEventEntity.SOURCE_CANONICAL })
+        assertEquals(DurableTaskOutboxEntity.COMMAND_PROJECT_CANONICAL_EVENT,
+            database.durableTaskDao().outboxEvent(event.eventId)?.command)
+
+        assertTrue(repository.append(event, "RUNNING") is TaskEventRepository.AppendResult.Duplicate)
+        assertTrue(repository.append(event.copy(payloadPreview = "different")) is TaskEventRepository.AppendResult.Conflict)
+        assertEquals(1, database.durableTaskDao().events(id).count { it.source == DurableTaskEventEntity.SOURCE_CANONICAL })
+    }
+
+    @Test
+    fun injectedFailureBeforeCanonicalCommitRollsBackTaskEventAndOutboxTogether() {
+        val id = "canonical-rollback"
+        val initial = task(id)
+        DurableTaskRoomStore(database).persist(initial)
+        val event = canonical(id, "event-rollback", at = initial.updatedAtMs + 10L)
+        val repository = TaskEventRepository(database, beforeCommit = {
+            throw IllegalStateException("simulated crash before canonical transaction commit")
+        })
+
+        assertTrue(runCatching { repository.append(event, "RUNNING") }.isFailure)
+        assertNull(database.durableTaskDao().eventById(event.eventId))
+        assertNull(database.durableTaskDao().outboxEvent(event.eventId))
+        val after = database.durableTaskDao().task(id)!!
+        assertEquals(initial.stateVersion, after.stateVersion)
+        assertEquals(initial.status.name, after.status)
+        assertEquals(initial.payloadJson, after.payloadJson)
+    }
+
+    @Test
+    fun projectionCrashBeforeOutboxAckRetriesWithoutDuplicateAndReadModelCanBeRebuilt() = kotlinx.coroutines.runBlocking {
+        val id = "canonical-rebuild"
+        val initial = task(id)
+        DurableTaskRoomStore(database).persist(initial)
+        val repository = TaskEventRepository(database)
+        val first = canonical(id, "event-rebuild-1", at = initial.updatedAtMs + 10L)
+        val second = canonical(id, "event-rebuild-2", at = initial.updatedAtMs + 20L)
+        repository.append(first)
+        repository.append(second)
+
+        runDatabase = Room.inMemoryDatabaseBuilder(context, AgentRunDatabase::class.java)
+            .allowMainThreadQueries()
+            .addMigrations(AgentRunDatabase.MIGRATION_1_2, AgentRunDatabase.MIGRATION_2_3, AgentRunDatabase.MIGRATION_3_4)
+            .build()
+        AgentRunStore.attachDatabaseForTests(runDatabase)
+        val crashOnce = java.util.concurrent.atomic.AtomicBoolean(true)
+        val projector = TaskEventProjector(repository) {
+            if (crashOnce.compareAndSet(true, false)) throw IllegalStateException("simulated crash after read-model commit")
+        }
+
+        assertFalse(projector.projectCanonical(repository.event(first.eventId)!!))
+        assertEquals(DurableTaskOutboxEntity.STATE_PENDING,
+            database.durableTaskDao().outboxEvent(first.eventId)?.state)
+        assertTrue(projector.projectCanonical(repository.event(first.eventId)!!))
+        val afterRetry = AgentRunStore.pageCanonicalEvents(id, limit = 20)
+        assertEquals(1, afterRetry.count { it.eventId == first.eventId })
+        assertTrue(database.durableTaskDao().outboxEvent(first.eventId)!!.state == DurableTaskOutboxEntity.STATE_DISPATCHED)
+
+        AgentRunStore.clearCanonicalProjection(id)
+        assertEquals(2, projector.rebuildTask(id))
+        val rebuilt = AgentRunStore.pageCanonicalEvents(id, limit = 20)
+        assertEquals(listOf(first.eventId, second.eventId), rebuilt.map { it.eventId })
+        assertEquals(2L, AgentRunStore.projectionCursor(id)?.lastSequence)
+    }
+
+    @Test
+    fun lateNonTerminalCanonicalEventCannotReopenCompletedRun() = kotlinx.coroutines.runBlocking {
+        val id = "canonical-terminal"
+        val startAt = 1_700_000_000_100L
+        DurableTaskRoomStore(database).persist(task(id))
+        val repository = TaskEventRepository(database)
+        val start = canonical(id, "terminal-start", startAt).copy(eventType = "execution.execution_started", taskRunId = "run-terminal")
+        val completed = canonical(id, "terminal-complete", startAt + 1).copy(eventType = "execution.completed", taskRunId = "run-terminal")
+        val late = canonical(id, "terminal-late", startAt + 2).copy(eventType = "execution.execution_started", taskRunId = "run-terminal")
+        repository.append(start, "RUNNING")
+        repository.append(completed, "COMPLETED")
+        repository.append(late)
+
+        runDatabase = Room.inMemoryDatabaseBuilder(context, AgentRunDatabase::class.java)
+            .allowMainThreadQueries()
+            .addMigrations(AgentRunDatabase.MIGRATION_1_2, AgentRunDatabase.MIGRATION_2_3, AgentRunDatabase.MIGRATION_3_4)
+            .build()
+        AgentRunStore.attachDatabaseForTests(runDatabase)
+        TaskEventProjector(repository).rebuildTask(id)
+
+        val run = runDatabase!!.runDao().runById("canonical:$id:run-terminal")!!
+        assertEquals("COMPLETED", run.status)
+        assertEquals(3L, run.lastCanonicalSequence)
+        assertEquals(3, AgentRunStore.pageCanonicalRunEvents(id, "run-terminal", limit = 10).size)
+    }
+
+    @Test
+    fun historicalTimeRangeUsesStableSequenceAndEventIdCursorWithoutDuplicates() {
+        val id = "canonical-pagination"
+        DurableTaskRoomStore(database).persist(task(id))
+        val repository = TaskEventRepository(database)
+        repeat(5) { index ->
+            repository.append(canonical(id, "page-event-$index", at = 1_700_000_000_100L))
+        }
+
+        val firstPage = repository.pageTimeRange(id, 1_700_000_000_000L, 1_700_000_001_000L, limit = 2)
+        val secondPage = repository.pageTimeRange(
+            id, 1_700_000_000_000L, 1_700_000_001_000L, after = firstPage.nextCursor, limit = 2,
+        )
+        val thirdPage = repository.pageTimeRange(
+            id, 1_700_000_000_000L, 1_700_000_001_000L, after = secondPage.nextCursor, limit = 2,
+        )
+        val ids = firstPage.events + secondPage.events + thirdPage.events
+        assertEquals(5, ids.size)
+        assertEquals(5, ids.map { it.eventId }.toSet().size)
+        assertEquals((1L..5L).toList(), ids.map { it.sequence })
+    }
+
+    @Test
+    fun taskRunAndTypeQueriesUseStableKeysetPositions() {
+        val id = "canonical-keysets"
+        DurableTaskRoomStore(database).persist(task(id))
+        val repository = TaskEventRepository(database)
+        val events = listOf(
+            canonical(id, "keyset-1", 1_700_000_000_100L).copy(taskRunId = "run-a", eventType = "task.step_started"),
+            canonical(id, "keyset-2", 1_700_000_000_101L).copy(taskRunId = "run-b", eventType = "task.step_started"),
+            canonical(id, "keyset-3", 1_700_000_000_102L).copy(taskRunId = "run-a", eventType = "task.step_completed"),
+        )
+        events.forEach { repository.append(it) }
+
+        val runPage = repository.pageRun(id, "run-a", limit = 1)
+        val runNext = repository.pageRun(id, "run-a", after = runPage.nextCursor, limit = 1)
+        assertEquals(listOf(1L, 3L), (runPage.events + runNext.events).mapNotNull { it.sequence })
+
+        val typePage = repository.pageType(id, "task.step_started", limit = 1)
+        val typeNext = repository.pageType(id, "task.step_started", after = typePage.nextCursor, limit = 1)
+        assertEquals(listOf("keyset-1", "keyset-2"), (typePage.events + typeNext.events).map { it.eventId })
+        assertEquals(2, repository.pageTask(id, limit = 2).events.size)
+    }
+
+    private fun canonical(taskId: String, eventId: String, at: Long) = CanonicalTaskEvent(
+        eventId = eventId,
+        eventType = "task.event_recorded",
+        taskId = taskId,
+        occurredAt = at,
+        recordedAt = at,
+        payloadPreview = "safe-$eventId",
+    )
+
+    @Test
     fun eventJournalAppendsIdempotentlyAndCompactsAfterTimelineWindowEviction() {
         val store = DurableTaskRoomStore(database)
         val id = "journal-window"
@@ -158,6 +323,9 @@ class DurableTaskRoomStoreTest {
         store.persist(initial)
         store.persist(initial)
         assertEquals(400, database.durableTaskDao().events(id).size)
+        val canonicalRepository = TaskEventRepository(database)
+        val governingEvent = canonical(id, "journal-window-canonical", at = 400L)
+        assertTrue(canonicalRepository.append(governingEvent) is TaskEventRepository.AppendResult.Inserted)
 
         val compacted = initial.appendTimeline(
             TaskTimelineEvent(
@@ -168,15 +336,17 @@ class DurableTaskRoomStoreTest {
         )
         store.persist(compacted)
 
-        val journal = database.durableTaskDao().events(id)
+        val journal = database.durableTaskDao().legacyTimelineEvents(id)
         assertEquals(400, journal.size)
         assertEquals("event-1", journal.first().summary)
         assertEquals("event-400", journal.last().summary)
         assertEquals((0 until 400).map { it.toLong() }, journal.map { it.sequence })
+        assertEquals("journal-window-canonical", canonicalRepository.event("journal-window-canonical")?.eventId)
 
         // Retrying the compacted snapshot must not duplicate or corrupt rows.
         store.persist(compacted)
-        assertEquals(journal, database.durableTaskDao().events(id))
+        assertEquals(journal, database.durableTaskDao().legacyTimelineEvents(id))
+        assertEquals("journal-window-canonical", canonicalRepository.event("journal-window-canonical")?.eventId)
     }
 
     @Test

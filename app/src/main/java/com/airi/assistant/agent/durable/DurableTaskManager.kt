@@ -1355,6 +1355,21 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     /** Get a task by ID. */
     override fun getTask(taskId: String): DurableTask? = taskCache[taskId]
 
+    /**
+     * Canonical event commits may advance the aggregate stateVersion outside this manager's cache.
+     * Reload the committed JSON snapshot before the next manager mutation can attempt a stale CAS.
+     */
+    @Synchronized
+    fun reconcileCanonicalTaskState(taskId: String): Boolean {
+        val cached = taskCache[taskId] ?: return false
+        val persisted = taskStore.loadTask(taskId) ?: return false
+        if (persisted.stateVersion <= cached.stateVersion) return false
+        taskCache[taskId] = persisted
+        if (persisted.status != DurableTaskStatus.RUNNING) releaseExecutionLease(taskId)
+        emitUpdate()
+        return true
+    }
+
     /** All non-terminal tasks (QUEUED, RUNNING, PAUSED). */
     fun activeTasks(): List<DurableTask> =
         taskCache.values.filter { !it.isTerminal }

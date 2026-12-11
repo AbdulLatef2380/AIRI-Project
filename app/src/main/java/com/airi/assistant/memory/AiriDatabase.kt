@@ -85,7 +85,7 @@ import java.io.File
         DurableTaskEventEntity::class,
         DurableOperationEntity::class
     ],
-    version = 21,
+    version = 22,
     exportSchema = true
 )
 @TypeConverters(AuditLogTypeConverters::class)
@@ -527,6 +527,20 @@ abstract class AiriDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_21_22 = object : Migration(21, 22) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE durable_task_outbox ADD COLUMN nextAttemptAtMs INTEGER")
+                db.execSQL("ALTER TABLE durable_task_outbox ADD COLUMN lastErrorCode TEXT")
+                db.execSQL("ALTER TABLE durable_task_events ADD COLUMN executionId TEXT")
+                db.execSQL("ALTER TABLE durable_task_events ADD COLUMN traceId TEXT")
+                db.execSQL("ALTER TABLE durable_task_events ADD COLUMN messageId INTEGER")
+                db.execSQL("ALTER TABLE durable_task_events ADD COLUMN causationId TEXT")
+                db.execSQL("ALTER TABLE durable_task_events ADD COLUMN sourceSequence INTEGER")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_durable_task_events_taskId_eventType_sequence_eventId ON durable_task_events(taskId, eventType, sequence, eventId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_durable_task_events_taskId_occurredAt_sequence_eventId ON durable_task_events(taskId, occurredAt, sequence, eventId)")
+            }
+        }
+
         internal fun migrations(): Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -547,7 +561,8 @@ abstract class AiriDatabase : RoomDatabase() {
             MIGRATION_17_18,
             MIGRATION_18_19,
             MIGRATION_19_20,
-            MIGRATION_20_21
+            MIGRATION_20_21,
+            MIGRATION_21_22
         )
 
         fun getDatabase(context: Context): AiriDatabase {

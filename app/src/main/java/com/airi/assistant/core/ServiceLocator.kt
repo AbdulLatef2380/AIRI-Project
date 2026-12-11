@@ -704,8 +704,14 @@ object ServiceLocator {
 
     // ── Durable Task Manager ───────────────────────────────────────────────────
 
-    val durableTaskManager: DurableTaskManager by lazy {
-        DurableTaskManager(requireContext())
+    private val durableTaskManagerDelegate = lazy { DurableTaskManager(requireContext()) }
+    val durableTaskManager: DurableTaskManager by durableTaskManagerDelegate
+
+    /** Refreshes state after a canonical journal transaction without eagerly constructing the manager. */
+    fun reconcileCanonicalTaskState(taskId: String) {
+        if (durableTaskManagerDelegate.isInitialized()) {
+            durableTaskManagerDelegate.value.reconcileCanonicalTaskState(taskId)
+        }
     }
 
     /** One-shot, encrypted device-action approval and process-recovery runtime. */

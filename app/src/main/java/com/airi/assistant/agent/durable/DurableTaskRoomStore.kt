@@ -56,11 +56,14 @@ data class DurableTaskOutboxEntity(
     val createdAtMs: Long,
     val attemptCount: Int = 0,
     val lastAttemptAtMs: Long? = null,
+    val nextAttemptAtMs: Long? = null,
+    val lastErrorCode: String? = null,
 ) {
     companion object {
         const val STATE_PENDING = "PENDING"
         const val STATE_DISPATCHED = "DISPATCHED"
         const val COMMAND_SCHEDULE_TASK = "SCHEDULE_TASK"
+        const val COMMAND_PROJECT_CANONICAL_EVENT = "PROJECT_CANONICAL_EVENT"
     }
 }
 
@@ -205,6 +208,8 @@ data class DurableOperationEntity(
         Index(value = ["taskId", "idempotencyKey"], name = "index_durable_task_events_taskId_idempotencyKey", unique = true),
         Index(value = ["taskId", "taskRunId", "sequence"], name = "index_durable_task_events_taskId_taskRunId_sequence"),
         Index(value = ["taskId", "eventType", "recordedAtMs"], name = "index_durable_task_events_taskId_eventType_recordedAtMs"),
+        Index(value = ["taskId", "eventType", "sequence", "eventId"], name = "index_durable_task_events_taskId_eventType_sequence_eventId"),
+        Index(value = ["taskId", "occurredAt", "sequence", "eventId"], name = "index_durable_task_events_taskId_occurredAt_sequence_eventId"),
         Index(value = ["eventId"], name = "index_durable_task_events_eventId", unique = true),
     ],
 )
@@ -231,6 +236,11 @@ data class DurableTaskEventEntity(
     val payloadRef: String? = null,
     val payloadPreview: String? = null,
     val durability: String = "GOVERNING",
+    val executionId: String? = null,
+    val traceId: String? = null,
+    val messageId: Long? = null,
+    val causationId: String? = null,
+    val sourceSequence: Long? = null,
 ) {
     companion object {
         const val SOURCE_TASK_TIMELINE = "TASK_TIMELINE"
@@ -310,11 +320,26 @@ interface DurableTaskRoomDao {
     @Query("UPDATE durable_tasks SET status=:status, updatedAtMs=:updatedAtMs, stateVersion=stateVersion+1 WHERE taskId=:taskId AND status NOT IN ('COMPLETED','FAILED','CANCELLED')")
     fun transitionTaskStatus(taskId: String, status: String, updatedAtMs: Long): Int
 
-    @Query("DELETE FROM durable_task_events WHERE taskId=:taskId")
-    fun deleteEvents(taskId: String)
+    @Query("DELETE FROM durable_task_events WHERE taskId=:taskId AND source='TASK_TIMELINE'")
+    fun deleteLegacyTimelineEvents(taskId: String)
 
     @Query("SELECT * FROM durable_task_events WHERE taskId=:taskId ORDER BY sequence, eventId")
     fun events(taskId: String): List<DurableTaskEventEntity>
+
+    @Query("SELECT DISTINCT taskId FROM durable_task_events WHERE source='CANONICAL' ORDER BY taskId")
+    fun canonicalTaskIds(): List<String>
+
+    @Query("SELECT * FROM durable_task_events WHERE taskId=:taskId AND source='CANONICAL' AND (sequence>:afterSequence OR (sequence=:afterSequence AND eventId>:afterEventId)) ORDER BY sequence,eventId LIMIT :limit")
+    fun canonicalEventsAfter(taskId: String, afterSequence: Long, afterEventId: String, limit: Int): List<DurableTaskEventEntity>
+
+    @Query("SELECT * FROM durable_task_events WHERE taskId=:taskId AND source='CANONICAL' AND taskRunId=:taskRunId AND (sequence>:afterSequence OR (sequence=:afterSequence AND eventId>:afterEventId)) ORDER BY sequence,eventId LIMIT :limit")
+    fun canonicalEventsForRunAfter(taskId: String, taskRunId: String, afterSequence: Long, afterEventId: String, limit: Int): List<DurableTaskEventEntity>
+
+    @Query("SELECT * FROM durable_task_events WHERE taskId=:taskId AND source='CANONICAL' AND eventType=:eventType AND (sequence>:afterSequence OR (sequence=:afterSequence AND eventId>:afterEventId)) ORDER BY sequence,eventId LIMIT :limit")
+    fun canonicalEventsOfTypeAfter(taskId: String, eventType: String, afterSequence: Long, afterEventId: String, limit: Int): List<DurableTaskEventEntity>
+
+    @Query("SELECT * FROM durable_task_events WHERE taskId=:taskId AND source='CANONICAL' AND occurredAt>=:fromInclusive AND occurredAt<:toExclusive AND (sequence>:afterSequence OR (sequence=:afterSequence AND eventId>:afterEventId)) ORDER BY sequence,eventId LIMIT :limit")
+    fun canonicalEventsInTimeRange(taskId: String, fromInclusive: Long, toExclusive: Long, afterSequence: Long, afterEventId: String, limit: Int): List<DurableTaskEventEntity>
 
     @Query("SELECT * FROM durable_task_events WHERE taskId=:taskId AND source='TASK_TIMELINE' ORDER BY sequence, eventId")
     fun legacyTimelineEvents(taskId: String): List<DurableTaskEventEntity>
@@ -334,14 +359,26 @@ interface DurableTaskRoomDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     fun insertOutbox(event: DurableTaskOutboxEntity): Long
 
-    @Query("SELECT * FROM durable_task_outbox WHERE state = 'PENDING' ORDER BY createdAtMs, eventId")
+    @Query("SELECT * FROM durable_task_outbox WHERE command='SCHEDULE_TASK' AND state = 'PENDING' ORDER BY createdAtMs, eventId")
     fun pendingOutbox(): List<DurableTaskOutboxEntity>
+
+    @Query("SELECT * FROM durable_task_outbox WHERE eventId=:eventId LIMIT 1")
+    fun outboxEvent(eventId: String): DurableTaskOutboxEntity?
+
+    @Query("SELECT * FROM durable_task_outbox WHERE command='PROJECT_CANONICAL_EVENT' AND state='PENDING' AND (nextAttemptAtMs IS NULL OR nextAttemptAtMs <= :nowMs) ORDER BY createdAtMs, eventId LIMIT :limit")
+    fun pendingProjectionOutbox(nowMs: Long, limit: Int): List<DurableTaskOutboxEntity>
 
     @Query("UPDATE durable_task_outbox SET state='DISPATCHED', attemptCount=attemptCount+1, lastAttemptAtMs=:nowMs WHERE eventId=:eventId AND state='PENDING'")
     fun markOutboxDispatched(eventId: String, nowMs: Long): Int
 
     @Query("UPDATE durable_task_outbox SET attemptCount=attemptCount+1, lastAttemptAtMs=:nowMs WHERE eventId=:eventId AND state='PENDING'")
     fun recordOutboxAttempt(eventId: String, nowMs: Long): Int
+
+    @Query("UPDATE durable_task_outbox SET state='PENDING', attemptCount=attemptCount+1, lastAttemptAtMs=:nowMs, nextAttemptAtMs=:nextAttemptAtMs, lastErrorCode=:safeErrorCode WHERE eventId=:eventId AND command='PROJECT_CANONICAL_EVENT'")
+    fun recordProjectionFailure(eventId: String, nowMs: Long, nextAttemptAtMs: Long, safeErrorCode: String): Int
+
+    @Query("UPDATE durable_task_outbox SET state='DISPATCHED', attemptCount=attemptCount+1, lastAttemptAtMs=:nowMs, nextAttemptAtMs=NULL, lastErrorCode=NULL WHERE eventId=:eventId AND command='PROJECT_CANONICAL_EVENT' AND state='PENDING'")
+    fun markProjectionDispatched(eventId: String, nowMs: Long): Int
 
     @Query("SELECT * FROM durable_task_imports WHERE importId=:importId LIMIT 1")
     fun importRecord(importId: String): DurableTaskImportEntity?
@@ -499,6 +536,9 @@ class DurableTaskRoomStore(
     fun pendingOutbox(): List<DurableTaskOutboxEntity> =
         dao.pendingOutbox()
 
+    /** Reloads one committed aggregate for consumers whose in-memory snapshot predates a CAS write. */
+    fun loadTask(taskId: String): DurableTask? = dao.task(taskId)?.let(::fromEntity)
+
     fun markOutboxDispatched(eventId: String, nowMs: Long = System.currentTimeMillis()): Boolean =
         dao.markOutboxDispatched(eventId, nowMs) == 1
 
@@ -624,7 +664,7 @@ class DurableTaskRoomStore(
             // The domain timeline is bounded (currently 400 entries). Once the
             // head is evicted, compact the journal to the new window atomically
             // with the aggregate snapshot instead of leaving stale rows behind.
-            dao.deleteEvents(task.id)
+            dao.deleteLegacyTimelineEvents(task.id)
             if (expectedEvents.isNotEmpty()) dao.insertEvents(expectedEvents)
         } else if (expectedEvents.size > existingEvents.size) {
             // Normal updates append only the suffix, preserving stable event

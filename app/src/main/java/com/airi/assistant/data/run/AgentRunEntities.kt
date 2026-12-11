@@ -19,7 +19,14 @@ import kotlinx.coroutines.flow.Flow
  * Large payloads (file bodies, command output) are never stored here: only [blobRef] ids that
  * point at files in the agent workspace, plus a capped preview.
  */
-@Entity(tableName = "agent_run", indices = [Index("startedAtMs"), Index("status")])
+@Entity(
+    tableName = "agent_run",
+    indices = [
+        Index("startedAtMs"),
+        Index("status"),
+        Index(value = ["canonicalTaskId"], name = "index_agent_run_canonicalTaskId"),
+    ],
+)
 data class AgentRunEntity(
     @PrimaryKey val id: String,
     val title: String,
@@ -47,6 +54,9 @@ data class AgentRunEntity(
     val executionId: String = "",
     val sessionId: String = "",
     val messageId: Long? = null,
+    val canonicalTaskId: String? = null,
+    val taskRunId: String? = null,
+    val lastCanonicalSequence: Long = 0L,
 )
 
 @Entity(
@@ -57,7 +67,14 @@ data class AgentRunEntity(
         childColumns = ["runId"],
         onDelete = ForeignKey.CASCADE,
     )],
-    indices = [Index("runId", "sequence"), Index("parentId")],
+    indices = [
+        Index("runId", "sequence"),
+        Index("parentId"),
+        Index(value = ["taskId", "sequence", "eventId"], name = "index_agent_run_event_taskId_sequence_eventId"),
+        Index(value = ["taskId", "taskRunId", "sequence", "eventId"], name = "index_agent_run_event_taskId_taskRunId_sequence_eventId"),
+        Index(value = ["taskId", "type", "sequence", "eventId"], name = "index_agent_run_event_taskId_type_sequence_eventId"),
+        Index(value = ["taskId", "timestampMs", "sequence", "eventId"], name = "index_agent_run_event_taskId_timestampMs_sequence_eventId"),
+    ],
 )
 data class AgentRunEventEntity(
     /** Stable key; also the LazyColumn key. */
@@ -80,7 +97,21 @@ data class AgentRunEventEntity(
     @ColumnInfo(name = "outputPreview") val outputPreview: String = "",
     /** Workspace blob id holding the full output, when it exceeded the preview cap. */
     val blobRef: String? = null,
+    val taskId: String? = null,
+    val taskRunId: String? = null,
 )
+
+/** Projection progress is in the read-model database and can always be discarded/rebuilt. */
+@Entity(tableName = "agent_run_projection_cursor")
+data class AgentRunProjectionCursorEntity(
+    @PrimaryKey val taskId: String,
+    val lastSequence: Long,
+    val lastEventId: String,
+    val updatedAtMs: Long,
+)
+
+/** Stable keyset position exposed by the derived run read model. */
+data class AgentRunPageCursor(val sequence: Long, val eventId: String)
 
 @Dao
 interface AgentRunDao {
@@ -92,6 +123,78 @@ interface AgentRunDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertEvent(event: AgentRunEventEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertProjectionCursor(cursor: AgentRunProjectionCursorEntity)
+
+    @Query("SELECT * FROM agent_run_projection_cursor WHERE taskId=:taskId LIMIT 1")
+    suspend fun projectionCursor(taskId: String): AgentRunProjectionCursorEntity?
+
+    @Query("SELECT * FROM agent_run WHERE id=:id LIMIT 1")
+    suspend fun runById(id: String): AgentRunEntity?
+
+    @Query("SELECT * FROM agent_run_event WHERE eventId=:eventId LIMIT 1")
+    suspend fun eventById(eventId: String): AgentRunEventEntity?
+
+    @Query("DELETE FROM agent_run WHERE canonicalTaskId=:taskId")
+    suspend fun deleteCanonicalTaskRuns(taskId: String)
+
+    @Query("DELETE FROM agent_run_projection_cursor WHERE taskId=:taskId")
+    suspend fun deleteProjectionCursor(taskId: String)
+
+    @Query("SELECT * FROM agent_run_event WHERE taskId=:taskId AND (sequence>:afterSequence OR (sequence=:afterSequence AND eventId>:afterEventId)) ORDER BY sequence,eventId LIMIT :limit")
+    fun pageEventsByTask(taskId: String, afterSequence: Long, afterEventId: String, limit: Int): List<AgentRunEventEntity>
+
+    @Query("SELECT * FROM agent_run_event WHERE taskId=:taskId AND taskRunId=:taskRunId AND (sequence>:afterSequence OR (sequence=:afterSequence AND eventId>:afterEventId)) ORDER BY sequence,eventId LIMIT :limit")
+    fun pageEventsByTaskRun(taskId: String, taskRunId: String, afterSequence: Long, afterEventId: String, limit: Int): List<AgentRunEventEntity>
+
+    @Query("SELECT * FROM agent_run_event WHERE taskId=:taskId AND type=:eventType AND (sequence>:afterSequence OR (sequence=:afterSequence AND eventId>:afterEventId)) ORDER BY sequence,eventId LIMIT :limit")
+    fun pageEventsByType(taskId: String, eventType: String, afterSequence: Long, afterEventId: String, limit: Int): List<AgentRunEventEntity>
+
+    @Query("SELECT * FROM agent_run_event WHERE taskId=:taskId AND timestampMs>=:fromInclusive AND timestampMs<:toExclusive AND (sequence>:afterSequence OR (sequence=:afterSequence AND eventId>:afterEventId)) ORDER BY sequence,eventId LIMIT :limit")
+    fun pageEventsByTime(taskId: String, fromInclusive: Long, toExclusive: Long, afterSequence: Long, afterEventId: String, limit: Int): List<AgentRunEventEntity>
+
+    @Transaction
+    suspend fun applyCanonicalProjection(
+        run: AgentRunEntity,
+        event: AgentRunEventEntity,
+        cursor: AgentRunProjectionCursorEntity,
+    ): Boolean {
+        val currentCursor = projectionCursor(cursor.taskId)
+        if (event.sequence <= (currentCursor?.lastSequence ?: 0L)) return false
+        val existingRun = runById(run.id)
+        val existingTerminal = existingRun?.status in setOf("COMPLETED", "FAILED", "CANCELLED")
+        val mergedRun = if (existingRun == null) run else existingRun.copy(
+            title = existingRun.title.ifBlank { run.title },
+            status = when {
+                existingTerminal -> existingRun.status
+                run.status == "RECORDED" -> existingRun.status
+                else -> run.status
+            },
+            startedAtMs = minOf(existingRun.startedAtMs, run.startedAtMs),
+            endedAtMs = if (existingTerminal) existingRun.endedAtMs else run.endedAtMs ?: existingRun.endedAtMs,
+            executionId = existingRun.executionId.ifBlank { run.executionId },
+            sessionId = existingRun.sessionId.ifBlank { run.sessionId },
+            messageId = existingRun.messageId ?: run.messageId,
+            canonicalTaskId = run.canonicalTaskId,
+            taskRunId = run.taskRunId,
+            lastCanonicalSequence = event.sequence,
+        )
+        upsertRun(mergedRun)
+        val inserted = insertEvent(event)
+        if (inserted == -1L) {
+            val already = eventById(event.eventId)
+            check(already == event) { "Canonical projection eventId conflict" }
+        }
+        upsertProjectionCursor(cursor)
+        return true
+    }
+
+    @Transaction
+    suspend fun clearCanonicalProjection(taskId: String) {
+        deleteCanonicalTaskRuns(taskId)
+        deleteProjectionCursor(taskId)
+    }
 
     @Transaction
     suspend fun replaceRun(run: AgentRunEntity, events: List<AgentRunEventEntity>) {
@@ -115,8 +218,17 @@ interface AgentRunDao {
     @Query("DELETE FROM agent_run WHERE id = :id")
     suspend fun deleteRun(id: String)
 
+    @Query("DELETE FROM agent_run_projection_cursor")
+    suspend fun clearAllProjectionCursors()
+
+    @Transaction
+    suspend fun clearAll() {
+        clearRuns()
+        clearAllProjectionCursors()
+    }
+
     @Query("DELETE FROM agent_run")
-    suspend fun clearAll()
+    suspend fun clearRuns()
 
     /** Keeps the [keep] newest runs; events go with their run (foreign key cascade). */
     @Query("DELETE FROM agent_run WHERE id NOT IN (SELECT id FROM agent_run ORDER BY startedAtMs DESC LIMIT :keep)")
@@ -124,7 +236,7 @@ interface AgentRunDao {
 }
 
 @Database(
-    entities = [AgentRunEntity::class, AgentRunEventEntity::class],
+    entities = [AgentRunEntity::class, AgentRunEventEntity::class, AgentRunProjectionCursorEntity::class],
     version = AgentRunDatabase.VERSION,
     // Standalone database: its schema is not part of AiriDatabase migrations.
     exportSchema = false,
@@ -133,7 +245,7 @@ abstract class AgentRunDatabase : RoomDatabase() {
     abstract fun runDao(): AgentRunDao
 
     companion object {
-        const val VERSION = 3
+        const val VERSION = 4
 
         /** 1 → 2: full request and answer text. Additive, so existing history is kept. */
         val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
@@ -146,6 +258,22 @@ abstract class AgentRunDatabase : RoomDatabase() {
         val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE agent_run_event ADD COLUMN actionId TEXT DEFAULT NULL")
+            }
+        }
+
+        val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE agent_run ADD COLUMN canonicalTaskId TEXT")
+                db.execSQL("ALTER TABLE agent_run ADD COLUMN taskRunId TEXT")
+                db.execSQL("ALTER TABLE agent_run ADD COLUMN lastCanonicalSequence INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE agent_run_event ADD COLUMN taskId TEXT")
+                db.execSQL("ALTER TABLE agent_run_event ADD COLUMN taskRunId TEXT")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_agent_run_canonicalTaskId ON agent_run(canonicalTaskId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_agent_run_event_taskId_sequence_eventId ON agent_run_event(taskId, sequence, eventId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_agent_run_event_taskId_taskRunId_sequence_eventId ON agent_run_event(taskId, taskRunId, sequence, eventId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_agent_run_event_taskId_type_sequence_eventId ON agent_run_event(taskId, type, sequence, eventId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_agent_run_event_taskId_timestampMs_sequence_eventId ON agent_run_event(taskId, timestampMs, sequence, eventId)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS agent_run_projection_cursor (taskId TEXT NOT NULL PRIMARY KEY, lastSequence INTEGER NOT NULL, lastEventId TEXT NOT NULL, updatedAtMs INTEGER NOT NULL)")
             }
         }
     }

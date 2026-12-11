@@ -3701,20 +3701,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val history    = ResponseOptimizer.smartTrim(rawHistory, isAgentMode = true)
             Log.d("AIRI_TRIM", "before=${rawHistory.size} after=${history.size}")
             preTimeline.mark("history_load")
-            // Allocate the durable identity before inserting the message so the
-            // message row and its execution owner can be recovered together.
-            // A fresh accepted composer turn is explicitly a New Mission; a
-            // continuation uses TaskContinuityCommand and never reuses this path.
-            val resumableProviderTask = ServiceLocator.durableTaskManager.activeTasks().firstOrNull { task ->
-                task.status == com.airi.assistant.agent.durable.DurableTaskStatus.PAUSED_PROVIDER &&
-                    task.input == trimmedInput && task.projectId == activeProjectId.takeIf { it.isNotBlank() } &&
-                    (providerPausePrefs.getBoolean("configuration_changed_since_pause", false) ||
-                        !task.providerPauseProviderId.equals(requestedProviderIdAtDispatch, ignoreCase = true) ||
-                        !task.providerPauseModelId.equals(requestedModelIdAtDispatch, ignoreCase = true))
-            }
+            // Allocate a fresh durable identity before inserting the message.
+            // A composer send is always StartNewMission. Continuation is an
+            // explicit task command and must never be inferred from matching
+            // text, provider state, or a previous paused task.
             val durableManager = ServiceLocator.durableTaskManager
             val durablePersistenceAvailable = durableManager.persistenceAvailable
-            val chatTaskId = resumableProviderTask?.id ?: java.util.UUID.randomUUID().toString()
+            val admissionDecision = com.airi.assistant.agent.durable.DurableChatTaskAdmissionPolicy
+                .classify(trimmedInput)
+            // Rollout is deliberately opt-in. With the flag off, preserve the
+            // current compatibility behavior; with it on, plain conversation
+            // and bounded web analysis remain ordinary chat turns.
+            val durableTaskAdmission = durablePersistenceAvailable &&
+                (!com.airi.assistant.core.AgentFeatureFlags.isEnabled(
+                    com.airi.assistant.core.AgentFeatureFlag.DURABLE_CHAT_TASK_ADMISSION,
+                ) || admissionDecision.requiresDurableTask)
+            val chatTaskId = java.util.UUID.randomUUID().toString()
             val chatRunId = java.util.UUID.randomUUID().toString()
             val persistStartedAt = SystemClock.elapsedRealtime()
             val userMessage = memoryManager.recordChatMessage(
@@ -3723,8 +3725,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 content = trimmedInput,
                 attachmentJson = attachmentJson,
                 projectId = activeProjectId,
-                taskId = chatTaskId.takeIf { durablePersistenceAvailable },
-                taskRunId = chatRunId.takeIf { durablePersistenceAvailable },
+                taskId = chatTaskId.takeIf { durableTaskAdmission },
+                taskRunId = chatRunId.takeIf { durableTaskAdmission },
+                turnMetadataJson = com.airi.assistant.memory.entity.ChatTurnMetadataCodec.encode(
+                    com.airi.assistant.memory.entity.ChatTurnMetadata(
+                        sessionId = sessionId,
+                        taskId = chatTaskId.takeIf { durableTaskAdmission },
+                        taskRunId = chatRunId.takeIf { durableTaskAdmission },
+                        runId = chatRunId.takeIf { durableTaskAdmission },
+                        traceId = traceExecutionId,
+                        executionId = traceExecutionId,
+                        executionMode = if (cloudProviderAtDispatch == null) "LOCAL" else "CLOUD",
+                        taskStateVersion = 0L.takeIf { durableTaskAdmission },
+                    ),
+                ),
             )
             activeUserMessageId = userMessage.id
             Log.i(
@@ -3736,42 +3750,37 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             // runtimes may create child tasks, but the chat task remains the
             // stable identity used by Continue/New Mission and recovery UI.
             val chatStepId = "agent-loop"
-            val durableTaskStarted = if (!durablePersistenceAvailable) {
+            val durableTaskStarted = if (!durableTaskAdmission) {
                 Log.w("AIRI_DURABLE_CHAT", "Durable persistence unavailable; continuing chat without task owner")
                 false
             } else {
                 runCatching {
-                    if (resumableProviderTask != null) {
-                        check(durableManager.resumeTask(
-                            taskId = resumableProviderTask.id,
-                            expectedStateVersion = resumableProviderTask.stateVersion,
-                            userInstruction = "Resume after changing provider or model configuration",
-                            providerId = requestedProviderIdAtDispatch.ifBlank { "local" },
-                            modelId = requestedModelIdAtDispatch,
-                            providerConfigurationChanged = providerPausePrefs.getBoolean("configuration_changed_since_pause", false),
-                            runId = chatRunId,
-                        )) { "Provider-paused chat task could not resume" }
-                        providerPausePrefs.edit().remove("configuration_changed_since_pause").apply()
-                    } else {
-                        val chatTask = DurableTask(
-                            id = chatTaskId,
-                            missionId = chatTaskId,
-                            sourceMessageId = userMessage.id,
-                            projectId = activeProjectId.takeIf { it.isNotBlank() },
-                            // Use the same local/authenticated owner scope as the
-                            // rest of ChatViewModel. A generic "anonymous" value
-                            // loses ownership provenance for approvals and recovery.
-                            ownerId = ServiceLocator.authService.currentUserId ?: "anonymous-local",
-                            title = trimmedInput.replace(Regex("\\s+"), " ").take(120),
-                            description = "Chat execution for message ${userMessage.id}",
-                            agentId = "agent-loop",
-                            input = trimmedInput,
-                            showNotification = false,
-                            plan = listOf(TaskPlanStep(id = chatStepId, title = "AgentLoop execution")),
-                        )
-                        check(chatTaskCommands.startNewMission(chatTask, chatRunId, chatStepId)) {
-                            "Chat durable task could not start its run"
-                        }
+                    val chatTask = DurableTask(
+                        id = chatTaskId,
+                        missionId = chatTaskId,
+                        sourceMessageId = userMessage.id,
+                        projectId = activeProjectId.takeIf { it.isNotBlank() },
+                        // Use the same local/authenticated owner scope as the
+                        // rest of ChatViewModel. A generic "anonymous" value
+                        // loses ownership provenance for approvals and recovery.
+                        ownerId = ServiceLocator.authService.currentUserId ?: "anonymous-local",
+                        title = trimmedInput.replace(Regex("\\s+"), " ").take(120),
+                        description = "Chat execution for message ${userMessage.id}",
+                        agentId = "agent-loop",
+                        input = trimmedInput,
+                        showNotification = false,
+                        plan = listOf(TaskPlanStep(id = chatStepId, title = "AgentLoop execution")),
+                    )
+                    check(chatTaskCommands.startNewMission(
+                        command = com.airi.assistant.agent.durable.TaskCommand.StartNewMission(
+                            messageId = userMessage.id,
+                            sessionId = sessionId,
+                        ),
+                        task = chatTask,
+                        runId = chatRunId,
+                        stepId = chatStepId,
+                    )) {
+                        "Chat durable task could not start its run"
                     }
                     true
                 }.onFailure { error ->
@@ -4095,8 +4104,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 com.airi.assistant.memory.entity.ChatTurnMetadata(
                     sessionId = sessionId,
                     taskId = activeDurableTaskId,
+                    taskRunId = activeDurableTaskId?.let { ServiceLocator.durableTaskManager.getTask(it)?.currentRunId },
                     runId = activeDurableTaskId?.let { ServiceLocator.durableTaskManager.getTask(it)?.currentRunId },
+                    traceId = traceExecutionId,
                     executionId = traceExecutionId,
+                    executionMode = if (cloudProviderAtDispatch == null) "LOCAL" else "CLOUD",
+                    taskStateVersion = activeDurableTaskId?.let {
+                        ServiceLocator.durableTaskManager.getTask(it)?.stateVersion
+                    },
                     requestedProvider = completionMetadata.requestedProviderId
                         .ifBlank { requestedProviderIdAtDispatch }.takeIf { it.isNotBlank() },
                     requestedModel = completionMetadata.requestedModelId

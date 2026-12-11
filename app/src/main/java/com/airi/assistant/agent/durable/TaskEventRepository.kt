@@ -195,7 +195,7 @@ class TaskEventRepository(
     }
 
     private fun page(rows: List<DurableTaskEventEntity>): TaskEventPage {
-        val events = rows.map(DurableTaskEventEntity::toCanonicalEvent)
+        val events = rows.map { it.toCanonicalEvent() }
         val last = rows.lastOrNull()
         return TaskEventPage(events, last?.let { TaskEventCursor(it.sequence, it.eventId) })
     }

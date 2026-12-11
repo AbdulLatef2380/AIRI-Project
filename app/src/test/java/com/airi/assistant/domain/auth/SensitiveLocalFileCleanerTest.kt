@@ -15,6 +15,7 @@ class SensitiveLocalFileCleanerTest {
             File(root, "profile/account/avatar.jpg").apply { parentFile!!.mkdirs(); writeText("private profile photo") }
             File(root, "agent_traces.json").writeText("private trace")
             File(root, "execution_trace_archive.json").writeText("private archive")
+            File(root, "workspace/genui/task-1/document.json").apply { parentFile!!.mkdirs(); writeText("private genui") }
             val retainedModel = File(root, "models/local.gguf").apply { parentFile!!.mkdirs(); writeText("model") }
 
             SensitiveLocalFileCleaner(root).clear()
@@ -23,6 +24,7 @@ class SensitiveLocalFileCleanerTest {
             assertFalse(File(root, "profile").exists())
             assertFalse(File(root, "agent_traces.json").exists())
             assertFalse(File(root, "execution_trace_archive.json").exists())
+            assertFalse(File(root, "workspace/genui").exists())
             assertTrue(retainedModel.isFile)
         } finally {
             root.deleteRecursively()

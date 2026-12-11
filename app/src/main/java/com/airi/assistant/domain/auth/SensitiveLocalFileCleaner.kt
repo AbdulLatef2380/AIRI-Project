@@ -15,6 +15,8 @@ internal class SensitiveLocalFileCleaner(private val filesDir: File) {
             "profile",
             "agent_traces.json",
             "execution_trace_archive.json",
+            // GenUI documents are task-linked user data stored outside Room.
+            "workspace/genui",
         )
         targets.forEach { name ->
             val child = File(filesDir, name)

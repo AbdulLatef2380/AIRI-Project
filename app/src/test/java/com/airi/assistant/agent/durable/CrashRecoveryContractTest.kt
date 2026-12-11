@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 class CrashRecoveryContractTest {
     @Test
     fun everyRequiredCrashPointHasAnExplicitTruthAndNoAgentReplay() {
-        assertEquals(17, CrashRecoveryContract.allPoints.size)
+        assertEquals(18, CrashRecoveryContract.allPoints.size)
         assertEquals(CrashPoint.entries.toSet(), CrashRecoveryContract.allPoints.toSet())
 
         CrashRecoveryContract.allPoints.forEach { point ->
@@ -23,7 +23,6 @@ class CrashRecoveryContractTest {
     @Test
     fun commitAndDispatchWindowsRetryOnlyDurableOutbox() {
         listOf(
-            CrashPoint.AFTER_TASK_COMMIT_BEFORE_OUTBOX,
             CrashPoint.AFTER_OUTBOX_BEFORE_WORK_MANAGER,
             CrashPoint.AFTER_WORK_MANAGER_ENQUEUE_BEFORE_DISPATCH_MARK,
         ).forEach { point ->
@@ -33,6 +32,10 @@ class CrashRecoveryContractTest {
             assertEquals(TaskPauseReason.SYSTEM, result.pauseReason)
             assertEquals(RecoveryReplayAction.RETRY_OUTBOX_ONLY, result.replayAction)
         }
+        val impossibleSplitCommit = CrashRecoveryContract.expectation(CrashPoint.AFTER_TASK_COMMIT_BEFORE_OUTBOX)
+        assertEquals(null, impossibleSplitCommit.persistedStatus)
+        assertEquals(RecoveryDisposition.UNREACHABLE_ATOMIC_BOUNDARY, impossibleSplitCommit.disposition)
+        assertEquals(RecoveryReplayAction.NO_REPLAY, impossibleSplitCommit.replayAction)
     }
 
     @Test
@@ -79,14 +82,25 @@ class CrashRecoveryContractTest {
         assertEquals(RecoveryReplayAction.RECONCILE_EXTERNAL_CALLBACK, callback.replayAction)
 
         val terminal = CrashRecoveryContract.expectation(CrashPoint.AFTER_TERMINAL_EVENT)
+        assertEquals(DurableTaskStatus.COMPLETED, terminal.persistedStatus)
         assertEquals(RecoveryDisposition.SUCCEEDED, terminal.disposition)
         assertEquals(RecoveryReplayAction.NO_REPLAY, terminal.replayAction)
+
+        val terminalFailure = CrashRecoveryContract.expectation(CrashPoint.AFTER_TERMINAL_FAILURE_EVENT)
+        assertEquals(DurableTaskStatus.FAILED, terminalFailure.persistedStatus)
+        assertEquals(RecoveryDisposition.FAILED, terminalFailure.disposition)
+        assertEquals(RecoveryReplayAction.NO_REPLAY, terminalFailure.replayAction)
     }
 
     @Test
-    fun uncommittedGenUiAndArtifactsAreVerifiedBeforeAnyContinuation() {
+    fun uncommittedGenUiDocumentAndArtifactsAreVerifiedBeforeAnyContinuation() {
+        val genUi = CrashRecoveryContract.expectation(CrashPoint.DURING_GENUI_PERSISTENCE)
+        assertEquals(RecoveryDisposition.MANUAL_RECONCILIATION_REQUIRED, genUi.disposition)
+        assertEquals(RecoveryReplayAction.VALIDATE_GENUI_DOCUMENT, genUi.replayAction)
+        assertEquals(DurableTaskStatus.PAUSED, genUi.persistedStatus)
+        assertEquals(TaskPauseReason.SYSTEM, genUi.pauseReason)
+
         listOf(
-            CrashPoint.DURING_GENUI_PERSISTENCE,
             CrashPoint.DURING_ARTIFACT_CREATION,
             CrashPoint.AFTER_ARTIFACT_CREATION_BEFORE_VERIFICATION,
         ).forEach { point ->

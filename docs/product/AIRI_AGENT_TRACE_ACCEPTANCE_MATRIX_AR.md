@@ -13,7 +13,7 @@
 | sequence متزايد داخل المهمة | `TaskEventRepository.append` | `DurableTaskRoomStoreTest` | `SOURCE_VERIFIED` | يتطلب Android/Room |
 | عدم تكرار idempotency key | فهرس Room فريد وإرجاع `Duplicate` | `DurableTaskRoomStoreTest`, `DurableTaskEventProjectionTest` | `SOURCE_VERIFIED` | يتطلب Android/Room |
 | callback متأخر لا يعيد فتح التشغيل | انتقالات الحالة مع حماية terminal | `DurableTaskRoomStoreTest.lateNonTerminalCanonicalEventCannotReopenCompletedRun` | `SOURCE_VERIFIED` | يتطلب Android/Room |
-| parentId غير الصالح لا يكسر الإسقاط | الإسقاط يحفظ الحدث ويعرضه كعنصر جذر | `Phase7CanonicalEventContractTest` | `SOURCE_VERIFIED` | `NOT_VERIFIED` |
+| parentId غير الصالح لا يكسر الإسقاط، والحدث القانوني الجديد لا يقبل مرجعاً مفقوداً أو خارج النطاق | الإسقاط التاريخي يحفظه كجذر؛ الكاتب يرفض مراجع canonical المفقودة/المتقاطعة | `Phase7CanonicalEventContractTest`, `DurableTaskRoomStoreTest.canonicalParentMustExistAndBelongToSameTaskAndRun` | `SOURCE_VERIFIED` | يتطلب Android/Room |
 | event قديم قابل للقراءة | migrations والـcodec | `AiriDatabaseMigrationTest`, `DurableTaskJsonCodecTest` | `SOURCE_VERIFIED` | يتطلب Android/Room |
 | pagination بلا فقد أو تكرار | keyset cursor `(sequence,eventId)` | `DurableTaskRoomStoreTest.historicalTimeRangeUsesStableSequenceAndEventIdCursorWithoutDuplicates` | `SOURCE_VERIFIED` | يتطلب Android/Room |
 | إعادة بناء الإسقاط من السجل القانوني | `TaskEventProjector.rebuildTask` | `DurableTaskRoomStoreTest.projectionCrashBeforeOutboxAckRetriesWithoutDuplicateAndReadModelCanBeRebuilt` | `SOURCE_VERIFIED` | يتطلب Android/Room |
@@ -54,22 +54,25 @@
 
 ## 7.3 اختبارات توقف العملية
 
-يعرّف `CrashRecoveryContract` عقدًا ثابتًا لكل نافذة توقف. كل نقطة توقف تنتج حالة قابلة للتفسير وإجراء استعادة محددًا. لا تسمح أي نقطة بإعادة تشغيل الوكيل أو استدعاء الأداة بشكل أعمى.
+يعرّف `CrashRecoveryContract` عقدًا ثابتًا لنقاط التوقف القابلة للتمثيل. كل نقطة تنتج حالة قابلة للتفسير وإجراء استعادة محددًا، ولا تسمح بإعادة تشغيل الوكيل أو استدعاء الأداة بشكل أعمى. كتابة المهمة وoutbox ذرّية في معاملة Room واحدة؛ لذلك «بعد commit المهمة وقبل outbox» ليست حالة تخزين قابلة للوصول، ويظل الاسم في الاختبار لإثبات هذا الحد الذري لا لوصف مسار استرداد.
 
 | نقطة التوقف | الحالة الصادقة | إجراء الاستعادة | الاختبار |
 |---|---|---|---|
 | قبل commit المهمة | `UNKNOWN` | إسقاط العمل غير الملتزم | `CrashRecoveryContractTest.preCommitCrashDoesNotInventACommittedTask` |
-| بعد commit وقبل outbox، وبعد outbox وقبل WorkManager، وبعد enqueue وقبل dispatch mark | `PAUSED_SYSTEM` | إعادة outbox فقط | `CrashRecoveryContractTest.commitAndDispatchWindowsRetryOnlyDurableOutbox` |
+| حد «بعد commit المهمة وقبل outbox» غير القابل للوصول ذرياً | `UNREACHABLE_ATOMIC_BOUNDARY` ولا صف ملتزم | لا replay؛ الحدث/outbox إما يثبتان معاً أو لا يثبتان | `CrashRecoveryContractTest.commitAndDispatchWindowsRetryOnlyDurableOutbox` |
+| بعد commit المهمة وoutbox معاً وقبل WorkManager، وبعد enqueue وقبل dispatch mark | `PAUSED_SYSTEM` | إعادة outbox فقط | `CrashRecoveryContractTest.commitAndDispatchWindowsRetryOnlyDurableOutbox` |
 | بعد claim التشغيل/الخطوة وقبل dispatch الأداة | `PAUSED_SYSTEM` | reconciliation للـclaim | `CrashRecoveryContractTest.claimedAndInFlightToolWindowsRequireReconciliation` |
 | بعد dispatch الأداة وقبل response، وبعد response وقبل result commit | `MANUAL_RECONCILIATION_REQUIRED` | reconciliation للأثر قبل أي retry | `CrashRecoveryContractTest.claimedAndInFlightToolWindowsRequireReconciliation` |
 | بعد result commit وقبل الخطوة التالية | `PAUSED_SYSTEM` | الاستئناف من النتيجة الملتزمة | `CrashRecoveryContractTest` |
 | أثناء انتظار الموافقة | `PAUSED` مع `APPROVAL` | لا replay | `CrashRecoveryContractTest.waitsAndTerminalEventsRemainTruthfulAfterProcessDeath` |
 | أثناء polling الخارجي | `WAITING_EXTERNAL` | استئناف polling المراقب | `CrashRecoveryContractTest.waitsAndTerminalEventsRemainTruthfulAfterProcessDeath` |
 | بعد callback الخارجي وقبل تحديث الحالة | `MANUAL_RECONCILIATION_REQUIRED` | reconciliation للـcallback | `CrashRecoveryContractTest.waitsAndTerminalEventsRemainTruthfulAfterProcessDeath` |
-| بعد terminal event | `SUCCEEDED` أو `FAILED` حسب الحدث | لا replay | `CrashRecoveryContractTest.waitsAndTerminalEventsRemainTruthfulAfterProcessDeath` |
-| أثناء GenUI persistence أو Artifact creation أو قبل verification | `MANUAL_RECONCILIATION_REQUIRED` | التحقق من Artifact قبل المتابعة | `CrashRecoveryContractTest.uncommittedGenUiAndArtifactsAreVerifiedBeforeAnyContinuation` |
+| بعد terminal success event | `COMPLETED` / `SUCCEEDED` | لا replay | `CrashRecoveryContractTest.waitsAndTerminalEventsRemainTruthfulAfterProcessDeath` |
+| بعد terminal failure event | `FAILED` | لا replay | `CrashRecoveryContractTest.waitsAndTerminalEventsRemainTruthfulAfterProcessDeath` |
+| أثناء GenUI persistence | `PAUSED` / `MANUAL_RECONCILIATION_REQUIRED` | التحقق من مستند GenUI واستكمال اتساقه؛ لا يُعامل كـArtifact | `CrashRecoveryContractTest.uncommittedGenUiDocumentAndArtifactsAreVerifiedBeforeAnyContinuation` |
+| أثناء Artifact creation أو بعد إنشائه وقبل verification | `PAUSED` / `MANUAL_RECONCILIATION_REQUIRED` | التحقق من Artifact قبل المتابعة | `CrashRecoveryContractTest.uncommittedGenUiDocumentAndArtifactsAreVerifiedBeforeAnyContinuation` |
 
-تثبت `RecoveryFaultHarnessTest` و`DurableTaskRecoveryCoordinatorTest` أن التوقف الملتزم يسبق الجدولة، وأن العملية ذات النتيجة `UNKNOWN` لا تُعاد تلقائيًا.
+تثبت اختبارات JVM عقد القرار وسياسات recovery، واختبار Room يغطي المعاملات وoutbox والإسقاط وcursor. لكنها لا تثبت قتل عملية Android فعلياً عند كل حد؛ اختبار `DurableTaskProcessDeathTest` يعيد إنشاء المدير داخل عملية instrumentation نفسها. تبقى إعادة تشغيل process/WorkManager على جهاز أو emulator ودليل JUnit مرفق شرطاً قبل أي claim تشغيل شامل، ولذلك تظل الحالة `NOT_VERIFIED` هنا.
 
 ## أوامر التحقق
 

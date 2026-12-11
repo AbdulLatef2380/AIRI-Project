@@ -25,6 +25,7 @@ class TaskEventRepository(
         data class Inserted(val event: CanonicalTaskEvent) : AppendResult
         data class Duplicate(val event: CanonicalTaskEvent) : AppendResult
         data class Conflict(val eventId: String) : AppendResult
+        data class InvalidParent(val eventId: String, val parentId: String) : AppendResult
     }
 
     /** Event, task aggregate transition, and projection command commit or roll back together. */
@@ -45,6 +46,15 @@ class TaskEventRepository(
             }
 
             val taskId = checkNotNull(event.taskId)
+            event.parentId?.let { parentId ->
+                val parent = dao.eventById(parentId)
+                if (parent == null || parent.source != DurableTaskEventEntity.SOURCE_CANONICAL || parent.taskId != taskId ||
+                    parent.taskRunId != event.taskRunId
+                ) {
+                    result = AppendResult.InvalidParent(event.eventId, parentId)
+                    return@runInTransaction
+                }
+            }
             val stored = event.copy(sequence = dao.maxEventSequence(taskId) + 1L)
             val row = stored.toEntity()
             if (dao.insertCanonicalEvent(row) == -1L) {

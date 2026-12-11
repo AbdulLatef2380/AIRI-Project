@@ -254,6 +254,46 @@ class DurableTaskRoomStoreTest {
     }
 
     @Test
+    fun canonicalParentMustExistAndBelongToSameTaskAndRun() {
+        val taskA = "canonical-parent-a"
+        val taskB = "canonical-parent-b"
+        DurableTaskRoomStore(database).persist(task(taskA))
+        DurableTaskRoomStore(database).persist(task(taskB))
+        val repository = TaskEventRepository(database)
+        val parent = canonical(taskA, "parent-event", 1_700_000_000_100L)
+            .copy(taskRunId = "parent-run")
+        assertTrue(repository.append(parent) is TaskEventRepository.AppendResult.Inserted)
+
+        val child = canonical(taskA, "child-event", 1_700_000_000_101L)
+            .copy(taskRunId = "parent-run", parentId = parent.eventId)
+        assertTrue(repository.append(child) is TaskEventRepository.AppendResult.Inserted)
+
+        val missing = child.copy(eventId = "missing-parent-child", parentId = "not-yet-written")
+        assertTrue(repository.append(missing) is TaskEventRepository.AppendResult.InvalidParent)
+
+        val crossTask = child.copy(taskId = taskB, eventId = "cross-task-child")
+        assertTrue(repository.append(crossTask) is TaskEventRepository.AppendResult.InvalidParent)
+
+        val crossRun = child.copy(taskRunId = "other-run", eventId = "cross-run-child")
+        assertTrue(repository.append(crossRun) is TaskEventRepository.AppendResult.InvalidParent)
+
+        val taskScopedParent = canonical(taskA, "task-scoped-parent", 1_700_000_000_102L)
+        assertTrue(repository.append(taskScopedParent) is TaskEventRepository.AppendResult.Inserted)
+        val runChildOfTaskScopedParent = canonical(taskA, "run-child-of-task-parent", 1_700_000_000_103L)
+            .copy(taskRunId = "parent-run", parentId = taskScopedParent.eventId)
+        assertTrue(repository.append(runChildOfTaskScopedParent) is TaskEventRepository.AppendResult.InvalidParent)
+        val taskChildOfRunScopedParent = canonical(taskA, "task-child-of-run-parent", 1_700_000_000_104L)
+            .copy(parentId = parent.eventId)
+        assertTrue(repository.append(taskChildOfRunScopedParent) is TaskEventRepository.AppendResult.InvalidParent)
+
+        assertEquals(null, repository.event(missing.eventId))
+        assertEquals(null, repository.event(crossTask.eventId))
+        assertEquals(null, repository.event(crossRun.eventId))
+        assertEquals(null, repository.event(runChildOfTaskScopedParent.eventId))
+        assertEquals(null, repository.event(taskChildOfRunScopedParent.eventId))
+    }
+
+    @Test
     fun historicalTimeRangeUsesStableSequenceAndEventIdCursorWithoutDuplicates() {
         val id = "canonical-pagination"
         DurableTaskRoomStore(database).persist(task(id))

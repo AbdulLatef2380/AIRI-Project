@@ -20,6 +20,7 @@ enum class CrashPoint {
     DURING_EXTERNAL_POLLING,
     AFTER_EXTERNAL_CALLBACK_BEFORE_STATE_UPDATE,
     AFTER_TERMINAL_EVENT,
+    AFTER_TERMINAL_FAILURE_EVENT,
     DURING_GENUI_PERSISTENCE,
     DURING_ARTIFACT_CREATION,
     AFTER_ARTIFACT_CREATION_BEFORE_VERIFICATION,
@@ -27,6 +28,7 @@ enum class CrashPoint {
 
 enum class RecoveryDisposition {
     UNKNOWN,
+    UNREACHABLE_ATOMIC_BOUNDARY,
     PAUSED_SYSTEM,
     PAUSED_NETWORK,
     WAITING_EXTERNAL,
@@ -43,6 +45,7 @@ enum class RecoveryReplayAction {
     RESUME_EXTERNAL_POLLING,
     RECONCILE_EXTERNAL_CALLBACK,
     NO_REPLAY,
+    VALIDATE_GENUI_DOCUMENT,
     VERIFY_ARTIFACT,
 }
 
@@ -70,7 +73,14 @@ object CrashRecoveryContract {
             disposition = RecoveryDisposition.UNKNOWN,
             replayAction = RecoveryReplayAction.DISCARD_UNCOMMITTED_WORK,
         )
-        CrashPoint.AFTER_TASK_COMMIT_BEFORE_OUTBOX,
+        // Task and schedule outbox are committed by one Room transaction. This
+        // point is retained as an assertion against a misleading split-commit
+        // model, not as a recoverable persisted state.
+        CrashPoint.AFTER_TASK_COMMIT_BEFORE_OUTBOX -> CrashRecoveryExpectation(
+            persistedStatus = null,
+            disposition = RecoveryDisposition.UNREACHABLE_ATOMIC_BOUNDARY,
+            replayAction = RecoveryReplayAction.NO_REPLAY,
+        )
         CrashPoint.AFTER_OUTBOX_BEFORE_WORK_MANAGER,
         CrashPoint.AFTER_WORK_MANAGER_ENQUEUE_BEFORE_DISPATCH_MARK -> CrashRecoveryExpectation(
             persistedStatus = DurableTaskStatus.PAUSED,
@@ -116,11 +126,21 @@ object CrashRecoveryContract {
             replayAction = RecoveryReplayAction.RECONCILE_EXTERNAL_CALLBACK,
         )
         CrashPoint.AFTER_TERMINAL_EVENT -> CrashRecoveryExpectation(
-            persistedStatus = null,
+            persistedStatus = DurableTaskStatus.COMPLETED,
             disposition = RecoveryDisposition.SUCCEEDED,
             replayAction = RecoveryReplayAction.NO_REPLAY,
         )
-        CrashPoint.DURING_GENUI_PERSISTENCE,
+        CrashPoint.AFTER_TERMINAL_FAILURE_EVENT -> CrashRecoveryExpectation(
+            persistedStatus = DurableTaskStatus.FAILED,
+            disposition = RecoveryDisposition.FAILED,
+            replayAction = RecoveryReplayAction.NO_REPLAY,
+        )
+        CrashPoint.DURING_GENUI_PERSISTENCE -> CrashRecoveryExpectation(
+            persistedStatus = DurableTaskStatus.PAUSED,
+            pauseReason = TaskPauseReason.SYSTEM,
+            disposition = RecoveryDisposition.MANUAL_RECONCILIATION_REQUIRED,
+            replayAction = RecoveryReplayAction.VALIDATE_GENUI_DOCUMENT,
+        )
         CrashPoint.DURING_ARTIFACT_CREATION -> CrashRecoveryExpectation(
             persistedStatus = DurableTaskStatus.PAUSED,
             pauseReason = TaskPauseReason.SYSTEM,

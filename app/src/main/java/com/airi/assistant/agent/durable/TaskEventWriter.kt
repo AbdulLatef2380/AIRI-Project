@@ -27,6 +27,7 @@ class TaskEventWriter(private val repository: TaskEventRepository) {
             is TaskEventRepository.AppendResult.Inserted -> WriteResult.Inserted(result.event)
             is TaskEventRepository.AppendResult.Duplicate -> WriteResult.Duplicate(result.event)
             is TaskEventRepository.AppendResult.Conflict -> WriteResult.Rejected(result.eventId, "event_id_conflict")
+            is TaskEventRepository.AppendResult.InvalidParent -> WriteResult.Rejected(result.eventId, "invalid_parent_reference")
         }
     }
 

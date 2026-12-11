@@ -117,6 +117,9 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
                     )
                 }
                 .onFailure { error ->
+                    // A loaded snapshot is not writable until its outbox and
+                    // interrupted-run recovery have both completed successfully.
+                    persistenceBlockedReason = "startup-recovery-failed"
                     Log.e(TAG, "Startup task recovery failed; no interrupted task was replayed", error)
                 }
         }

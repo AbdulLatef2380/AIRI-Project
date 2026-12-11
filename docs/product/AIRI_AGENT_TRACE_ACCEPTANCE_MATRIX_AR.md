@@ -28,6 +28,30 @@
 | التهيئة | تُثبت أعلام التطبيق قبل المنتجين، وتعمل إعادة بناء الإسقاط في نطاق IO مع retry | `AIRIApplication.kt` |
 | UI وGenUI | العرض projections من السجل الموحد، وGenUI يحتفظ بالمصدر والـtask/run/action | اختبارات `ui/generative` و`ui/trace` |
 
+## 7.2 حالات Lifecycle
+
+| الحالة | الاختبار أو المسار | نتيجة المصدر |
+|---|---|---|
+| New mission | `TaskCommandTest`, `DurableChatTaskAdmissionPolicyTest` | `SOURCE_VERIFIED` |
+| Continue existing task | `TaskContinuityCommandTest.executorResumesSameTaskWithFreshRunAndInstruction` | `SOURCE_VERIFIED` |
+| Pause / Resume | `TaskControlCommandTest`, `DurableTaskLifecycleContractTest` | `SOURCE_VERIFIED` |
+| User cancellation | `P0C5C7ContractTest`, `AgentLoopVerticalIntegrationTest` | `SOURCE_VERIFIED` |
+| Approval requested / granted | `ApprovalLifecycleContractTest`, `GenerativeUiApprovalComponentTest` | `SOURCE_VERIFIED` |
+| Approval denied / expired | `ApprovalResultContractTest`, `ExternalContentContinuationContractTest` | `SOURCE_VERIFIED` |
+| Network pause | `RecoveryFaultHarnessTest.corruptionNetworkAndProviderFaultsPreserveCorrectTypedSemantics` | `SOURCE_VERIFIED` |
+| Provider unavailable | `DurableTaskProviderPauseTest`, `CapabilityAdmissionEvaluatorTest` | `SOURCE_VERIFIED` |
+| Budget pause | `DurableTaskLifecycleContractTest.budgetPauseIsTypedNonTerminal` و`P0BCOperationBudgetContractTest` | `SOURCE_VERIFIED` |
+| External operation wait / completion | `DurableTaskLifecycleContractTest`, `ExternalOperationRecoveryCoordinatorTest` | `SOURCE_VERIFIED` |
+| Terminal success / failure | `AgentLoopVerticalIntegrationTest`, `DurableTaskProductKernelTest` | `SOURCE_VERIFIED` |
+| Subagent creation / completion | `SubAgentExecutionPolicyTest` و`TaskExecutionRolloutTest` | `SOURCE_VERIFIED` |
+| GenUI generation | `GenUiDocumentStoreTest`, `GenerativeUiCompilerTest` | `SOURCE_VERIFIED` |
+| GenUI validation failure | `GenerativeUiNormalizationTest`, `GenUiDocumentStoreTest.invalidStatusAndUnknownActionElementAreRejected` | `SOURCE_VERIFIED` |
+| GenUI action execution | `PendingGenerativeUiActionGateTest`, `GenerativeUiRendererTest` | `SOURCE_VERIFIED` |
+| Artifact creation | `ProjectFileApprovalRecoveryTest`, `MediaArtifactGenerationE2ETest` | `SOURCE_VERIFIED` |
+| Artifact verification | `GenUiArtifactWorkspaceTest`, `ArtifactProvenanceTest` | `SOURCE_VERIFIED` |
+
+هذه الحالات تغطي الانتقالات القانونية والـfail-closed behavior في المصدر. تشغيل JVM وAndroid وعمليات الجهاز لا يزال يحتاج تقارير بيئية مرفقة.
+
 ## أوامر التحقق
 
 ```bash

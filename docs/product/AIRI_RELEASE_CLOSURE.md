@@ -121,11 +121,19 @@ Every milestone entry must include the fields below. A source edit without a pas
 
 | 2026-10-09 — PR-13 final integration gate | أُغلق إصلاح تكامل Android الذي كان يمنع CI بسبب خدمات الصوت foreground على Android 14+. | أضيف تصريح `FOREGROUND_SERVICE_MICROPHONE` المطلوب للخدمتين `LiveVoiceService` و`HotwordService`؛ لا تغيير في مفاتيح التوقيع أو الشهادات أو الصلاحيات التجارية. | دليل الجهاز الحقيقي والمزود والمتجر والقانون ما زال خارج CI، وفق حدود هذا السجل. | تنفيذ بوابات النشر الخارجية فقط؛ لا توسعة نطاق المنتج. | `app/src/main/AndroidManifest.xml`، هذا السجل. | Static audit `96/96`، resource parity `1878` keys، `compileDebugKotlin`، `app:testDebugUnitTest`، `core-domain:allTests`، `lintDebug` و`assembleDebug` محلياً؛ GitHub CI: Android `37891165555`، Deep Audit `37891165551`، Architecture Audit `37891165546` كلها `success` عند `9136a1a5`. | `9136a1a5` | نجاح CI لا يثبت جهازاً حقيقياً أو نشر المتجر؛ تبقى بوابات الإصدار الخارجية كما هي. |
 
-## 8. Next action
+## 8. Phase 7 verification and rollout closure
+
+The canonical event acceptance contract is recorded in [`AIRI_AGENT_TRACE_ACCEPTANCE_MATRIX_AR.md`](AIRI_AGENT_TRACE_ACCEPTANCE_MATRIX_AR.md). The repository now contains JVM coverage for event identity, schema readability, scope fields, duplicate idempotency keys, invalid parent metadata, and staged rollout controls. Android coverage already exercises Room migration, late callback protection, projection rebuild, and keyset pagination in `DurableTaskRoomStoreTest`.
+
+The architecture contracts are split into the canonical event model, task recovery, GenUI document/actions, and local/cloud runtime routing. The application attaches feature flags before event producers and rebuilds the disposable run projection off the main thread with retry.
+
+Sandbox verification classifies source inventory as pass when all declared targets exist. Android compilation, Room instrumentation, device accessibility, JNI lifecycle, and release artifact evidence remain runtime gates until their reports are attached. The phase matrix records these states as `NOT_VERIFIED` rather than treating source presence as runtime success.
+
+## 9. Next action
 
 **Execute publication gates in the order and with the evidence contract in `RELEASE_PUBLICATION_HANDOFF.md`, without new product work:** (1) نفذ مصفوفة API/ABI على أجهزة حقيقية، بما فيها رحلة project-file وlocal erase؛ (2) اجمع live provider consent/cancel/revoke فقط للمزودين الذين سيعلنهم الإصدار؛ و(3) أكمل publisher-owned privacy وData safety والقانون وPlay pre-launch/listing/rollout. سجل كل نتيجة في `RELEASE_DEVICE_AND_STORE_MATRIX.md`; a missing external result remains a gate, not a defect to solve by expanding `cp-foundation`.
 
-## 9. External release gates
+## 10. External release gates
 
 | Gate | Required evidence | Why this cannot be inferred from the repository |
 |---|---|---|
@@ -135,6 +143,6 @@ Every milestone entry must include the fields below. A source edit without a pas
 | Provider evidence | Consent, cancellation, revocation, recovery, and error behavior for every declared production provider. | Requires real credentials and third-party runtime. |
 | Store and legal | Play pre-launch, Data safety, privacy policy, permission declarations, model/provider terms, package/version policy. | Requires publisher account, final artifact, and legal/policy review. |
 
-## 10. Change control
+## 11. Change control
 
 This document governs release execution. [`AIRI_PRODUCT_GAP_MATRIX.md`](AIRI_PRODUCT_GAP_MATRIX.md) remains strategy and long-term product scope; it must not be used to pull a new product family into this closure program. [`AIRI_FINAL_CLOSURE_MAP.md`](AIRI_FINAL_CLOSURE_MAP.md) remains the detailed technical trace. When the two differ, this document controls release priority while the technical map records implementation detail.

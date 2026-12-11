@@ -31,6 +31,7 @@ data class AgentEvent(
     val inputParams: Map<String, String> = emptyMap(),
     val outputSummary: String? = null,
     val provenance: String? = null,
+    val toolName: String? = null,
     /** Exact lifecycle source; [type] is the coarse compatibility projection. */
     val traceKind: ExecutionTraceKind? = null,
     val taskId: String? = null,
@@ -76,6 +77,7 @@ data class AgentEvent(
             inputParams = event.inputParams,
             outputSummary = event.outputSummary,
             provenance = event.provenance,
+            toolName = event.toolName,
         )
 
         fun modelTurn(executionId: String, sessionId: String, record: ModelTurnRecord): AgentEvent = AgentEvent(

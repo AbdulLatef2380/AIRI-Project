@@ -59,6 +59,7 @@ class ExecutionTraceBuffer(
         inputParams: Map<String, String> = emptyMap(),
         outputSummary: String? = null,
         provenance: String? = null,
+        toolName: String? = null,
         taskId: String? = null,
         runId: String? = null,
         stepId: String? = null,
@@ -118,6 +119,7 @@ class ExecutionTraceBuffer(
                 .associate { it.key.trim().take(MAX_FIELD_CHARS) to it.value.take(MAX_FIELD_VALUE_CHARS) },
             outputSummary = outputSummary?.trim()?.take(MAX_DETAIL_CHARS)?.takeIf { it.isNotBlank() },
             provenance = provenance?.trim()?.take(MAX_TAG_CHARS)?.takeIf { it.isNotBlank() },
+            toolName = toolName?.trim()?.takeIf { it.matches(Regex("[A-Za-z0-9_.:-]{1,80}")) },
         )
         entries.addLast(event)
         while (entries.size > maxEntries) {
@@ -159,8 +161,10 @@ class ExecutionTraceBuffer(
 }
 
 private fun ExecutionTraceKind.isOutcomeEvidence(): Boolean = this in setOf(
+    ExecutionTraceKind.TOOL_VALIDATED,
     ExecutionTraceKind.TOOL_COMPLETED,
     ExecutionTraceKind.TOOL_FAILED,
+    ExecutionTraceKind.TOOL_UNKNOWN,
     ExecutionTraceKind.TOOL_CANCELLED,
     ExecutionTraceKind.TOOL_OUTPUT,
     ExecutionTraceKind.VERIFICATION_PASSED,
@@ -185,6 +189,8 @@ data class ExecutionTraceEvent(
     val detail: String? = null,
     /** Stable owner for a single tool action when [kind] is a tool lifecycle event. */
     val actionId: String? = null,
+    /** Exact registered tool identity, stable for the entire action lifecycle. */
+    val toolName: String? = null,
     /** Elapsed execution time when a terminal tool event provides it. */
     val durationMs: Long? = null,
     /** Stable machine-readable tool failure code, when the event is a failure. */
@@ -238,6 +244,7 @@ enum class ExecutionTraceKind {
     PLAN_CREATED,
     REASONING_NOTE,
     TOOL_REQUESTED,
+    TOOL_VALIDATED,
     PLANNING,
     STEP_STARTED,
     STEP_COMPLETED,
@@ -245,6 +252,7 @@ enum class ExecutionTraceKind {
     TOOL_OUTPUT,
     TOOL_COMPLETED,
     TOOL_FAILED,
+    TOOL_UNKNOWN,
     TOOL_CANCELLED,
     VERIFICATION_STARTED,
     VERIFICATION_PASSED,
@@ -284,6 +292,7 @@ enum class ExecutionTraceStatus {
 
 internal fun ExecutionTraceKind.defaultStatus(): ExecutionTraceStatus = when (this) {
     ExecutionTraceKind.TOOL_REQUESTED -> ExecutionTraceStatus.PENDING
+    ExecutionTraceKind.TOOL_VALIDATED -> ExecutionTraceStatus.COMPLETED
     ExecutionTraceKind.TOOL_STARTED,
     ExecutionTraceKind.EXECUTION_STARTED,
     ExecutionTraceKind.PLAN_CREATED,
@@ -307,6 +316,7 @@ internal fun ExecutionTraceKind.defaultStatus(): ExecutionTraceStatus = when (th
     ExecutionTraceKind.VERIFICATION_PASSED,
     ExecutionTraceKind.COMPLETED -> ExecutionTraceStatus.COMPLETED
     ExecutionTraceKind.TOOL_FAILED,
+    ExecutionTraceKind.TOOL_UNKNOWN,
     ExecutionTraceKind.FAILED,
     ExecutionTraceKind.TIMED_OUT,
     ExecutionTraceKind.VERIFICATION_FAILED,

@@ -33,6 +33,8 @@ data class CanonicalTaskEvent(
     val parentId: String? = null,
     val causationId: String? = null,
     val actionId: String? = null,
+    /** Registered tool identity shared by request, approval, output, terminal and verification events. */
+    val toolName: String? = null,
     /** DB-assigned, task-scoped, strictly increasing. Null until a writer stores the event. */
     val sequence: Long? = null,
     val occurredAt: Long,
@@ -67,6 +69,9 @@ data class CanonicalTaskEvent(
             out += CanonicalEventViolation.MALFORMED_IDENTIFIER
         }
         if (messageId != null && messageId <= 0L) out += CanonicalEventViolation.NON_POSITIVE_MESSAGE_ID
+        if (toolName != null && !toolName.matches(Regex("[A-Za-z0-9_.:-]{1,80}"))) {
+            out += CanonicalEventViolation.TOOL_NAME_INVALID
+        }
         if (sequence != null && sequence < 1L) out += CanonicalEventViolation.INVALID_SEQUENCE
         if (occurredAt < 0L || recordedAt < 0L) out += CanonicalEventViolation.NEGATIVE_TIMESTAMP
         if (parentId != null && parentId == eventId) out += CanonicalEventViolation.PARENT_IS_SELF
@@ -157,6 +162,7 @@ enum class CanonicalEventViolation {
     TASK_RUN_ID_REQUIRED,
     STEP_ID_REQUIRED,
     ACTION_ID_REQUIRED,
+    TOOL_NAME_INVALID,
     CONFLICTING_TASK_ID,
     CONFLICTING_TASK_RUN_ID,
     CONFLICTING_STEP_ID,

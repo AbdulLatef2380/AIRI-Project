@@ -224,6 +224,7 @@ object ExecutionTraceArchive {
         put("summary", event.summary)
         event.detail?.let { put("detail", it) }
         event.actionId?.let { put("actionId", it) }
+        event.toolName?.let { put("toolName", it) }
         event.durationMs?.let { put("durationMs", it) }
         event.errorCode?.let { put("errorCode", it) }
         put("sessionId", event.sessionId)
@@ -267,6 +268,7 @@ object ExecutionTraceArchive {
         summary = json.optString("summary"),
         detail = if (json.has("detail")) json.getString("detail") else null,
         actionId = if (json.has("actionId")) json.getString("actionId") else null,
+        toolName = if (json.has("toolName")) json.getString("toolName") else null,
         durationMs = if (json.has("durationMs")) json.getLong("durationMs") else null,
         errorCode = if (json.has("errorCode")) json.getString("errorCode") else null,
         sessionId = json.optString("sessionId"),

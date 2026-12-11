@@ -1,76 +1,136 @@
 package com.airi.assistant.core
 
 /**
- * Owns tool-action lifecycle admission for one active execution trace.
- *
- * This class intentionally has no Android or UI dependency so stale events,
- * duplicate terminal events, and invalid action identities can be tested on
- * the JVM before they are projected into a user-visible trace.
+ * Admits one ordered tool-operation lifecycle per action within an execution.
+ * Tool identity is immutable from request through terminal verification.
  */
 class ExecutionToolTraceLifecycle {
     private var activeExecutionId: String? = null
-    private val activeActionIds = mutableSetOf<String>()
-    private val terminalActionIds = mutableSetOf<String>()
-    private val verificationRequired = mutableSetOf<String>()
-    private val verificationPassed = mutableSetOf<String>()
+    private val actions = mutableMapOf<String, Action>()
+
+    private data class Action(
+        val toolName: String,
+        var stage: Stage = Stage.REQUESTED,
+        var validationPassed: Boolean? = null,
+        var approvalRequired: Boolean = false,
+        var approvalDecided: Boolean = false,
+        var approvalApproved: Boolean = false,
+        var terminalSuccessful: Boolean? = null,
+    )
+
+    private enum class Stage { REQUESTED, VALIDATED, STARTED, OUTPUT, TERMINAL, VERIFYING, VERIFIED }
 
     @Synchronized
     fun begin(executionId: String) {
         require(executionId.isNotBlank()) { "executionId is required" }
         activeExecutionId = executionId
-        activeActionIds.clear()
-        terminalActionIds.clear()
-        verificationRequired.clear()
-        verificationPassed.clear()
+        actions.clear()
     }
 
     @Synchronized
     fun reset() {
         activeExecutionId = null
-        activeActionIds.clear()
-        terminalActionIds.clear()
-        verificationRequired.clear()
-        verificationPassed.clear()
+        actions.clear()
     }
 
-    /** Admits exactly one start event for an action belonging to the active execution. */
     @Synchronized
-    fun admitStart(executionId: String, actionId: String): Boolean {
-        if (!belongsToActiveExecution(executionId) || actionId.isBlank()) return false
-        if (actionId in activeActionIds || actionId in terminalActionIds) return false
-        activeActionIds += actionId
-        return true
-    }
-
-    /** Admits one terminal event only after its matching start event. */
-    @Synchronized
-    fun admitTerminal(executionId: String, actionId: String, successful: Boolean = true): Boolean {
-        if (!belongsToActiveExecution(executionId) || actionId.isBlank()) return false
-        if (successful && actionId in verificationRequired && actionId !in verificationPassed) return false
-        if (!activeActionIds.remove(actionId)) return false
-        verificationRequired.remove(actionId)
-        verificationPassed.remove(actionId)
-        return terminalActionIds.add(actionId)
-    }
-
-    /** Marks that this action must pass verification before a terminal result is admitted. */
-    @Synchronized
-    fun requireVerification(executionId: String, actionId: String): Boolean {
-        if (!belongsToActiveExecution(executionId) || actionId !in activeActionIds) return false
-        verificationRequired += actionId
-        verificationPassed.remove(actionId)
-        return true
-    }
-
-    /** Records the typed verification verdict for a live action. */
-    @Synchronized
-    fun completeVerification(executionId: String, actionId: String, passed: Boolean): Boolean {
-        if (!belongsToActiveExecution(executionId) || actionId !in verificationRequired) return false
-        if (passed) verificationPassed += actionId else verificationPassed.remove(actionId)
+    fun admitRequest(executionId: String, actionId: String, toolName: String): Boolean {
+        if (!belongsToActiveExecution(executionId) || !validActionId(actionId) || !validToolName(toolName)) return false
+        if (actions.containsKey(actionId)) return false
+        actions[actionId] = Action(toolName)
         return true
     }
 
     @Synchronized
+    fun toolName(executionId: String, actionId: String): String? =
+        if (belongsToActiveExecution(executionId)) actions[actionId]?.toolName else null
+
+    @Synchronized
+    fun admitValidated(executionId: String, actionId: String, toolName: String, passed: Boolean): Boolean {
+        val action = actionFor(executionId, actionId, toolName) ?: return false
+        if (action.stage != Stage.REQUESTED) return false
+        action.validationPassed = passed
+        action.stage = Stage.VALIDATED
+        return true
+    }
+
+    @Synchronized
+    fun requestApproval(executionId: String, actionId: String, toolName: String): Boolean {
+        val action = actionFor(executionId, actionId, toolName) ?: return false
+        if (action.stage !in setOf(Stage.VALIDATED, Stage.STARTED) ||
+            action.validationPassed != true || action.approvalRequired
+        ) return false
+        action.approvalRequired = true
+        return true
+    }
+
+    @Synchronized
+    fun decideApproval(executionId: String, actionId: String, toolName: String, approved: Boolean): Boolean {
+        val action = actionFor(executionId, actionId, toolName) ?: return false
+        if (!action.approvalRequired || action.approvalDecided ||
+            action.stage !in setOf(Stage.VALIDATED, Stage.STARTED)
+        ) return false
+        action.approvalDecided = true
+        action.approvalApproved = approved
+        return true
+    }
+
+    @Synchronized
+    fun admitStart(executionId: String, actionId: String, toolName: String): Boolean {
+        val action = actionFor(executionId, actionId, toolName) ?: return false
+        if (action.stage != Stage.VALIDATED || action.validationPassed != true) return false
+        if (action.approvalRequired && (!action.approvalDecided || !action.approvalApproved)) return false
+        action.stage = Stage.STARTED
+        return true
+    }
+
+    @Synchronized
+    fun admitOutput(executionId: String, actionId: String, toolName: String): Boolean {
+        val action = actionFor(executionId, actionId, toolName) ?: return false
+        if (action.stage != Stage.STARTED) return false
+        action.stage = Stage.OUTPUT
+        return true
+    }
+
+    @Synchronized
+    fun admitTerminal(executionId: String, actionId: String, toolName: String, successful: Boolean): Boolean {
+        val action = actionFor(executionId, actionId, toolName) ?: return false
+        if (action.stage !in setOf(Stage.OUTPUT, Stage.VALIDATED)) return false
+        if (action.stage == Stage.VALIDATED && successful) return false
+        if (action.approvalRequired && !action.approvalDecided && action.stage == Stage.VALIDATED) return false
+        action.terminalSuccessful = successful
+        action.stage = Stage.TERMINAL
+        return true
+    }
+
+    @Synchronized
+    fun requireVerification(executionId: String, actionId: String, toolName: String): Boolean {
+        val action = actionFor(executionId, actionId, toolName) ?: return false
+        if (action.stage != Stage.TERMINAL) return false
+        action.stage = Stage.VERIFYING
+        return true
+    }
+
+    @Synchronized
+    fun completeVerification(executionId: String, actionId: String, toolName: String): Boolean {
+        val action = actionFor(executionId, actionId, toolName) ?: return false
+        if (action.stage != Stage.VERIFYING) return false
+        action.stage = Stage.VERIFIED
+        return true
+    }
+
+    @Synchronized
+    fun isVerificationPassed(executionId: String, actionId: String): Boolean =
+        belongsToActiveExecution(executionId) && actions[actionId]?.stage == Stage.VERIFIED
+
+    private fun actionFor(executionId: String, actionId: String, toolName: String): Action? {
+        if (!belongsToActiveExecution(executionId) || !validActionId(actionId) || !validToolName(toolName)) return null
+        return actions[actionId]?.takeIf { it.toolName == toolName }
+    }
+
     private fun belongsToActiveExecution(executionId: String): Boolean =
         executionId.isNotBlank() && executionId == activeExecutionId
+
+    private fun validActionId(value: String): Boolean = value.isNotBlank() && value.length <= ExecutionTraceBuffer.MAX_ID_CHARS
+    private fun validToolName(value: String): Boolean = value.matches(Regex("[A-Za-z0-9_.:-]{1,80}"))
 }

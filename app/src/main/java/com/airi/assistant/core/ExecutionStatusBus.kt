@@ -56,6 +56,7 @@ object ExecutionStatusBus {
     private val toolTraceContexts = mutableMapOf<String, MutableMap<String, ToolTraceContext>>()
     /** Live-only approval correlation; durable records remain free of runtime/UI state. */
     private val approvalOwners = mutableMapOf<String, String>()
+    private val approvalActionOwners = mutableMapOf<String, String>()
 
     // : Wrap status with FlowPressureMonitor to detect slow collectors.
     // monitorFlow wraps the Flow at the read-side; _status remains a MutableStateFlow
@@ -250,7 +251,10 @@ object ExecutionStatusBus {
     ) {
         synchronized(traceLock) {
             if (!isOpenExecution(executionId) || actionId.isBlank() || interruptId.isBlank()) return
+            val toolName = toolTraceLifecycles[executionId]?.toolName(executionId, actionId) ?: return
+            toolTraceLifecycles[executionId]?.requestApproval(executionId, actionId, toolName)
             approvalOwners[interruptId] = executionId
+            approvalActionOwners[interruptId] = actionId
             if (_status.value.executionId == executionId) {
                 _status.update { current ->
                     sanitizeAgentState(if (!belongsToActiveExecution(current, executionId)) current else current.copy(
@@ -262,8 +266,7 @@ object ExecutionStatusBus {
                     ))
                 }
             }
-            val closedToolAction = toolTraceLifecycles[executionId]?.admitTerminal(executionId, actionId) == true
-            val context = if (closedToolAction) toolTraceContexts[executionId]?.remove(actionId) else null
+            val context = toolTraceContexts[executionId]?.get(actionId)
             appendTrace(
                 executionId = executionId,
                 kind = ExecutionTraceKind.WAITING_FOR_APPROVAL,
@@ -285,6 +288,9 @@ object ExecutionStatusBus {
         synchronized(traceLock) {
             if (!isOpenExecution(executionId) || approvalOwners[interruptId] != executionId) return
             approvalOwners.remove(interruptId)
+            val actionId = approvalActionOwners.remove(interruptId) ?: return
+            val toolName = toolTraceLifecycles[executionId]?.toolName(executionId, actionId) ?: return
+            toolTraceLifecycles[executionId]?.decideApproval(executionId, actionId, toolName, approved = true)
             if (_status.value.executionId == executionId) {
                 _status.update { current ->
                     sanitizeAgentState(if (!belongsToActiveExecution(current, executionId) || current.approvalInterruptId != interruptId) current else current.copy(
@@ -309,6 +315,9 @@ object ExecutionStatusBus {
         synchronized(traceLock) {
             if (!isOpenExecution(executionId) || approvalOwners[interruptId] != executionId) return
             approvalOwners.remove(interruptId)
+            approvalActionOwners.remove(interruptId)
+            val toolName = toolTraceLifecycles[executionId]?.toolName(executionId, actionId)
+            if (toolName != null) toolTraceLifecycles[executionId]?.decideApproval(executionId, actionId, toolName, approved = false)
             terminalExecutions += executionId
             if (_status.value.executionId == executionId) {
                 _status.update { current ->
@@ -344,6 +353,9 @@ object ExecutionStatusBus {
         synchronized(traceLock) {
             if (!isOpenExecution(executionId) || approvalOwners[interruptId] != executionId) return
             approvalOwners.remove(interruptId)
+            approvalActionOwners.remove(interruptId)
+            val toolName = toolTraceLifecycles[executionId]?.toolName(executionId, actionId)
+            if (toolName != null) toolTraceLifecycles[executionId]?.decideApproval(executionId, actionId, toolName, approved = false)
             terminalExecutions += executionId
             if (_status.value.executionId == executionId) {
                 _status.update { current ->
@@ -395,9 +407,27 @@ object ExecutionStatusBus {
         parentId: String? = null,
     ) {
         synchronized(traceLock) {
+            // Compatibility for older producers: preserve a truthful ordered
+            // request/validation record rather than admitting an orphan start.
+            val lifecycle = toolTraceLifecycles[executionId] ?: return
+            if (lifecycle.toolName(executionId, actionId) == null) {
+                onToolRequested(
+                    executionId = executionId,
+                    actionId = actionId,
+                    toolName = toolName,
+                    detail = "Legacy producer request.",
+                    inputParams = inputParams,
+                    parentId = parentId,
+                )
+                onToolValidated(executionId, actionId, toolName, passed = true, detail = "Legacy producer validation.")
+            } else if (traceSnapshot(executionId).none {
+                    it.actionId == actionId && it.kind == ExecutionTraceKind.TOOL_VALIDATED
+                }) {
+                onToolValidated(executionId, actionId, toolName, passed = true, detail = "Dispatcher admission validated.")
+            }
             if (!isOpenExecution(executionId) ||
                 (_status.value.executionId == executionId && _status.value.cancellationRequested) ||
-                toolTraceLifecycles[executionId]?.admitStart(executionId, actionId) != true
+                lifecycle.admitStart(executionId, actionId, toolName) != true
             ) {
                 safeLog { Log.w(TAG, "TRACE_TOOL_START_REJECTED owner=${executionId.take(8)}") }
                 return
@@ -405,11 +435,11 @@ object ExecutionStatusBus {
             val redactedParams = inputParams.mapValues { "[OMITTED]" }
             toolTraceContexts[executionId]?.set(
                 actionId,
-                ToolTraceContext(redactedParams, parentId?.takeIf { it.isNotBlank() })
+                ToolTraceContext(toolName, redactedParams, parentId?.takeIf { it.isNotBlank() })
             )
             appendTrace(executionId, ExecutionTraceKind.TOOL_STARTED, "Running tool: $toolName", detail,
                 actionId, machineTag = "tool_call", parentId = parentId, inputParams = redactedParams,
-                provenance = toolName.substringBefore('_').takeIf { it.isNotBlank() })
+                provenance = toolName, toolName = toolName)
         }
     }
 
@@ -423,8 +453,14 @@ object ExecutionStatusBus {
         parentId: String? = null,
     ) {
         synchronized(traceLock) {
-            if (!isOpenExecution(executionId) || actionId.isBlank()) return
+            if (!isOpenExecution(executionId) ||
+                toolTraceLifecycles[executionId]?.admitRequest(executionId, actionId, toolName) != true
+            ) return
             val redactedParams = inputParams.mapValues { "[OMITTED]" }
+            toolTraceContexts[executionId]?.set(
+                actionId,
+                ToolTraceContext(toolName, redactedParams, parentId?.takeIf { it.isNotBlank() }),
+            )
             appendTrace(
                 executionId = executionId,
                 kind = ExecutionTraceKind.TOOL_REQUESTED,
@@ -434,7 +470,35 @@ object ExecutionStatusBus {
                 machineTag = "tool_requested",
                 parentId = parentId,
                 inputParams = redactedParams,
-                provenance = toolName.substringBefore('_').takeIf { it.isNotBlank() },
+                provenance = toolName,
+                toolName = toolName,
+            )
+        }
+    }
+
+    /** Records allowlist/schema/capability validation before approval or dispatch. */
+    fun onToolValidated(
+        executionId: String,
+        actionId: String,
+        toolName: String,
+        passed: Boolean,
+        detail: String? = null,
+        errorCode: String? = null,
+    ) {
+        synchronized(traceLock) {
+            if (!isOpenExecution(executionId) ||
+                toolTraceLifecycles[executionId]?.admitValidated(executionId, actionId, toolName, passed) != true
+            ) return
+            appendTrace(
+                executionId = executionId,
+                kind = ExecutionTraceKind.TOOL_VALIDATED,
+                summary = if (passed) "Tool validated: $toolName" else "Tool validation rejected: $toolName",
+                detail = detail,
+                actionId = actionId,
+                errorCode = if (passed) null else errorCode ?: "tool_validation_failed",
+                machineTag = if (passed) "tool_validated" else "tool_validation_rejected",
+                toolName = toolName,
+                status = if (passed) ExecutionTraceStatus.COMPLETED else ExecutionTraceStatus.FAILED,
             )
         }
     }
@@ -450,7 +514,10 @@ object ExecutionStatusBus {
         parentId: String? = null,
     ) {
         synchronized(traceLock) {
-            if (!isOpenExecution(executionId) || actionId.isBlank()) return
+            val toolLifecycle = toolTraceLifecycles[executionId]
+            if (!isOpenExecution(executionId) ||
+                toolLifecycle?.admitOutput(executionId, actionId, toolName) != true
+            ) return
             appendTrace(
                 executionId = executionId,
                 kind = ExecutionTraceKind.TOOL_OUTPUT,
@@ -460,15 +527,18 @@ object ExecutionStatusBus {
                 machineTag = "tool_output",
                 parentId = parentId,
                 outputSummary = PrivacyGuard.redactForTrace(outputSummary, ExecutionTraceBuffer.MAX_DETAIL_CHARS),
-                provenance = provenance ?: toolName.substringBefore('_').takeIf { it.isNotBlank() },
+                provenance = provenance ?: toolName,
+                toolName = toolName,
             )
         }
     }
 
     fun onVerificationStarted(executionId: String, actionId: String, detail: String? = null) {
         val admitted = synchronized(traceLock) {
-            actionId == "final_answer" ||
-                toolTraceLifecycles[executionId]?.requireVerification(executionId, actionId) == true
+            actionId == "final_answer" || run {
+                val toolName = toolTraceLifecycles[executionId]?.toolName(executionId, actionId) ?: return@run false
+                toolTraceLifecycles[executionId]?.requireVerification(executionId, actionId, toolName) == true
+            }
         }
         if (admitted && isOpenExecution(executionId)) {
             appendTrace(executionId, ExecutionTraceKind.VERIFICATION_STARTED, "Verification started", detail,
@@ -484,8 +554,12 @@ object ExecutionStatusBus {
         errorCode: String? = null,
     ) {
         val admitted = synchronized(traceLock) {
-            actionId == "final_answer" ||
-                toolTraceLifecycles[executionId]?.completeVerification(executionId, actionId, passed) == true
+            actionId == "final_answer" || run {
+                val toolName = toolTraceLifecycles[executionId]?.toolName(executionId, actionId) ?: return@run false
+                val completed = toolTraceLifecycles[executionId]?.completeVerification(executionId, actionId, toolName) == true
+                if (completed) toolTraceContexts[executionId]?.remove(actionId)
+                completed
+            }
         }
         if (admitted && isOpenExecution(executionId)) {
             appendTrace(
@@ -532,6 +606,25 @@ object ExecutionStatusBus {
         toolName = toolName,
         kind = ExecutionTraceKind.TOOL_FAILED,
         summaryPrefix = "Tool failed",
+        durationMs = durationMs,
+        detail = detail,
+        errorCode = errorCode,
+    )
+
+    /** Record an indeterminate outcome when a dispatch may have reached an external system. */
+    fun onToolUnknown(
+        executionId: String,
+        actionId: String,
+        toolName: String,
+        durationMs: Long,
+        detail: String? = null,
+        errorCode: String? = "outcome_unknown",
+    ) = onToolTerminal(
+        executionId = executionId,
+        actionId = actionId,
+        toolName = toolName,
+        kind = ExecutionTraceKind.TOOL_UNKNOWN,
+        summaryPrefix = "Tool outcome unknown",
         durationMs = durationMs,
         detail = detail,
         errorCode = errorCode,
@@ -908,6 +1001,7 @@ object ExecutionStatusBus {
             modelTurnStore.clear()
             terminalExecutions.clear()
             approvalOwners.clear()
+            approvalActionOwners.clear()
         }
         _trace.update { emptyList() }
         AgentEventBus.clear()
@@ -924,29 +1018,42 @@ object ExecutionStatusBus {
         errorCode: String? = null,
     ) {
         synchronized(traceLock) {
+            val lifecycle = toolTraceLifecycles[executionId] ?: return
+            if (lifecycle.toolName(executionId, actionId) != toolName) {
+                safeLog { Log.w(TAG, "TRACE_TOOL_IDENTITY_REJECTED owner=${executionId.take(8)}") }
+                return
+            }
             // Tool traces are execution-owned. The single visible AgentState may
             // already belong to (or be terminal for) a different execution.
-            if (!isOpenExecution(executionId) ||
-                toolTraceLifecycles[executionId]?.admitTerminal(
-                    executionId,
-                    actionId,
-                    successful = kind == ExecutionTraceKind.TOOL_COMPLETED,
-                ) != true
-            ) {
+            if (!isOpenExecution(executionId)) {
                 safeLog { Log.w(TAG, "TRACE_TOOL_TERMINAL_REJECTED owner=${executionId.take(8)}") }
                 return
             }
-            val context = toolTraceContexts[executionId]?.remove(actionId)
-            onToolOutput(
-                executionId = executionId,
-                actionId = actionId,
-                toolName = toolName,
-                outputSummary = detail ?: summaryPrefix,
-            )
+            val context = toolTraceContexts[executionId]?.get(actionId)
+            if (context != null && traceSnapshot(executionId).none {
+                    it.actionId == actionId && it.kind == ExecutionTraceKind.TOOL_OUTPUT
+                }) {
+                onToolOutput(
+                    executionId = executionId,
+                    actionId = actionId,
+                    toolName = toolName,
+                    outputSummary = detail ?: summaryPrefix,
+                    parentId = context.parentId,
+                )
+            }
+            if (!lifecycle.admitTerminal(
+                    executionId,
+                    actionId,
+                    toolName,
+                    successful = kind == ExecutionTraceKind.TOOL_COMPLETED,
+                )) {
+                safeLog { Log.w(TAG, "TRACE_TOOL_TERMINAL_REJECTED owner=${executionId.take(8)}") }
+                return
+            }
             appendTrace(executionId, kind, "$summaryPrefix: $toolName", detail, actionId, durationMs,
                 errorCode, machineTag = "tool_call", parentId = context?.parentId,
                 inputParams = context?.inputParams.orEmpty(),
-                provenance = toolName.substringBefore('_').takeIf { it.isNotBlank() })
+                provenance = toolName, toolName = toolName)
         }
     }
 
@@ -991,6 +1098,7 @@ object ExecutionStatusBus {
         governance: ExecutionGovernanceAudit? = null,
         timestampMs: Long = System.currentTimeMillis(),
         status: ExecutionTraceStatus? = null,
+        toolName: String? = null,
     ): Boolean {
         val normalizedErrorCode = ExecutionTraceBuffer.normalizeErrorCode(errorCode)
         val event = synchronized(traceLock) {
@@ -1013,6 +1121,7 @@ object ExecutionStatusBus {
                 inputParams = inputParams.mapValues { "[OMITTED]" },
                 outputSummary = outputSummary?.let { "Output omitted (${it.length.coerceAtLeast(0)} chars)" },
                 provenance = provenance?.let { PrivacyGuard.redactForTrace(it, ExecutionTraceBuffer.MAX_TAG_CHARS) },
+                toolName = toolName ?: actionId?.let { toolTraceLifecycles[executionId]?.toolName(executionId, it) },
                 governance = governance,
                 timestampMs = timestampMs,
                 status = status ?: kind.defaultStatus(),
@@ -1039,9 +1148,10 @@ object ExecutionStatusBus {
         val toolLabel = summary.substringAfter(": ", "").trim()
             .takeIf { it.matches(Regex("[A-Za-z0-9_.:-]{1,80}")) }
         return if (toolLabel != null && kind in setOf(
-                ExecutionTraceKind.TOOL_REQUESTED, ExecutionTraceKind.TOOL_STARTED,
-                ExecutionTraceKind.TOOL_OUTPUT, ExecutionTraceKind.TOOL_COMPLETED,
-                ExecutionTraceKind.TOOL_FAILED, ExecutionTraceKind.TOOL_CANCELLED,
+                ExecutionTraceKind.TOOL_REQUESTED, ExecutionTraceKind.TOOL_VALIDATED,
+                ExecutionTraceKind.TOOL_STARTED, ExecutionTraceKind.TOOL_OUTPUT,
+                ExecutionTraceKind.TOOL_COMPLETED, ExecutionTraceKind.TOOL_FAILED,
+                ExecutionTraceKind.TOOL_UNKNOWN, ExecutionTraceKind.TOOL_CANCELLED,
             )) "${kind.name.lowercase().replace('_', ' ')}: $toolLabel"
         else kind.name.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase)
     }
@@ -1105,6 +1215,7 @@ object ExecutionStatusBus {
     }
 
     private data class ToolTraceContext(
+        val toolName: String,
         val inputParams: Map<String, String>,
         val parentId: String?,
     )

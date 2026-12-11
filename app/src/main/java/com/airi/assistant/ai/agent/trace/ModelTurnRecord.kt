@@ -28,6 +28,16 @@ data class ModelTurnRecord(
     val usageSource: String = "unavailable",
     val fallbackReason: String? = null,
     val cost: CostRecord = CostRecord.unavailable("cost_not_calculated", usageSource),
+    val modelTurnId: String = "",
+    val taskId: String? = null,
+    val taskRunId: String? = null,
+    val stepId: String? = null,
+    val runtimeType: String = "UNKNOWN",
+    val requestStartedAtMs: Long = timestampMs,
+    val responseStartedAtMs: Long? = null,
+    val completedAtMs: Long = timestampMs + durationMs.coerceAtLeast(0L),
+    val attempt: Int = 1,
+    val errorCode: String? = null,
 ) {
     companion object {
         const val TOOL_CHOICE_AUTO = "auto"
@@ -50,6 +60,16 @@ data class ModelTurnView(
     val durationMs: Long?,
     val fallbackReason: String?,
     val cost: CostRecord? = null,
+    val modelTurnId: String? = null,
+    val taskId: String? = null,
+    val taskRunId: String? = null,
+    val stepId: String? = null,
+    val runtimeType: String? = null,
+    val requestStartedAtMs: Long? = null,
+    val responseStartedAtMs: Long? = null,
+    val completedAtMs: Long? = null,
+    val attempt: Int? = null,
+    val errorCode: String? = null,
 ) {
     /** True when a different provider or model than the requested one served this turn. */
     val switched: Boolean
@@ -85,6 +105,16 @@ object ModelTurnSteps {
     private const val K_COST_RATE_SOURCE = "cost_rate_source"
     private const val K_COST_RATE_VERSION = "cost_rate_version"
     private const val K_COST_REASON = "cost_reason"
+    private const val K_TURN_ID = "model_turn_id"
+    private const val K_TASK_ID = "task_id"
+    private const val K_TASK_RUN_ID = "task_run_id"
+    private const val K_STEP_ID = "step_id"
+    private const val K_RUNTIME = "runtime_type"
+    private const val K_REQUEST_STARTED = "request_started_at_ms"
+    private const val K_RESPONSE_STARTED = "response_started_at_ms"
+    private const val K_COMPLETED = "completed_at_ms"
+    private const val K_ATTEMPT = "attempt"
+    private const val K_ERROR = "error_code"
 
     fun isModelTurn(step: AgentStep): Boolean = step.type == AgentStepType.MODEL_TURN
 
@@ -109,6 +139,16 @@ object ModelTurnSteps {
         record.cost.rateSource?.let { params[K_COST_RATE_SOURCE] = it.take(80) }
         record.cost.rateVersion?.let { params[K_COST_RATE_VERSION] = it.take(80) }
         record.cost.reasonCode?.let { params[K_COST_REASON] = it.take(64) }
+        if (record.modelTurnId.isNotBlank()) params[K_TURN_ID] = record.modelTurnId.take(120)
+        record.taskId?.takeIf { it.isNotBlank() }?.let { params[K_TASK_ID] = it.take(120) }
+        record.taskRunId?.takeIf { it.isNotBlank() }?.let { params[K_TASK_RUN_ID] = it.take(120) }
+        record.stepId?.takeIf { it.isNotBlank() }?.let { params[K_STEP_ID] = it.take(120) }
+        params[K_RUNTIME] = record.runtimeType.take(16).uppercase()
+        params[K_REQUEST_STARTED] = record.requestStartedAtMs.coerceAtLeast(0L).toString()
+        record.responseStartedAtMs?.let { params[K_RESPONSE_STARTED] = it.coerceAtLeast(0L).toString() }
+        params[K_COMPLETED] = record.completedAtMs.coerceAtLeast(record.requestStartedAtMs).toString()
+        params[K_ATTEMPT] = record.attempt.coerceAtLeast(1).toString()
+        record.errorCode?.takeIf { it.isNotBlank() }?.let { params[K_ERROR] = redact(it).take(80) }
         return AgentStep(
             stepIndex = 0,
             type = AgentStepType.MODEL_TURN,
@@ -157,6 +197,16 @@ object ModelTurnSteps {
             durationMs = step.durationMs.takeIf { it > 0 },
             fallbackReason = s(K_FALLBACK),
             cost = cost,
+            modelTurnId = s(K_TURN_ID),
+            taskId = s(K_TASK_ID),
+            taskRunId = s(K_TASK_RUN_ID),
+            stepId = s(K_STEP_ID),
+            runtimeType = s(K_RUNTIME),
+            requestStartedAtMs = s(K_REQUEST_STARTED)?.toLongOrNull(),
+            responseStartedAtMs = s(K_RESPONSE_STARTED)?.toLongOrNull(),
+            completedAtMs = s(K_COMPLETED)?.toLongOrNull(),
+            attempt = s(K_ATTEMPT)?.toIntOrNull(),
+            errorCode = s(K_ERROR),
         )
     }
 }

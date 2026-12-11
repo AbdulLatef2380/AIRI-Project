@@ -80,6 +80,15 @@ data class RuntimeCapabilityInventory(
         val verifiedAtEpochMs: Long? = null,
         val confidence: String? = null,
         val freshness: String? = null,
+        /** Lifecycle facts are separate from registration; registration alone never grants use. */
+        val enabled: Boolean = availability != Availability.BLOCKED,
+        val authorized: Boolean = availability != Availability.AUTH_REQUIRED &&
+            availability != Availability.PERMISSION_REQUIRED,
+        val approved: Boolean = !requiresApproval,
+        /** Bounded execution contract metadata; never contains prompts, secrets, or outputs. */
+        val inputContract: String? = null,
+        val outputContract: String? = null,
+        val riskClass: String = if (requiresApproval) "SIDE_EFFECT" else "READ_ONLY",
     ) {
         /**
          * The lifecycle is derived only from this immutable snapshot. A blocked
@@ -91,6 +100,11 @@ data class RuntimeCapabilityInventory(
                 val stages = buildList {
                     if (!registered) return@buildList
                     add(LifecycleStage.REGISTERED)
+                    if (!enabled) { add(LifecycleStage.BLOCKED); return@buildList }
+                    if (!authorized) {
+                        add(if (availability == Availability.PERMISSION_REQUIRED) LifecycleStage.REQUIRES_PERMISSION else LifecycleStage.REQUIRES_AUTH)
+                        return@buildList
+                    }
                     when (availability) {
                         Availability.AUTH_REQUIRED -> { add(LifecycleStage.REQUIRES_AUTH); return@buildList }
                         Availability.PERMISSION_REQUIRED -> { add(LifecycleStage.REQUIRES_PERMISSION); return@buildList }
@@ -106,7 +120,7 @@ data class RuntimeCapabilityInventory(
                     add(LifecycleStage.ADMITTED)
                     if (dispatcherRoute.isNullOrBlank()) { add(LifecycleStage.FAILED); return@buildList }
                     add(LifecycleStage.DISPATCHER_ROUTE)
-                    if (requiresApproval) add(LifecycleStage.REQUIRES_APPROVAL)
+                    if (requiresApproval && !approved) add(LifecycleStage.REQUIRES_APPROVAL)
                     add(LifecycleStage.EXECUTABLE)
                     if (invoked) add(LifecycleStage.INVOKED)
                     if (succeeded == true) add(LifecycleStage.SUCCEEDED)
@@ -179,7 +193,7 @@ data class RuntimeCapabilityInventory(
                 appendLine("- Relevant registered entries (status fields are independent):")
                 important.forEach { entry ->
                     val lifecycle = entry.lifecycle
-                    append("  • ${entry.id}: registered=${entry.registered}, availability=${entry.availability.name.lowercase()}, approval=${if (entry.requiresApproval) "required" else "not_required"}, in_request_catalog=${entry.inRequestCatalog}, exposed=${entry.exposedToAgent}, dispatcher_admitted=${entry.admittedToDispatcher}, lifecycle=${lifecycle.stages.joinToString(">") { it.name.lowercase() }}, current=${lifecycle.current.name.lowercase()}")
+                    append("  • ${entry.id}: registered=${entry.registered}, enabled=${entry.enabled}, available=${entry.availability == Availability.READY}, authorized=${entry.authorized}, approved=${entry.approved}, availability=${entry.availability.name.lowercase()}, approval=${if (entry.requiresApproval) "required" else "not_required"}, risk=${entry.riskClass}, in_request_catalog=${entry.inRequestCatalog}, exposed=${entry.exposedToAgent}, dispatcher_admitted=${entry.admittedToDispatcher}, lifecycle=${lifecycle.stages.joinToString(">") { it.name.lowercase() }}, current=${lifecycle.current.name.lowercase()}")
                     entry.detail?.takeIf(String::isNotBlank)?.let { append("; note=${it.take(MAX_DETAIL_CHARS)}") }
                     entry.nextAction?.takeIf(String::isNotBlank)?.let { append("; next_action=${it.take(MAX_DETAIL_CHARS)}") }
                     if (entry.requiredOAuthScopes.isNotEmpty()) {

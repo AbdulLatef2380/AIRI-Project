@@ -60,4 +60,37 @@ class CostRecordTest {
         assertEquals("v7", decoded?.rateVersion)
         assertEquals("exact_provider", decoded?.usageSource)
     }
+
+    @Test fun modelTurnIdentityAndRuntimeEvidenceSurviveStepRoundTrip() {
+        val record = ModelTurnRecord(
+            turn = 2,
+            timestampMs = 200L,
+            durationMs = 40L,
+            providerId = "cloud-provider",
+            modelId = "cloud-model",
+            modelTurnId = "execution-1:2",
+            taskId = "task-1",
+            taskRunId = "run-1",
+            stepId = "model-turn-2",
+            runtimeType = "CLOUD",
+            requestStartedAtMs = 160L,
+            responseStartedAtMs = 190L,
+            completedAtMs = 200L,
+            attempt = 2,
+            errorCode = "CONNECTION_LOST",
+        )
+
+        val decoded = ModelTurnSteps.view(ModelTurnSteps.toStep(record))
+
+        assertEquals("execution-1:2", decoded?.modelTurnId)
+        assertEquals("task-1", decoded?.taskId)
+        assertEquals("run-1", decoded?.taskRunId)
+        assertEquals("model-turn-2", decoded?.stepId)
+        assertEquals("CLOUD", decoded?.runtimeType)
+        assertEquals(160L, decoded?.requestStartedAtMs)
+        assertEquals(190L, decoded?.responseStartedAtMs)
+        assertEquals(200L, decoded?.completedAtMs)
+        assertEquals(2, decoded?.attempt)
+        assertEquals("CONNECTION_LOST", decoded?.errorCode)
+    }
 }

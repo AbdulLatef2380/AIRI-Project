@@ -836,6 +836,9 @@ the tool returns an actual error.
                     metadata = turnMetadata,
                     promptTokens = turnPromptEstimate,
                     reply = response,
+                    taskId = durableTaskId,
+                    taskRunId = durableTaskRunId,
+                    stepId = "model-turn-$modelCalls",
                 )
                 budgetTracker.recordModelUsage(((response.length + 3) / 4).coerceAtLeast(1).toLong())
                     ?.let { throw BudgetPauseException(it) }
@@ -945,6 +948,9 @@ the tool returns an actual error.
                         metadata = turnMetadata,
                         promptTokens = turnPromptEstimate,
                         reply = rawResponse,
+                        taskId = durableTaskId,
+                        taskRunId = durableTaskRunId,
+                        stepId = "model-turn-$modelCalls",
                     )
                     val estimatedOutputTokens = ((rawResponse.length + 3) / 4).coerceAtLeast(1)
                     budgetTracker.recordModelUsage(
@@ -1376,6 +1382,9 @@ the tool returns an actual error.
                         metadata = retryMetadata,
                         promptTokens = retryPromptEstimate,
                         reply = retryResponse,
+                        taskId = durableTaskId,
+                        taskRunId = durableTaskRunId,
+                        stepId = "model-turn-$modelCalls",
                     )
                     if (retryResponse.isNotBlank()) {
                         val nativeRetryCalls = com.airi.assistant.execution.cloud.NativeToolCallWire.decode(retryResponse)
@@ -2508,6 +2517,9 @@ the tool returns an actual error.
                     metadata = synthesisMetadata,
                     promptTokens = synthesisPromptEstimate,
                     reply = synthesisResponse,
+                    taskId = durableTaskId,
+                    taskRunId = durableTaskRunId,
+                    stepId = "model-turn-$modelCalls",
                 )
                 budgetTracker.recordModelUsage(
                     synthesisPromptEstimate.toLong() + ((synthesisResponse.length + 3) / 4).coerceAtLeast(1),
@@ -2699,6 +2711,9 @@ the tool returns an actual error.
         metadata: CompletionMetadata?,
         promptTokens: Int,
         reply: String,
+        taskId: String? = null,
+        taskRunId: String? = null,
+        stepId: String? = null,
     ) {
         if (executionId.isBlank()) return
         runCatching {
@@ -2733,6 +2748,18 @@ the tool returns an actual error.
                         usageSource = metadata?.usageSource ?: CompletionMetadata.USAGE_UNAVAILABLE,
                         rate = null,
                     ),
+                    modelTurnId = "$executionId:$turn",
+                    taskId = taskId,
+                    taskRunId = taskRunId,
+                    stepId = stepId,
+                    runtimeType = if (metadata?.usageSource == CompletionMetadata.USAGE_ESTIMATED_LOCAL) "LOCAL" else "CLOUD",
+                    requestStartedAtMs = startedMs,
+                    responseStartedAtMs = now,
+                    completedAtMs = now,
+                    attempt = 1,
+                    errorCode = metadata?.reason?.takeIf {
+                        it == CompletionReason.ERROR || it == CompletionReason.CONNECTION_LOST
+                    }?.name,
                 ),
             )
         }

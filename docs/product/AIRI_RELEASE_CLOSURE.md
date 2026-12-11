@@ -123,7 +123,9 @@ Every milestone entry must include the fields below. A source edit without a pas
 
 ## 8. Phase 7 verification and rollout closure
 
-The canonical event acceptance contract is recorded in [`AIRI_AGENT_TRACE_ACCEPTANCE_MATRIX_AR.md`](AIRI_AGENT_TRACE_ACCEPTANCE_MATRIX_AR.md). The repository now contains JVM coverage for event identity, schema readability, scope fields, duplicate idempotency keys, invalid parent metadata, staged rollout controls, and the 23 lifecycle states from new mission through artifact verification. Android coverage already exercises Room migration, late callback protection, projection rebuild, and keyset pagination in `DurableTaskRoomStoreTest`.
+The canonical event acceptance contract is recorded in [`AIRI_AGENT_TRACE_ACCEPTANCE_MATRIX_AR.md`](AIRI_AGENT_TRACE_ACCEPTANCE_MATRIX_AR.md). The repository now contains JVM coverage for event identity, schema readability, scope fields, duplicate idempotency keys, invalid parent metadata, staged rollout controls, the 23 lifecycle states from new mission through artifact verification, and 17 crash windows with explicit recovery dispositions. Android coverage already exercises Room migration, late callback protection, projection rebuild, and keyset pagination in `DurableTaskRoomStoreTest`.
+
+Crash recovery is fail-closed at every declared boundary. The contract distinguishes `UNKNOWN`, system pause, external wait, manual reconciliation, and terminal success/failure. No crash window authorizes blind replay of an agent prompt or opaque tool call. Runtime execution remains `NOT_VERIFIED` in environments without Android SDK and attached device evidence.
 
 The architecture contracts are split into the canonical event model, task recovery, GenUI document/actions, and local/cloud runtime routing. The application attaches feature flags before event producers and rebuilds the disposable run projection off the main thread with retry.
 

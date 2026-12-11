@@ -52,6 +52,25 @@
 
 هذه الحالات تغطي الانتقالات القانونية والـfail-closed behavior في المصدر. تشغيل JVM وAndroid وعمليات الجهاز لا يزال يحتاج تقارير بيئية مرفقة.
 
+## 7.3 اختبارات توقف العملية
+
+يعرّف `CrashRecoveryContract` عقدًا ثابتًا لكل نافذة توقف. كل نقطة توقف تنتج حالة قابلة للتفسير وإجراء استعادة محددًا. لا تسمح أي نقطة بإعادة تشغيل الوكيل أو استدعاء الأداة بشكل أعمى.
+
+| نقطة التوقف | الحالة الصادقة | إجراء الاستعادة | الاختبار |
+|---|---|---|---|
+| قبل commit المهمة | `UNKNOWN` | إسقاط العمل غير الملتزم | `CrashRecoveryContractTest.preCommitCrashDoesNotInventACommittedTask` |
+| بعد commit وقبل outbox، وبعد outbox وقبل WorkManager، وبعد enqueue وقبل dispatch mark | `PAUSED_SYSTEM` | إعادة outbox فقط | `CrashRecoveryContractTest.commitAndDispatchWindowsRetryOnlyDurableOutbox` |
+| بعد claim التشغيل/الخطوة وقبل dispatch الأداة | `PAUSED_SYSTEM` | reconciliation للـclaim | `CrashRecoveryContractTest.claimedAndInFlightToolWindowsRequireReconciliation` |
+| بعد dispatch الأداة وقبل response، وبعد response وقبل result commit | `MANUAL_RECONCILIATION_REQUIRED` | reconciliation للأثر قبل أي retry | `CrashRecoveryContractTest.claimedAndInFlightToolWindowsRequireReconciliation` |
+| بعد result commit وقبل الخطوة التالية | `PAUSED_SYSTEM` | الاستئناف من النتيجة الملتزمة | `CrashRecoveryContractTest` |
+| أثناء انتظار الموافقة | `PAUSED` مع `APPROVAL` | لا replay | `CrashRecoveryContractTest.waitsAndTerminalEventsRemainTruthfulAfterProcessDeath` |
+| أثناء polling الخارجي | `WAITING_EXTERNAL` | استئناف polling المراقب | `CrashRecoveryContractTest.waitsAndTerminalEventsRemainTruthfulAfterProcessDeath` |
+| بعد callback الخارجي وقبل تحديث الحالة | `MANUAL_RECONCILIATION_REQUIRED` | reconciliation للـcallback | `CrashRecoveryContractTest.waitsAndTerminalEventsRemainTruthfulAfterProcessDeath` |
+| بعد terminal event | `SUCCEEDED` أو `FAILED` حسب الحدث | لا replay | `CrashRecoveryContractTest.waitsAndTerminalEventsRemainTruthfulAfterProcessDeath` |
+| أثناء GenUI persistence أو Artifact creation أو قبل verification | `MANUAL_RECONCILIATION_REQUIRED` | التحقق من Artifact قبل المتابعة | `CrashRecoveryContractTest.uncommittedGenUiAndArtifactsAreVerifiedBeforeAnyContinuation` |
+
+تثبت `RecoveryFaultHarnessTest` و`DurableTaskRecoveryCoordinatorTest` أن التوقف الملتزم يسبق الجدولة، وأن العملية ذات النتيجة `UNKNOWN` لا تُعاد تلقائيًا.
+
 ## أوامر التحقق
 
 ```bash

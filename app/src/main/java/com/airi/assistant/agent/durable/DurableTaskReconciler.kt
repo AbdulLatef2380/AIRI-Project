@@ -87,7 +87,7 @@ object DurableTaskReconciler {
                 reason = "provider-outcome-unknown",
             )
         }
-        if (task.checkpointSchemaVersion != CURRENT_CHECKPOINT_SCHEMA_VERSION) {
+        if (task.checkpointSchemaVersion != DurableExecutionCheckpointCodec.CURRENT_SCHEMA_VERSION) {
             return assessment(task, DurableRecoveryDisposition.MANUAL_INTERVENTION, "unsupported-checkpoint-schema")
         }
         val currentStep = task.currentStepId?.let { id -> task.plan.firstOrNull { it.id == id } }

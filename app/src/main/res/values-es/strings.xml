@@ -3175,4 +3175,20 @@
     <string name="assistant_link_open_failed">AIRI no pudo encontrar una aplicación para abrir este enlace.</string>
     <string name="assistant_link_local_unavailable">Este archivo local no está disponible o se encuentra fuera del almacenamiento de AIRI.</string>
     <string name="assistant_link_anchor_target">Sección interna: %1$s</string>
+
+    <!-- Unified lifecycle projection -->
+    <string name="run_status_waiting">Esperando aprobación</string>
+    <string name="run_status_interrupted">Interrumpida</string>
+    <string name="run_execution_local">Local</string>
+    <string name="run_execution_cloud">Nube</string>
+    <string name="run_execution_unknown">Modo de ejecución desconocido</string>
+    <string name="run_latest_event">Último evento: %1$s</string>
+    <string name="run_pending_approvals">%1$d aprobación pendiente</string>
+    <string name="run_pending_external">%1$d operación externa pendiente</string>
+    <string name="run_subagents">%1$d subagentes</string>
+    <string name="run_artifacts_genui">Hay artefactos o GenUI</string>
+    <string name="run_reconciliation_required">Reconciliación necesaria: no se pudo vincular un evento</string>
+    <string name="run_message_linked">Mensaje de chat vinculado</string>
+    <string name="run_started_finished">Inició %1$s · terminó %2$s</string>
+    <string name="run_diagnostic_code">Diagnóstico: %1$s</string>
 </resources>

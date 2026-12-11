@@ -15,12 +15,29 @@ import java.util.TimeZone
  * Everything here is derived from the single trace store; no UI strings live here so the
  * mapping stays unit-testable and the screen resolves every label from strings.xml.
  */
-internal enum class RunStatus { RUNNING, COMPLETED, FAILED }
+internal enum class RunStatus { RUNNING, WAITING, COMPLETED, INTERRUPTED, FAILED }
 
 internal enum class RunFilter { ALL, RUNNING, FAILED, HAS_FILES }
 
 internal data class RunCounters(val files: Int, val commands: Int, val tools: Int) {
     val total: Int get() = files + commands + tools
+}
+
+/** One bounded, privacy-safe summary shared by the list row and detail header. */
+internal data class RunInsights(
+    val mode: String,
+    val latestEvent: String?,
+    val startedAt: Long,
+    val finishedAt: Long?,
+    val pendingApprovals: Int,
+    val pendingExternalOperations: Int,
+    val subagentCount: Int,
+    val hasArtifacts: Boolean,
+    val hasGenUi: Boolean,
+    val requiresReconciliation: Boolean,
+    val diagnosticSummary: String?,
+) {
+    val hasPendingWork: Boolean get() = pendingApprovals > 0 || pendingExternalOperations > 0
 }
 
 internal enum class RunDayBucket { TODAY, YESTERDAY, OTHER }
@@ -33,8 +50,55 @@ internal data class RunDayGroup(
 
 internal fun AgentTrace.runStatus(): RunStatus = when {
     inProgress -> RunStatus.RUNNING
+    timeline.lastOrNull()?.status == com.airi.assistant.core.ExecutionTraceStatus.WAITING -> RunStatus.WAITING
+    timeline.any { it.kind == com.airi.assistant.core.ExecutionTraceKind.CANCELLED ||
+        it.kind == com.airi.assistant.core.ExecutionTraceKind.TIMED_OUT ||
+        it.kind == com.airi.assistant.core.ExecutionTraceKind.APPROVAL_CANCELLED ||
+        it.kind == com.airi.assistant.core.ExecutionTraceKind.APPROVAL_TIMEOUT } -> RunStatus.INTERRUPTED
     success -> RunStatus.COMPLETED
     else -> RunStatus.FAILED
+}
+
+internal fun AgentTrace.runInsights(): RunInsights {
+    val events = timeline.sortedWith(compareBy<com.airi.assistant.core.ExecutionTraceEvent> { it.sequence }.thenBy { it.timestampMs })
+    val latest = events.lastOrNull()
+    val approvalKinds = setOf(
+        com.airi.assistant.core.ExecutionTraceKind.WAITING_FOR_APPROVAL,
+        com.airi.assistant.core.ExecutionTraceKind.APPROVAL_REQUESTED,
+        com.airi.assistant.core.ExecutionTraceKind.APPROVAL_WAITING,
+    )
+    val pendingApprovals = events.count { it.kind in approvalKinds && it.status == com.airi.assistant.core.ExecutionTraceStatus.WAITING }
+    val pendingExternal = events.count { it.status == com.airi.assistant.core.ExecutionTraceStatus.WAITING && it.kind !in approvalKinds }
+    val subagents = events.mapNotNull { event ->
+        event.provenance?.takeIf { it.startsWith("subagent:") }?.removePrefix("subagent:")
+            ?: event.machineTag?.takeIf { it.startsWith("subagent:") }?.removePrefix("subagent:")
+    }.distinct().size
+    fun containsAny(step: AgentStep, markers: List<String>): Boolean {
+        val text = "${step.name} ${step.outputSummary}".lowercase()
+        return markers.any(text::contains)
+    }
+    val artifact = steps.any { containsAny(it, listOf("artifact", "attachment", "file_created", "file_written", "document")) }
+    val genUi = steps.any { containsAny(it, listOf("genui", "generative_ui", "airi-ui", "interactive ui")) }
+    val reconciliation = events.any { it.kind == com.airi.assistant.core.ExecutionTraceKind.TOOL_UNKNOWN } || steps.any { it.orphanedParent }
+    val finishedAt = events.lastOrNull { it.status == com.airi.assistant.core.ExecutionTraceStatus.COMPLETED ||
+        it.status == com.airi.assistant.core.ExecutionTraceStatus.FAILED || it.status == com.airi.assistant.core.ExecutionTraceStatus.CANCELLED }?.timestampMs
+    return RunInsights(
+        mode = when {
+            events.any { it.provenance?.contains("cloud", ignoreCase = true) == true } -> "cloud"
+            events.any { it.provenance?.contains("local", ignoreCase = true) == true } -> "local"
+            else -> "unknown"
+        },
+        latestEvent = latest?.summary?.takeIf { it.isNotBlank() },
+        startedAt = events.firstOrNull()?.timestampMs ?: timestamp,
+        finishedAt = finishedAt,
+        pendingApprovals = pendingApprovals,
+        pendingExternalOperations = pendingExternal,
+        subagentCount = subagents,
+        hasArtifacts = artifact,
+        hasGenUi = genUi,
+        requiresReconciliation = reconciliation,
+        diagnosticSummary = events.firstOrNull { !it.errorCode.isNullOrBlank() }?.errorCode,
+    )
 }
 
 /** Total measured tool time. Zero when no step recorded a duration (legacy traces). */

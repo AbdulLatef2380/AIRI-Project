@@ -3433,4 +3433,20 @@
     <string name="assistant_link_open_failed">تعذر العثور على تطبيق لفتح هذا الرابط.</string>
     <string name="assistant_link_local_unavailable">الملف المحلي غير متاح أو يقع خارج مساحة تخزين AIRI.</string>
     <string name="assistant_link_anchor_target">القسم الداخلي: %1$s</string>
+
+    <!-- Unified lifecycle projection -->
+    <string name="run_status_waiting">بانتظار الموافقة</string>
+    <string name="run_status_interrupted">متوقف</string>
+    <string name="run_execution_local">محلي</string>
+    <string name="run_execution_cloud">سحابي</string>
+    <string name="run_execution_unknown">وضع التنفيذ غير معروف</string>
+    <string name="run_latest_event">آخر حدث: %1$s</string>
+    <string name="run_pending_approvals">%1$d موافقة معلقة</string>
+    <string name="run_pending_external">%1$d عملية خارجية معلقة</string>
+    <string name="run_subagents">%1$d وكلاء فرعيون</string>
+    <string name="run_artifacts_genui">تتوفر مرفقات أو GenUI</string>
+    <string name="run_reconciliation_required">المصالحة مطلوبة — تعذر مطابقة حدث</string>
+    <string name="run_message_linked">رسالة محادثة مرتبطة</string>
+    <string name="run_started_finished">بدأ %1$s · انتهى %2$s</string>
+    <string name="run_diagnostic_code">التشخيص: %1$s</string>
 </resources>

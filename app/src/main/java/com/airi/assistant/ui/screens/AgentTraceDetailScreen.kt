@@ -79,6 +79,7 @@ fun AgentTraceDetailScreen(
     val costTotals = remember(t.steps) { t.costTotals() }
     val totalMs = remember(t.steps) { t.runDurationMs() }
     val failedStep = remember(t.steps, t.success, t.inProgress) { if (!t.success && !t.inProgress) t.firstFailedStep() else null }
+    val insights = remember(t) { t.runInsights() }
     val timeStr = remember(t.timestamp) { formatTraceDate(t.timestamp, withSeconds = true) }
     val context = LocalContext.current
     val copiedMessage = stringResource(R.string.agent_logs_copied)
@@ -223,6 +224,25 @@ fun AgentTraceDetailScreen(
                         color = AiriTheme.onSurfaceVariant,
                         fontSize = 12.sp
                     )
+                }
+            }
+            item {
+                TraceDetailCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TraceMetadataRow(stringResource(R.string.execution_mode), when (insights.mode) {
+                            "local" -> stringResource(R.string.run_execution_local)
+                            "cloud" -> stringResource(R.string.run_execution_cloud)
+                            else -> stringResource(R.string.run_execution_unknown)
+                        })
+                        insights.latestEvent?.let { TraceMetadataRow(stringResource(R.string.run_latest_event, "").substringBefore(":"), it) }
+                        if (insights.pendingApprovals > 0) TraceMetadataRow(stringResource(R.string.task_approvals), stringResource(R.string.run_pending_approvals, insights.pendingApprovals))
+                        if (insights.pendingExternalOperations > 0) TraceMetadataRow(stringResource(R.string.run_pending_external, "").substringBefore(":"), insights.pendingExternalOperations.toString())
+                        if (insights.subagentCount > 0) TraceMetadataRow(stringResource(R.string.run_subagents, "").substringBefore("0").trim(), insights.subagentCount.toString())
+                        if (insights.hasArtifacts || insights.hasGenUi) TraceMetadataRow(stringResource(R.string.run_artifacts_genui), stringResource(R.string.run_artifacts_genui))
+                        if (t.messageId != null) TraceMetadataRow(stringResource(R.string.run_message_linked), t.messageId.toString())
+                        if (insights.requiresReconciliation) Text(stringResource(R.string.run_reconciliation_required), color = warningColor, fontSize = 12.sp)
+                        insights.diagnosticSummary?.let { Text(stringResource(R.string.run_diagnostic_code, it), color = warningColor, fontSize = 12.sp) }
+                    }
                 }
             }
             failedStep?.let { step ->

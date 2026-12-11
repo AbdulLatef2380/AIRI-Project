@@ -3,6 +3,9 @@ package com.airi.assistant.ui.screens
 import com.airi.assistant.ai.agent.trace.AgentStep
 import com.airi.assistant.ai.agent.trace.AgentStepType
 import com.airi.assistant.ai.agent.trace.AgentTrace
+import com.airi.assistant.core.ExecutionTraceEvent
+import com.airi.assistant.core.ExecutionTraceKind
+import com.airi.assistant.core.ExecutionTraceStatus
 import java.util.Calendar
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
@@ -30,6 +33,22 @@ class AgentRunListModelTest {
         assertEquals(RunStatus.RUNNING, trace(inProgress = true).runStatus())
         assertEquals(RunStatus.COMPLETED, trace(success = true).runStatus())
         assertEquals(RunStatus.FAILED, trace(success = false).runStatus())
+    }
+
+    @Test fun lifecycleInsightsKeepWaitingAndInterruptedDistinct() {
+        val waiting = ExecutionTraceEvent("e", 1, now, ExecutionTraceKind.APPROVAL_WAITING, ExecutionTraceStatus.WAITING, "Approve", provenance = "connector:gmail")
+        val pending = trace(success = false).copy(executionId = "e", timeline = listOf(waiting))
+        assertEquals(RunStatus.WAITING, pending.runStatus())
+        assertEquals(1, pending.runInsights().pendingApprovals)
+        val cancelled = waiting.copy(sequence = 2, kind = ExecutionTraceKind.CANCELLED, status = ExecutionTraceStatus.CANCELLED)
+        assertEquals(RunStatus.INTERRUPTED, pending.copy(timeline = listOf(cancelled)).runStatus())
+    }
+
+    @Test fun lifecycleInsightsMarkUnknownAndSubagentEvidence() {
+        val unknown = ExecutionTraceEvent("e", 1, now, ExecutionTraceKind.TOOL_UNKNOWN, ExecutionTraceStatus.FAILED, "Unknown", provenance = "subagent:research")
+        val insight = trace().copy(timeline = listOf(unknown)).runInsights()
+        assertEquals(1, insight.subagentCount)
+        assertTrue(insight.requiresReconciliation)
     }
 
     @Test fun countersClassifyFilesCommandsAndTools() {

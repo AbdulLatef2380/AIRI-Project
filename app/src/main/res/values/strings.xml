@@ -3498,4 +3498,20 @@
     <string name="assistant_link_open_failed">AIRI could not find an app to open this link.</string>
     <string name="assistant_link_local_unavailable">This local file is unavailable or is outside AIRI storage.</string>
     <string name="assistant_link_anchor_target">Internal section: %1$s</string>
+
+    <!-- Unified lifecycle projection -->
+    <string name="run_status_waiting">Waiting</string>
+    <string name="run_status_interrupted">Interrupted</string>
+    <string name="run_execution_local">Local</string>
+    <string name="run_execution_cloud">Cloud</string>
+    <string name="run_execution_unknown">Execution mode unknown</string>
+    <string name="run_latest_event">Last event: %1$s</string>
+    <string name="run_pending_approvals">%1$d approval pending</string>
+    <string name="run_pending_external">%1$d external operation pending</string>
+    <string name="run_subagents">%1$d subagents</string>
+    <string name="run_artifacts_genui">Artifacts / GenUI available</string>
+    <string name="run_reconciliation_required">Reconciliation required — an event could not be matched</string>
+    <string name="run_message_linked">Linked chat message</string>
+    <string name="run_started_finished">Started %1$s · finished %2$s</string>
+    <string name="run_diagnostic_code">Diagnostic: %1$s</string>
 </resources>

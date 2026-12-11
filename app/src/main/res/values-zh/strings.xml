@@ -3158,4 +3158,20 @@
     <string name="assistant_link_open_failed">AIRI 找不到可用于打开此链接的应用。</string>
     <string name="assistant_link_local_unavailable">此本地文件不可用，或位于 AIRI 存储空间之外。</string>
     <string name="assistant_link_anchor_target">内部章节：%1$s</string>
+
+    <!-- Unified lifecycle projection -->
+    <string name="run_status_waiting">等待批准</string>
+    <string name="run_status_interrupted">已中断</string>
+    <string name="run_execution_local">本地</string>
+    <string name="run_execution_cloud">云端</string>
+    <string name="run_execution_unknown">执行模式未知</string>
+    <string name="run_latest_event">最近事件：%1$s</string>
+    <string name="run_pending_approvals">%1$d 个待批准</string>
+    <string name="run_pending_external">%1$d 个外部操作待处理</string>
+    <string name="run_subagents">%1$d 个子代理</string>
+    <string name="run_artifacts_genui">有附件或 GenUI</string>
+    <string name="run_reconciliation_required">需要对账：无法匹配某个事件</string>
+    <string name="run_message_linked">已关联聊天消息</string>
+    <string name="run_started_finished">开始 %1$s · 结束 %2$s</string>
+    <string name="run_diagnostic_code">诊断：%1$s</string>
 </resources>

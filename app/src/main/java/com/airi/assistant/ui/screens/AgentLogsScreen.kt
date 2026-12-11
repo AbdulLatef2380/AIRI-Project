@@ -338,7 +338,9 @@ private fun StatusBadge(status: RunStatus) {
     val successColor = traceSuccessColor()
     val (label, color) = when (status) {
         RunStatus.RUNNING -> stringResource(R.string.run_status_running) to CosmicAccent
+        RunStatus.WAITING -> stringResource(R.string.run_status_waiting) to warningColor
         RunStatus.COMPLETED -> stringResource(R.string.run_status_completed) to successColor
+        RunStatus.INTERRUPTED -> stringResource(R.string.run_status_interrupted) to AiriTheme.onSurfaceVariant
         RunStatus.FAILED -> stringResource(R.string.run_status_failed) to failureColor
     }
     Text(
@@ -368,6 +370,7 @@ private fun RunCard(
     val durationMs = remember(trace.steps) { trace.runDurationMs() }
     val tokens = remember(trace.steps) { trace.tokenTotals() }
     val failedStep = remember(trace.steps, status) { if (status == RunStatus.FAILED) trace.firstFailedStep() else null }
+    val insights = remember(trace) { trace.runInsights() }
     val modelLine = listOfNotNull(
         (trace.resolvedModel ?: trace.model)?.takeIf { it.isNotBlank() },
         (trace.resolvedProvider ?: trace.provider)?.takeIf { it.isNotBlank() },
@@ -382,7 +385,9 @@ private fun RunCard(
                 1.dp,
                 when (status) {
                     RunStatus.RUNNING -> CosmicAccent.copy(alpha = 0.35f)
+                    RunStatus.WAITING -> warningColor.copy(alpha = 0.3f)
                     RunStatus.FAILED -> failureColor.copy(alpha = 0.25f)
+                    RunStatus.INTERRUPTED -> AiriTheme.outline.copy(alpha = 0.7f)
                     RunStatus.COMPLETED -> AiriTheme.outline
                 },
                 AIRIShapes.md
@@ -396,8 +401,12 @@ private fun RunCard(
                     .size(36.dp)
                     .clip(CircleShape)
                     .background(
-                        if (status == RunStatus.FAILED) failureColor.copy(alpha = 0.15f)
-                        else CosmicAccent.copy(alpha = 0.15f)
+                        when (status) {
+                            RunStatus.FAILED -> failureColor.copy(alpha = 0.15f)
+                            RunStatus.WAITING -> warningColor.copy(alpha = 0.15f)
+                            RunStatus.INTERRUPTED -> AiriTheme.outline.copy(alpha = 0.15f)
+                            else -> CosmicAccent.copy(alpha = 0.15f)
+                        }
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -409,7 +418,11 @@ private fun RunCard(
                     )
                 } else {
                     Icon(
-                        if (status == RunStatus.COMPLETED) Icons.Outlined.CheckCircle else Icons.Outlined.Error,
+                        when (status) {
+                            RunStatus.COMPLETED -> Icons.Outlined.CheckCircle
+                            RunStatus.INTERRUPTED -> Icons.Outlined.PauseCircle
+                            else -> Icons.Outlined.Error
+                        },
                         contentDescription = null,
                         tint = AiriTheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
@@ -449,6 +462,30 @@ private fun RunCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = when (insights.mode) {
+                            "local" -> stringResource(R.string.run_execution_local)
+                            "cloud" -> stringResource(R.string.run_execution_cloud)
+                            else -> stringResource(R.string.run_execution_unknown)
+                        }, color = AiriTheme.onSurfaceVariant, fontSize = 10.sp,
+                    )
+                    if (trace.messageId != null) Text(stringResource(R.string.run_message_linked), color = AiriTheme.onSurfaceVariant, fontSize = 10.sp)
+                    if (insights.subagentCount > 0) Text(stringResource(R.string.run_subagents, insights.subagentCount), color = CosmicAccent, fontSize = 10.sp)
+                    if (insights.hasArtifacts || insights.hasGenUi) Text(stringResource(R.string.run_artifacts_genui), color = CosmicAccent, fontSize = 10.sp)
+                }
+                insights.latestEvent?.let {
+                    Text(stringResource(R.string.run_latest_event, it), color = AiriTheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (insights.pendingApprovals > 0 || insights.pendingExternalOperations > 0) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (insights.pendingApprovals > 0) Text(stringResource(R.string.run_pending_approvals, insights.pendingApprovals), color = warningColor, fontSize = 10.sp)
+                        if (insights.pendingExternalOperations > 0) Text(stringResource(R.string.run_pending_external, insights.pendingExternalOperations), color = warningColor, fontSize = 10.sp)
+                    }
+                }
+                if (insights.requiresReconciliation) {
+                    Text(stringResource(R.string.run_reconciliation_required), color = warningColor, fontSize = 10.sp, maxLines = 2)
                 }
                 if (counters.total > 0) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

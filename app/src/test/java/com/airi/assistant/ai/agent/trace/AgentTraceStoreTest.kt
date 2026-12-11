@@ -74,6 +74,20 @@ class AgentTraceStoreTest {
     }
 
     @Test
+    fun saveBoundsTotalBytesAndKeepsNewestCompleteRecords() {
+        val file = File.createTempFile("agent-traces-budget", ".json").apply { deleteOnExit() }
+        val store = AgentTraceStore(file)
+        val traces = (0 until 32).map { index ->
+            trace("trace-$index").copy(finalResult = "x".repeat(120_000))
+        }
+
+        store.save(traces)
+
+        assertTrue(file.length() <= AgentTraceStore.MAX_STORE_BYTES)
+        assertTrue(store.load().lastOrNull()?.id == "trace-31")
+    }
+
+    @Test
     fun reconstructionTimelineAndAgentIdentityRoundTrip() {
         val file = File.createTempFile("agent-traces-reconstruction", ".json").apply { deleteOnExit() }
         val store = AgentTraceStore(file)

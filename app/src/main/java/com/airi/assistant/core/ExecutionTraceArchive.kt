@@ -157,12 +157,11 @@ object ExecutionTraceArchive {
             file
         } ?: return
         runCatching {
-            val array = JSONArray()
-            snapshot.forEach { (messageId, events) ->
-                array.put(JSONObject().apply {
-                    put("messageId", messageId)
-                    put("events", JSONArray().also { list -> events.forEach { list.put(eventToJson(it)) } })
-                })
+            val bounded = LinkedHashMap(snapshot)
+            var array = encodeEntries(bounded)
+            while (array.toString().toByteArray(StandardCharsets.UTF_8).size > MAX_ARCHIVE_BYTES && bounded.isNotEmpty()) {
+                bounded.remove(bounded.keys.first())
+                array = encodeEntries(bounded)
             }
             target.parentFile?.mkdirs()
             val tmp = tempFile(target)
@@ -195,6 +194,7 @@ object ExecutionTraceArchive {
 
     private fun readEntries(candidate: File): LinkedHashMap<Long, List<ExecutionTraceEvent>>? {
         if (!candidate.exists() || candidate.length() == 0L) return LinkedHashMap()
+        if (candidate.length() > MAX_ARCHIVE_BYTES) return null
         return runCatching {
             val array = JSONArray(candidate.readText(StandardCharsets.UTF_8))
             LinkedHashMap<Long, List<ExecutionTraceEvent>>().also { loadedEntries ->
@@ -213,11 +213,23 @@ object ExecutionTraceArchive {
         runCatching {
             target.parentFile?.mkdirs()
             Files.copy(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            if (source.name.endsWith(".tmp")) source.delete()
         }.onFailure { LoggingService.error("AIRI_TRACE", "Recovered archive could not be restored", it) }
+    }
+
+    private fun encodeEntries(entries: Map<Long, List<ExecutionTraceEvent>>): JSONArray = JSONArray().also { array ->
+        entries.forEach { (messageId, events) ->
+            array.put(JSONObject().apply {
+                put("messageId", messageId)
+                put("events", JSONArray().also { list -> events.forEach { list.put(eventToJson(it)) } })
+            })
+        }
     }
 
     private fun tempFile(target: File): File = File(target.parentFile, target.name + ".tmp")
     private fun backupFile(target: File): File = File(target.parentFile, target.name + ".bak")
+
+    private const val MAX_ARCHIVE_BYTES = 4L * 1024L * 1024L
 
     internal fun eventToJson(event: ExecutionTraceEvent): JSONObject = JSONObject().apply {
         // Additive marker (see PersistedContractVersions): records without it are version 1.

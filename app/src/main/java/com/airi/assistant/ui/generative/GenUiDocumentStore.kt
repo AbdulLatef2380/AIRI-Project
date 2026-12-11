@@ -10,16 +10,20 @@ class GenUiDocumentStore(private val root: File) {
     fun save(document: GenUiDocument): Boolean {
         if (!GenUiDocumentValidator.validate(document)) return false
         return runCatching {
+            prune()
+            val payload = document.toJson().toString()
+            if (payload.toByteArray(Charsets.UTF_8).size > MAX_DOCUMENT_BYTES) return false
             val projectDir = File(root, safePath(document.taskId))
             projectDir.mkdirs()
             val target = File(projectDir, "${safePath(document.documentId)}.json")
             val temp = File(projectDir, ".${target.name}.tmp")
-            temp.writeText(document.toJson().toString(), Charsets.UTF_8)
+            temp.writeText(payload, Charsets.UTF_8)
             try {
                 Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             } catch (_: Exception) {
                 if (!temp.renameTo(target)) return false
             }
+            prune()
             true
         }.getOrDefault(false)
     }
@@ -38,9 +42,47 @@ class GenUiDocumentStore(private val root: File) {
         return File(File(root, safePath(taskId)), "${safePath(documentId)}.json").delete()
     }
 
+    /** Bounds derived UI state; it never touches user-owned artifact files. */
+    fun prune(nowMs: Long = System.currentTimeMillis()): Int {
+        if (!root.exists()) return 0
+        var removed = 0
+        root.walkTopDown().filter { it.isFile && (it.name.endsWith(".tmp") || it.name.endsWith(".part")) }
+            .filter { it.lastModified() in 1L..(nowMs - TEMP_MAX_AGE_MS) }
+            .forEach { if (it.delete()) removed++ }
+
+        val cutoff = nowMs - MAX_DOCUMENT_AGE_MS
+        val documents = root.walkTopDown().filter { it.isFile && it.extension == "json" }
+            .sortedByDescending { it.lastModified() }.toList()
+        documents.filter { it.lastModified() in 1L until cutoff }
+            .forEach { if (it.delete()) removed++ }
+
+        val remaining = documents.filter { it.exists() && it.lastModified() >= cutoff }
+        var total = remaining.sumOf { it.length() }
+        remaining.asReversed().forEach { file ->
+            val size = file.length()
+            if (total > MAX_TOTAL_BYTES && file.delete()) {
+                total -= size
+                removed++
+            }
+        }
+        remaining.groupBy { it.parentFile }.values.forEach { taskFiles ->
+            taskFiles.sortedByDescending { it.lastModified() }
+                .drop(MAX_DOCUMENTS_PER_TASK)
+                .forEach { if (it.delete()) removed++ }
+        }
+        return removed
+    }
+
     private fun safePath(value: String): String = value.trim().takeIf { it.matches(PATH_PATTERN) } ?: "invalid"
 
-    private companion object { val PATH_PATTERN = Regex("[A-Za-z0-9_-]{1,80}") }
+    private companion object {
+        val PATH_PATTERN = Regex("[A-Za-z0-9_-]{1,80}")
+        const val MAX_DOCUMENT_BYTES = 512 * 1024L
+        const val MAX_TOTAL_BYTES = 16L * 1024L * 1024L
+        const val MAX_DOCUMENTS_PER_TASK = 20
+        const val MAX_DOCUMENT_AGE_MS = 30L * 24L * 60L * 60L * 1000L
+        const val TEMP_MAX_AGE_MS = 60L * 60L * 1000L
+    }
 }
 
 object GenUiDocumentValidator {

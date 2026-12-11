@@ -9,6 +9,7 @@ import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.ArrayDeque
 
 /**
  * File-backed persistence for already-redacted [AgentTrace]s.
@@ -31,6 +32,10 @@ class AgentTraceStore(private val file: File) {
 
     private fun loadOrNull(): List<AgentTrace>? = runCatching {
         if (!file.exists()) return@runCatching emptyList()
+        if (file.length() > MAX_STORE_BYTES) {
+            LoggingService.warn("AIRI_TRACE", "Agent trace store exceeds its retention budget; ignoring oversized snapshot")
+            return@runCatching null
+        }
         val array = JSONArray(file.readText())
         (0 until array.length()).map { index ->
             traceFromJson(array.getJSONObject(index))
@@ -40,8 +45,21 @@ class AgentTraceStore(private val file: File) {
 
     private fun write(traces: List<AgentTrace>) {
         runCatching {
+            // Diagnostics are disposable. Keep newest complete records and never
+            // truncate JSON in the middle of a trace.
+            val kept = ArrayDeque<JSONObject>()
+            var bytes = 2L // []
+            traces.asReversed().forEach { trace ->
+                val encoded = traceToJson(trace)
+                val encodedBytes = encoded.toString().toByteArray(Charsets.UTF_8).size.toLong()
+                val separatorBytes = if (kept.isEmpty()) 0L else 1L
+                if (bytes + encodedBytes + separatorBytes <= MAX_STORE_BYTES) {
+                    kept.addFirst(encoded)
+                    bytes += encodedBytes + separatorBytes
+                }
+            }
             val array = JSONArray()
-            traces.forEach { array.put(traceToJson(it)) }
+            kept.forEach(array::put)
             file.parentFile?.mkdirs()
             // A unique temp file prevents concurrent writers from sharing and
             // corrupting one fixed .tmp path.
@@ -78,6 +96,8 @@ class AgentTraceStore(private val file: File) {
     }
 
     internal companion object {
+        const val MAX_STORE_BYTES: Long = 2L * 1024L * 1024L
+
         fun traceToJson(trace: AgentTrace): JSONObject = JSONObject().apply {
             put("schemaVersion", trace.schemaVersion)
             put("id", trace.id)

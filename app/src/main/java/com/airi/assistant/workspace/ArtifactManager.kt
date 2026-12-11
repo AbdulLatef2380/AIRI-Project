@@ -277,6 +277,7 @@ class ArtifactManager(
         require(contentBytes.size <= MAX_BINARY_ARTIFACT_BYTES) { "Artifact exceeds the 25MB safety limit" }
         val history = historyFile(existing, existing.version).also { it.parentFile?.mkdirs() }
         file.copyTo(history, overwrite = true)
+        pruneHistory(existing)
         file.writeBytes(contentBytes)
         val updated = existing.copy(
             sizeBytes      = file.length(),
@@ -306,6 +307,7 @@ class ArtifactManager(
         if (!file.exists()) return@withContext null
         val history = historyFile(existing, existing.version).also { it.parentFile?.mkdirs() }
         file.copyTo(history, overwrite = true)
+        pruneHistory(existing)
         file.writeBytes(bytes)
         val updated = existing.copy(
             sizeBytes = file.length(),
@@ -627,6 +629,24 @@ class ArtifactManager(
     private fun historyFile(artifact: Artifact, version: Int): File =
         File(historyDirectory(artifact), "version-$version.${artifact.physicalExtension.ifBlank { artifact.type.ext }}")
 
+    /** Version history is derived evidence, not an unbounded second artifact. */
+    private fun pruneHistory(artifact: Artifact) {
+        val files = historyDirectory(artifact).listFiles()
+            ?.filter { it.isFile && VERSION_PATTERN.matches(it.name) }
+            ?.sortedByDescending { VERSION_PATTERN.matchEntire(it.name)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: -1 }
+            ?: return
+        var total = files.sumOf { it.length() }
+        files.drop(MAX_HISTORY_VERSIONS).forEach { candidate ->
+            val size = candidate.length()
+            if (candidate.delete()) total -= size
+        }
+        files.asReversed().forEach { candidate ->
+            val size = candidate.length()
+            if (total > MAX_HISTORY_BYTES && candidate.delete()) total -= size
+        }
+        if (historyDirectory(artifact).listFiles().orEmpty().isEmpty()) historyDirectory(artifact).delete()
+    }
+
     private fun safeArtifactName(value: String): String {
         val normalized = value.trim()
             .replace(Regex("[^A-Za-z0-9._-]+"), "_")
@@ -706,6 +726,8 @@ class ArtifactManager(
     companion object {
         const val MAX_ARTIFACT_NAME_CHARS = 80
         const val MAX_BINARY_ARTIFACT_BYTES = 25L * 1024L * 1024L
+        const val MAX_HISTORY_VERSIONS = 10
+        const val MAX_HISTORY_BYTES = 50L * 1024L * 1024L
         const val MAX_GENUI_TEXT_PREVIEW_BYTES = 256 * 1024
         private val BINARY_ARTIFACT_TYPES = setOf(
             ArtifactType.ODT, ArtifactType.ODS, ArtifactType.ODP, ArtifactType.EPUB,

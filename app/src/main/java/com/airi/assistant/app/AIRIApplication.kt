@@ -334,6 +334,22 @@ class AIRIApplication : Application() {
             LoggingService.info(TAG, " FirebaseCrashReporter configured")
 
             // ── : Global agent activity feed ───────────────────────────
+            // Durable task recovery is a startup barrier, not a deferred service.
+            // DurableTaskManager loads Room, reconciles interrupted runs, drains the
+            // committed scheduling outbox, and restores external-operation polling
+            // synchronously in its constructor. Force the lazy binding here so no
+            // foreground/deferred producer can create new work before that pass.
+            runCatching {
+                val durable = ServiceLocator.durableTaskManager
+                LoggingService.info(
+                    TAG,
+                    " Durable task recovery barrier complete available=${durable.persistenceAvailable}",
+                )
+            }.onFailure { error ->
+                // A failed Room recovery must remain fail-closed for durable task
+                // mutations; ordinary chat can still degrade without a task owner.
+                LoggingService.error(TAG, " Durable task recovery barrier failed", error)
+            }
             GlobalAgentEventDispatcher.start()
             LoggingService.info(TAG, " GlobalAgentEventDispatcher started")
 

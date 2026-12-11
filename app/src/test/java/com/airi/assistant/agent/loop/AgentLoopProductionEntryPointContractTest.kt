@@ -119,6 +119,13 @@ class AgentLoopProductionEntryPointContractTest {
         assertTrue(app.contains("runDeferredStage(\"remote_model_registry\")"))
         assertTrue(app.contains("runDeferredStage(\"rag\")"))
         assertTrue(app.contains("runDeferredStage(\"approval_recovery\")"))
+        val durableRecoveryBarrier = app.indexOf("Durable task recovery barrier complete")
+        val globalAgentFeed = app.indexOf("GlobalAgentEventDispatcher.start()")
+        assertTrue("durable task recovery must be forced during startup", app.contains("ServiceLocator.durableTaskManager"))
+        assertTrue(
+            "durable recovery must complete before global/deferred work can open new tasks",
+            durableRecoveryBarrier >= 0 && globalAgentFeed > durableRecoveryBarrier,
+        )
         val deferredStart = app.indexOf("// ── : Non-critical startup")
         val asyncInitializer = app.indexOf("applicationScope.launch {", deferredStart)
         assertTrue("noncritical initialization must start in the application IO scope", deferredStart >= 0 && asyncInitializer > deferredStart)

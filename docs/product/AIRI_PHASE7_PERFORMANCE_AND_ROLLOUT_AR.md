@@ -67,3 +67,44 @@ python3 tools/phase7_performance_baseline.py \
 | إزالة compatibility writers | migration evidence وإصدارات مستقرة متتالية | الإبقاء على writers القديمة |
 
 الحالة الحالية للكود هي `SOURCE_VERIFIED` للحارس والاختبارات التي شُغلت محلياً. لا توجد نتيجة جهاز أو process-death فعلية في هذه البيئة، لذلك تبقى بوابات Android والأداء والتفعيل التشغيلي `NOT_VERIFIED`.
+
+## بوابة الإطلاق النهائي 7.9
+
+لا يغيّر AIRI حالة الإطلاق إلى `PASS` ولا يفعّل التوزيع العام إلا إذا كانت كل بوابات `scripts/phase7_final_release_gate.py` بحالة `PASS` على نفس commit. يتطلب كل دليل تشغيلي تصنيف `RUNTIME_VERIFIED`. لا يكفي وجود مصدر الاختبار أو نتيجة `SOURCE_VERIFIED`.
+
+تشمل البوابة:
+
+- اختبارات JVM.
+- اختبارات Android المطلوبة.
+- compile وlint.
+- migrations من قواعد البيانات القديمة.
+- fault injection.
+- اختبارات الأمان والخصوصية.
+- ثبات projection.
+- عدم فقد أو تكرار journal.
+- استعادة العمليات المجهولة دون replay.
+- GenUI renderer مع بيانات محفوظة قديمة.
+- local/cloud routing وفق السياسات.
+- feature flags والعودة إلى السلوك السابق عند تعطيلها.
+
+ينشئ الأمر التالي تقريراً مغلقاً افتراضياً:
+
+```bash
+python3 scripts/phase7_final_release_gate.py \
+  --template build/phase7-final-release-gate.json \
+  --commit "$(git rev-parse HEAD)"
+python3 scripts/phase7_final_release_gate.py \
+  --validate build/phase7-final-release-gate.json
+```
+
+يفشل التحقق ما لم تُرفق تقارير كل البوابات من نفس commit. يبقى التوزيع العام مغلقاً عند غياب Android، fault-injection، process-death، provider، أو performance evidence.
+
+## نموذج التشغيل النهائي المستهدف
+
+يبدأ التطبيق بقراءة feature flags ونسخة العقود قبل إنشاء أي تنفيذ. يمر الطلب عبر الهوية canonical، admission، planner، runtime routing، writer، projection، journal، وrecovery ضمن نفس correlation contract. تحفظ الأحداث القانونية قبل عرضها، ويظل العرض قابلاً لإعادة البناء من السجل.
+
+المسار المحلي لا يتحول إلى السحابي إلا بقرار policy معلن ومع عدم وجود tool أو side effect غير محسوم. والمسار السحابي لا يعيد التنفيذ بعد timeout أو process death قبل reconciliation. النتيجة المجهولة تبقى `UNKNOWN` ولا تتحول إلى replay تلقائي.
+
+يحافظ GenUI على الوثيقة والـhash وschema والrenderer version وstateVersion. عند فشل التحقق أو تغير الإصدار، يعود العرض إلى fallback النصي ولا ينفذ action غير مسجل. يملك المستخدم قرار الاستمرار بعد إثبات process-death وrecovery على Android.
+
+تسمح feature flags بالتراجع إلى السلوك السابق للمسارات الجديدة. لا تزال إزالة compatibility writers خطوة أخيرة بعد إثبات migration والتشغيل المستقر.

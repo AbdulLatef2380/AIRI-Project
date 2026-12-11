@@ -36,6 +36,7 @@ import com.airi.assistant.agent.durable.DurableTaskStepEntity
 import com.airi.assistant.agent.durable.DurableExternalOperationEntity
 import com.airi.assistant.agent.durable.DurableTaskEventEntity
 import com.airi.assistant.agent.durable.DurableOperationEntity
+import com.airi.assistant.agent.durable.DurableTaskLeaseEntity
 import java.io.File
 
 /**
@@ -83,9 +84,10 @@ import java.io.File
         DurableTaskStepEntity::class,
         DurableExternalOperationEntity::class,
         DurableTaskEventEntity::class,
-        DurableOperationEntity::class
+        DurableOperationEntity::class,
+        DurableTaskLeaseEntity::class
     ],
-    version = 22,
+    version = 24,
     exportSchema = true
 )
 @TypeConverters(AuditLogTypeConverters::class)
@@ -541,6 +543,24 @@ abstract class AiriDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE durable_task_outbox ADD COLUMN taskRunId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE durable_task_outbox ADD COLUMN stepId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE durable_task_outbox ADD COLUMN operationType TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE durable_task_outbox SET operationType=command WHERE operationType='' ")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_durable_task_outbox_identity ON durable_task_outbox(taskId, taskRunId, stepId, operationType)")
+            }
+        }
+
+        private val MIGRATION_23_24 = object : Migration(23, 24) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS durable_task_leases (taskId TEXT NOT NULL, taskRunId TEXT NOT NULL, stepId TEXT NOT NULL, leaseId TEXT NOT NULL, ownerId TEXT NOT NULL, leaseEpoch INTEGER NOT NULL, claimedAt INTEGER NOT NULL, expiresAt INTEGER NOT NULL, heartbeatAt INTEGER NOT NULL, stateVersion INTEGER NOT NULL, PRIMARY KEY(taskId, taskRunId, stepId), FOREIGN KEY(taskId) REFERENCES durable_tasks(taskId) ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_durable_task_leases_expiresAt ON durable_task_leases(expiresAt)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_durable_task_leases_leaseId ON durable_task_leases(leaseId)")
+            }
+        }
+
         internal fun migrations(): Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -562,7 +582,9 @@ abstract class AiriDatabase : RoomDatabase() {
             MIGRATION_18_19,
             MIGRATION_19_20,
             MIGRATION_20_21,
-            MIGRATION_21_22
+            MIGRATION_21_22,
+            MIGRATION_22_23,
+            MIGRATION_23_24
         )
 
         fun getDatabase(context: Context): AiriDatabase {

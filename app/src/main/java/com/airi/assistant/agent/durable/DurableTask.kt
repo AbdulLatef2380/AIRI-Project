@@ -314,6 +314,15 @@ data class DurableTask(
         )
     }
 
+    /** Mark a claimed intent as sent; terminal completion is only valid afterwards. */
+    fun dispatchOperation(operationId: String, nowMs: Long = System.currentTimeMillis()): DurableTask? {
+        val current = operations.firstOrNull { it.operationId == operationId } ?: return null
+        if (current.status != DurableOperationStatus.CLAIMED) return null
+        return copy(operations = operations.map {
+            if (it.operationId == operationId) it.copy(status = DurableOperationStatus.DISPATCHED, updatedAtMs = nowMs) else it
+        }, updatedAtMs = nowMs)
+    }
+
     /** Record a definitive connector result. An UNKNOWN result is never auto-replayed. */
     fun completeOperation(
         operationId: String,
@@ -326,7 +335,7 @@ data class DurableTask(
             "Operation completion must be terminal"
         }
         val current = operations.firstOrNull { it.operationId == operationId } ?: return null
-        if (current.status != DurableOperationStatus.CLAIMED) return null
+        if (current.status !in setOf(DurableOperationStatus.CLAIMED, DurableOperationStatus.DISPATCHED)) return null
         return copy(
             operations = operations.map {
                 if (it.operationId == operationId) it.copy(
@@ -1173,6 +1182,7 @@ data class DurableOperation(
 enum class DurableOperationStatus {
     PREPARED,
     CLAIMED,
+    DISPATCHED,
     SUCCEEDED,
     FAILED,
     UNKNOWN;

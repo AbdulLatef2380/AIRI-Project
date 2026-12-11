@@ -46,12 +46,17 @@ data class DurableTaskEntity(
     indices = [
         Index(value = ["state", "createdAtMs"], name = "index_durable_task_outbox_state_createdAtMs"),
         Index(value = ["taskId", "command"], name = "index_durable_task_outbox_taskId_command"),
+        Index(value = ["taskId", "taskRunId", "stepId", "operationType"], name = "index_durable_task_outbox_identity"),
     ]
 )
 data class DurableTaskOutboxEntity(
     @PrimaryKey val eventId: String,
     val taskId: String,
     val command: String,
+    /** Stable execution identity; empty values are used only for non-execution projections. */
+    val taskRunId: String = "",
+    val stepId: String = "",
+    val operationType: String = command,
     val state: String = STATE_PENDING,
     val createdAtMs: Long,
     val attemptCount: Int = 0,
@@ -64,6 +69,7 @@ data class DurableTaskOutboxEntity(
         const val STATE_DISPATCHED = "DISPATCHED"
         const val COMMAND_SCHEDULE_TASK = "SCHEDULE_TASK"
         const val COMMAND_PROJECT_CANONICAL_EVENT = "PROJECT_CANONICAL_EVENT"
+        const val OPERATION_TASK_EXECUTION = "TASK_EXECUTION"
     }
 }
 
@@ -254,6 +260,21 @@ interface DurableTaskRoomDao {
 
     @Query("SELECT * FROM durable_tasks WHERE taskId = :taskId LIMIT 1")
     fun task(taskId: String): DurableTaskEntity?
+
+    @Query("UPDATE durable_tasks SET stateVersion=stateVersion WHERE taskId=:taskId AND stateVersion=:stateVersion")
+    fun assertTaskStateVersion(taskId: String, stateVersion: Long): Int
+
+    @Query("SELECT * FROM durable_task_leases WHERE taskId=:taskId AND taskRunId=:taskRunId AND stepId=:stepId LIMIT 1")
+    fun lease(taskId: String, taskRunId: String, stepId: String): DurableTaskLeaseEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    fun insertLease(lease: DurableTaskLeaseEntity)
+
+    @Query("DELETE FROM durable_task_leases WHERE taskId=:taskId AND taskRunId=:taskRunId AND stepId=:stepId AND (expiresAt<=:nowMs OR leaseId=:leaseId)")
+    fun releaseLease(taskId: String, taskRunId: String, stepId: String, leaseId: String, nowMs: Long): Int
+
+    @Query("UPDATE durable_task_leases SET expiresAt=:expiresAt, heartbeatAt=:heartbeatAt WHERE taskId=:taskId AND taskRunId=:taskRunId AND stepId=:stepId AND leaseId=:leaseId AND leaseEpoch=:leaseEpoch AND stateVersion=:stateVersion AND expiresAt>:nowMs")
+    fun heartbeatLease(taskId: String, taskRunId: String, stepId: String, leaseId: String, leaseEpoch: Long, stateVersion: Long, nowMs: Long, expiresAt: Long, heartbeatAt: Long): Int
 
     @Query("SELECT COUNT(*) FROM durable_tasks")
     fun taskCount(): Int
@@ -522,9 +543,15 @@ class DurableTaskRoomStore(
                 if (scheduleOutbox) {
                     dao.insertOutbox(
                         DurableTaskOutboxEntity(
-                            eventId = taskScheduleEventId(normalized.id),
+                            eventId = taskScheduleEventId(normalized),
                             taskId = normalized.id,
                             command = DurableTaskOutboxEntity.COMMAND_SCHEDULE_TASK,
+                            taskRunId = normalized.currentRunId.orEmpty(),
+                            stepId = normalized.currentStepId
+                                ?: normalized.plan.firstOrNull {
+                                    it.status == TaskStepStatus.PENDING || it.status == TaskStepStatus.PAUSED
+                                }?.id.orEmpty(),
+                            operationType = DurableTaskOutboxEntity.OPERATION_TASK_EXECUTION,
                             createdAtMs = normalized.updatedAtMs,
                         )
                     )
@@ -763,7 +790,15 @@ class DurableTaskRoomStore(
         private val SENSITIVE_PROJECTION_PATTERN = Regex(
             "(?i)(api[_ -]?key|password|secret|authorization|bearer\\s+[a-z0-9._-]+)"
         )
-        private fun taskScheduleEventId(taskId: String) = "schedule-task:$taskId"
+        private fun taskScheduleEventId(task: DurableTask): String = listOf(
+            "schedule-task",
+            task.id,
+            task.currentRunId.orEmpty(),
+            task.currentStepId ?: task.plan.firstOrNull {
+                it.status == TaskStepStatus.PENDING || it.status == TaskStepStatus.PAUSED
+            }?.id.orEmpty(),
+            DurableTaskOutboxEntity.OPERATION_TASK_EXECUTION,
+        ).joinToString(":")
     }
 }
 

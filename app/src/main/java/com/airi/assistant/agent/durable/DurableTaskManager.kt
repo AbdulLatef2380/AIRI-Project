@@ -520,6 +520,17 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
         } == true
     }
 
+    /** Record that a claimed intent was handed to the provider before its result is known. */
+    @Synchronized
+    fun dispatchOperation(taskId: String, operationId: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val existing = taskCache[taskId] ?: return false
+        val dispatched = existing.dispatchOperation(operationId, nowMs) ?: return false
+        putTask(dispatched)
+        return taskCache[taskId]?.operations?.any {
+            it.operationId == operationId && it.status == DurableOperationStatus.DISPATCHED
+        } == true
+    }
+
     /** Complete an operation; UNKNOWN is durable evidence that automatic replay is unsafe. */
     @Synchronized
     fun completeOperation(
@@ -1753,7 +1764,19 @@ class DurableTaskWorker(
             Log.w(TAG, "DurableTaskWorker rejected unsafe step claim taskId=$taskId: ${error.message}")
             return Result.failure()
         }
+        val durableLeaseCoordinator = TaskLeaseCoordinator(AiriDatabase.getDatabase(applicationContext))
+        val durableLease = durableLeaseCoordinator.claim(
+            taskId = taskId,
+            taskRunId = lease.runId,
+            stepId = lease.stepId,
+            ownerId = "worker-${android.os.Process.myPid()}",
+            stateVersion = task.stateVersion,
+        ) ?: run {
+            Log.w(TAG, "DurableTaskWorker rejected stale or concurrent lease taskId=$taskId")
+            return if (manager.getTask(taskId)?.status == DurableTaskStatus.QUEUED) Result.retry() else Result.success()
+        }
         if (!manager.beginRun(taskId, lease.runId, lease.stepId)) {
+            durableLeaseCoordinator.release(durableLease)
             Log.w(TAG, "DurableTaskWorker declined non-queued or duplicate run taskId=$taskId")
             return if (manager.getTask(taskId)?.status == DurableTaskStatus.QUEUED) Result.retry() else Result.success()
         }
@@ -1853,6 +1876,8 @@ class DurableTaskWorker(
                 manager.markFailed(taskId, e.message ?: "unknown task failure")
                 Result.failure()
             }
+        } finally {
+            durableLeaseCoordinator.release(durableLease)
         }
     }
 

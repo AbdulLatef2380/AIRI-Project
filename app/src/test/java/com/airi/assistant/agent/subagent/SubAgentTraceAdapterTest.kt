@@ -106,7 +106,7 @@ class SubAgentTraceAdapterTest {
         val trace = ExecutionStatusBus.traceSnapshot(executionId)
         val requestedIds = trace.filter { it.kind == ExecutionTraceKind.TOOL_REQUESTED }
             .mapNotNull { it.actionId }
-        assertEquals(2, requestedIds.distinct().size)
+        assertEquals(3, requestedIds.distinct().size)
         assertEquals(1, trace.count { it.machineTag == "subagent_failed" })
         assertTrue(trace.none { it.machineTag == "subagent_completed" })
     }

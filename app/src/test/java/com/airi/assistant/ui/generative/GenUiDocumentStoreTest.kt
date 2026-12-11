@@ -53,10 +53,12 @@ class GenUiDocumentStoreTest {
         assertTrue(store.save(document()))
         val file = root.resolve("task-1/doc-1.json")
         val stored = JSONObject(file.readText())
-        stored.put(
+        val tamperedDocument = stored.getJSONObject("document")
+        tamperedDocument.put(
             "componentTree",
-            stored.getString("componentTree").replace("\"type\":\"stat\"", "\"type\":\"raw_code\""),
+            tamperedDocument.getString("componentTree").replace("\"type\":\"stat\"", "\"type\":\"raw_code\""),
         )
+        stored.put("document", tamperedDocument)
         file.writeText(stored.toString())
         assertFalse(store.load("task-1", "doc-1") != null)
     }

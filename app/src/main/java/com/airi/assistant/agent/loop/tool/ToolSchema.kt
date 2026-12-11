@@ -263,12 +263,14 @@ object BuiltinTools {
         description = "Create and register one self-contained, verified HTML website file in AIRI's local workspace. This creates source HTML/CSS/JS only; it does not publish a public HTTPS website or return a public URL.",
         parameters = mapOf("filename" to ARTIFACT_NAME, "content" to ARTIFACT_CONTENT), category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
+        actionClass = ToolSchema.ActionClass.APPROVAL_REQUIRED,
     )
     val GENERATE_APP = ToolSchema(
         name = "generate_app",
         description = "Create and register a verified ZIP containing app source files in AIRI's local workspace. Pass content as JSON mapping safe relative paths to UTF-8 text; this is not a compiled APK, installed app, hosted project, or public URL.",
         parameters = mapOf("filename" to ARTIFACT_NAME, "content" to ARTIFACT_CONTENT), category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
+        actionClass = ToolSchema.ActionClass.APPROVAL_REQUIRED,
     )
     val PROCESS_IMAGE = ToolSchema(
         name = "process_image", description = "Process a supplied image URI and save a verified AIRI image artifact. This does not generate an image from a prompt.",

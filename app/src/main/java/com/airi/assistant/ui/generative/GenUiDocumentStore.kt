@@ -2,6 +2,7 @@ package com.airi.assistant.ui.generative
 
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
@@ -13,11 +14,14 @@ class GenUiDocumentStore(private val root: File) {
             prune()
             val payload = document.toJson().toString()
             if (payload.toByteArray(Charsets.UTF_8).size > MAX_DOCUMENT_BYTES) return false
+            val envelope = JSONObject()
+                .put("document", JSONObject(payload))
+                .put("sha256", sha256(payload))
             val projectDir = File(root, safePath(document.taskId))
             projectDir.mkdirs()
             val target = File(projectDir, "${safePath(document.documentId)}.json")
             val temp = File(projectDir, ".${target.name}.tmp")
-            temp.writeText(payload, Charsets.UTF_8)
+            temp.writeText(envelope.toString(), Charsets.UTF_8)
             try {
                 Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             } catch (_: Exception) {
@@ -32,7 +36,16 @@ class GenUiDocumentStore(private val root: File) {
         if (taskId.isBlank() || documentId.isBlank()) return null
         val file = File(File(root, safePath(taskId)), "${safePath(documentId)}.json")
         return runCatching {
-            val document = GenUiDocument.fromJson(JSONObject(file.readText(Charsets.UTF_8)))
+            val envelope = JSONObject(file.readText(Charsets.UTF_8))
+            val payload = envelope.optJSONObject("document") ?: return@runCatching null
+            val serialized = payload.toString()
+            val expectedHash = envelope.optString("sha256")
+            if (expectedHash.isBlank() || !MessageDigest.isEqual(
+                    expectedHash.lowercase().toByteArray(Charsets.US_ASCII),
+                    sha256(serialized).toByteArray(Charsets.US_ASCII),
+                )
+            ) return@runCatching null
+            val document = GenUiDocument.fromJson(payload)
             document.takeIf { it.taskId == taskId && it.documentId == documentId && GenUiDocumentValidator.validate(it) }
         }.getOrNull()
     }
@@ -74,6 +87,10 @@ class GenUiDocumentStore(private val root: File) {
     }
 
     private fun safePath(value: String): String = value.trim().takeIf { it.matches(PATH_PATTERN) } ?: "invalid"
+
+    private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(value.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
 
     private companion object {
         val PATH_PATTERN = Regex("[A-Za-z0-9_-]{1,80}")

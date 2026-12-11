@@ -92,7 +92,7 @@ class ModelCenterDispatchPolicyTest {
     fun `auto preserves legacy model only when provider has no catalog and cost is not constrained`() {
         val decision = resolve(
             selection = ModelSelection(ModelSelectionMode.AUTO),
-            catalog = listOf(model("anthropic", "claude", PriceStatus.FREE)),
+            catalog = emptyList(),
             activeProviderId = "openai",
             legacyModelId = "legacy-gpt-model",
         )

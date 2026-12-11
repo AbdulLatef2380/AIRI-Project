@@ -23,11 +23,13 @@ class SubAgentTraceAdapter(
     private var partialEmissions = 0
     private var nextActionSequence = 0L
     private var terminal = false
+    private var rootStarted = false
 
     @Synchronized
     fun accept(event: AgentEvent) {
         if (executionId.isBlank()) return
         if (terminal) return
+        ensureRootStarted()
         when (event) {
             is AgentEvent.Progress -> {
                 ExecutionStatusBus.onSubAgentProgress(
@@ -128,6 +130,7 @@ class SubAgentTraceAdapter(
     fun cancelled() {
         if (executionId.isBlank()) return
         if (terminal) return
+        ensureRootStarted()
         terminal = true
         closeActiveActions(0L, cancelled = true)
         ExecutionStatusBus.onSubAgentCancelled(
@@ -142,6 +145,7 @@ class SubAgentTraceAdapter(
     @Synchronized
     fun timedOut() {
         if (executionId.isBlank() || terminal) return
+        ensureRootStarted()
         terminal = true
         closeActiveActions(0L, failed = true, errorCode = "subagent_timeout")
         ExecutionStatusBus.onSubAgentFailed(
@@ -155,6 +159,27 @@ class SubAgentTraceAdapter(
     }
 
     private fun actionId(suffix: String): String = "$rootActionId:$suffix:${nextActionSequence++}"
+
+    /** Admit the owning root before any child output or terminal callback. */
+    private fun ensureRootStarted() {
+        if (rootStarted) return
+        val toolName = "subagent_output"
+        ExecutionStatusBus.onToolRequested(
+            executionId = executionId,
+            actionId = rootActionId,
+            toolName = toolName,
+            detail = "Sub-agent execution requested.",
+            parentId = parentId,
+        )
+        ExecutionStatusBus.onToolStarted(
+            executionId = executionId,
+            actionId = rootActionId,
+            toolName = toolName,
+            detail = "Sub-agent execution started.",
+            parentId = parentId,
+        )
+        rootStarted = true
+    }
 
     private var lastPublishedLength = 0
 

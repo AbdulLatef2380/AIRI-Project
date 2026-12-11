@@ -71,8 +71,8 @@ class AgentRunListInsightsTest {
         val t = AgentTrace(
             id = "run-123",
             traceId = "trace-456",
+            originalInput = "searchable input",
             executionId = "execution-789",
-            originalInput = "search trace identifiers",
             messageId = 42L,
             steps = listOf(tool("external_tool").copy(actionId = "action-9")),
             timeline = listOf(

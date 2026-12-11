@@ -105,7 +105,8 @@ class ApprovalLifecycleContractTest {
             status = TaskApprovalStatus.PENDING, stateVersion = 1L,
         )
         val continuation = ApprovalContinuation(
-            approvalId = approval.id, taskId = task.id, runId = "run-1", taskRunId = "run-1",
+            approvalId = approval.id, taskId = task.id, missionId = task.id,
+            runId = "run-1", taskRunId = "run-1",
             stepId = "step-1", expiresAtMs = 10_000L, stateVersion = 1L,
             invocation = ResumableConnectorInvocation("fake", "write", idempotencyKey = "key-1"),
         )

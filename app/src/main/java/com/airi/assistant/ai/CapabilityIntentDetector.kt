@@ -478,6 +478,10 @@ object CapabilityIntentDetector {
         if (isGenerationCapabilityComplaint(normalizedText)) return emptySet()
         val tokens = generationTokenRegex.findAll(normalizedText).map { it.value }.toList()
         if (tokens.size < 2) return emptySet()
+        val explicitWebsitePhrase = normalizedText.contains("landing page") ||
+            normalizedText.contains("web site") || normalizedText.contains("webpage")
+        val explicitAppPhrase = normalizedText.contains("mobile app") ||
+            normalizedText.contains("web app")
         val variants = tokens.map(::tokenVariants)
         if (variants.first().any { it in generationNonRequestOpeners }) {
             // A polite question is still an action request when it contains a
@@ -492,6 +496,8 @@ object CapabilityIntentDetector {
                         val noun = variants[index]
                         noun.any { it in imageNouns || it in videoNouns || it in musicNouns ||
                             it in documentNouns || it in presentationNouns || it in websiteNouns || it in appNouns }
+                        || (explicitWebsitePhrase && normalizedText.contains("landing page"))
+                        || explicitAppPhrase
                     }
             }
             if (!politeAction) return emptySet()
@@ -520,8 +526,8 @@ object CapabilityIntentDetector {
                 if (nounIn(videoNouns)) found += Capability.VIDEO_GENERATE
                 if (nounIn(musicNouns)) found += Capability.MUSIC_GENERATE
                 if (nounIn(presentationNouns)) found += Capability.PRESENTATION_GENERATE
-                if (nounIn(websiteNouns)) found += Capability.WEBSITE_GENERATE
-                if (nounIn(appNouns)) found += Capability.APP_GENERATE
+                if (nounIn(websiteNouns) || explicitWebsitePhrase) found += Capability.WEBSITE_GENERATE
+                if (nounIn(appNouns) || explicitAppPhrase) found += Capability.APP_GENERATE
             }
             if (nounIn(documentNouns) || documentPhrases.any { normalizedText.contains(it) }) {
                 found += Capability.DOCUMENT_GENERATE

@@ -94,18 +94,16 @@ class TaskEventProjector(
                     afterProjectionBeforeAck?.invoke()
                     repository.markProjectionDispatched(event.eventId)
                     projected++
+                    // Advance from the event that was actually committed. Do not
+                    // depend on a page-level cursor, because a short/partial page
+                    // may be returned by the durable DAO while more rows remain.
+                    cursor = TaskEventCursor(requireNotNull(event.sequence), event.eventId)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
                     throw ProjectionReplayFailure(event.eventId)
                 }
             }
-            val next = page.nextCursor ?: break
-            // A short page is not an end-of-journal signal: pageTask always returns
-            // its last row as a cursor, so stopping on page size can leave later
-            // canonical events unprojected and make rebuilds page-size dependent.
-            if (next == cursor) break
-            cursor = next
         }
         return projected
     }

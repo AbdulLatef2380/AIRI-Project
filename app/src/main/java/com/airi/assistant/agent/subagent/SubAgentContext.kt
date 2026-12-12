@@ -145,4 +145,30 @@ data class SubAgentContext(
 
     /** Whether a child agent can be dispatched (depth not exceeded). */
     val canDelegate: Boolean get() = nestingDepth < MAX_NESTING_DEPTH
+
+    /**
+     * Derive a child request without allowing a sub-agent to widen its parent's
+     * authority or resource envelope. Callers may only reduce permissions,
+     * tools, budget, and deadline; depth always advances monotonically.
+     */
+    fun child(
+        childId: String,
+        permissions: List<String> = grantedPermissions,
+        tools: List<String> = allowedTools,
+        tokenBudget: Int = remainingCloudTokenBudget,
+        childTimeoutMs: Long = timeoutMs,
+    ): SubAgentContext? {
+        if (!canDelegate || tokenBudget < 0 || childTimeoutMs == 0L || childTimeoutMs < -1L ||
+            (timeoutMs >= 0L && childTimeoutMs < 0L)
+        ) return null
+        return copy(
+            grantedPermissions = permissions.filter { it in grantedPermissions }.distinct(),
+            allowedTools = tools.filter { it in allowedTools }.distinct(),
+            remainingCloudTokenBudget = tokenBudget.coerceAtMost(remainingCloudTokenBudget),
+            timeoutMs = if (timeoutMs < 0L) childTimeoutMs else childTimeoutMs.coerceAtMost(timeoutMs),
+            nestingDepth = nestingDepth + 1,
+            parentId = actionId.ifBlank { parentId },
+            actionId = childId,
+        )
+    }
 }

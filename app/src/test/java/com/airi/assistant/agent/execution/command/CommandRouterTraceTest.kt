@@ -47,6 +47,17 @@ class CommandRouterTraceTest {
         assertEquals(1, trace.count { it.machineTag == "subagent_completed" })
     }
 
+    @Test
+    fun accessibilityAliasDoesNotBypassRegistry() = runBlocking {
+        val result = CommandRouter.execute(
+            PlanStep.Custom("step-alias", "click", mapOf("target" to "Allow")),
+            traceContext = SubAgentContext.test(),
+        )
+
+        assertTrue(!result.success)
+        assertEquals("UNKNOWN_ACTION:click", result.message)
+    }
+
     private class TraceAgent : SubAgent {
         override val capability = SubAgentCapability(
             agentId = "trace-agent",

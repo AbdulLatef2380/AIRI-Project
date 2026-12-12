@@ -75,75 +75,23 @@ object CommandRouter {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // Custom action execution — three-tier dispatch
+    // Custom action execution — two-tier dispatch
     //
-    //   Tier 1: Accessibility action name aliases — map common action strings
-    //           ("open", "search", "click", "type", "scroll", "navigate") to
-    //           the real AccessibilityCommandBridge calls without requiring
-    //           SubAgentRegistry overhead for simple UI gestures.
-    //
-    //   Tier 2: SubAgentRegistry routing — compose the action + parameters into
+    //   Tier 1: SubAgentRegistry routing — compose the action + parameters into
     //           an input string and route through the same keyword-score pipeline
     //           used by the main chat path. Covers tool agents (calendar, alarms,
     //           research, code, etc.) transparently.
     //
-    //   Tier 3: Acknowledged pass-through — if no agent matches, log and return
-    //           success so that graph execution continues past non-critical nodes
-    //           rather than failing the entire plan on an unroutable generic step.
+    //   Tier 2: Explicit failure for unknown actions. No custom action may
+    //           silently become an AccessibilityCommandBridge call.
     // ─────────────────────────────────────────────────────────────────────────
 
     private suspend fun executeCustom(step: PlanStep.Custom, traceContext: SubAgentContext?): CommandResult {
         val actionLower = step.action.lowercase().trim()
 
-        // ── Tier 1: accessibility alias mapping ────────────────────────────────
-        val aliasResult: CommandResult? = when {
-            actionLower.startsWith("open") || actionLower.startsWith("launch") -> {
-                val app = step.parameters["app"]
-                    ?: step.parameters["target"]
-                    ?: step.parameters["appName"]
-                    ?: actionLower.removePrefix("launch_").removePrefix("launch ").removePrefix("open_").removePrefix("open ").trim()
-                if (app.isNotBlank()) AccessibilityCommandBridge.launchApp(app) else null
-            }
-            actionLower.startsWith("search") || actionLower.startsWith("find") -> {
-                val query = step.parameters["query"]
-                    ?: step.parameters["q"]
-                    ?: step.parameters["term"]
-                    ?: actionLower.removePrefix("search_").removePrefix("search ").removePrefix("find ").trim()
-                if (query.isNotBlank()) AccessibilityCommandBridge.search(query) else null
-            }
-            actionLower.startsWith("click") || actionLower.startsWith("tap") -> {
-                val target = step.parameters["target"]
-                    ?: step.parameters["text"]
-                    ?: step.parameters["label"]
-                    ?: actionLower.removePrefix("click_").removePrefix("click ").removePrefix("tap_").removePrefix("tap ").trim()
-                if (target.isNotBlank()) AccessibilityCommandBridge.click(target) else null
-            }
-            actionLower.startsWith("type") || actionLower.startsWith("input") || actionLower.startsWith("enter") -> {
-                val text = step.parameters["text"]
-                    ?: step.parameters["value"]
-                    ?: step.parameters["input"]
-                    ?: actionLower.removePrefix("type_").removePrefix("type ").removePrefix("input ").removePrefix("enter ").trim()
-                if (text.isNotBlank()) AccessibilityCommandBridge.typeText(text) else null
-            }
-            actionLower == "back" || actionLower == "navigate_back" || actionLower == "go_back" ->
-                AccessibilityCommandBridge.performBack()
-            actionLower == "home" || actionLower == "navigate_home" || actionLower == "go_home" ->
-                AccessibilityCommandBridge.performHome()
-            actionLower == "recents" || actionLower == "navigate_recents" ->
-                AccessibilityCommandBridge.performRecents()
-            actionLower == "scroll_down" || actionLower == "swipe_down" ->
-                AccessibilityCommandBridge.scrollDown()
-            actionLower == "scroll_up" || actionLower == "swipe_up" ->
-                AccessibilityCommandBridge.scrollUp()
-            actionLower == "scroll_left" || actionLower == "swipe_left" ->
-                AccessibilityCommandBridge.scrollLeft()
-            actionLower == "scroll_right" || actionLower == "swipe_right" ->
-                AccessibilityCommandBridge.scrollRight()
-
-            
-            // their output text in a parameter. Return the text directly so the
-            // TypedPlanGraph can propagate it as the step's CommandResult.message
-            // rather than silently acknowledging the step with no useful output.
+        // Conversational synthesis is not an execution alias; it only returns
+        // model-provided text and never touches a device API.
+        val synthesisResult: CommandResult? = when {
             actionLower == "synthesize" ||
             actionLower == "respond" ||
             actionLower == "converse" ||
@@ -159,14 +107,13 @@ object CommandRouter {
                 if (text.isNotBlank()) CommandResult(true, text)
                 else CommandResult(true, "custom:${step.action}:no-text")
             }
-
             else -> null
         }
-        if (aliasResult != null) {
-            return aliasResult
+        if (synthesisResult != null) {
+            return synthesisResult
         }
 
-        // ── Tier 2: SubAgentRegistry routing ──────────────────────────────────
+        // ── Tier 1: SubAgentRegistry routing ──────────────────────────────────
         val routingInput = buildString {
             append(step.action.replace('_', ' '))
             if (step.parameters.isNotEmpty()) {
@@ -230,9 +177,6 @@ object CommandRouter {
             else CommandResult(true, resultText.ifBlank { "custom:${step.action}:done" })
         }
 
-        // ── Tier 3: explicit failure for unroutable steps ──────────────────────
-        //
-        
         // The TypedPlanGraph RecoveryBranch decides whether to abort the whole plan
         // (critical steps) or continue (non-critical steps) based on this signal.
         // Returning success here was masking real routing failures and making the

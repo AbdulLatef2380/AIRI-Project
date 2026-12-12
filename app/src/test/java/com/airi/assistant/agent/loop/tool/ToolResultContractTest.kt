@@ -30,6 +30,41 @@ class ToolResultContractTest {
     }
 
     @Test
+    fun unifiedResultFieldsCarryCapabilityVerificationHandoffAndApproval() {
+        val success = ToolDispatcher.ToolResult.Success(
+            output = "done",
+            capabilityId = "connector_google_gmail_read",
+            verification = ToolDispatcher.ToolResult.Verification(
+                verified = true,
+                reference = "message:abc",
+            ),
+            evidence = ToolDispatcher.ToolResult.Evidence(
+                kind = ToolDispatcher.ToolResult.Evidence.Kind.CONNECTOR,
+                semanticVerified = true,
+            ),
+        )
+        assertEquals("connector_google_gmail_read", success.capabilityId)
+        assertEquals(ToolDispatcher.ToolResult.Status.SUCCEEDED, success.status)
+        assertTrue(success.verification.verified)
+        assertEquals("message:abc", success.verification.reference)
+
+        val blocked = ToolDispatcher.ToolResult.Error(
+            message = "Approval required",
+            code = ToolErrorCodes.APPROVAL_REQUIRED,
+            capabilityId = "calendar_create",
+            approvalId = "approval-1",
+            userHandoff = ToolDispatcher.ToolResult.UserHandoff(
+                required = true,
+                reason = "user_approval",
+            ),
+        )
+        assertEquals("calendar_create", blocked.capabilityId)
+        assertEquals(ToolDispatcher.ToolResult.Status.FAILED, blocked.status)
+        assertEquals("approval-1", blocked.approvalId)
+        assertTrue(blocked.userHandoff?.required == true)
+    }
+
+    @Test
     fun skillFailureMetadataPreservesAuthorizationCategories() {
         assertEquals(
             ToolErrorCodes.AUTH_REQUIRED,

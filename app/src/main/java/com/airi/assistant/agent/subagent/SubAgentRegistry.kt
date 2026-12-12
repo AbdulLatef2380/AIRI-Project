@@ -88,9 +88,15 @@ object SubAgentRegistry {
 
     suspend fun route(input: String, context: SubAgentContext): SubAgent? {
         val current = snapshot
-        val effectiveContext = context.copy(
-            grantedPermissions = (context.grantedPermissions + current.runtimeCapabilities).distinct()
-        )
+        val effectiveContext = if (context.nestingDepth == 0) {
+            context.copy(
+                grantedPermissions = (context.grantedPermissions + current.runtimeCapabilities).distinct()
+            )
+        } else {
+            // Child contexts are already derived through SubAgentContext.child;
+            // never add ambient registry grants after that derivation.
+            context
+        }
         val normalized = input.lowercase().trim()
         val scored = current.agentsById.values
             .filter { agent ->

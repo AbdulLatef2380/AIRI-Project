@@ -15,7 +15,20 @@ object SubAgentAuthorization {
         context: SubAgentContext,
         runtimeCapabilities: Set<String> = emptySet(),
     ): Decision {
-        val grantedPermissions = context.grantedPermissions.toSet() + runtimeCapabilities
+        if (context.nestingDepth !in 0..SubAgentContext.MAX_NESTING_DEPTH) {
+            return Decision.Deny("invalid delegation depth")
+        }
+        if (context.remainingCloudTokenBudget < 0) {
+            return Decision.Deny("invalid cloud token budget")
+        }
+        if (context.timeoutMs == 0L || context.timeoutMs < -1L) {
+            return Decision.Deny("invalid execution timeout")
+        }
+        // Registry capabilities are ambient grants for a top-level request only.
+        // A child must use the immutable permission ceiling inherited from its
+        // parent; otherwise a global service grant could silently escalate it.
+        val grantedPermissions = context.grantedPermissions.toSet() +
+            if (context.nestingDepth == 0) runtimeCapabilities else emptySet()
         if (capability.requiresCloud && !context.cloudAllowed) {
             return Decision.Deny("cloud access is not allowed by privacy policy")
         }

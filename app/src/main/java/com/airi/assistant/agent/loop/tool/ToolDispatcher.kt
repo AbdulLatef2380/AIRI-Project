@@ -91,6 +91,18 @@ class ToolDispatcher(
     }
 
     sealed class ToolResult {
+        enum class Status { SUCCEEDED, FAILED }
+
+        data class Verification(
+            val verified: Boolean = false,
+            val reference: String? = null,
+        )
+
+        data class UserHandoff(
+            val required: Boolean,
+            val reason: String? = null,
+        )
+
         /** Structured, redacted execution evidence for trace and verification layers. */
         data class Evidence(
             val kind: Kind,
@@ -110,6 +122,11 @@ class ToolDispatcher(
 
         data class Success(
             val output: String,
+            val capabilityId: String = "",
+            val status: Status = Status.SUCCEEDED,
+            val verification: Verification = Verification(),
+            val userHandoff: UserHandoff? = null,
+            val approvalId: String? = null,
             val provenance: ToolProvenance = ToolProvenance.BUILTIN,
             val evidence: Evidence = Evidence(kind = Evidence.Kind.GENERIC, provenance = provenance),
         ) : ToolResult()
@@ -118,6 +135,11 @@ class ToolDispatcher(
             val message: String,
             val code: String = ToolErrorCodes.EXECUTION_FAILED,
             val retryable: Boolean = false,
+            val capabilityId: String = "",
+            val status: Status = Status.FAILED,
+            val verification: Verification = Verification(),
+            val userHandoff: UserHandoff? = null,
+            val approvalId: String? = null,
             val provenance: ToolProvenance = ToolProvenance.BUILTIN,
             val approval: ToolApprovalContext? = null,
             val confirmationRequest: ToolConfirmationRequest? = null,
@@ -147,7 +169,7 @@ class ToolDispatcher(
         val firewall = executionFirewall ?: return ToolResult.Error(
             message = "Tool admission is unavailable; no tool was executed.",
             code = ToolErrorCodes.PERMISSION_DENIED,
-        )
+        ).withCapabilityId(toolName)
         try {
             firewall.guard(agentId, toolName)
         } catch (cancelled: CancellationException) {
@@ -157,7 +179,7 @@ class ToolDispatcher(
                 message = "This agent is not authorized to use the requested tool.",
                 code = ToolErrorCodes.PERMISSION_DENIED,
                 retryable = false,
-            )
+            ).withCapabilityId(toolName)
         }
         withTimeout(if (toolName in PROMPT_MEDIA_TOOLS) MEDIA_GENERATION_TIMEOUT_MS else TOOL_TIMEOUT_MS) {
             executeWithinDeadline(
@@ -178,6 +200,7 @@ class ToolDispatcher(
             )
         }
         .also { cancellationToken.throwIfCancelled() }
+        .withCapabilityId(toolName)
     } catch (timeout: TimeoutCancellationException) {
         currentCoroutineContext().ensureActive()
         ToolResult.Error(
@@ -188,7 +211,7 @@ class ToolDispatcher(
                 ToolErrorCodes.TIMEOUT
             },
             retryable = true,
-        )
+        ).withCapabilityId(toolName)
         }
     }
 
@@ -214,6 +237,12 @@ class ToolDispatcher(
         val schema = BuiltinTools.ALL.firstOrNull { it.name == toolName }
             ?: skillToolBridge?.asToolSchemas()?.firstOrNull { it.name == toolName }
             ?: connectorToolBridge?.asToolSchemas(includeUnavailable = true)?.firstOrNull { it.name == toolName }
+        if (schema == null) {
+            return ToolResult.Error(
+                message = "Unknown or unregistered tool: $toolName",
+                code = ToolErrorCodes.TOOL_NOT_FOUND,
+            )
+        }
         schema?.let {
             val validation = TypedArgumentContract.validate(TypedArgumentAdapters.fromSchema(it), args)
             if (!validation.isValid) {
@@ -1171,4 +1200,9 @@ class ToolDispatcher(
         ?.takeIf { it.isNotBlank() }
         ?.let { value -> value.toLongOrNull()?.takeIf { it > 0L } ?: parseDateTime(value) }
 
+}
+
+private fun ToolDispatcher.ToolResult.withCapabilityId(capabilityId: String): ToolDispatcher.ToolResult = when (this) {
+    is ToolDispatcher.ToolResult.Success -> if (this.capabilityId == capabilityId) this else copy(capabilityId = capabilityId)
+    is ToolDispatcher.ToolResult.Error -> if (this.capabilityId == capabilityId) this else copy(capabilityId = capabilityId)
 }

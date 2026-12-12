@@ -146,6 +146,11 @@
     <string name="delete_account">حذف الحساب</string>
     <string name="delete_account_sublabel">إزالة حساب Firebase نهائيًا</string>
     <string name="delete_account_message">سيحاول هذا حذف حساب Firebase. عند نجاح الحذف البعيد، يزيل AIRI سجل المحادثات والذاكرة المحلية المُدارة من هذا الجهاز؛ وقد تبقى تنزيلات النماذج المحلية.</string>
+    <string name="delete_account_acknowledgement">أفهم أن حذف الحساب نهائي ولا يمكن التراجع عنه.</string>
+    <string name="delete_account_progress_title">جارٍ حذف حساب AIRI</string>
+    <string name="delete_account_progress_running">تم إيقاف المزامنة. جارٍ الحذف؛ لا تعِد تشغيل المزامنة.</string>
+    <string name="delete_account_progress_waiting">تم إيقاف المزامنة. يلزم اتصال بالإنترنت لتأكيد حذف الخادم.</string>
+    <string name="delete_account_progress_partial">تم تأكيد حذف الخادم، لكن بعض التنظيف المحلي يحتاج إلى معالجة.</string>
     <string name="erase_local_data">محو البيانات المحلية</string>
     <string name="erase_local_data_sublabel">إزالة بيانات AIRI المُدارة من هذا الجهاز دون حذف حسابك البعيد</string>
     <string name="erase_local_data_message">يزيل هذا المحادثات المُدارة والذاكرة وملفات المشاريع وبيانات الاعتماد والإعدادات والبيانات المؤقتة من هذا الجهاز. لا يُحذف حسابك البعيد.</string>

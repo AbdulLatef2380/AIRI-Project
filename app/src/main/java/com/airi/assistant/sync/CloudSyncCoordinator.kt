@@ -2,6 +2,8 @@ package com.airi.assistant.sync
 
 import android.util.Log
 import com.airi.assistant.domain.logging.LoggingService
+import com.airi.assistant.domain.auth.AccountDeletionGate
+import com.airi.assistant.domain.auth.AccountDeletionSyncBarrier
 import com.airi.assistant.agent.durable.ContinuityMergeResult
 import com.airi.assistant.agent.durable.DurableTaskManager
 import com.airi.assistant.agent.durable.DurableTaskStatus
@@ -23,7 +25,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.security.MessageDigest
 
 /**
@@ -62,11 +67,13 @@ import java.security.MessageDigest
  *   uploads — only memories newer than the last push are re-uploaded.
  */
 class CloudSyncCoordinator(
-    private val profileRepo: UserProfileRepository
-) {
+    private val profileRepo: UserProfileRepository,
+    private val deletionGate: AccountDeletionGate,
+) : AccountDeletionSyncBarrier {
 
     private val TAG   = "CloudSyncCoordinator"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val operationMutex = Mutex()
     private val auth  = FirebaseAuth.getInstance()
 
     private val db: FirebaseFirestore? = runCatching {
@@ -100,6 +107,7 @@ class CloudSyncCoordinator(
      * No-op if sync is disabled, user is signed out, or Firestore unavailable.
      */
     suspend fun push(prefs: UserPreferences = profileRepo.current): SyncResult {
+        if (deletionGate.isBlocked) return SyncResult.SKIPPED
         if (!prefs.cloudSyncEnabled) {
             _syncStatus.value = SyncStatus.DISABLED
             return SyncResult.SKIPPED
@@ -149,6 +157,7 @@ class CloudSyncCoordinator(
      * Pull remote profile and merge into local.
      */
     suspend fun pull(): SyncResult {
+        if (deletionGate.isBlocked) return SyncResult.SKIPPED
         val prefs = profileRepo.current
         if (!prefs.cloudSyncEnabled) return SyncResult.SKIPPED
         val uid = auth.currentUser?.uid ?: return SyncResult.SKIPPED
@@ -186,6 +195,7 @@ class CloudSyncCoordinator(
      * workers retry safely. Episodic chat rows never enter this path.
      */
     suspend fun pushMemories(memoryManager: MemoryManager): SyncResult {
+        if (deletionGate.isBlocked) return SyncResult.SKIPPED
         val prefs = profileRepo.current
         if (!prefs.cloudSyncEnabled || !prefs.enableLongTermMemory) return SyncResult.SKIPPED
         val uid = auth.currentUser?.uid ?: return SyncResult.SKIPPED
@@ -243,6 +253,7 @@ class CloudSyncCoordinator(
 
     /** Pulls owner-scoped memory documents and applies last-write-wins locally. */
     suspend fun pullMemories(memoryManager: MemoryManager): SyncResult {
+        if (deletionGate.isBlocked) return SyncResult.SKIPPED
         val prefs = profileRepo.current
         if (!prefs.cloudSyncEnabled || !prefs.enableLongTermMemory) return SyncResult.SKIPPED
         val uid = auth.currentUser?.uid ?: return SyncResult.SKIPPED
@@ -286,6 +297,7 @@ class CloudSyncCoordinator(
      * diagnostics, timeline text, artifacts, and secrets are never uploaded.
      */
     suspend fun pushTaskContinuity(taskManager: DurableTaskManager): SyncResult {
+        if (deletionGate.isBlocked) return SyncResult.SKIPPED
         val prefs = profileRepo.current
         if (!prefs.cloudSyncEnabled || !prefs.taskContinuitySyncEnabled) return SyncResult.SKIPPED
         val uid = auth.currentUser?.uid ?: return SyncResult.SKIPPED
@@ -332,6 +344,7 @@ class CloudSyncCoordinator(
      * cannot materialise a task without its local user-approved specification.
      */
     suspend fun pullTaskContinuity(taskManager: DurableTaskManager): SyncResult {
+        if (deletionGate.isBlocked) return SyncResult.SKIPPED
         val prefs = profileRepo.current
         if (!prefs.cloudSyncEnabled || !prefs.taskContinuitySyncEnabled) return SyncResult.SKIPPED
         val uid = auth.currentUser?.uid ?: return SyncResult.SKIPPED
@@ -360,6 +373,28 @@ class CloudSyncCoordinator(
             _syncStatus.value = SyncStatus.FAILED
             LoggingService.warn(TAG, "AIRI TASK_CONTINUITY_PULL_FAILED type=${error.javaClass.simpleName}")
         }.getOrElse { SyncResult.FAILED }
+    }
+
+    override val isBlocked: Boolean
+        get() = deletionGate.isBlocked
+
+    /** Set the durable local fence before cancelling work; no new sync call may pass it. */
+    override suspend fun beginAndQuiesce() {
+        deletionGate.begin()
+        scope.cancel()
+        db?.disableNetwork()?.await()
+    }
+
+    /** Keep the fence and clear Firestore's local queue after server confirmation. */
+    override suspend fun finalizeRemoteDeletion() {
+        db?.disableNetwork()?.await()
+        runCatching { db?.terminate()?.await() }
+        runCatching { db?.clearPersistence()?.await() }
+        deletionGate.markRemoteConfirmed()
+    }
+
+    override fun markCompleted() {
+        deletionGate.markCompleted()
     }
 
     private fun continuityToDocument(snapshot: TaskContinuitySnapshot): Map<String, Any?> = mapOf(
@@ -511,7 +546,7 @@ class CloudSyncCoordinator(
             db.collection("users").document(uid)
                 .collection("profile").document("preferences")
                 .addSnapshotListener { snap, error ->
-                    if (error != null || snap == null || !snap.exists()) return@addSnapshotListener
+                    if (deletionGate.isBlocked || error != null || snap == null || !snap.exists()) return@addSnapshotListener
                     scope.launch {
                         val remote = documentToPrefs(snap.data ?: emptyMap(), profileRepo.current)
                         profileRepo.merge(remote)

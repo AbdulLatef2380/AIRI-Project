@@ -101,6 +101,8 @@ fun ProfileScreen(
     // ── UI state ─────────────────────────────────────────────────────────────
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var isDeleting        by remember { mutableStateOf(false) }
+    var deleteAcknowledged by remember { mutableStateOf(false) }
+    val deletionProgress by ServiceLocator.dataDeletionCoordinator.progress.collectAsState()
     var isLoggingOut      by remember { mutableStateOf(false) }
     var showEditName      by remember { mutableStateOf(false) }
     var isSavingName      by remember { mutableStateOf(false) }
@@ -252,12 +254,22 @@ fun ProfileScreen(
                 )
             },
             text = {
-                Text(
-                    stringResource(R.string.profile_delete_confirm_body),
-                    color      = AiriTheme.onSurfaceVariant,
-                    fontSize   = 14.sp,
-                    lineHeight = 20.sp
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        stringResource(R.string.profile_delete_confirm_body),
+                        color      = AiriTheme.onSurfaceVariant,
+                        fontSize   = 14.sp,
+                        lineHeight = 20.sp
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = deleteAcknowledged,
+                            onCheckedChange = { deleteAcknowledged = it },
+                            enabled = !isDeleting
+                        )
+                        Text(stringResource(R.string.delete_account_acknowledgement), color = AiriTheme.onSurfaceVariant)
+                    }
+                }
             },
             confirmButton = {
                 Button(
@@ -267,10 +279,13 @@ fun ProfileScreen(
                         scope.launch {
                             when (val result =
                                 ServiceLocator.dataDeletionCoordinator.deleteAccount()) {
-                                is com.airi.assistant.domain.auth.DataDeletionCoordinator.DeletionResult.Success,
-                                is com.airi.assistant.domain.auth.DataDeletionCoordinator.DeletionResult.PartialSuccess -> {
+                                is com.airi.assistant.domain.auth.DataDeletionCoordinator.DeletionResult.Success -> {
                                     isDeleting = false
                                     onSignOut?.invoke()
+                                }
+                                is com.airi.assistant.domain.auth.DataDeletionCoordinator.DeletionResult.PartialSuccess -> {
+                                    isDeleting = false
+                                    snackbar.showSnackbar(context.getString(R.string.delete_account_progress_partial))
                                 }
                                 is com.airi.assistant.domain.auth.DataDeletionCoordinator.DeletionResult.RemoteDataDeletionUnavailable -> {
                                     isDeleting = false
@@ -292,7 +307,7 @@ fun ProfileScreen(
                             }
                         }
                     },
-                    enabled = !isDeleting,
+                    enabled = deleteAcknowledged && !isDeleting,
                     colors  = ButtonDefaults.buttonColors(containerColor = SemanticError),
                     shape   = AIRIShapes.md
                 ) {
@@ -315,6 +330,25 @@ fun ProfileScreen(
                     Text(stringResource(R.string.cancel), color = AiriTheme.onSurfaceVariant)
                 }
             }
+        )
+    }
+
+    if (isDeleting) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(stringResource(R.string.delete_account_progress_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text(
+                        when (deletionProgress.phase) {
+                            com.airi.assistant.domain.auth.DataDeletionCoordinator.DeletionPhase.WAITING_FOR_NETWORK -> stringResource(R.string.delete_account_progress_waiting)
+                            else -> stringResource(R.string.delete_account_progress_running)
+                        }
+                    )
+                }
+            },
+            confirmButton = {}
         )
     }
 
@@ -519,7 +553,10 @@ fun ProfileScreen(
 
             // ── Delete Account ────────────────────────────────────────────────
             Surface(
-                onClick  = { showDeleteConfirm = true },
+                onClick  = {
+                    deleteAcknowledged = false
+                    showDeleteConfirm = true
+                },
                 shape    = AIRIShapes.lg,
                 color    = SemanticError.copy(0.06f),
                 border   = BorderStroke(0.5.dp, SemanticError.copy(0.18f)),

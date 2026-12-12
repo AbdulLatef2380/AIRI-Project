@@ -9,6 +9,16 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == userId;
     }
 
+    // A server-created fence survives client restarts and remains after account
+    // deletion, so delayed SDK writes from the old identity are rejected.
+    function deletionFenceActive(userId) {
+      return exists(/databases/$(database)/documents/accountDeletionFences/$(userId));
+    }
+
+    function activeUser(userId) {
+      return ownsUser(userId) && !deletionFenceActive(userId);
+    }
+
     function devicePath(userId, deviceId) {
       return /databases/$(database)/documents/users/$(userId)/devices/$(deviceId);
     }
@@ -132,7 +142,11 @@ service cloud.firestore {
     match /accountDeletionRequests/{requestId} {
       allow read: if signedIn() && resource.data.uid == request.auth.uid;
       allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(['uid', 'kind', 'status', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['requestId', 'uid', 'kind', 'status', 'createdAt'])
+        && request.resource.data.keys().hasAll(['requestId', 'uid', 'kind', 'status', 'createdAt'])
+        && request.resource.data.requestId is string
+        && request.resource.data.requestId == requestId
+        && requestId.size() <= 128
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.kind in ['account', 'memory']
         && request.resource.data.status == 'pending'
@@ -140,12 +154,16 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    match /accountDeletionFences/{userId} {
+      allow read, write: if false;
+    }
+
     // B2: purchase claims. A client may FILE a claim (status must be 'pending') and read its
     // own claims; only the verifyPlayPurchaseClaim Cloud Function (Admin SDK) can change
     // `status`, so the verdict cannot be forged from the device.
     match /users/{userId}/purchaseClaims/{claimId} {
-      allow read: if ownsUser(userId);
-      allow create: if ownsUser(userId)
+      allow read: if activeUser(userId);
+      allow create: if activeUser(userId)
         && request.resource.data.keys().hasOnly(['packageName', 'productId', 'purchaseToken', 'status', 'createdAt'])
         && request.resource.data.status == 'pending'
         && request.resource.data.packageName is string
@@ -178,22 +196,22 @@ service cloud.firestore {
     }
 
     match /users/{userId}/profile/{profileId} {
-      allow read: if ownsUser(userId) && profileId == 'preferences';
-      allow create, update: if ownsUser(userId) && profileId == 'preferences' && validPreferences();
-      allow delete: if ownsUser(userId) && profileId == 'preferences';
+      allow read: if activeUser(userId) && profileId == 'preferences';
+      allow create, update: if activeUser(userId) && profileId == 'preferences' && validPreferences();
+      allow delete: if activeUser(userId) && profileId == 'preferences';
     }
 
     match /users/{userId}/sync_meta/{metaId} {
-      allow read: if ownsUser(userId);
-      allow create, update: if ownsUser(userId)
+      allow read: if activeUser(userId);
+      allow create, update: if activeUser(userId)
         && (metaId == 'memory' && validMemoryCursor()
             || metaId == 'device');
       allow delete: if false;
     }
 
     match /users/{userId}/memory/{memoryId} {
-      allow read: if ownsUser(userId);
-      allow create, update: if ownsUser(userId) && validMemory(memoryId);
+      allow read: if activeUser(userId);
+      allow create, update: if activeUser(userId) && validMemory(memoryId);
       allow delete: if false;
     }
 
@@ -206,7 +224,7 @@ service cloud.firestore {
 
     function validContinuity(userId, taskId) {
       let d = request.resource.data;
-      return ownsUser(userId)
+      return activeUser(userId)
         && d.keys().hasOnly(['schemaVersion', 'taskId', 'projectId', 'status', 'updatedAtMs',
                              'currentRunId', 'currentStepId', 'progressPercent', 'plan'])
         && d.keys().hasAll(['taskId', 'status', 'updatedAtMs'])
@@ -223,32 +241,32 @@ service cloud.firestore {
     }
 
     match /users/{userId}/task_continuity/{taskId} {
-      allow read: if ownsUser(userId);
+      allow read: if activeUser(userId);
       allow create, update: if validContinuity(userId, taskId);
-      allow delete: if ownsUser(userId);
+      allow delete: if activeUser(userId);
     }
 
     match /users/{userId}/devices/{deviceId} {
-      allow read: if ownsUser(userId);
-      allow create: if ownsUser(userId)
+      allow read: if activeUser(userId);
+      allow create: if activeUser(userId)
         && validDevice(userId, deviceId)
         && request.resource.data.platform == 'ANDROID'
         && request.resource.data.status == 'PENDING';
       allow update, delete: if false;
 
       match /sessions/{sessionId} {
-        allow read: if ownsUser(userId);
+        allow read: if activeUser(userId);
         allow create, update, delete: if false;
       }
 
       match /commands/{commandId} {
-        allow read: if ownsUser(userId);
-        allow create: if ownsUser(userId) && validCommand(userId, deviceId, commandId);
+        allow read: if activeUser(userId);
+        allow create: if activeUser(userId) && validCommand(userId, deviceId, commandId);
         allow update, delete: if false;
       }
 
       match /events/{eventId} {
-        allow read: if ownsUser(userId);
+        allow read: if activeUser(userId);
         allow create, update, delete: if false;
       }
     }

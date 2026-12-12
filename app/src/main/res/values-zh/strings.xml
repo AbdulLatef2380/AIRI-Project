@@ -66,6 +66,11 @@
     <string name="delete_account">删除账户</string>
     <string name="delete_account_sublabel">从 Firebase 移除当前用户</string>
     <string name="delete_account_message">这会尝试删除你的 Firebase 账户。聊天历史和本地记忆也会从此设备移除。</string>
+    <string name="delete_account_acknowledgement">我了解账户删除是永久性的，且无法撤销。</string>
+    <string name="delete_account_progress_title">正在删除 AIRI 账户</string>
+    <string name="delete_account_progress_running">同步已停止。正在删除，请勿重新启动同步。</string>
+    <string name="delete_account_progress_waiting">同步已停止。需要网络连接来确认服务器删除。</string>
+    <string name="delete_account_progress_partial">服务器删除已确认，但部分本地清理仍需处理。</string>
     <string name="erase_local_data">清除本地数据</string>
     <string name="erase_local_data_sublabel">从此设备移除 AIRI 管理的数据，但不删除你的远程账户</string>
     <string name="erase_local_data_message">这会从此设备移除受管理的聊天、记忆、项目文件、凭据、设置和缓存数据。你的远程账户不会被删除。</string>

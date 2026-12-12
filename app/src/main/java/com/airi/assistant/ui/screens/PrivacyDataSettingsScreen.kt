@@ -56,6 +56,10 @@ fun PrivacyDataSettingsScreen(
 
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showEraseLocalDataDialog by remember { mutableStateOf(false) }
+    var deleteAcknowledged by remember { mutableStateOf(false) }
+    var deleteInProgress by remember { mutableStateOf(false) }
+    var deleteFailureMessage by remember { mutableStateOf<String?>(null) }
+    val deletionProgress by coordinator.progress.collectAsState()
 
     val exportChatLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -239,7 +243,10 @@ fun PrivacyDataSettingsScreen(
                     label       = stringResource(R.string.delete_account),
                     sublabel    = stringResource(R.string.delete_account_sublabel),
                     destructive = true
-                ) { showDeleteDialog = true }
+                ) {
+                    deleteAcknowledged = false
+                    showDeleteDialog = true
+                }
             }
 
             SettingsSurface {
@@ -321,7 +328,7 @@ fun PrivacyDataSettingsScreen(
 
     if (showDeleteDialog) {
         AlertDialog(
-            onDismissRequest  = { showDeleteDialog = false },
+            onDismissRequest  = { if (!deleteInProgress) showDeleteDialog = false },
             containerColor    = Color(0xFF12162E),
             titleContentColor = AiriTheme.onSurface,
             textContentColor  = AiriTheme.onSurface.copy(alpha = 0.7f),
@@ -329,7 +336,19 @@ fun PrivacyDataSettingsScreen(
             title = {
                 Text(stringResource(R.string.delete_account), fontWeight = FontWeight.Bold)
             },
-            text = { Text(stringResource(R.string.delete_account_message)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.delete_account_message))
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = deleteAcknowledged,
+                            onCheckedChange = { deleteAcknowledged = it },
+                            enabled = !deleteInProgress
+                        )
+                        Text(stringResource(R.string.delete_account_acknowledgement))
+                    }
+                }
+            },
             confirmButton = {
                 Button(
                     onClick = {
@@ -351,19 +370,23 @@ fun PrivacyDataSettingsScreen(
                                 )
                                 if (!confirmed) return@launch
                             }
+                            deleteInProgress = true
+                            deleteFailureMessage = null
                             // Orchestrates all 8 steps (WorkManager stop, Firebase
                             // deletion, Room wipe, filesystem wipe, credential wipe,
                             // preference reset, cache wipe, local sign-out).
                             when (val result = coordinator.deleteAccount()) {
                                 is DataDeletionCoordinator.DeletionResult.Success -> {
+                                    deleteInProgress = false
                                     onLogout()
                                 }
                                 is DataDeletionCoordinator.DeletionResult.PartialSuccess -> {
-                                    // Account is deleted server-side — navigate away.
-                                    // Partial local failure is non-blocking for the user.
-                                    onLogout()
+                                    deleteInProgress = false
+                                    deleteFailureMessage = context.getString(R.string.delete_account_progress_partial)
                                 }
                                 is DataDeletionCoordinator.DeletionResult.RemoteDataDeletionUnavailable -> {
+                                    deleteInProgress = false
+                                    deleteFailureMessage = result.message
                                     snackbarHost.showSnackbar(
                                         message = result.message.ifBlank {
                                             context.getString(R.string.delete_account_error_generic)
@@ -373,6 +396,8 @@ fun PrivacyDataSettingsScreen(
                                     )
                                 }
                                 is DataDeletionCoordinator.DeletionResult.RemoteDataDeletionFailed -> {
+                                    deleteInProgress = false
+                                    deleteFailureMessage = result.message
                                     snackbarHost.showSnackbar(
                                         message = result.message.ifBlank {
                                             context.getString(R.string.delete_account_error_generic)
@@ -382,12 +407,14 @@ fun PrivacyDataSettingsScreen(
                                     )
                                 }
                                 is DataDeletionCoordinator.DeletionResult.FirebaseAuthFailed -> {
+                                    deleteInProgress = false
                                     val msg = if (result.requiresReauth)
                                         context.getString(R.string.delete_account_reauth_required)
                                     else
                                         result.message.ifBlank {
                                             context.getString(R.string.delete_account_error_generic)
                                         }
+                                    deleteFailureMessage = msg
                                     snackbarHost.showSnackbar(
                                         message     = msg,
                                         actionLabel = context.getString(R.string.ok),
@@ -397,12 +424,50 @@ fun PrivacyDataSettingsScreen(
                             }
                         }
                     },
+                    enabled = deleteAcknowledged && !deleteInProgress,
                     colors = ButtonDefaults.buttonColors(containerColor = SemanticError)
                 ) { Text(stringResource(R.string.delete_account)) }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteDialog = false }) {
                     Text(stringResource(R.string.cancel), color = AiriTheme.onSurfaceVariant)
+                }
+            }
+        )
+    }
+
+    if (deleteInProgress) {
+        AlertDialog(
+            onDismissRequest = {},
+            containerColor = Color(0xFF12162E),
+            title = { Text(stringResource(R.string.delete_account_progress_title), fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text(
+                        when (deletionProgress.phase) {
+                            DataDeletionCoordinator.DeletionPhase.WAITING_FOR_NETWORK -> stringResource(R.string.delete_account_progress_waiting)
+                            DataDeletionCoordinator.DeletionPhase.PARTIAL_FAILURE -> stringResource(R.string.delete_account_progress_partial)
+                            else -> stringResource(R.string.delete_account_progress_running)
+                        }
+                    )
+                    deletionProgress.active?.let { active ->
+                        Text(active.name, style = MaterialTheme.typography.labelSmall, color = AiriTheme.onSurfaceVariant)
+                    }
+                }
+            },
+            confirmButton = {}
+        )
+    }
+
+    deleteFailureMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = { deleteFailureMessage = null },
+            title = { Text(stringResource(R.string.delete_account_error_generic)) },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = { deleteFailureMessage = null }) {
+                    Text(stringResource(R.string.close))
                 }
             }
         )

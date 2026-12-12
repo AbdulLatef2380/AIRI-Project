@@ -506,8 +506,12 @@ object ServiceLocator {
 
     // ── Cloud Sync ────────────────────────────────────────────────────────────
 
+    val accountDeletionGate: com.airi.assistant.domain.auth.AccountDeletionGate by lazy {
+        com.airi.assistant.domain.auth.AccountDeletionGate(requireContext())
+    }
+
     val cloudSyncCoordinator: CloudSyncCoordinator by lazy {
-        CloudSyncCoordinator(userProfileRepository)
+        CloudSyncCoordinator(userProfileRepository, accountDeletionGate)
     }
 
     // ── Tool Execution Layer ──────────────────────────────────────────────────
@@ -586,7 +590,9 @@ object ServiceLocator {
      */
     /** P1/P2: server-confirmed cloud deletion (account data, or synced memory only). */
     val cloudDataDeletion: com.airi.assistant.domain.auth.FirestoreAccountDataDeletion by lazy {
-        com.airi.assistant.domain.auth.FirestoreAccountDataDeletion()
+        com.airi.assistant.domain.auth.FirestoreAccountDataDeletion(
+            deletionGate = accountDeletionGate,
+        )
     }
 
     val dataDeletionCoordinator: DataDeletionCoordinator by lazy {
@@ -602,6 +608,8 @@ object ServiceLocator {
             auditRepository       = auditRepository,
             remoteAccountDataDeletion = cloudDataDeletion,
             connectorAccessProfileStore = connectorAccessProfileStore,
+            syncBarrier            = cloudSyncCoordinator,
+            deletionGate           = accountDeletionGate,
         )
     }
 

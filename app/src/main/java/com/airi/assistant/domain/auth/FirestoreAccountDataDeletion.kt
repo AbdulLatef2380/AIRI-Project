@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
 
 /**
  * P1/P2 — real cloud deletion.
@@ -24,6 +25,7 @@ class FirestoreAccountDataDeletion(
     private val firestoreProvider: () -> FirebaseFirestore = { FirebaseFirestore.getInstance() },
     private val timeoutMs: Long = 90_000L,
     private val pollIntervalMs: Long = 2_000L,
+    private val deletionGate: AccountDeletionGate? = null,
 ) : RemoteAccountDataDeletion {
 
     /** Everything the account owns in the cloud. */
@@ -42,15 +44,22 @@ class FirestoreAccountDataDeletion(
             return RemoteAccountDataDeletionResult.Unavailable("Cloud services are not configured for this installation.")
         }
         return try {
-            val ref = firestore.collection(COLLECTION).document()
-            ref.set(
-                mapOf(
-                    "uid" to ownerId,
-                    "kind" to kind,
-                    "status" to "pending",
-                    "createdAt" to Timestamp.now(),
-                )
-            ).await()
+            val requestId = deletionGate?.requestId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+            val ref = firestore.collection(COLLECTION).document(requestId)
+            val existing = ref.get(Source.SERVER).await()
+            if (!existing.exists()) {
+                ref.set(
+                    mapOf(
+                        "requestId" to requestId,
+                        "uid" to ownerId,
+                        "kind" to kind,
+                        "status" to "pending",
+                        "createdAt" to Timestamp.now(),
+                    )
+                ).await()
+            } else if (existing.getString("uid") != ownerId || existing.getString("kind") != kind) {
+                return RemoteAccountDataDeletionResult.Failed("The deletion request identity is invalid.")
+            }
 
             val verdict = withTimeoutOrNull(timeoutMs) {
                 var result: RemoteAccountDataDeletionResult? = null

@@ -146,6 +146,11 @@
     <string name="delete_account">Delete Account</string>
     <string name="delete_account_sublabel">Permanently remove your Firebase account</string>
     <string name="delete_account_message">This attempts to delete your Firebase account. If remote deletion succeeds, AIRI removes managed chat history and local memory from this device; local model downloads may remain.</string>
+    <string name="delete_account_acknowledgement">I understand that account deletion is permanent and cannot be undone.</string>
+    <string name="delete_account_progress_title">Deleting your AIRI account</string>
+    <string name="delete_account_progress_running">Sync is stopped. Deletion is in progress; do not start sync again.</string>
+    <string name="delete_account_progress_waiting">Sync is stopped. An internet connection is required to confirm server deletion.</string>
+    <string name="delete_account_progress_partial">Server deletion is confirmed, but some local cleanup still needs attention.</string>
     <string name="delete_account_error_generic">Account deletion failed. If your session has expired, sign out and sign back in, then try again.</string>
     <string name="delete_account_reauth_required">Your session has expired. Please sign out, sign back in, and then try deleting your account again.</string>
     <string name="erase_local_data">Erase Local Data</string>

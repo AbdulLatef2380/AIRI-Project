@@ -1,8 +1,6 @@
 'use strict';
 
-// Audit 8.5: "delete account" must also remove the Firebase Auth user (and Storage files),
-// otherwise the e-mail/identifier stays registered after the request reports "completed".
-// Kept in its own module with injected dependencies so it can be tested without Firebase.
+// Account deletion helpers are dependency-injected so they can be tested without Firebase.
 
 /** Delete the Auth user. A user that is already gone counts as success (idempotent retries). */
 async function deleteAuthUser(auth, uid) {
@@ -29,4 +27,23 @@ async function deleteUserStorage(bucket, uid) {
   }
 }
 
-module.exports = { deleteAuthUser, deleteUserStorage };
+/**
+ * Atomically claims the server-side fence. The fence survives account deletion,
+ * and a retry is accepted only for the same idempotent deletion request.
+ */
+async function claimDeletionFence(db, uid, requestId) {
+  const ref = db.doc(`accountDeletionFences/${uid}`);
+  return db.runTransaction(async (tx) => {
+    const existing = await tx.get(ref);
+    if (existing.exists) return existing.data().requestId === requestId;
+    tx.create(ref, {
+      uid,
+      requestId,
+      status: 'IN_PROGRESS',
+      startedAt: new Date(),
+    });
+    return true;
+  });
+}
+
+module.exports = { deleteAuthUser, deleteUserStorage, claimDeletionFence };

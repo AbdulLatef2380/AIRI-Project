@@ -13,7 +13,7 @@ const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, Timestamp, FieldValue } = require('firebase-admin/firestore');
 const { getAuth } = require('firebase-admin/auth');
 const { getStorage } = require('firebase-admin/storage');
-const { deleteAuthUser, deleteUserStorage } = require('./accountDeletion');
+const { deleteAuthUser, deleteUserStorage, claimDeletionFence } = require('./accountDeletion');
 const crypto = require('node:crypto');
 
 initializeApp();
@@ -203,6 +203,11 @@ exports.processAccountDeletionRequest = onDocumentCreated(
         await db.recursiveDelete(db.collection(`users/${uid}/memory`));
         await db.doc(`users/${uid}/sync_meta/memory`).delete();
       } else {
+        // Install the fence before deleting any user data. Firestore rules use
+        // this server-only document to reject delayed/offline SDK writes from
+        // the old account, and the fence intentionally survives deletion.
+        const fenceClaimed = await claimDeletionFence(db, uid, event.params.requestId);
+        if (!fenceClaimed) return finish('failed', 'A different deletion request already owns this account.');
         await db.recursiveDelete(db.doc(`users/${uid}`));
         const tokens = await db.collection('playPurchaseTokens').where('uid', '==', uid).get();
         await Promise.all(tokens.docs.map((d) => d.ref.update({ uid: 'deleted-account' })));

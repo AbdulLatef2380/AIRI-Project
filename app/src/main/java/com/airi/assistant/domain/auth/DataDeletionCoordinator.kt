@@ -18,6 +18,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import kotlin.coroutines.resume
 
@@ -116,7 +119,21 @@ class DataDeletionCoordinator(
     private val auditRepository:       AuditRepository,
     private val remoteAccountDataDeletion: RemoteAccountDataDeletion = UnavailableRemoteAccountDataDeletion,
     private val connectorAccessProfileStore: ConnectorAccessProfileStore? = null,
+    private val syncBarrier: AccountDeletionSyncBarrier = NoopAccountDeletionSyncBarrier,
+    private val deletionGate: AccountDeletionGate? = null,
 ) {
+
+    enum class DeletionPhase { IDLE, RUNNING, WAITING_FOR_NETWORK, REAUTH_REQUIRED, PARTIAL_FAILURE, COMPLETED }
+
+    data class DeletionProgress(
+        val phase: DeletionPhase = DeletionPhase.IDLE,
+        val completed: Set<Step> = emptySet(),
+        val active: Step? = null,
+        val message: String? = null,
+    )
+
+    private val _progress = MutableStateFlow(DeletionProgress())
+    val progress: StateFlow<DeletionProgress> = _progress.asStateFlow()
 
     // ── Public result type ────────────────────────────────────────────────────
 
@@ -195,8 +212,22 @@ class DataDeletionCoordinator(
         val failures  = mutableListOf<StepFailure>()
         val completed = mutableListOf<Step>()
 
+        _progress.value = DeletionProgress(DeletionPhase.RUNNING)
+
         Log.i(TAG, "AIRI GDPR_DELETE_INITIATED")
         auditRepository.log("GDPR", "GDPR_DELETE_INITIATED", AuditLogEntity.Level.WARN)
+
+        // Set the persistent fence before cancelling WorkManager. This closes the
+        // restart/race window in which profile or memory sync could enqueue a write.
+        try {
+            syncBarrier.beginAndQuiesce()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _progress.value = DeletionProgress(DeletionPhase.PARTIAL_FAILURE, message = "Synchronization could not be stopped safely.")
+            auditRepository.error("GDPR", "GDPR_DELETE_SYNC_QUIESCE_FAILED type=${e.javaClass.simpleName}")
+            return DeletionResult.RemoteDataDeletionFailed("Synchronization could not be stopped safely. Try again.")
+        }
 
         // ── Step 1: Stop background workers ──────────────────────────────────
         // Must be first — prevents any running WorkManager worker from writing
@@ -221,13 +252,23 @@ class DataDeletionCoordinator(
         when (remoteResult) {
             RemoteAccountDataDeletionResult.Deleted -> {
                 completed += Step.REMOTE_DATA_WIPE
+                try {
+                    syncBarrier.finalizeRemoteDeletion()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    auditRepository.error("GDPR", "GDPR_DELETE_FIRESTORE_FINALIZE_FAILED type=${e.javaClass.simpleName}")
+                    return DeletionResult.RemoteDataDeletionFailed("Cloud deletion was confirmed, but local sync could not be sealed safely.")
+                }
                 auditRepository.log("GDPR", "GDPR_DELETE_REMOTE_DATA_SUCCESS", AuditLogEntity.Level.WARN)
             }
             is RemoteAccountDataDeletionResult.Unavailable -> {
+                _progress.value = DeletionProgress(DeletionPhase.WAITING_FOR_NETWORK, completed.toSet(), message = remoteResult.message)
                 auditRepository.warn("GDPR", "GDPR_DELETE_REMOTE_DATA_UNAVAILABLE")
                 return DeletionResult.RemoteDataDeletionUnavailable(remoteResult.message)
             }
             is RemoteAccountDataDeletionResult.Failed -> {
+                _progress.value = DeletionProgress(DeletionPhase.PARTIAL_FAILURE, completed.toSet(), message = remoteResult.message)
                 auditRepository.error("GDPR", "GDPR_DELETE_REMOTE_DATA_FAILED")
                 return DeletionResult.RemoteDataDeletionFailed(remoteResult.message)
             }
@@ -242,6 +283,11 @@ class DataDeletionCoordinator(
             Log.w(TAG, "AIRI GDPR_DELETE_FIREBASE_FAILED requiresReauth=$needsReauth errorChars=${authError.length}")
             auditRepository.error("GDPR",
                 "GDPR_DELETE_FIREBASE_FAILED requiresReauth=$needsReauth errorChars=${authError.length}")
+            _progress.value = DeletionProgress(
+                if (needsReauth) DeletionPhase.REAUTH_REQUIRED else DeletionPhase.PARTIAL_FAILURE,
+                completed.toSet(),
+                message = authError,
+            )
             return DeletionResult.FirebaseAuthFailed(authError, needsReauth)
         }
         completed += Step.FIREBASE_ACCOUNT_DELETION
@@ -318,6 +364,9 @@ class DataDeletionCoordinator(
         }
 
         return if (failures.isEmpty()) {
+            syncBarrier.markCompleted()
+            deletionGate?.markCompleted()
+            _progress.value = DeletionProgress(DeletionPhase.COMPLETED, completed.toSet())
             Log.i(TAG, "AIRI GDPR_DELETE_SUCCESS steps=${completed.size}")
             auditRepository.log("GDPR", "GDPR_DELETE_SUCCESS steps=${completed.size}",
                 AuditLogEntity.Level.WARN)
@@ -328,6 +377,7 @@ class DataDeletionCoordinator(
             Log.w(TAG, "AIRI GDPR_DELETE_PARTIAL succeeded=$successCount failed=${failures.size} steps=$failedNames")
             auditRepository.warn("GDPR",
                 "GDPR_DELETE_PARTIAL succeeded=$successCount failed=${failures.size} failedSteps=$failedNames")
+            _progress.value = DeletionProgress(DeletionPhase.PARTIAL_FAILURE, completed.toSet(), message = failedNames)
             DeletionResult.PartialSuccess(completed, failures)
         }
     }
@@ -422,9 +472,11 @@ class DataDeletionCoordinator(
         block:     suspend () -> Unit
     ) {
         Log.d(TAG, "GDPR_STEP_START step=${step.name}")
+        _progress.value = DeletionProgress(DeletionPhase.RUNNING, completed.toSet(), active = step)
         try {
             block()
             completed += step
+            _progress.value = DeletionProgress(DeletionPhase.RUNNING, completed.toSet())
             Log.i(TAG, "GDPR_STEP_DONE step=${step.name}")
         } catch (e: CancellationException) {
             throw e

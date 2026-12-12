@@ -47,6 +47,11 @@ class CloudSyncWorker(
     override suspend fun doWork(): Result {
         Log.i(TAG, "CloudSyncWorker starting attempt=$runAttemptCount")
 
+        if (ServiceLocator.accountDeletionGate.isBlocked) {
+            LoggingService.info(TAG, "AIRI CLOUD_SYNC_WORKER_BLOCKED_ACCOUNT_DELETION")
+            return Result.success()
+        }
+
         val prefs = ServiceLocator.userProfileRepository.current
         if (!prefs.cloudSyncEnabled) {
             LoggingService.info(TAG, "AIRI CLOUD_SYNC_WORKER_SKIPPED — sync disabled")

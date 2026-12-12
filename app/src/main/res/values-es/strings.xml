@@ -66,6 +66,11 @@
     <string name="delete_account">Eliminar cuenta</string>
     <string name="delete_account_sublabel">Eliminar el usuario actual de Firebase</string>
     <string name="delete_account_message">Esto intentará eliminar tu cuenta de Firebase. El historial y la memoria local también se eliminarán de este dispositivo.</string>
+    <string name="delete_account_acknowledgement">Entiendo que la eliminación de la cuenta es permanente y no se puede deshacer.</string>
+    <string name="delete_account_progress_title">Eliminando tu cuenta de AIRI</string>
+    <string name="delete_account_progress_running">La sincronización está detenida. Eliminación en curso; no la reinicies.</string>
+    <string name="delete_account_progress_waiting">La sincronización está detenida. Se necesita conexión para confirmar la eliminación del servidor.</string>
+    <string name="delete_account_progress_partial">La eliminación del servidor está confirmada, pero queda limpieza local.</string>
     <string name="erase_local_data">Borrar datos locales</string>
     <string name="erase_local_data_sublabel">Eliminar los datos administrados por AIRI de este dispositivo sin borrar tu cuenta remota</string>
     <string name="erase_local_data_message">Esto elimina chats, memoria, archivos de proyecto, credenciales, ajustes y datos en caché administrados de este dispositivo. Tu cuenta remota no se elimina.</string>

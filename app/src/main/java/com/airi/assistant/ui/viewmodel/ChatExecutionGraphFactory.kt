@@ -22,6 +22,7 @@ import com.airi.assistant.memory.repository.MemoryManager
 import com.airi.assistant.security.ExecutionFirewall
 import com.airi.assistant.telemetry.PrivacyTelemetryReporter
 import com.airi.assistant.workspace.ArtifactManager
+import com.airi.assistant.device.runtime.DeviceActionRuntime
 
 /**
  * Explicit composition root for the chat execution path. Backend selection,
@@ -81,6 +82,7 @@ internal object ChatExecutionGraphFactory {
         braveApiKeyProvider: () -> String?,
         artifactManager: ArtifactManager,
         executionFirewall: ExecutionFirewall,
+        deviceActionRuntime: DeviceActionRuntime,
     ): ToolRuntimeGraph {
         val skillBridge = SkillToolBridge(
             registry = skillRegistry,
@@ -104,6 +106,7 @@ internal object ChatExecutionGraphFactory {
             connectorToolBridge = connectorBridge,
             artifactManager = artifactManager,
             executionFirewall = executionFirewall,
+            deviceActionRuntime = deviceActionRuntime,
         )
         return ToolRuntimeGraph(skillBridge, connectorBridge, dispatcher)
     }

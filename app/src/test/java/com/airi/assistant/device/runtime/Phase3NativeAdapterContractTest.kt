@@ -34,6 +34,36 @@ class Phase3NativeAdapterContractTest {
         assertTrue(calendar.contains("CalendarContract.Events.CONTENT_URI"))
     }
 
+    @Test
+    fun productionToolPathRoutesAllThreeSlicesThroughTheSharedRuntime() {
+        val dispatcher = source("app/src/main/java/com/airi/assistant/agent/loop/tool/ToolDispatcher.kt")
+        val loop = source("app/src/main/java/com/airi/assistant/agent/loop/AgentLoop.kt")
+        val factory = source("app/src/main/java/com/airi/assistant/ui/viewmodel/ChatExecutionGraphFactory.kt")
+        assertTrue(dispatcher.contains("executeNativeDeviceAction"))
+        assertTrue(dispatcher.contains("capabilityId = \"android_intent\""))
+        assertTrue(dispatcher.contains("capabilityId = \"message_draft\""))
+        assertTrue(dispatcher.contains("capabilityId = \"calendar_event\""))
+        assertTrue(dispatcher.contains("deviceActionRuntime: DeviceActionRuntime?"))
+        assertFalse(dispatcher.contains("AccessibilityCommandBridge.launchApp"))
+        assertTrue(loop.contains("NATIVE_DEVICE_RUNTIME_TOOLS"))
+        assertTrue(loop.contains("userApproved = true"))
+        assertTrue(factory.contains("deviceActionRuntime: DeviceActionRuntime"))
+    }
+
+    @Test
+    fun rolloutRemainsClosedByDefaultAtTheCompositionRoot() {
+        val locator = source("app/src/main/java/com/airi/assistant/core/ServiceLocator.kt")
+        assertTrue(locator.contains("var deviceActionRuntimeEnabled: Boolean = false"))
+        assertTrue(locator.contains("featureEnabled = { deviceActionRuntimeEnabled }"))
+    }
+
+    @Test
+    fun calendarAdmissionDoesNotDependOnLegacyCalendarRuntime() {
+        val admission = source("app/src/main/java/com/airi/assistant/agent/loop/AgentLoopToolAdmission.kt")
+        assertTrue(admission.contains("\"calendar_create\" -> hasExecutionContext"))
+        assertTrue(admission.contains("legacy CalendarCreateRuntime"))
+    }
+
     private fun nativeAdapterFiles(): List<String> = listOf(
         source("app/src/main/java/com/airi/assistant/device/adapter/native/OpenAppAdapter.kt"),
         source("app/src/main/java/com/airi/assistant/device/adapter/native/MessageDraftAdapter.kt"),

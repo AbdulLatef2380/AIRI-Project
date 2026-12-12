@@ -85,6 +85,18 @@ object BuiltinTools {
         actionClass = ToolSchema.ActionClass.APPROVAL_REQUIRED,
     )
 
+    val PREPARE_MESSAGE = ToolSchema(
+        name        = "prepare_message",
+        description = "Open a message draft with a recipient and body; never sends automatically.",
+        parameters  = mapOf(
+            "recipient" to ToolSchema.Param("string", "Phone number or message recipient", minLength = 3, maxLength = 32),
+            "body" to ToolSchema.Param("string", "Message body to place in the composer", minLength = 1, maxLength = 4_000),
+        ),
+        category = ToolSchema.Category.AUTOMATION,
+        sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
+        actionClass = ToolSchema.ActionClass.APPROVAL_REQUIRED,
+    )
+
     val TAP = ToolSchema(
         name        = "tap",
         description = "Tap a UI element by its visible text or content description.",
@@ -397,7 +409,7 @@ object BuiltinTools {
 
         /** Full set of tools for an ACTION-capable session. */
     val ALL: List<ToolSchema> = listOf(
-        READ_SCREEN, OPEN_APP, TAP, TYPE_TEXT, SCROLL_DOWN, GO_BACK,
+        READ_SCREEN, OPEN_APP, PREPARE_MESSAGE, TAP, TYPE_TEXT, SCROLL_DOWN, GO_BACK,
         WEB_SEARCH, FETCH_URL, MEMORY_RECALL,
         CALENDAR_READ, CURRENT_TIME, FLASHLIGHT, CALENDAR_CREATE, SET_ALARM, CREATE_NOTE, TERMINAL_EXECUTE, WRITE_FILE,
         RENDER_UI, CREATE_SKILL_PROPOSAL, IMPORT_SKILL_PROPOSAL, LOAD_SKILL,

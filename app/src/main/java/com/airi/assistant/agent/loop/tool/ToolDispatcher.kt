@@ -43,6 +43,11 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import com.airi.assistant.execution.CancellationToken
 import com.airi.assistant.security.ExecutionFirewall
+import com.airi.assistant.device.runtime.DeviceActionRequest
+import com.airi.assistant.device.runtime.DeviceActionResultStatus
+import com.airi.assistant.device.runtime.DeviceActionRuntime
+import com.airi.assistant.agent.durable.OperationIdentity
+import android.content.pm.PackageManager
 
 /**
  * ToolDispatcher — maps AgentLoop tool_call names to real implementations.
@@ -70,6 +75,8 @@ class ToolDispatcher(
     private val artifactManager: ArtifactManager? = null,
     /** Production callers must supply the common gate; a missing gate fails closed. */
     private val executionFirewall: ExecutionFirewall? = null,
+    /** Shared native-action runtime; absent means device actions fail closed. */
+    private val deviceActionRuntime: DeviceActionRuntime? = null,
 ) {
     companion object {
         private const val TAG = "AIRI_ToolDispatcher"
@@ -80,6 +87,7 @@ class ToolDispatcher(
             "generate_music_from_prompt",
             "generate_video_from_prompt",
         )
+        private val PACKAGE_NAME = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
     }
 
     sealed class ToolResult {
@@ -314,14 +322,39 @@ class ToolDispatcher(
             // ── App launch ─────────────────────────────────────────────────────
             "open_app" -> {
                 val appName = args["app_name"] ?: return ToolResult.Error("Missing app_name", code = ToolErrorCodes.INVALID_ARGUMENT)
-                var result = AccessibilityCommandBridge.launchApp(appName, userApproved)
-                result.appAccessPackage?.let { pkg ->
-                    if (com.airi.assistant.accessibility.security.AppAccessConsent.ensure(pkg)) {
-                        result = AccessibilityCommandBridge.launchApp(appName, userApproved)
-                    }
-                }
-                if (result.success) ToolResult.Success("Launched $appName", evidence = ToolResult.Evidence(ToolResult.Evidence.Kind.GENERIC, semanticVerified = true, semanticReference = appName.take(128)))
-                else ToolResult.Error(result.message ?: "", code = ToolErrorCodes.EXECUTION_FAILED)
+                val packageName = resolveLaunchPackage(context, appName)
+                    ?: return ToolResult.Error("No launchable installed application matched the requested app.", code = ToolErrorCodes.UNSUPPORTED)
+                executeNativeDeviceAction(
+                    toolName = toolName,
+                    capabilityId = "android_intent",
+                    operation = "open_app",
+                    target = packageName,
+                    arguments = mapOf("package" to packageName),
+                    context = context,
+                    executionId = executionId,
+                    actionId = actionId,
+                    agentId = agentId,
+                    userApproved = userApproved,
+                    durableExecutionContext = durableExecutionContext,
+                )
+            }
+
+            "prepare_message" -> {
+                val recipient = args["recipient"] ?: return ToolResult.Error("Missing recipient", code = ToolErrorCodes.INVALID_ARGUMENT)
+                val body = args["body"] ?: return ToolResult.Error("Missing body", code = ToolErrorCodes.INVALID_ARGUMENT)
+                executeNativeDeviceAction(
+                    toolName = toolName,
+                    capabilityId = "message_draft",
+                    operation = "prepare_message",
+                    target = recipient,
+                    arguments = mapOf("recipient" to recipient, "body" to body),
+                    context = context,
+                    executionId = executionId,
+                    actionId = actionId,
+                    agentId = agentId,
+                    userApproved = userApproved,
+                    durableExecutionContext = durableExecutionContext,
+                )
             }
 
             // ── UI interaction ─────────────────────────────────────────────────
@@ -496,14 +529,31 @@ class ToolDispatcher(
             }
 
             "calendar_create" -> {
-                // Calendar creation is intentionally not a generic dispatcher action.
-                // AgentLoop must use CalendarCreateRuntime, which owns a private
-                // proposal plus task/run/step-bound one-shot approval before one
-                // provider insert. This prevents raw arguments and live writes from
-                // bypassing durable ownership, review, recovery and evidence.
-                ToolResult.Error(
-                    "Calendar creation requires a task-owned approval session before it can run.",
-                    code = ToolErrorCodes.APPROVAL_REQUIRED,
+                val title = args["title"] ?: return ToolResult.Error("Missing title", code = ToolErrorCodes.INVALID_ARGUMENT)
+                val startMs = parseCalendarStartMillis(args["start_time"])
+                    ?: return ToolResult.Error("start_time must be a valid ISO-8601 timestamp or epoch milliseconds.", code = ToolErrorCodes.INVALID_ARGUMENT)
+                val durationMin = args["duration_min"]?.toLongOrNull() ?: 60L
+                if (durationMin !in 1L..1_440L) return ToolResult.Error("duration_min must be between 1 and 1440.", code = ToolErrorCodes.INVALID_ARGUMENT)
+                val endMs = startMs + durationMin * 60_000L
+                executeNativeDeviceAction(
+                    toolName = toolName,
+                    capabilityId = "calendar_event",
+                    operation = "create_event",
+                    target = args["calendar_id"] ?: "system_calendar",
+                    arguments = buildMap {
+                        put("title", title)
+                        put("start_ms", startMs.toString())
+                        put("end_ms", endMs.toString())
+                        args["calendar_id"]?.let { put("calendar_id", it) }
+                        args["description"]?.let { put("description", it) }
+                        args["location"]?.let { put("location", it) }
+                    },
+                    context = context,
+                    executionId = executionId,
+                    actionId = actionId,
+                    agentId = agentId,
+                    userApproved = userApproved,
+                    durableExecutionContext = durableExecutionContext,
                 )
             }
 
@@ -992,6 +1042,94 @@ class ToolDispatcher(
         }
     }
 
+    /**
+     * The three Phase 3 vertical slices have one production entry point. A missing
+     * runtime is a hard failure; this method must never fall back to Accessibility.
+     */
+    private suspend fun executeNativeDeviceAction(
+        toolName: String,
+        capabilityId: String,
+        operation: String,
+        target: String,
+        arguments: Map<String, String>,
+        context: Context,
+        executionId: String?,
+        actionId: String?,
+        agentId: String,
+        userApproved: Boolean,
+        durableExecutionContext: AgentLoopExecutionContext?,
+    ): ToolResult {
+        val ownerExecutionId = executionId?.takeIf { it.isNotBlank() }
+            ?: return ToolResult.Error("Device action requires an execution correlation.", code = ToolErrorCodes.PERMISSION_DENIED)
+        val payloadHash = OperationIdentity.payloadHash(arguments)
+        val stableActionId = actionId?.takeIf { it.isNotBlank() }
+            ?: "device-${OperationIdentity.sha256("$ownerExecutionId|$toolName|$payloadHash").take(32)}"
+        val idempotencyKey = OperationIdentity.idempotencyKey(
+            durableExecutionContext?.taskId?.takeIf { it.isNotBlank() } ?: ownerExecutionId,
+            durableExecutionContext?.runId?.takeIf { it.isNotBlank() } ?: ownerExecutionId,
+            durableExecutionContext?.stepId?.takeIf { it.isNotBlank() } ?: stableActionId,
+            stableActionId,
+        )
+        val runtime = deviceActionRuntime
+            ?: return ToolResult.Error("Native device runtime is unavailable; no action was executed.", code = ToolErrorCodes.RUNTIME_UNAVAILABLE)
+        val result = runtime.execute(
+            request = DeviceActionRequest(
+                capabilityId = capabilityId,
+                operation = operation,
+                target = target,
+                arguments = arguments,
+                actionId = stableActionId,
+                executionId = ownerExecutionId,
+                idempotencyKey = idempotencyKey,
+                previewApproved = userApproved,
+                explicitlyApproved = userApproved,
+            ),
+            agentId = agentId,
+        )
+        return when {
+            result.success -> ToolResult.Success(
+                output = result.redactedMessage.ifBlank { "$toolName completed" },
+                evidence = ToolResult.Evidence(
+                    kind = ToolResult.Evidence.Kind.GENERIC,
+                    semanticVerified = result.verification != "not_executed",
+                    semanticReference = result.verification.take(128),
+                ),
+            )
+            result.status == DeviceActionResultStatus.USER_HANDOFF_REQUIRED -> ToolResult.Error(
+                result.redactedMessage,
+                code = ToolErrorCodes.UNSUPPORTED,
+                retryable = false,
+            )
+            result.status == DeviceActionResultStatus.OS_RESTRICTED || result.status == DeviceActionResultStatus.UNSUPPORTED -> ToolResult.Error(
+                result.redactedMessage,
+                code = ToolErrorCodes.UNSUPPORTED,
+                retryable = false,
+            )
+            else -> ToolResult.Error(
+                result.redactedMessage.ifBlank { "Device action did not complete." },
+                code = ToolErrorCodes.EXECUTION_FAILED,
+                retryable = result.status == DeviceActionResultStatus.UNKNOWN,
+            )
+        }
+    }
+
+    private fun resolveLaunchPackage(context: Context, requested: String): String? {
+        val value = requested.trim()
+        if (value.matches(PACKAGE_NAME) && context.packageManager.getLaunchIntentForPackage(value) != null) return value
+        val normalized = value.lowercase()
+        return runCatching {
+            context.packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+                .asSequence()
+                .filter { context.packageManager.getLaunchIntentForPackage(it.packageName) != null }
+                .filter { info ->
+                    info.loadLabel(context.packageManager).toString().trim().lowercase() == normalized
+                }
+                .map { it.packageName }
+                .distinct()
+                .singleOrNull()
+        }.getOrNull()
+    }
+
     // ── DateTime parsing ───────────────────────────────────────────────────────
 
     private fun parseDateTime(input: String): Long? {
@@ -1027,5 +1165,10 @@ class ToolDispatcher(
         }
         return null
     }
+
+    private fun parseCalendarStartMillis(input: String?): Long? = input
+        ?.trim()
+        ?.takeIf { it.isNotBlank() }
+        ?.let { value -> value.toLongOrNull()?.takeIf { it > 0L } ?: parseDateTime(value) }
 
 }

@@ -64,13 +64,14 @@ class DeviceExecutionPhase1ContractTest {
     }
 
     @Test
-    fun directAccessibilityCallersRemainAnExplicitPhase1Inventory() {
+    fun migratedNativeActionsDoNotFallbackToAccessibility() {
         val dispatcher = source("app/src/main/java/com/airi/assistant/agent/loop/tool/ToolDispatcher.kt")
         val router = source("app/src/main/java/com/airi/assistant/agent/execution/command/CommandRouter.kt")
         val engine = source("app/src/main/java/com/airi/assistant/accessibility/execution/AccessibilityExecutionEngine.kt")
         val service = source("app/src/main/java/com/airi/assistant/accessibility/service/AiriAccessibilityService.kt")
 
-        assertTrue("ToolDispatcher legacy direct caller must remain documented by the audit", dispatcher.contains("AccessibilityCommandBridge.launchApp"))
+        assertTrue("ToolDispatcher must inject the shared device runtime", dispatcher.contains("deviceActionRuntime: DeviceActionRuntime?"))
+        assertTrue("open_app must not call the legacy Accessibility launcher", !dispatcher.contains("AccessibilityCommandBridge.launchApp"))
         assertTrue("CommandRouter legacy direct caller must remain documented by the audit", router.contains("AccessibilityCommandBridge.launchApp"))
         assertTrue("the LLM-driven engine must remain identifiable as an Accessibility loop", engine.contains("OBSERVE") && engine.contains("PLAN") && engine.contains("EXECUTE"))
         assertTrue("the service must revoke its capability on destroy", service.contains("SubAgentRegistry.revokeCapability(CAPABILITY_ACCESSIBILITY)"))

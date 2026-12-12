@@ -17,12 +17,16 @@ object AgentLoopToolAdmission {
     fun filter(
         tools: List<ToolSchema>,
         hasExecutionContext: Boolean,
+        @Suppress("UNUSED_PARAMETER")
         hasCalendarRuntime: Boolean,
         terminalEnabled: Boolean,
         explicitlyRequestedToolNames: Set<String> = emptySet(),
     ): List<ToolSchema> = tools.filter { schema ->
         val typedContextAvailable = when (schema.name) {
-            "calendar_create" -> hasExecutionContext && hasCalendarRuntime
+            // Calendar creation is now admitted for the native DeviceActionRuntime
+            // route. The legacy CalendarCreateRuntime parameter remains only for
+            // source/API compatibility and must not gate the native tool.
+            "calendar_create" -> hasExecutionContext
             in AgentLoopTaskRuntime.DURABLE_TOOLS -> hasExecutionContext
             // Skill mutations use the skill's own approval gate, but still need
             // the caller-owned execution context so they cannot run outside the

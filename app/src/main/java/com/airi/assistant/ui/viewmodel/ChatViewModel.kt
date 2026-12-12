@@ -637,6 +637,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         },
         artifactManager = ServiceLocator.artifactManager,
         executionFirewall = ServiceLocator.executionFirewall,
+        deviceActionRuntime = ServiceLocator.deviceActionRuntime,
     )
     private val skillToolBridge = toolRuntimeGraph.skillToolBridge
     private val connectorToolBridge = toolRuntimeGraph.connectorToolBridge

@@ -166,6 +166,7 @@ class AgentLoop(
          * "agent_loop" via [ServiceLocator.agentSandbox] setup, not per-tool.
          */
         const val SANDBOX_AGENT_ID = "agent_loop"
+        private val NATIVE_DEVICE_RUNTIME_TOOLS = setOf("open_app", "prepare_message", "calendar_create")
 
         // Sentinel that tells the LLM how to emit tool calls.
         // Kept as a string constant so it appears verbatim in every prompt.
@@ -1991,7 +1992,25 @@ the tool returns an actual error.
                             code = approvalErrorCode(decision.decision),
                         )
                     } else {
-                        if (decision.toolSucceeded == false) {
+                        val nativeRuntimeResult = if (toolName in NATIVE_DEVICE_RUNTIME_TOOLS) {
+                            dispatcher.execute(
+                                toolName = toolName,
+                                args = toolArgs,
+                                context = appContext,
+                                executionId = executionId,
+                                agentId = SANDBOX_AGENT_ID,
+                                actionId = toolStepId,
+                                traceId = traceId,
+                                sessionId = sessionId,
+                                messageId = messageId,
+                                cancellationToken = cancellationToken,
+                                durableExecutionContext = durableExecutionContext,
+                                userApproved = true,
+                            )
+                        } else null
+                        if (nativeRuntimeResult != null) {
+                            nativeRuntimeResult
+                        } else if (decision.toolSucceeded == false) {
                             ToolDispatcher.ToolResult.Error(
                                 decision.toolResult ?: "The approved device action did not complete.",
                                 code = decision.errorCode ?: com.airi.assistant.agent.loop.tool.ToolErrorCodes.EXECUTION_FAILED,
@@ -2017,50 +2036,47 @@ the tool returns an actual error.
                     }
                     AgentLoopSideEffectPolicy.Decision.ALLOW_TYPED_CALENDAR_CREATE -> {
                         val execution = durableExecutionContext
-                        val runtime = calendarCreateRuntime
-                        if (execution == null || runtime == null) {
+                        if (execution == null) {
                             ToolDispatcher.ToolResult.Error(
                                 AgentLoopSideEffectPolicy.blockedMessage(toolName),
                                 code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
                             )
                         } else {
-                            when (val created = runtime.createProposal(
-                                execution = execution,
-                                title = toolArgs["title"],
-                                startTime = toolArgs["start_time"],
-                                durationText = toolArgs["duration_min"]
-                            )) {
-                                is CalendarCreateRuntime.ProposalResult.Created -> when (
-                                    val pending = runtime.requestApproval(created.proposal.id)
-                                ) {
-                                    is CalendarCreateRuntime.ProposalResult.ApprovalPending -> {
-                                        approvalPending = true
-                                        ExecutionStatusBus.onApprovalWaiting(
-                                            executionId = executionId,
-                                            actionId = toolStepId,
-                                            interruptId = pending.proposal.approvalId.orEmpty(),
-                                            actionDescription = "Calendar creation requires explicit approval",
-                                        )
-                                        ToolDispatcher.ToolResult.Error(
-                                            message = "Calendar proposal is awaiting explicit review and approval in Trust Center. Do not retry the operation.",
-                                            code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.APPROVAL_REQUIRED,
-                                            approval = com.airi.assistant.agent.loop.tool.ToolApprovalContext(
-                                                approvalId = pending.proposal.approvalId.orEmpty(),
-                                                taskId = pending.proposal.taskId,
-                                                runId = pending.proposal.runId,
-                                                stepId = pending.proposal.stepId,
-                                                kind = com.airi.assistant.agent.loop.tool.ApprovalKind.CALENDAR_CREATE,
-                                                actionId = toolStepId,
-                                            ),
-                                        )
-                                    }
-                                    is CalendarCreateRuntime.ProposalResult.Rejected -> ToolDispatcher.ToolResult.Error(pending.reason)
-                                    is CalendarCreateRuntime.ProposalResult.Failed -> ToolDispatcher.ToolResult.Error(pending.reason)
-                                    else -> ToolDispatcher.ToolResult.Error("Calendar proposal could not enter approval")
-                                }
-                                is CalendarCreateRuntime.ProposalResult.Rejected -> ToolDispatcher.ToolResult.Error(created.reason)
-                                is CalendarCreateRuntime.ProposalResult.Failed -> ToolDispatcher.ToolResult.Error(created.reason)
-                                else -> ToolDispatcher.ToolResult.Error("Calendar proposal could not be created")
+                            val arabic = com.airi.assistant.agent.loop.verification.CodeTaskGate.looksArabic(input)
+                            val decision = onApprovalRequested(
+                                ConfirmationRequest(
+                                    action = if (arabic) "إضافة حدث إلى التقويم" else "Create calendar event",
+                                    details = if (arabic) "سيُفتح نموذج الحدث لمراجعتك وحفظه يدوياً." else "A calendar event form will open for your review and manual save.",
+                                    executionId = executionId,
+                                    actionId = toolStepId,
+                                    taskId = execution.taskId,
+                                    runId = execution.runId,
+                                    stepId = execution.stepId,
+                                    kind = com.airi.assistant.agent.loop.tool.ApprovalKind.CALENDAR_CREATE,
+                                    toolName = toolName,
+                                    arguments = toolArgs.toMap(),
+                                )
+                            )
+                            if (decision.decision != ConfirmationDecision.APPROVED) {
+                                ToolDispatcher.ToolResult.Error(
+                                    approvalFailureMessage(decision.decision, arabic, toolName),
+                                    code = approvalErrorCode(decision.decision),
+                                )
+                            } else {
+                                dispatcher.execute(
+                                    toolName = toolName,
+                                    args = toolArgs,
+                                    context = appContext,
+                                    executionId = executionId,
+                                    agentId = SANDBOX_AGENT_ID,
+                                    actionId = toolStepId,
+                                    traceId = traceId,
+                                    sessionId = sessionId,
+                                    messageId = messageId,
+                                    cancellationToken = cancellationToken,
+                                    durableExecutionContext = execution,
+                                    userApproved = true,
+                                )
                             }
                         }
                     }

@@ -59,6 +59,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontFamily
@@ -477,6 +478,7 @@ private fun ActivityEventRow(
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
+    val context = LocalContext.current
     val canExpand = !event.detailLog.isNullOrBlank() || event.inputParams.isNotEmpty() ||
         event.outputSummary != null || event.provenance != null || event.durationMs != null || event.errorCode != null
     val accessibleStatus = statusLabel(event.status)
@@ -583,7 +585,7 @@ private fun ActivityEventRow(
             }
             event.timestampMs.takeIf { it > 0L }?.let { timestampMs ->
                 Text(
-                    text = DateUtils.formatDateTime(null, timestampMs, DateUtils.FORMAT_SHOW_TIME),
+                    text = DateUtils.formatDateTime(context, timestampMs, DateUtils.FORMAT_SHOW_TIME),
                     color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,

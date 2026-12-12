@@ -57,6 +57,7 @@ class ExecutionStatusBusTest {
             listOf(
                 ExecutionTraceKind.TOOL_REQUESTED,
                 ExecutionTraceKind.TOOL_VALIDATED,
+                ExecutionTraceKind.TOOL_DISPATCHED,
                 ExecutionTraceKind.TOOL_STARTED,
                 ExecutionTraceKind.TOOL_OUTPUT,
                 ExecutionTraceKind.TOOL_COMPLETED,
@@ -85,6 +86,39 @@ class ExecutionStatusBusTest {
         assertEquals("step_started", stepEvents[0].machineTag)
         assertEquals("step_completed", stepEvents[1].machineTag)
         assertEquals("tool_requested", ExecutionStatusBus.trace.value.first { it.actionId == "tool-1" }.machineTag)
+        ExecutionStatusBus.reset()
+    }
+
+    @Test
+    fun canonicalToolLifecycle_requiresTerminalBeforeResultReturnedAndKeepsNextModelOrdered() {
+        val executionId = "canonical-order-test"
+        ExecutionStatusBus.reset()
+        ExecutionStatusBus.onGraphStarted("order", 1, executionId, sessionId = "session-order")
+        ExecutionStatusBus.onToolStarted(executionId, "action-order", "read_file")
+        ExecutionStatusBus.onToolResultReturned(executionId, "action-order", "read_file")
+        assertTrue(ExecutionStatusBus.traceSnapshot(executionId).none { it.kind == ExecutionTraceKind.RESULT_RETURNED })
+
+        ExecutionStatusBus.onToolCompleted(executionId, "action-order", "read_file", 5L)
+        ExecutionStatusBus.onToolResultReturned(executionId, "action-order", "read_file")
+        ExecutionStatusBus.onToolResultReturned(executionId, "action-order", "read_file")
+        ExecutionStatusBus.onNextModelRequest(executionId)
+        val kinds = ExecutionStatusBus.traceSnapshot(executionId).filter {
+            it.actionId == "action-order" || it.kind == ExecutionTraceKind.NEXT_MODEL_REQUEST
+        }.map { it.kind }
+        assertEquals(
+            listOf(
+                ExecutionTraceKind.TOOL_REQUESTED,
+                ExecutionTraceKind.TOOL_VALIDATED,
+                ExecutionTraceKind.TOOL_DISPATCHED,
+                ExecutionTraceKind.TOOL_STARTED,
+                ExecutionTraceKind.TOOL_OUTPUT,
+                ExecutionTraceKind.TOOL_COMPLETED,
+                ExecutionTraceKind.RESULT_RETURNED,
+                ExecutionTraceKind.NEXT_MODEL_REQUEST,
+            ),
+            kinds,
+        )
+        assertEquals(1, kinds.count { it == ExecutionTraceKind.RESULT_RETURNED })
         ExecutionStatusBus.reset()
     }
 

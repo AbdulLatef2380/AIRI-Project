@@ -29,11 +29,13 @@ object ExecutionTracePresentation {
                 ExecutionTraceKind.PLAN_CREATED,
                 ExecutionTraceKind.STEP_STARTED,
                 ExecutionTraceKind.TOOL_REQUESTED,
+                ExecutionTraceKind.TOOL_DISPATCHED,
                 ExecutionTraceKind.TOOL_STARTED,
                 ExecutionTraceKind.TOOL_OUTPUT,
                 ExecutionTraceKind.RECOVERING,
                 ExecutionTraceKind.REFLECTING,
                 ExecutionTraceKind.VERIFICATION_STARTED,
+                ExecutionTraceKind.NEXT_MODEL_REQUEST,
                 ExecutionTraceKind.WAITING_FOR_APPROVAL,
             )
         }
@@ -88,9 +90,11 @@ object ExecutionTracePresentation {
         )
         ExecutionTraceFilter.TOOLS -> kind in setOf(
             ExecutionTraceKind.TOOL_REQUESTED,
+            ExecutionTraceKind.TOOL_DISPATCHED,
             ExecutionTraceKind.TOOL_STARTED,
             ExecutionTraceKind.TOOL_OUTPUT,
             ExecutionTraceKind.TOOL_COMPLETED,
+            ExecutionTraceKind.RESULT_RETURNED,
             ExecutionTraceKind.TOOL_FAILED,
             ExecutionTraceKind.TOOL_CANCELLED,
         )

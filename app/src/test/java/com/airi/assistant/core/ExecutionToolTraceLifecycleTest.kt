@@ -16,6 +16,7 @@ class ExecutionToolTraceLifecycleTest {
         assertFalse(lifecycle.admitRequest("execution-current", "", "read_file"))
         assertTrue(lifecycle.admitRequest("execution-current", "action-1", "read_file"))
         assertTrue(lifecycle.admitValidated("execution-current", "action-1", "read_file", passed = true))
+        assertTrue(lifecycle.admitDispatched("execution-current", "action-1", "read_file"))
         assertTrue(lifecycle.admitStart("execution-current", "action-1", "read_file"))
     }
 
@@ -41,6 +42,7 @@ class ExecutionToolTraceLifecycleTest {
         assertFalse(lifecycle.admitTerminal("execution-current", "action-1", "read_file", successful = false))
         assertTrue(lifecycle.admitRequest("execution-new", "action-1", "read_file"))
         assertTrue(lifecycle.admitValidated("execution-new", "action-1", "read_file", passed = true))
+        assertTrue(lifecycle.admitDispatched("execution-new", "action-1", "read_file"))
         assertTrue(lifecycle.admitStart("execution-new", "action-1", "read_file"))
     }
 
@@ -72,5 +74,6 @@ class ExecutionToolTraceLifecycleTest {
             lifecycle.begin("execution-current")
             check(lifecycle.admitRequest("execution-current", "action-1", "read_file"))
             check(lifecycle.admitValidated("execution-current", "action-1", "read_file", passed = true))
+            check(lifecycle.admitDispatched("execution-current", "action-1", "read_file"))
         }
 }

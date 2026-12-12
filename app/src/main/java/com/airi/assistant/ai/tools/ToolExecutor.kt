@@ -17,7 +17,12 @@ class ToolExecutor(
     private val registry = ToolRegistry(context)
     private val firewall = ServiceLocator.executionFirewall
 
-    suspend fun execute(toolCall: ToolCall): ToolResult {
+    suspend fun execute(
+        toolCall: ToolCall,
+        executionId: String = "",
+        sessionId: String = "",
+        actionId: String? = null,
+    ): ToolResult {
         try {
             firewall.guard(agentId, toolCall.toolName)
         } catch (e: SecurityException) {
@@ -63,7 +68,13 @@ class ToolExecutor(
                 val result = SkillService(
                     context,
                     ServiceLocator.customSkillRuntimePort,
-                ).executeCustomSkill(customSkill, toolCall.params)
+                ).executeCustomSkill(
+                    skill = customSkill,
+                    input = toolCall.params,
+                    executionId = executionId,
+                    sessionId = sessionId,
+                    parentActionId = actionId,
+                )
                 ToolResult(result.success, result.data, result.error)
             } catch (e: Exception) {
                 val error = AppErrorHandler.capture(e, "ToolExecutor[${toolCall.toolName}]")

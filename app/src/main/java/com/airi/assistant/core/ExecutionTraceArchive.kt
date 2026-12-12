@@ -327,6 +327,8 @@ private fun ExecutionTraceKind.defaultStatusForArchive(): ExecutionTraceStatus =
     ExecutionTraceKind.TOOL_REQUESTED,
     ExecutionTraceKind.POLICY_DECISION,
     ExecutionTraceKind.APPROVAL_REQUESTED -> ExecutionTraceStatus.PENDING
+    ExecutionTraceKind.TOOL_DISPATCHED,
+    ExecutionTraceKind.NEXT_MODEL_REQUEST -> ExecutionTraceStatus.RUNNING
     ExecutionTraceKind.WAITING_FOR_APPROVAL,
     ExecutionTraceKind.APPROVAL_WAITING -> ExecutionTraceStatus.WAITING
     ExecutionTraceKind.TOOL_FAILED, ExecutionTraceKind.FAILED, ExecutionTraceKind.TIMED_OUT,
@@ -335,7 +337,8 @@ private fun ExecutionTraceKind.defaultStatusForArchive(): ExecutionTraceStatus =
     ExecutionTraceKind.APPROVAL_DECISION_UNAVAILABLE -> ExecutionTraceStatus.FAILED
     ExecutionTraceKind.TOOL_CANCELLED, ExecutionTraceKind.CANCELLED, ExecutionTraceKind.APPROVAL_CANCELLED -> ExecutionTraceStatus.CANCELLED
     ExecutionTraceKind.TOOL_COMPLETED, ExecutionTraceKind.STEP_COMPLETED,
-    ExecutionTraceKind.TOOL_OUTPUT, ExecutionTraceKind.VERIFICATION_PASSED,
+    ExecutionTraceKind.TOOL_OUTPUT, ExecutionTraceKind.RESULT_RETURNED,
+    ExecutionTraceKind.VERIFICATION_PASSED,
     ExecutionTraceKind.COMPLETED, ExecutionTraceKind.APPROVAL_APPROVED,
     ExecutionTraceKind.APPROVAL_EXECUTED -> ExecutionTraceStatus.COMPLETED
     ExecutionTraceKind.RECOVERING -> ExecutionTraceStatus.RECOVERING

@@ -1,6 +1,9 @@
 package com.airi.assistant.agent.coding
 
 import com.airi.assistant.agent.subagent.SubAgentContext
+import com.airi.assistant.core.ExecutionStatusBus
+import com.airi.assistant.core.RuntimeTraceRedaction
+import com.airi.assistant.domain.execution.ExecutionOutcome
 import com.airi.assistant.domain.tool.ToolExecutionPipeline
 import kotlinx.coroutines.CancellationException
 
@@ -29,7 +32,7 @@ class CodingAgentRuntime(
     private val maxRepairAttempts: Int = 3,
     private val maxEvidenceChars: Int = 4_000,
 ) {
-    private val orchestrator = CodingAgentOrchestrator(ToolPipelineCodingExecutor(pipeline))
+    private val pipeline = pipeline
 
     init {
         require(maxEvidenceChars > 0)
@@ -53,6 +56,9 @@ class CodingAgentRuntime(
                 ),
                 evidence = "coding_status=BLOCKED reason=planner_returned_no_task",
             )
+        val orchestrator = CodingAgentOrchestrator(
+            TracingCodingToolExecutor(ToolPipelineCodingExecutor(pipeline), context),
+        )
         val report = try {
             CodingRepairLoop(
                 runner = orchestrator,
@@ -90,5 +96,47 @@ class CodingAgentRuntime(
             throw CancellationException("Coding task was cancelled")
         }
         return CodingRuntimeResult(report, report.modelContext(maxEvidenceChars))
+    }
+}
+
+/** Adds execution-owned trace evidence around the real coding pipeline invocation. */
+private class TracingCodingToolExecutor(
+    private val delegate: CodingToolExecutor,
+    private val context: SubAgentContext,
+) : CodingToolExecutor {
+    override suspend fun execute(request: com.airi.assistant.domain.tool.ToolRequest): ExecutionOutcome {
+        val executionId = context.executionId
+        val toolName = RuntimeTraceRedaction.token(request.toolId).take(80).ifBlank { "coding_tool" }
+        val actionId = "coding:${request.requestId.value.take(80)}"
+        val startedAt = System.currentTimeMillis()
+        if (executionId.isNotBlank()) {
+            ExecutionStatusBus.onToolRequested(executionId, actionId, toolName, "Coding pipeline request", parentId = context.parentId)
+            ExecutionStatusBus.onToolStarted(executionId, actionId, toolName, "Coding pipeline started", parentId = context.parentId)
+        }
+        return try {
+            val outcome = delegate.execute(request)
+            if (executionId.isNotBlank()) {
+                val duration = System.currentTimeMillis() - startedAt
+                when (outcome) {
+                    is ExecutionOutcome.Success -> ExecutionStatusBus.onToolCompleted(executionId, actionId, toolName, duration)
+                    is ExecutionOutcome.Cancelled -> ExecutionStatusBus.onToolCancelled(executionId, actionId, toolName, duration)
+                    is ExecutionOutcome.Timeout -> ExecutionStatusBus.onToolFailed(executionId, actionId, toolName, duration, errorCode = "coding_timeout")
+                    is ExecutionOutcome.Failure -> ExecutionStatusBus.onToolFailed(executionId, actionId, toolName, duration, errorCode = "coding_failed")
+                    is ExecutionOutcome.Empty -> ExecutionStatusBus.onToolFailed(executionId, actionId, toolName, duration, errorCode = "coding_empty")
+                    is ExecutionOutcome.Partial -> ExecutionStatusBus.onToolFailed(executionId, actionId, toolName, duration, errorCode = "coding_partial")
+                }
+            }
+            outcome
+        } catch (cancelled: CancellationException) {
+            if (executionId.isNotBlank()) {
+                ExecutionStatusBus.onToolCancelled(executionId, actionId, toolName, System.currentTimeMillis() - startedAt)
+            }
+            throw cancelled
+        } catch (error: Exception) {
+            if (executionId.isNotBlank()) {
+                ExecutionStatusBus.onToolFailed(executionId, actionId, toolName, System.currentTimeMillis() - startedAt, errorCode = "coding_execution_failed")
+            }
+            throw error
+        }
     }
 }

@@ -71,11 +71,13 @@ class ExecutionTraceBuffer(
         if (executionId.isBlank() || executionId != activeExecutionId || summary.isBlank()) return null
         val requiresActionIdentity = kind in setOf(
             ExecutionTraceKind.TOOL_REQUESTED,
+            ExecutionTraceKind.TOOL_DISPATCHED,
             ExecutionTraceKind.TOOL_STARTED,
             ExecutionTraceKind.TOOL_OUTPUT,
             ExecutionTraceKind.TOOL_COMPLETED,
             ExecutionTraceKind.TOOL_FAILED,
             ExecutionTraceKind.TOOL_CANCELLED,
+            ExecutionTraceKind.RESULT_RETURNED,
             ExecutionTraceKind.WAITING_FOR_APPROVAL,
             ExecutionTraceKind.POLICY_DECISION,
             ExecutionTraceKind.APPROVAL_REQUESTED,
@@ -162,10 +164,12 @@ class ExecutionTraceBuffer(
 
 private fun ExecutionTraceKind.isOutcomeEvidence(): Boolean = this in setOf(
     ExecutionTraceKind.TOOL_VALIDATED,
+    ExecutionTraceKind.TOOL_DISPATCHED,
     ExecutionTraceKind.TOOL_COMPLETED,
     ExecutionTraceKind.TOOL_FAILED,
     ExecutionTraceKind.TOOL_UNKNOWN,
     ExecutionTraceKind.TOOL_CANCELLED,
+    ExecutionTraceKind.RESULT_RETURNED,
     ExecutionTraceKind.TOOL_OUTPUT,
     ExecutionTraceKind.VERIFICATION_PASSED,
     ExecutionTraceKind.VERIFICATION_FAILED,
@@ -245,6 +249,7 @@ enum class ExecutionTraceKind {
     REASONING_NOTE,
     TOOL_REQUESTED,
     TOOL_VALIDATED,
+    TOOL_DISPATCHED,
     PLANNING,
     STEP_STARTED,
     STEP_COMPLETED,
@@ -254,6 +259,8 @@ enum class ExecutionTraceKind {
     TOOL_FAILED,
     TOOL_UNKNOWN,
     TOOL_CANCELLED,
+    RESULT_RETURNED,
+    NEXT_MODEL_REQUEST,
     VERIFICATION_STARTED,
     VERIFICATION_PASSED,
     VERIFICATION_FAILED,
@@ -293,6 +300,7 @@ enum class ExecutionTraceStatus {
 internal fun ExecutionTraceKind.defaultStatus(): ExecutionTraceStatus = when (this) {
     ExecutionTraceKind.TOOL_REQUESTED -> ExecutionTraceStatus.PENDING
     ExecutionTraceKind.TOOL_VALIDATED -> ExecutionTraceStatus.COMPLETED
+    ExecutionTraceKind.TOOL_DISPATCHED,
     ExecutionTraceKind.TOOL_STARTED,
     ExecutionTraceKind.EXECUTION_STARTED,
     ExecutionTraceKind.PLAN_CREATED,
@@ -324,5 +332,6 @@ internal fun ExecutionTraceKind.defaultStatus(): ExecutionTraceStatus = when (th
     ExecutionTraceKind.TOOL_CANCELLED,
     ExecutionTraceKind.CANCELLED,
     ExecutionTraceKind.APPROVAL_CANCELLED -> ExecutionTraceStatus.CANCELLED
-    ExecutionTraceKind.PLANNING -> ExecutionTraceStatus.RUNNING
+    ExecutionTraceKind.PLANNING,
+    ExecutionTraceKind.NEXT_MODEL_REQUEST -> ExecutionTraceStatus.RUNNING
 }

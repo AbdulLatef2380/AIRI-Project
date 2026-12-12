@@ -18,7 +18,7 @@ class ExecutionToolTraceLifecycle {
         var terminalSuccessful: Boolean? = null,
     )
 
-    private enum class Stage { REQUESTED, VALIDATED, STARTED, OUTPUT, VERIFYING, VERIFIED, VERIFICATION_FAILED, TERMINAL }
+    private enum class Stage { REQUESTED, VALIDATED, DISPATCHED, STARTED, OUTPUT, VERIFYING, VERIFIED, VERIFICATION_FAILED, TERMINAL }
 
     @Synchronized
     fun begin(executionId: String) {
@@ -78,9 +78,18 @@ class ExecutionToolTraceLifecycle {
     @Synchronized
     fun admitStart(executionId: String, actionId: String, toolName: String): Boolean {
         val action = actionFor(executionId, actionId, toolName) ?: return false
-        if (action.stage != Stage.VALIDATED || action.validationPassed != true) return false
+        if (action.stage != Stage.DISPATCHED || action.validationPassed != true) return false
         if (action.approvalRequired && (!action.approvalDecided || !action.approvalApproved)) return false
         action.stage = Stage.STARTED
+        return true
+    }
+
+    @Synchronized
+    fun admitDispatched(executionId: String, actionId: String, toolName: String): Boolean {
+        val action = actionFor(executionId, actionId, toolName) ?: return false
+        if (action.stage != Stage.VALIDATED || action.validationPassed != true) return false
+        if (action.approvalRequired && (!action.approvalDecided || !action.approvalApproved)) return false
+        action.stage = Stage.DISPATCHED
         return true
     }
 

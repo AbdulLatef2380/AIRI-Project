@@ -14,13 +14,17 @@ object TraceEventContract {
 
         ExecutionTraceKind.TOOL_REQUESTED,
         ExecutionTraceKind.TOOL_VALIDATED,
+        ExecutionTraceKind.TOOL_DISPATCHED,
         ExecutionTraceKind.TOOL_STARTED -> AgentEvent.Type.TOOL_CALL
 
         ExecutionTraceKind.TOOL_OUTPUT,
         ExecutionTraceKind.TOOL_COMPLETED,
         ExecutionTraceKind.TOOL_FAILED,
         ExecutionTraceKind.TOOL_UNKNOWN,
-        ExecutionTraceKind.TOOL_CANCELLED -> AgentEvent.Type.TOOL_RESULT
+        ExecutionTraceKind.TOOL_CANCELLED,
+        ExecutionTraceKind.RESULT_RETURNED -> AgentEvent.Type.TOOL_RESULT
+
+        ExecutionTraceKind.NEXT_MODEL_REQUEST -> AgentEvent.Type.LIFECYCLE
 
         ExecutionTraceKind.WAITING_FOR_APPROVAL,
         ExecutionTraceKind.POLICY_DECISION,

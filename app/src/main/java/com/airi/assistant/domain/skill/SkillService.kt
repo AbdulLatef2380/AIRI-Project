@@ -201,7 +201,7 @@ class SkillService(
         return try {
             val actionId = skillActionId(executionId, toolCall.toolName, response)
             traceToolRequested(executionId, actionId, toolCall.toolName, null)
-            val result    = toolExecutor.execute(toolCall)
+            val result    = toolExecutor.execute(toolCall, executionId, sessionId, actionId)
             val latencyMs = System.currentTimeMillis() - startMs
             ExecutionStatusBus.onToolOutput(
                 executionId = executionId,
@@ -247,7 +247,10 @@ class SkillService(
 
     suspend fun executeCustomSkill(
         skill: CustomSkill,
-        input: Map<String, Any>
+        input: Map<String, Any>,
+        executionId: String = "",
+        sessionId: String = "",
+        parentActionId: String? = null,
     ): SkillResult {
         val subscriptionManager = runCatching { com.airi.assistant.core.ServiceLocator.subscriptionManager }.getOrNull()
         if (skill.isPremium && subscriptionManager != null) {
@@ -283,8 +286,52 @@ class SkillService(
         }
 
         val startMs = System.currentTimeMillis()
-        val result  = customSkillExecutor.execute(skill, input)
+        val actionId = "custom_skill:${RuntimeTraceRedaction.token(skill.name)}:${RuntimeTraceRedaction.sha256("$executionId|${skill.name}|$startMs").take(16)}"
+        val traceName = "custom_skill:${RuntimeTraceRedaction.token(skill.name)}"
+        if (executionId.isNotBlank()) {
+            ExecutionStatusBus.onToolRequested(
+                executionId = executionId,
+                actionId = actionId,
+                toolName = traceName,
+                detail = "Custom skill execution requested",
+                parentId = parentActionId,
+            )
+            ExecutionStatusBus.onToolStarted(
+                executionId = executionId,
+                actionId = actionId,
+                toolName = traceName,
+                detail = "Custom skill execution started",
+                parentId = parentActionId,
+            )
+        }
+        val result = try {
+            customSkillExecutor.execute(skill, input)
+        } catch (error: Exception) {
+            if (executionId.isNotBlank()) {
+                ExecutionStatusBus.onToolFailed(
+                    executionId, actionId, traceName,
+                    System.currentTimeMillis() - startMs,
+                    errorCode = "custom_skill_execution_failed",
+                )
+            }
+            throw error
+        }
         val latency = System.currentTimeMillis() - startMs
+        if (executionId.isNotBlank()) {
+            ExecutionStatusBus.onToolOutput(
+                executionId = executionId,
+                actionId = actionId,
+                toolName = traceName,
+                outputSummary = if (result.success) "Custom skill completed" else "Custom skill failed",
+                provenance = "custom_skill",
+                parentId = parentActionId,
+            )
+            if (result.success) {
+                ExecutionStatusBus.onToolCompleted(executionId, actionId, traceName, latency)
+            } else {
+                ExecutionStatusBus.onToolFailed(executionId, actionId, traceName, latency, errorCode = "custom_skill_failed")
+            }
+        }
         outcomeScorer.record("custom:${skill.name}", result.success, latency,
             if (!result.success) result.error else null)
         if (result.success) subscriptionManager?.recordSkillUse()

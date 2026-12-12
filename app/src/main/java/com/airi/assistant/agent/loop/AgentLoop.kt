@@ -821,6 +821,7 @@ the tool returns an actual error.
                 var turnPromptEstimate = 0
                 var turnMetadata: CompletionMetadata? = null
                 if (toolResultAwaitingModelRequest) {
+                    ExecutionStatusBus.onNextModelRequest(executionId, actionId = null)
                     runtimeTrace?.nextModelRequest(executionId, sessionId, runId = traceId)
                     toolResultAwaitingModelRequest = false
                 }
@@ -914,6 +915,7 @@ the tool returns an actual error.
                 var turnPromptEstimate = 0
                 var turnMetadata: CompletionMetadata? = null
                 if (queuedToolCall == null && toolResultAwaitingModelRequest) {
+                    ExecutionStatusBus.onNextModelRequest(executionId, actionId = null)
                     runtimeTrace?.nextModelRequest(executionId, sessionId, runId = traceId, stepId = "step_${stepsUsed - 1}")
                     toolResultAwaitingModelRequest = false
                 }
@@ -1353,6 +1355,11 @@ the tool returns an actual error.
                             )
                         )
                         dependencyResolver.registerResult(outcome.request.id, effectiveResultText)
+                        ExecutionStatusBus.onToolResultReturned(
+                            executionId = executionId,
+                            actionId = batchActionIds.getValue(outcome.request.id),
+                            toolName = outcome.request.toolName,
+                        )
                         runtimeTrace?.resultReturned(executionId, sessionId, outcome.request.toolName, batchActionIds.getValue(outcome.request.id), traceId, batchStepId)
                         toolResultAwaitingModelRequest = true
                     }
@@ -2433,6 +2440,11 @@ the tool returns an actual error.
                         untrustedAwareToolText(toolName, effectiveResult, toolResult is ToolDispatcher.ToolResult.Success),
                         nativeToolCallId,
                     )
+                )
+                ExecutionStatusBus.onToolResultReturned(
+                    executionId = executionId,
+                    actionId = toolStepId,
+                    toolName = toolName,
                 )
                 runtimeTrace?.resultReturned(executionId, sessionId, toolName, toolStepId, traceId, stepId)
                 toolResultAwaitingModelRequest = true

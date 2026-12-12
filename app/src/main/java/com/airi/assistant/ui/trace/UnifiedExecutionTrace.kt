@@ -786,7 +786,9 @@ internal object UnifiedExecutionTraceProjector {
         ExecutionTraceKind.EXECUTION_STARTED, ExecutionTraceKind.PLAN_CREATED,
         ExecutionTraceKind.REASONING_NOTE, ExecutionTraceKind.PLANNING, ExecutionTraceKind.STEP_STARTED,
         ExecutionTraceKind.TOOL_REQUESTED, ExecutionTraceKind.TOOL_VALIDATED,
+        ExecutionTraceKind.TOOL_DISPATCHED,
         ExecutionTraceKind.TOOL_STARTED, ExecutionTraceKind.TOOL_OUTPUT,
+        ExecutionTraceKind.NEXT_MODEL_REQUEST,
         ExecutionTraceKind.VERIFICATION_STARTED,
         ExecutionTraceKind.RECOVERING, ExecutionTraceKind.REFLECTING,
         ExecutionTraceKind.POLICY_DECISION -> TaskStatus.RUNNING
@@ -795,6 +797,7 @@ internal object UnifiedExecutionTraceProjector {
         ExecutionTraceKind.APPROVAL_APPROVED -> TaskStatus.COMPLETED
         ExecutionTraceKind.APPROVAL_EXECUTED -> if (traceStatus == ExecutionTraceStatus.FAILED) TaskStatus.FAILED else TaskStatus.COMPLETED
         ExecutionTraceKind.STEP_COMPLETED, ExecutionTraceKind.TOOL_COMPLETED,
+        ExecutionTraceKind.RESULT_RETURNED,
         ExecutionTraceKind.VERIFICATION_PASSED, ExecutionTraceKind.COMPLETED -> TaskStatus.COMPLETED
         ExecutionTraceKind.TOOL_FAILED, ExecutionTraceKind.TOOL_UNKNOWN, ExecutionTraceKind.VERIFICATION_FAILED,
         ExecutionTraceKind.FAILED, ExecutionTraceKind.TIMED_OUT, ExecutionTraceKind.APPROVAL_TIMEOUT,

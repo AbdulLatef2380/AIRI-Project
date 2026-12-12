@@ -121,6 +121,7 @@ object AgentRunMapper {
             title = event.title.take(previewCap),
             status = when (event.traceKind) {
                 ExecutionTraceKind.TOOL_REQUESTED -> "PENDING"
+                ExecutionTraceKind.TOOL_DISPATCHED,
                 ExecutionTraceKind.TOOL_STARTED,
                 ExecutionTraceKind.EXECUTION_STARTED,
                 ExecutionTraceKind.PLAN_CREATED,
@@ -130,8 +131,10 @@ object AgentRunMapper {
                 ExecutionTraceKind.VERIFICATION_STARTED,
                 ExecutionTraceKind.REFLECTING,
                 ExecutionTraceKind.WAITING_FOR_APPROVAL -> "RUNNING"
+                ExecutionTraceKind.NEXT_MODEL_REQUEST -> "RUNNING"
                 ExecutionTraceKind.RECOVERING -> "RECOVERING"
                 ExecutionTraceKind.TOOL_OUTPUT,
+                ExecutionTraceKind.RESULT_RETURNED,
                 ExecutionTraceKind.TOOL_COMPLETED,
                 ExecutionTraceKind.STEP_COMPLETED,
                 ExecutionTraceKind.VERIFICATION_PASSED,

@@ -430,7 +430,7 @@ object ExecutionStatusBus {
             }
             if (!isOpenExecution(executionId) ||
                 (_status.value.executionId == executionId && _status.value.cancellationRequested) ||
-                lifecycle.admitStart(executionId, actionId, toolName) != true
+                lifecycle.admitDispatched(executionId, actionId, toolName) != true
             ) {
                 safeLog { Log.w(TAG, "TRACE_TOOL_START_REJECTED owner=${executionId.take(8)}") }
                 return
@@ -440,6 +440,13 @@ object ExecutionStatusBus {
                 actionId,
                 ToolTraceContext(toolName, redactedParams, parentId?.takeIf { it.isNotBlank() })
             )
+            appendTrace(executionId, ExecutionTraceKind.TOOL_DISPATCHED, "Tool dispatched: $toolName", detail,
+                actionId, machineTag = "tool_dispatched", parentId = parentId,
+                inputParams = redactedParams, provenance = toolName, toolName = toolName)
+            if (lifecycle.admitStart(executionId, actionId, toolName) != true) {
+                safeLog { Log.w(TAG, "TRACE_TOOL_START_REJECTED_AFTER_DISPATCH owner=${executionId.take(8)}") }
+                return
+            }
             appendTrace(executionId, ExecutionTraceKind.TOOL_STARTED, "Running tool: $toolName", detail,
                 actionId, machineTag = "tool_call", parentId = parentId, inputParams = redactedParams,
                 provenance = toolName, toolName = toolName)
@@ -534,6 +541,55 @@ object ExecutionStatusBus {
                 toolName = toolName,
             )
         }
+    }
+
+    /** Records that a terminal tool result was returned to the model context. */
+    fun onToolResultReturned(
+        executionId: String,
+        actionId: String,
+        toolName: String,
+        detail: String? = null,
+    ) {
+        synchronized(traceLock) {
+            if (!isOpenExecution(executionId) ||
+                toolTraceLifecycles[executionId]?.toolName(executionId, actionId) != toolName
+            ) return
+            if (traceSnapshot(executionId).none {
+                    it.actionId == actionId && it.kind in setOf(
+                        ExecutionTraceKind.TOOL_COMPLETED,
+                        ExecutionTraceKind.TOOL_FAILED,
+                        ExecutionTraceKind.TOOL_UNKNOWN,
+                        ExecutionTraceKind.TOOL_CANCELLED,
+                    )
+                }) return
+            if (traceSnapshot(executionId).any {
+                    it.actionId == actionId && it.kind == ExecutionTraceKind.RESULT_RETURNED
+                }) return
+            appendTrace(
+                executionId = executionId,
+                kind = ExecutionTraceKind.RESULT_RETURNED,
+                summary = "Result returned: $toolName",
+                detail = detail,
+                actionId = actionId,
+                machineTag = "result_returned",
+                parentId = toolTraceContexts[executionId]?.get(actionId)?.parentId,
+                provenance = toolName,
+                toolName = toolName,
+            )
+        }
+    }
+
+    /** Records the ordered hand-off from tool result processing to the next model turn. */
+    fun onNextModelRequest(executionId: String, detail: String? = null, actionId: String? = null) {
+        if (!isOpenExecution(executionId)) return
+        appendTrace(
+            executionId = executionId,
+            kind = ExecutionTraceKind.NEXT_MODEL_REQUEST,
+            summary = "Next model request",
+            detail = detail,
+            actionId = actionId,
+            machineTag = "next_model_request",
+        )
     }
 
     fun onVerificationStarted(executionId: String, actionId: String, detail: String? = null) {
@@ -1156,9 +1212,11 @@ object ExecutionStatusBus {
             .takeIf { it.matches(Regex("[A-Za-z0-9_.:-]{1,80}")) }
         return if (toolLabel != null && kind in setOf(
                 ExecutionTraceKind.TOOL_REQUESTED, ExecutionTraceKind.TOOL_VALIDATED,
+                ExecutionTraceKind.TOOL_DISPATCHED,
                 ExecutionTraceKind.TOOL_STARTED, ExecutionTraceKind.TOOL_OUTPUT,
                 ExecutionTraceKind.TOOL_COMPLETED, ExecutionTraceKind.TOOL_FAILED,
                 ExecutionTraceKind.TOOL_UNKNOWN, ExecutionTraceKind.TOOL_CANCELLED,
+                ExecutionTraceKind.RESULT_RETURNED,
             )) "${kind.name.lowercase().replace('_', ' ')}: $toolLabel"
         else kind.name.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase)
     }

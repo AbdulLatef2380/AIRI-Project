@@ -102,7 +102,12 @@ class SharedExecutionGovernance(
                 CapabilityAdmission.Code.APPROVAL_REQUIRED,
             )
         }
-        val firewallAllowed = runCatching { firewall.guardCapability(agentId, capability.requiredPermissions) }.isSuccess
+        val firewallPermissions = capability.requiredPermissions.mapNotNull { it.toPermissionOrNull() }.toSet()
+        if (firewallPermissions.size != capability.requiredPermissions.size) {
+            ledger.release(request.idempotencyKey)
+            return reject(CapabilityAdmission.Code.FIREWALL_DENIED, "unknown_required_permission")
+        }
+        val firewallAllowed = runCatching { firewall.guardCapability(agentId, firewallPermissions) }.isSuccess
         if (!firewallAllowed) { ledger.release(request.idempotencyKey); return reject(CapabilityAdmission.Code.FIREWALL_DENIED, "firewall_denied") }
         return CapabilityAdmission.Accepted(action, status(true, true, true, true, true, supportState, null, null))
     }

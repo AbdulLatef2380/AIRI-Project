@@ -162,9 +162,19 @@ interface AgentRunDao {
         cursor: AgentRunProjectionCursorEntity,
     ): Boolean {
         val currentCursor = projectionCursor(cursor.taskId)
-        if (event.sequence <= (currentCursor?.lastSequence ?: 0L)) return false
+        // A cursor is only a progress hint, not proof that this event exists in
+        // the derived store.  A crash/rebuild or an older buggy projection may
+        // leave a missing row behind a newer cursor; deduplicate by eventId and
+        // repair that hole instead of silently dropping the canonical event.
+        if (eventById(event.eventId) != null) return false
         val existingRun = runById(run.id)
         val existingTerminal = existingRun?.status in setOf("COMPLETED", "FAILED", "CANCELLED")
+        val nextSequence = maxOf(currentCursor?.lastSequence ?: 0L, event.sequence)
+        val nextEventId = if (event.sequence >= (currentCursor?.lastSequence ?: 0L)) {
+            event.eventId
+        } else {
+            currentCursor?.lastEventId ?: event.eventId
+        }
         val mergedRun = if (existingRun == null) run else existingRun.copy(
             title = existingRun.title.ifBlank { run.title },
             status = when {
@@ -179,7 +189,7 @@ interface AgentRunDao {
             messageId = existingRun.messageId ?: run.messageId,
             canonicalTaskId = run.canonicalTaskId,
             taskRunId = run.taskRunId,
-            lastCanonicalSequence = event.sequence,
+            lastCanonicalSequence = maxOf(existingRun.lastCanonicalSequence, nextSequence),
         )
         upsertRun(mergedRun)
         val inserted = insertEvent(event)
@@ -187,7 +197,7 @@ interface AgentRunDao {
             val already = eventById(event.eventId)
             check(already == event) { "Canonical projection eventId conflict" }
         }
-        upsertProjectionCursor(cursor)
+        upsertProjectionCursor(cursor.copy(lastSequence = nextSequence, lastEventId = nextEventId))
         return true
     }
 

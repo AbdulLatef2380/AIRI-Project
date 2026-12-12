@@ -21,7 +21,10 @@ import androidx.room.PrimaryKey
         Index("sessionId"),
         Index("projectId"),
         Index(value = ["projectId", "taskId", "runId", "stepId"]),
-        Index("createdAtMs")
+        Index("createdAtMs"),
+        // Added by MIGRATION_24_25 and required by the provenance queries.
+        Index("ownerUserId"),
+        Index("sourceExecutionId")
     ]
 )
 data class ArtifactEntity(

@@ -188,7 +188,10 @@ class DurableTaskRoomStoreTest {
         val after = database.durableTaskDao().task(id)!!
         assertEquals(initial.stateVersion, after.stateVersion)
         assertEquals(initial.status.name, after.status)
-        assertEquals(DurableTaskJsonCodec().encode(listOf(initial)), after.payloadJson)
+        // Persistence normalizes the aggregate identity even when this fixture
+        // omits the optional missionId; compare with that committed snapshot.
+        val normalizedInitial = initial.copy(missionId = id)
+        assertEquals(DurableTaskJsonCodec().encode(listOf(normalizedInitial)), after.payloadJson)
     }
 
     @Test

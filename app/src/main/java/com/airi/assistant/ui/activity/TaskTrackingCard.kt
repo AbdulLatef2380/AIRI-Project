@@ -51,8 +51,9 @@ import com.airi.assistant.ui.theme.CosmicAccent
 import com.airi.assistant.ui.theme.SemanticError
 import com.airi.assistant.ui.theme.SemanticSuccess
 import com.airi.assistant.ui.theme.SemanticWarn
-import java.text.DateFormat
+import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Locale
 
 /** Durable task projection for the task execution center; never renders raw checkpoints or event details. */
 @Composable
@@ -75,8 +76,9 @@ fun TaskTrackingCard(
     }
     val currentRunId = task.currentRunId ?: task.runs.lastOrNull()?.id
     val updatedAt = remember(task.updatedAtMs) {
-        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-            .format(Date(task.updatedAtMs))
+        // Avoid Android DateFormat.is24HourFormat(), which can receive a null
+        // framework Context during Compose instrumentation rendering.
+        SimpleDateFormat("MMM d, yyyy HH:mm", Locale.getDefault()).format(Date(task.updatedAtMs))
     }
     val waitingReason = when {
         task.queueWaitReason == TaskQueueWaitReason.CONCURRENCY_LIMIT -> stringResource(R.string.task_tracking_wait_concurrency)

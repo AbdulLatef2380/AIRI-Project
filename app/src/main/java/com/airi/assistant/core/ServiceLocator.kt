@@ -74,6 +74,7 @@ import com.airi.assistant.device.runtime.DeviceRiskLevel
 import com.airi.assistant.device.runtime.SharedExecutionGovernance
 import com.airi.assistant.device.runtime.DeviceActionLedger
 import com.airi.assistant.device.runtime.SharedPreferencesDeviceActionLedger
+import com.airi.assistant.device.adapter.native.OpenAppAdapter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -274,7 +275,9 @@ object ServiceLocator {
 
     /** One process-wide runtime; connectors and AgentLoop receive this instance when rollout opens. */
     val deviceActionRuntime: DeviceActionRuntime by lazy {
-        DeviceActionRuntime(sharedExecutionGovernance) { deviceActionRuntimeEnabled }
+        DeviceActionRuntime(sharedExecutionGovernance) { deviceActionRuntimeEnabled }.also { runtime ->
+            runtime.register(OpenAppAdapter(requireContext()))
+        }
     }
 
     val agentSandbox: AgentSandbox by lazy {

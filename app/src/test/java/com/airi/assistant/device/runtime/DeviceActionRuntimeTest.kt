@@ -134,4 +134,61 @@ class DeviceActionRuntimeTest {
         assertFalse(ledger.reserve("process-death-key"))
         assertEquals(DeviceActionLedger.State.IN_FLIGHT, ledger.state("process-death-key"))
     }
+
+    @Test fun handoffAdapterResultIsNotReportedAsSuccess() = runBlocking {
+        val permissions = ScopedPermissionRegistry().also { it.installDefaults() }
+        val registry = DeviceCapabilityRegistry(listOf(
+            DeviceCapability(
+                capabilityId = "android_intent",
+                operations = setOf("open_app"),
+                riskLevel = DeviceRiskLevel.HIGH,
+                approvalPolicy = DeviceApprovalPolicy.EXPLICIT_APPROVAL,
+                supportsBackground = false,
+                reversible = false,
+                requiredPermissions = setOf("TRIGGER_INTENT"),
+                distributionAvailability = DeviceDistributionAvailability.USER_HANDOFF,
+            ),
+        ))
+        val governance = SharedExecutionGovernance(
+            registry = registry,
+            permissionRegistry = permissions,
+            firewall = ExecutionFirewall(permissions),
+            featureEnabled = { true },
+        )
+        val runtime = DeviceActionRuntime(governance, featureEnabled = { true })
+        var invoked = false
+        runtime.register(object : DeviceActionAdapter {
+            override val adapterId = "handoff"
+            override val capabilityId = "android_intent"
+            override fun supports(operation: String) = operation == "open_app"
+            override suspend fun execute(action: PreparedDeviceAction): DeviceActionResult {
+                invoked = true
+                return DeviceActionResult(
+                    status = DeviceActionResultStatus.USER_HANDOFF_REQUIRED,
+                    success = false,
+                    verification = "handoff_started",
+                    userActionRequired = true,
+                    nextStep = "confirm_user_handoff",
+                )
+            }
+        })
+        val result = runtime.execute(
+            DeviceActionRequest(
+                capabilityId = "android_intent",
+                operation = "open_app",
+                target = "com.example.app",
+                arguments = mapOf("package" to "com.example.app"),
+                actionId = "handoff-action",
+                executionId = "handoff-execution",
+                idempotencyKey = "handoff-idempotency",
+                explicitlyApproved = true,
+            ),
+            agentId = "agent_loop",
+            adapterId = "handoff",
+        )
+        assertTrue(invoked)
+        assertEquals(DeviceActionResultStatus.USER_HANDOFF_REQUIRED, result.status)
+        assertFalse(result.success)
+        assertTrue(result.userActionRequired)
+    }
 }

@@ -58,7 +58,6 @@ class SharedExecutionGovernance(
             DeviceDistributionAvailability.NONE -> DeviceSupportState.UNSUPPORTED
         }
         if (supportState == DeviceSupportState.UNSUPPORTED) return reject(CapabilityAdmission.Code.NOT_AVAILABLE, "unsupported")
-        if (supportState == DeviceSupportState.USER_HANDOFF_REQUIRED) return reject(CapabilityAdmission.Code.HANDOFF_REQUIRED, "user_handoff_required")
         if (!ledger.reserve(request.idempotencyKey)) {
             return reject(CapabilityAdmission.Code.DUPLICATE_OR_UNKNOWN_OUTCOME, "idempotency_in_doubt")
         }

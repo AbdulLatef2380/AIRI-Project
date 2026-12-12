@@ -2,8 +2,6 @@ package com.airi.assistant.device.runtime
 
 import com.airi.assistant.core.ExecutionTraceGateway
 import com.airi.assistant.ui.activity.ActivityCategory
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Feature flags are closed by default; rollout cannot silently enable device actions. */
@@ -12,18 +10,18 @@ class DeviceActionRuntime(
     private val featureEnabled: () -> Boolean = { false },
 ) {
     private val adapters = LinkedHashMap<String, DeviceActionAdapter>()
-    private val lock = Mutex()
+    private val lock = Any()
     private val killSwitch = AtomicBoolean(false)
 
     fun setKillSwitch(active: Boolean) { killSwitch.set(active) }
     fun isKillSwitchActive(): Boolean = killSwitch.get()
 
-    suspend fun register(adapter: DeviceActionAdapter) = lock.withLock {
+    fun register(adapter: DeviceActionAdapter) = synchronized(lock) {
         check(adapters[adapter.adapterId] == null) { "Duplicate device adapter: ${adapter.adapterId}" }
         adapters[adapter.adapterId] = adapter
     }
 
-    suspend fun adapterSnapshot(): List<DeviceActionAdapter> = lock.withLock { adapters.values.toList() }
+    fun adapterSnapshot(): List<DeviceActionAdapter> = synchronized(lock) { adapters.values.toList() }
 
     /** Preview/admission and execution are separate calls; no adapter is invoked before a permit. */
     suspend fun execute(

@@ -6096,7 +6096,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 true,
                 "Bounded chronological recent-memory retrieval is available independently of semantic indexing.",
             ),
-        )
+        ) + com.airi.assistant.device.runtime.DeviceCapabilityInventorySnapshot
+            .from(ServiceLocator.deviceCapabilityRegistry)
+            .entries
     }
 
     /** Snapshot only: reads existing runtime/catalog/profile stores; never starts OAuth or connects a provider. */

@@ -46,7 +46,7 @@ class DeviceExecutionPhase1ContractTest {
         assertTrue("approval recovery must be wired at Accessibility service startup", service.contains("resumeApprovedAfterRecovery()"))
         assertTrue("Phase 1 must retain evidence of the legacy target binding", approval.contains("AccessibilityCommandBridge.targetFingerprint"))
         assertTrue("approval resume must dispatch through the current audited dispatcher", approval.contains("ToolDispatcher(executionFirewall = executionFirewall)"))
-        assertTrue("the approval runtime must not be mistaken for the Phase 2 adapter runtime", !File(root, "app/src/main/java/com/airi/assistant/device/runtime/DeviceActionRuntime.kt").exists())
+        assertTrue("Phase 2 runtime must exist as a separate boundary from approval recovery", File(root, "app/src/main/java/com/airi/assistant/device/runtime/DeviceActionRuntime.kt").exists())
     }
 
     @Test
@@ -74,7 +74,7 @@ class DeviceExecutionPhase1ContractTest {
         assertTrue("CommandRouter legacy direct caller must remain documented by the audit", router.contains("AccessibilityCommandBridge.launchApp"))
         assertTrue("the LLM-driven engine must remain identifiable as an Accessibility loop", engine.contains("OBSERVE") && engine.contains("PLAN") && engine.contains("EXECUTE"))
         assertTrue("the service must revoke its capability on destroy", service.contains("SubAgentRegistry.revokeCapability(CAPABILITY_ACCESSIBILITY)"))
-        assertFalse("Phase 1 must not claim that the legacy caller inventory is already migrated", File(repoRoot(), "app/src/main/java/com/airi/assistant/device/runtime/DeviceActionRuntime.kt").exists())
+        assertTrue("Phase 2 runtime must exist without removing the audited legacy inventory", File(repoRoot(), "app/src/main/java/com/airi/assistant/device/runtime/DeviceActionRuntime.kt").exists())
     }
 
     private fun source(relativePath: String): String = File(repoRoot(), relativePath).readText()

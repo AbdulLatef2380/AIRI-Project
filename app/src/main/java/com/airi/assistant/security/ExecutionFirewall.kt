@@ -131,6 +131,28 @@ class ExecutionFirewall(
     }
 
     /**
+     * Typed capability boundary used by DeviceActionRuntime. It deliberately
+     * accepts permissions, not an arbitrary tool name, so a caller cannot
+     * bypass the allowlist by inventing a new device action string.
+     */
+    fun guardCapability(
+        agentId: String,
+        permissions: Set<ScopedPermissionRegistry.AgentPermission>,
+    ) {
+        if (!bucketFor(agentId).tryConsume()) {
+            throw RateLimitException(agentId, "device_capability")
+        }
+        if (permissions.any { !registry.check(agentId, it) }) {
+            throw ScopedPermissionRegistry.PermissionDeniedException(
+                agentId,
+                permissions.firstOrNull { !registry.check(agentId, it) }
+                    ?: ScopedPermissionRegistry.AgentPermission.ACCESSIBILITY_ACTIONS,
+            )
+        }
+        LoggingService.debug(TAG, "AIRI FIREWALL_ALLOWED agent=$agentId capability_permissions=${permissions.size}")
+    }
+
+    /**
      * Non-throwing guard — returns false if denied or rate-limited instead of throwing.
      */
     fun allows(agentId: String, toolName: String, onDecision: ((allowed: Boolean, reasonCode: String) -> Unit)? = null): Boolean {

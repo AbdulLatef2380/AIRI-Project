@@ -65,6 +65,15 @@ import com.airi.assistant.telemetry.PrivacyTelemetryReporter
 import com.airi.assistant.telemetry.TelemetryConsentStore
 import com.airi.assistant.agent.coding.CodingAgentRuntime
 import com.airi.assistant.agent.coding.ProductionCodingRuntimeFactory
+import com.airi.assistant.device.runtime.DeviceActionRuntime
+import com.airi.assistant.device.runtime.DeviceCapability
+import com.airi.assistant.device.runtime.DeviceCapabilityRegistry
+import com.airi.assistant.device.runtime.DeviceApprovalPolicy
+import com.airi.assistant.device.runtime.DeviceDistributionAvailability
+import com.airi.assistant.device.runtime.DeviceRiskLevel
+import com.airi.assistant.device.runtime.SharedExecutionGovernance
+import com.airi.assistant.device.runtime.DeviceActionLedger
+import com.airi.assistant.device.runtime.SharedPreferencesDeviceActionLedger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -217,6 +226,55 @@ object ServiceLocator {
 
     val executionFirewall: ExecutionFirewall by lazy {
         ExecutionFirewall(scopedPermissionRegistry)
+    }
+
+    /** Phase 2 device capability source of truth. Rollout is explicitly closed by default. */
+    val deviceCapabilityRegistry: DeviceCapabilityRegistry by lazy {
+        DeviceCapabilityRegistry(
+            listOf(
+                DeviceCapability(
+                    capabilityId = "device_apps",
+                    operations = setOf("list_apps", "find_app"),
+                    riskLevel = DeviceRiskLevel.LOW,
+                    approvalPolicy = DeviceApprovalPolicy.NONE,
+                    supportsBackground = true,
+                    reversible = true,
+                    distributionAvailability = DeviceDistributionAvailability.NATIVE,
+                ),
+                DeviceCapability(
+                    capabilityId = "android_intent",
+                    operations = setOf("open_app", "open_url", "open_settings"),
+                    riskLevel = DeviceRiskLevel.HIGH,
+                    approvalPolicy = DeviceApprovalPolicy.EXPLICIT_APPROVAL,
+                    supportsBackground = false,
+                    reversible = false,
+                    requiredPermissions = setOf("TRIGGER_INTENT"),
+                    distributionAvailability = DeviceDistributionAvailability.USER_HANDOFF,
+                ),
+            ),
+        )
+    }
+
+    @Volatile
+    var deviceActionRuntimeEnabled: Boolean = false
+
+    val deviceActionLedger: DeviceActionLedger by lazy {
+        SharedPreferencesDeviceActionLedger(requireContext())
+    }
+
+    val sharedExecutionGovernance: SharedExecutionGovernance by lazy {
+        SharedExecutionGovernance(
+            registry = deviceCapabilityRegistry,
+            permissionRegistry = scopedPermissionRegistry,
+            firewall = executionFirewall,
+            ledger = deviceActionLedger,
+            featureEnabled = { deviceActionRuntimeEnabled },
+        )
+    }
+
+    /** One process-wide runtime; connectors and AgentLoop receive this instance when rollout opens. */
+    val deviceActionRuntime: DeviceActionRuntime by lazy {
+        DeviceActionRuntime(sharedExecutionGovernance) { deviceActionRuntimeEnabled }
     }
 
     val agentSandbox: AgentSandbox by lazy {

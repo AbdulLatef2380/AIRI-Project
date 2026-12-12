@@ -212,8 +212,16 @@ class TaskEventRepository(
 
     private fun bounded(limit: Int) = limit.coerceIn(1, MAX_PAGE_SIZE)
 
-    private fun sameLogicalEvent(left: CanonicalTaskEvent, right: CanonicalTaskEvent): Boolean =
-        left.copy(sequence = null) == right.copy(sequence = null)
+    private fun sameLogicalEvent(left: CanonicalTaskEvent, right: CanonicalTaskEvent): Boolean {
+        // The durable row uses `source=CANONICAL` as its journal discriminator.
+        // That internal value must not be compared with the producer/source field
+        // of a freshly submitted CanonicalTaskEvent.
+        fun logical(event: CanonicalTaskEvent) = event.copy(
+            sequence = null,
+            source = CanonicalTaskEvent.SOURCE_UNSPECIFIED,
+        )
+        return logical(left) == logical(right)
+    }
 
     private fun CanonicalTaskEvent.toEntity() = DurableTaskEventEntity(
         taskId = checkNotNull(taskId),

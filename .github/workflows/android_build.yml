@@ -353,6 +353,9 @@ jobs:
     timeout-minutes: ${{ matrix.job_timeout_minutes }}
     strategy:
       fail-fast: false
+      # Serialize dependency-heavy matrix setup to avoid Maven Central 429s
+      # when hosted runners resolve Kotlin build tools simultaneously.
+      max-parallel: 1
       matrix:
         # API 35's hosted system image does not reach sys.boot_completed on
         # the current GitHub runner. Keep a stable legacy baseline and the

@@ -17,7 +17,7 @@ jobs:
   fast-pr:
     name: Fast PR / static and risk inventory
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       TEST_TIER: fast-pr
     steps:

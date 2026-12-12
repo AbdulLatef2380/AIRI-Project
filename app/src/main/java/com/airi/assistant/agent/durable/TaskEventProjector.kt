@@ -101,7 +101,10 @@ class TaskEventProjector(
                 }
             }
             val next = page.nextCursor ?: break
-            if (next == cursor || page.events.size < safePageSize) break
+            // A short page is not an end-of-journal signal: pageTask always returns
+            // its last row as a cursor, so stopping on page size can leave later
+            // canonical events unprojected and make rebuilds page-size dependent.
+            if (next == cursor) break
             cursor = next
         }
         return projected

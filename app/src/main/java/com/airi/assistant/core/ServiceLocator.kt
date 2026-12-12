@@ -75,6 +75,8 @@ import com.airi.assistant.device.runtime.SharedExecutionGovernance
 import com.airi.assistant.device.runtime.DeviceActionLedger
 import com.airi.assistant.device.runtime.SharedPreferencesDeviceActionLedger
 import com.airi.assistant.device.adapter.native.OpenAppAdapter
+import com.airi.assistant.device.adapter.native.MessageDraftAdapter
+import com.airi.assistant.device.adapter.native.CalendarAdapter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -252,6 +254,26 @@ object ServiceLocator {
                     requiredPermissions = setOf("TRIGGER_INTENT"),
                     distributionAvailability = DeviceDistributionAvailability.USER_HANDOFF,
                 ),
+                DeviceCapability(
+                    capabilityId = "message_draft",
+                    operations = setOf("prepare_message"),
+                    riskLevel = DeviceRiskLevel.HIGH,
+                    approvalPolicy = DeviceApprovalPolicy.EXPLICIT_APPROVAL,
+                    supportsBackground = false,
+                    reversible = false,
+                    requiredPermissions = setOf("TRIGGER_INTENT"),
+                    distributionAvailability = DeviceDistributionAvailability.USER_HANDOFF,
+                ),
+                DeviceCapability(
+                    capabilityId = "calendar_event",
+                    operations = setOf("create_event"),
+                    riskLevel = DeviceRiskLevel.HIGH,
+                    approvalPolicy = DeviceApprovalPolicy.EXPLICIT_APPROVAL,
+                    supportsBackground = false,
+                    reversible = false,
+                    requiredPermissions = setOf("TRIGGER_INTENT"),
+                    distributionAvailability = DeviceDistributionAvailability.USER_HANDOFF,
+                ),
             ),
         )
     }
@@ -277,6 +299,8 @@ object ServiceLocator {
     val deviceActionRuntime: DeviceActionRuntime by lazy {
         DeviceActionRuntime(sharedExecutionGovernance) { deviceActionRuntimeEnabled }.also { runtime ->
             runtime.register(OpenAppAdapter(requireContext()))
+            runtime.register(MessageDraftAdapter(requireContext()))
+            runtime.register(CalendarAdapter(requireContext()))
         }
     }
 

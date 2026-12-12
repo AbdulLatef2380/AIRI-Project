@@ -36,12 +36,10 @@ import kotlinx.coroutines.launch
  *      summaries) cannot leak content from those packages even if the
  *      user has accessibility enabled.
  *
- * Autonomous-action gating is *not* applied here because the execution
- * engine ([AccessibilityExecutionEngine]) has not yet been wired up to
- * consult the policy. That is the next surgical batch — see
- * `AccessibilityScopePolicy.kt` integration notes. Until then, autonomous
- * actions retain their previous behavior. The read-side gate, however,
- * is fully effective from this patch alone.
+ * Phase 1 keeps the execution engine isolated from the read-side policy. The
+ * AndroidAgent is foreground-only and rejects durable/background contexts;
+ * full capability admission for every device action is a Phase 2 boundary.
+ * The read-side gate remains fully effective in this service.
  */
 class AiriAccessibilityService : AccessibilityService() {
 

@@ -40,6 +40,7 @@ class AndroidAgent(
     companion object {
         const val CAPABILITY_ACCESSIBILITY = "airi_accessibility_enabled"
         const val ERROR_ACCESSIBILITY_NOT_ADMITTED = "accessibility_not_admitted"
+        const val ERROR_BACKGROUND_DEVICE_ACTION_BLOCKED = "background_device_action_blocked"
         private const val TAG = "AndroidAgent"
     }
 
@@ -73,12 +74,18 @@ class AndroidAgent(
         requiresCloud       = false,
         costTier            = SubAgentCapability.CostTier.FREE,
         latencyProfile      = SubAgentCapability.LatencyProfile.FAST,
-        supportsBackground  = true,
+        // Accessibility-driven device execution is foreground-only until the
+        // capability runtime owns admission, approval, cancellation and recovery.
+        supportsBackground  = false,
         maxParallelSubTasks = 1,
         supportsResume      = false
     )
 
     override suspend fun canHandle(input: String, context: SubAgentContext): Boolean {
+        if (context.timeoutMs < 0L) {
+            Log.d(TAG, "AndroidAgent blocked — background device execution is disabled")
+            return false
+        }
         if (!context.grantedPermissions.contains(CAPABILITY_ACCESSIBILITY)) {
             Log.d(TAG, "AndroidAgent blocked — accessibility service not enabled")
             return false
@@ -90,6 +97,17 @@ class AndroidAgent(
     override fun execute(input: String, context: SubAgentContext): Flow<AgentEvent> = flow {
         val start = System.currentTimeMillis()
         Log.i(TAG, "ANDROID_AGENT_EXECUTE inputChars=${input.length}")
+
+        // timeoutMs == -1 is the durable/background sentinel in SubAgentContext.
+        // Do not let a scheduled or durable caller reach the Accessibility loop.
+        if (context.timeoutMs < 0L) {
+            emit(AgentEvent.Failed(
+                reason = "Android device actions require an active foreground interaction.",
+                recoverable = false,
+                errorCode = ERROR_BACKGROUND_DEVICE_ACTION_BLOCKED,
+            ))
+            return@flow
+        }
 
         // Guard: re-check capability at execution time (token may have been revoked)
         if (!context.grantedPermissions.contains(CAPABILITY_ACCESSIBILITY)) {

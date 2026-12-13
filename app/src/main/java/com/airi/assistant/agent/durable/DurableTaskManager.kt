@@ -4,6 +4,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
+import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.work.Constraints
@@ -24,6 +25,11 @@ import java.util.UUID
 import com.airi.assistant.R
 import com.airi.assistant.domain.background.BackgroundWorkNames
 import com.airi.assistant.memory.AiriDatabase
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Manager for durable long-running tasks that survive app closure.
@@ -83,25 +89,40 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     private var externalPollerChangeListener: AutoCloseable? = null
     private var persistenceBlockedReason: String? = null
     @Volatile private var initializationComplete = false
+    private val initializationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val initializationResult = CompletableDeferred<Boolean>()
     val tasks: StateFlow<List<DurableTask>> = _tasks.asStateFlow()
-    /** False only when durable storage failed verification; chat can still run without a task owner. */
+    /** False while loading or when durable storage/recovery failed verification. */
     val persistenceAvailable: Boolean
         @Synchronized get() = initializationComplete && persistenceBlockedReason == null
+
+    /** Waits until Room loading and startup recovery finish; false means fail-closed. */
+    suspend fun awaitPersistenceReady(): Boolean = initializationResult.await()
 
     init {
         createNotificationChannel()
         externalPollerChangeListener = ExternalOperationPollerRegistry.addChangeListener {
-            if (!initializationComplete) return@addChangeListener
+            if (!persistenceAvailable) return@addChangeListener
             runCatching { reconcileExternalOperationWork() }
                 .onFailure { error -> Log.e(TAG, "External operation work reconciliation failed", error) }
         }
-        // A manager must not expose a partially restored cache. Reads immediately
-        // following construction are used by foreground execution and approval
-        // recovery, so loading and startup reconciliation form one synchronous
-        // readiness barrier. This is deliberately not a delay: it completes only
-        // after Room state is loaded and recovery's durable transitions are done.
-        loadFromDisk()
-        if (initializationComplete) {
+        // The first UI composition can request this manager on main. Room import,
+        // outbox dispatch, and process-death recovery must never run on that thread.
+        // Non-main callers retain the synchronous-ready constructor contract.
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            initializationScope.launch { initializePersistence() }
+        } else {
+            initializePersistence()
+        }
+    }
+
+    private fun initializePersistence() {
+        val loaded = runCatching { loadFromDisk() }.getOrElse { error ->
+            persistenceBlockedReason = "startup-load-failed"
+            Log.e(TAG, "Task Room initialization failed; mutations remain blocked", error)
+            false
+        }
+        if (loaded) {
             runCatching {
                 drainTaskOutbox()
                 reconcileAfterProcessRestart() to reconcileExternalOperationWork()
@@ -123,6 +144,8 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
                     Log.e(TAG, "Startup task recovery failed; no interrupted task was replayed", error)
                 }
         }
+        synchronized(this) { initializationComplete = true }
+        initializationResult.complete(persistenceAvailable)
     }
 
     @Synchronized
@@ -266,8 +289,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     fun updatePriority(taskId: String, priority: Int): Boolean {
         val task = taskCache[taskId] ?: return false
         if (task.status != DurableTaskStatus.QUEUED) return false
-        putTask(task.copy(priority = priority.coerceIn(-100, 100)))
-        return true
+        return putTask(task.copy(priority = priority.coerceIn(-100, 100)))
     }
 
     fun taskExecutionFlags(): TaskExecutionFlags = executionRollout.flags()
@@ -1596,7 +1618,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     // ─────────────────────────────────────────────────────────────────────────
 
     @Synchronized
-    private fun loadFromDisk() {
+    private fun loadFromDisk(): Boolean {
         val source = java.io.File(context.filesDir, "durable_tasks.json")
 
         fun applyLoaded(result: DurableTaskRoomLoadResult) {
@@ -1620,11 +1642,8 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
         val firstAttempt = runCatching {
             taskStore.importLegacyJsonAndLoad(source).also(::applyLoaded)
         }
-        firstAttempt.onSuccess {
-            initializationComplete = true
-            return
-        }
-        val error = firstAttempt.exceptionOrNull() ?: return
+        if (firstAttempt.isSuccess) return true
+        val error = firstAttempt.exceptionOrNull() ?: return false
         run {
             // An unreadable source can be quarantined without data loss. Keep
             // Room failures fail-closed because they require a separate repair.
@@ -1642,10 +1661,9 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
                 val recovered = runCatching {
                     taskStore.importLegacyJsonAndLoad(source).also(::applyLoaded)
                 }
-                recovered.onSuccess {
-                    initializationComplete = true
+                if (recovered.isSuccess) {
                     Log.w(TAG, "Task source quarantined and Room reopened in this session; retained_copy=${quarantined.name}")
-                    return
+                    return true
                 }
                 persistenceBlockedReason = "legacy-source-quarantine-recovery-failed"
                 Log.e(
@@ -1663,7 +1681,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
                 )
             }
         }
-        initializationComplete = true
+        return false
     }
 
     /** Dispatch committed enqueue intents idempotently; WorkManager stays outside the DB transaction. */

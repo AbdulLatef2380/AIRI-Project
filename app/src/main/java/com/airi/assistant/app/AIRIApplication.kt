@@ -334,24 +334,25 @@ class AIRIApplication : Application() {
             LoggingService.info(TAG, " FirebaseCrashReporter configured")
 
             // ── : Global agent activity feed ───────────────────────────
-            // Durable task recovery is a startup barrier, not a deferred service.
-            // DurableTaskManager loads Room, reconciles interrupted runs, drains the
-            // committed scheduling outbox, and restores external-operation polling
-            // synchronously in its constructor. Force the lazy binding here so no
-            // foreground/deferred producer can create new work before that pass.
-            runCatching {
-                val durable = ServiceLocator.durableTaskManager
-                LoggingService.info(
-                    TAG,
-                    " Durable task recovery barrier complete available=${durable.persistenceAvailable}",
-                )
-            }.onFailure { error ->
-                // A failed Room recovery must remain fail-closed for durable task
-                // mutations; ordinary chat can still degrade without a task owner.
-                LoggingService.error(TAG, " Durable task recovery barrier failed", error)
+            // Room recovery is a startup barrier, but it must not run on main. Start
+            // the activity producer only after load, outbox dispatch, and interrupted
+            // task recovery have completed; task admission also awaits this barrier.
+            applicationScope.launch {
+                val durable = runCatching { ServiceLocator.durableTaskManager }
+                    .onFailure { error ->
+                        LoggingService.error(TAG, " Durable task recovery barrier failed", error)
+                    }
+                    .getOrNull()
+                val available = durable?.awaitPersistenceReady() ?: false
+                if (durable != null) {
+                    LoggingService.info(
+                        TAG,
+                        " Durable task recovery barrier complete available=$available",
+                    )
+                }
+                GlobalAgentEventDispatcher.start()
+                LoggingService.info(TAG, " GlobalAgentEventDispatcher started")
             }
-            GlobalAgentEventDispatcher.start()
-            LoggingService.info(TAG, " GlobalAgentEventDispatcher started")
 
             // ── : Non-critical startup — deferred to background thread ──
             // RAGRetriever, CreditMeteringEngine, ScheduledJobOrchestrator,

@@ -3786,7 +3786,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             // explicit task command and must never be inferred from matching
             // text, provider state, or a previous paused task.
             val durableManager = ServiceLocator.durableTaskManager
-            val durablePersistenceAvailable = durableManager.persistenceAvailable
+            val durablePersistenceAvailable = durableManager.awaitPersistenceReady() &&
+                durableManager.persistenceAvailable
             val admissionDecision = com.airi.assistant.agent.durable.DurableChatTaskAdmissionPolicy
                 .classify(trimmedInput)
             // Rollout is deliberately opt-in. With the flag off, preserve the

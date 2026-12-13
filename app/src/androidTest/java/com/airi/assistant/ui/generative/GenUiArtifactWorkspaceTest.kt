@@ -2,6 +2,8 @@ package com.airi.assistant.ui.generative
 
 import androidx.test.core.app.ApplicationProvider
 import android.content.Context
+import android.os.SystemClock
+import android.util.Log
 import com.airi.assistant.workspace.ArtifactManager
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -52,13 +54,20 @@ class GenUiArtifactWorkspaceTest {
         val manager = ArtifactManager(context)
         val project = "genui-large-${System.nanoTime()}"
         try {
+            val createStartedAt = SystemClock.elapsedRealtime()
+            Log.i(TAG, "oversized_artifact stage=create_started")
             val large = manager.createArtifact(
                 project, "large.csv", ArtifactManager.ArtifactType.TEXT,
                 "x".repeat(ArtifactManager.MAX_GENUI_TEXT_PREVIEW_BYTES + 1), physicalExtension = "csv",
             )
+            Log.i(TAG, "oversized_artifact stage=create_completed elapsed_ms=${SystemClock.elapsedRealtime() - createStartedAt}")
+            Log.i(TAG, "oversized_artifact stage=verified_read_started")
             assertTrue(manager.readVerifiedTextForProject(large.id, project) == null)
+            Log.i(TAG, "oversized_artifact stage=verified_read_completed")
         } finally {
+            Log.i(TAG, "oversized_artifact stage=cleanup_started")
             manager.deleteSession(project)
+            Log.i(TAG, "oversized_artifact stage=cleanup_completed")
         }
     }
 
@@ -105,5 +114,9 @@ class GenUiArtifactWorkspaceTest {
         } finally {
             manager.deleteSession(project)
         }
+    }
+
+    private companion object {
+        const val TAG = "GenUiArtifactWorkspaceTest"
     }
 }

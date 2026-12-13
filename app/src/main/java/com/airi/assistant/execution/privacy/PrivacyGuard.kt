@@ -173,9 +173,13 @@ object PrivacyGuard {
         category: String,
         stripped: MutableList<String>
     ): String {
-        val matches = expression.findAll(this).count()
+        var matches = 0
+        val sanitized = expression.replace(this) {
+            matches++
+            replacement
+        }
         if (matches > 0) repeat(matches) { stripped += category }
-        return expression.replace(this, replacement)
+        return sanitized
     }
 
     private fun String.limitTo(

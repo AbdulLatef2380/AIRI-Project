@@ -3,7 +3,9 @@ package com.airi.assistant.agent.durable
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkManager
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -21,6 +23,20 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class DurableTaskProcessDeathTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
+
+    @Test
+    fun constructingManagerOnMainThreadCompletesRoomInitializationOffMain() = runBlocking {
+        lateinit var manager: DurableTaskManager
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            manager = DurableTaskManager(context)
+        }
+        try {
+            assertTrue(manager.awaitPersistenceReady())
+            assertTrue(manager.persistenceAvailable)
+        } finally {
+            manager.close()
+        }
+    }
 
     @Test
     fun runningTaskIsPausedOnceAfterOwnerRecreationAndIsNotReenqueued() {

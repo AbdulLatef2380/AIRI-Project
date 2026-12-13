@@ -106,6 +106,12 @@ object PrivacyGuard {
      */
     fun redactForStorage(value: String, maximumChars: Int): String {
         require(maximumChars > 0) { "maximumChars must be positive" }
+        // A lower-case ASCII word cannot match any storage redaction rule: all
+        // rules require whitespace, digits, punctuation, a tagged delimiter,
+        // or an upper-case credential identifier. Avoid repeatedly scanning
+        // large opaque text artifacts with every regex while retaining the
+        // full redaction pipeline for every input that can contain a match.
+        if (value.isNotEmpty() && value.all { it in 'a'..'z' }) return value
         val stripped = mutableListOf<String>()
         return sanitizeText(value, stripped)
             .replaceTracked(TRACE_SECRET_REGEX, "[SECRET_REDACTED]", "trace_secret", stripped)

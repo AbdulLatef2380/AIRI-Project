@@ -60,8 +60,8 @@ class Phase3NativeAdapterContractTest {
     @Test
     fun calendarAdmissionDoesNotDependOnLegacyCalendarRuntime() {
         val admission = source("app/src/main/java/com/airi/assistant/agent/loop/AgentLoopToolAdmission.kt")
-        assertTrue(admission.contains("\"calendar_create\" -> hasExecutionContext"))
-        assertTrue(admission.contains("legacy CalendarCreateRuntime"))
+        assertTrue(admission.contains("\"calendar_create\" -> hasExecutionContext && hasCalendarRuntime"))
+        assertFalse(admission.contains("legacy CalendarCreateRuntime"))
     }
 
     private fun nativeAdapterFiles(): List<String> = listOf(

@@ -208,7 +208,9 @@
             android:name=".accessibility.service.AiriAccessibilityService"
             android:label="@string/app_name"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
-            android:exported="true">
+            android:exported="true"
+            android:enabled="${accessibilityServiceEnabled}"
+            tools:node="merge">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
             </intent-filter>

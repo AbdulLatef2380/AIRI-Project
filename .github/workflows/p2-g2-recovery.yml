@@ -50,7 +50,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Run deterministic task coordination, rollout, and recovery suites
         run: >-
-          ./gradlew --no-daemon :app:testDebugUnitTest
+          ./gradlew -PairiDistribution=play --no-daemon :app:testDebugUnitTest
           --tests 'com.airi.assistant.agent.durable.DurableTaskExecutionLeaseTest'
           --tests 'com.airi.assistant.agent.durable.DurableTaskSchedulingPolicyTest'
           --tests 'com.airi.assistant.agent.durable.ProjectResourceLockTest'

@@ -18,7 +18,7 @@ jobs:
 
       - name: Run Lint
         run: |
-          ./gradlew --no-daemon --max-workers=1 \
+          ./gradlew -PairiDistribution=play --no-daemon --max-workers=1 \
             '-Dorg.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=768m -XX:+UseSerialGC' \
             '-Dkotlin.daemon.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=768m' \
             lint --stacktrace

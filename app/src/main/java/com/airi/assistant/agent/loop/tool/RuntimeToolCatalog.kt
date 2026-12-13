@@ -1,6 +1,7 @@
 package com.airi.assistant.agent.loop.tool
 
 import com.airi.assistant.ai.CapabilityIntentDetector
+import com.airi.assistant.core.DistributionProfile
 
 /**
  * Single admission point between registered capabilities and AgentLoop.
@@ -91,6 +92,9 @@ object RuntimeToolCatalog {
             val connectorRequested = "*" in requestedConnectorIds ||
                 contract.capabilityId?.let { it in requestedConnectorIds } == true
             when {
+                !DistributionProfile.accessibilityAutomationEnabled &&
+                    contract.schema.name in ACCESSIBILITY_UI_TOOL_NAMES ->
+                    filtered += filtered(contract, Reason.NOT_READY)
                 contract.source == RuntimeToolContract.Source.CONNECTOR &&
                     contract.readiness == RuntimeToolContract.Readiness.AVAILABLE && connectorRequested ->
                     exposed += contract
@@ -245,11 +249,13 @@ object RuntimeToolCatalog {
         val normalized = CapabilityIntentDetector.normalize(requestText)
         if (intent.requires(CapabilityIntentDetector.Capability.DEVICE_ACTION)) {
             fun requested(vararg phrases: String): Boolean = phrases.any(normalized::contains)
-            if (requested("افتح تطبيق", "افتح برنامج", "open app", "launch app")) add("open_app")
-            if (requested("اضغط", "انقر", "tap", "click")) add("tap")
-            if (requested("اكتب داخل", "اكتب في الحقل", "type text", "type into")) add("type_text")
-            if (requested("مرر للاسفل", "مرر لأسفل", "scroll down")) add("scroll_down")
-            if (requested("ارجع للخلف", "رجوع", "go back", "back button")) add("go_back")
+            if (DistributionProfile.accessibilityAutomationEnabled) {
+                if (requested("افتح تطبيق", "افتح برنامج", "open app", "launch app")) add("open_app")
+                if (requested("اضغط", "انقر", "tap", "click")) add("tap")
+                if (requested("اكتب داخل", "اكتب في الحقل", "type text", "type into")) add("type_text")
+                if (requested("مرر للاسفل", "مرر لأسفل", "scroll down")) add("scroll_down")
+                if (requested("ارجع للخلف", "رجوع", "go back", "back button")) add("go_back")
+            }
             if (requested("فلاش", "المصباح", "الكشاف", "flashlight", "torch")) add("flashlight")
             if (requested("اضبط منبه", "اضبط المنبه", "set alarm", "set an alarm")) add("set_alarm")
             if (requested("انشئ ملاحظة", "انشاء ملاحظة", "أضف ملاحظة", "اضف ملاحظة", "create a note", "add a note")) add("create_note")
@@ -268,4 +274,8 @@ object RuntimeToolCatalog {
         val detail = reason?.takeIf { it.isNotBlank() } ?: "Capability is not ready"
         return schema.copy(description = "${schema.description} [READINESS=$status: $detail]")
     }
+
+    private val ACCESSIBILITY_UI_TOOL_NAMES = setOf(
+        "open_app", "tap", "type_text", "scroll_down", "go_back",
+    )
 }

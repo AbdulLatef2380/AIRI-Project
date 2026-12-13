@@ -3,7 +3,7 @@ package com.airi.assistant.accessibility.execution
 import android.util.Log
 import com.airi.assistant.accessibility.security.AccessibilityActionGateway
 import com.airi.assistant.accessibility.service.AiriAccessibilityService
-import com.airi.assistant.agent.execution.command.AccessibilityCommandBridge
+import com.airi.assistant.agent.execution.command.AccessibilityAutomationRuntime
 import com.airi.assistant.agent.execution.node.NodeScanner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +49,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  *   OBSERVE  — capture current screen context (package, activity, node tree)
  *   PLAN     — convert task description into concrete action sequence
- *   EXECUTE  — perform each action via AccessibilityCommandBridge
+ *   EXECUTE  — perform each action via AccessibilityAutomationRuntime
  *   VERIFY   — confirm expected state change occurred
  *   RECOVER  — on failure: retry / scroll / back / re-plan (up to maxRetries)
  */
@@ -254,7 +254,7 @@ class AccessibilityExecutionEngine {
                 if (!actionSucceeded && !killed.get()) {
                     log(ExecutionPhase.RECOVER, "Action failed: ${action.description}", false)
                     emit(ExecutionEvent.PhaseChanged(ExecutionPhase.RECOVER, "Recovery: pressing back"))
-                    AccessibilityCommandBridge.performBack()
+                    AccessibilityAutomationRuntime.performBack()
                     delay(400L)
                     actionHistory.add("FAILED: ${action.description}")
                 } else {
@@ -431,7 +431,7 @@ No explanation. No markdown. Just the JSON.
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // EXECUTE — dispatch action to AccessibilityCommandBridge
+    // EXECUTE — dispatch action to AccessibilityAutomationRuntime
     // ─────────────────────────────────────────────────────────────────────────
 
     private suspend fun executeAction(
@@ -447,35 +447,35 @@ No explanation. No markdown. Just the JSON.
                 withContext(Dispatchers.Main) {
                     when (action) {
                         is ExecutionAction.LaunchApp  -> {
-                            val r = AccessibilityCommandBridge.launchApp(action.appName)
+                            val r = AccessibilityAutomationRuntime.launchApp(action.appName)
                             ActionResult(r.success, r.message ?: "")
                         }
                         is ExecutionAction.Click      -> {
-                            val r = AccessibilityCommandBridge.click(action.target, userApproved)
+                            val r = AccessibilityAutomationRuntime.click(action.target, userApproved)
                             ActionResult(r.success, r.message ?: "", r.needsConfirmation, r.confirmationLabel)
                         }
                         is ExecutionAction.TypeText   -> {
-                            val r = AccessibilityCommandBridge.typeText(action.text)
+                            val r = AccessibilityAutomationRuntime.typeText(action.text)
                             ActionResult(r.success, r.message ?: "")
                         }
                         is ExecutionAction.Search     -> {
-                            val r = AccessibilityCommandBridge.search(action.query)
+                            val r = AccessibilityAutomationRuntime.search(action.query)
                             ActionResult(r.success, r.message ?: "")
                         }
                         is ExecutionAction.ScrollDown -> {
-                            val r = AccessibilityCommandBridge.scrollDown()
+                            val r = AccessibilityAutomationRuntime.scrollDown()
                             ActionResult(r.success, r.message ?: "")
                         }
                         is ExecutionAction.ScrollUp   -> {
-                            val r = AccessibilityCommandBridge.scrollUp()
+                            val r = AccessibilityAutomationRuntime.scrollUp()
                             ActionResult(r.success, r.message ?: "")
                         }
                         is ExecutionAction.Back       -> {
-                            val r = AccessibilityCommandBridge.performBack()
+                            val r = AccessibilityAutomationRuntime.performBack()
                             ActionResult(r.success, r.message ?: "")
                         }
                         is ExecutionAction.Home       -> {
-                            val r = AccessibilityCommandBridge.performHome()
+                            val r = AccessibilityAutomationRuntime.performHome()
                             ActionResult(r.success, r.message ?: "")
                         }
                         is ExecutionAction.Done, is ExecutionAction.Observe ->

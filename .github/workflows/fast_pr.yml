@@ -90,7 +90,7 @@ jobs:
           git diff --check
       - name: Compile debug Android and run fast verification
         run: |
-          ./gradlew --no-daemon --max-workers=2 \
+          ./gradlew -PairiDistribution=play --no-daemon --max-workers=2 \
             '-Dorg.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=768m -XX:+UseSerialGC' \
             :app:assembleDebug \
             :app:testDebugUnitTest \

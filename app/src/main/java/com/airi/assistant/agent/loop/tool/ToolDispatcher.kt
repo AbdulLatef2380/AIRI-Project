@@ -2,7 +2,7 @@ package com.airi.assistant.agent.loop.tool
 
 import android.content.Context
 import com.airi.assistant.domain.logging.LoggingService
-import com.airi.assistant.agent.execution.command.AccessibilityCommandBridge
+import com.airi.assistant.agent.execution.command.AccessibilityAutomationRuntime
 import com.airi.assistant.agent.execution.node.NodeScanner
 import com.airi.assistant.accessibility.service.ScreenContextHolder
 import com.airi.assistant.accessibility.security.AccessibilityActionGateway
@@ -389,25 +389,25 @@ class ToolDispatcher(
             // ── UI interaction ─────────────────────────────────────────────────
             "tap" -> {
                 val target = args["target"] ?: return ToolResult.Error("Missing target", code = ToolErrorCodes.INVALID_ARGUMENT)
-                val result = AccessibilityCommandBridge.click(target, userApproved)
+                val result = AccessibilityAutomationRuntime.click(target, userApproved)
                 if (result.success) ToolResult.Success("Tapped: $target", evidence = ToolResult.Evidence(ToolResult.Evidence.Kind.GENERIC, semanticVerified = true, semanticReference = target.take(128)))
                 else ToolResult.Error(result.message ?: "", code = ToolErrorCodes.EXECUTION_FAILED)
             }
 
             "type_text" -> {
                 val text = args["text"] ?: return ToolResult.Error("Missing text", code = ToolErrorCodes.INVALID_ARGUMENT)
-                val result = AccessibilityCommandBridge.typeText(text, userApproved)
+                val result = AccessibilityAutomationRuntime.typeText(text, userApproved)
                 if (result.success) ToolResult.Success("Typed: ${text.take(60)}", evidence = ToolResult.Evidence(ToolResult.Evidence.Kind.GENERIC, semanticVerified = true, semanticReference = "focused_input"))
                 else ToolResult.Error(result.message ?: "", code = ToolErrorCodes.EXECUTION_FAILED)
             }
 
             "scroll_down" -> {
-                val result = AccessibilityCommandBridge.scrollDown(userApproved)
+                val result = AccessibilityAutomationRuntime.scrollDown(userApproved)
                 if (result.success) ToolResult.Success("Scrolled down", evidence = ToolResult.Evidence(ToolResult.Evidence.Kind.GENERIC, semanticVerified = true, semanticReference = "scroll_down")) else ToolResult.Error(result.message ?: "")
             }
 
             "go_back" -> {
-                val result = AccessibilityCommandBridge.performBack(userApproved)
+                val result = AccessibilityAutomationRuntime.performBack(userApproved)
                 if (result.success) ToolResult.Success("Pressed back", evidence = ToolResult.Evidence(ToolResult.Evidence.Kind.GENERIC, semanticVerified = true, semanticReference = "back_navigation")) else ToolResult.Error(result.message ?: "")
             }
 

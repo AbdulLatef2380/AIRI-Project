@@ -2,6 +2,7 @@ package com.airi.assistant.agent.subagent.impl
 
 import android.util.Log
 import com.airi.assistant.accessibility.execution.AccessibilityExecutionEngine
+import com.airi.assistant.core.DistributionProfile
 import com.airi.assistant.agent.subagent.AgentEvent
 import com.airi.assistant.agent.subagent.SubAgent
 import com.airi.assistant.agent.subagent.SubAgentCapability
@@ -82,6 +83,10 @@ class AndroidAgent(
     )
 
     override suspend fun canHandle(input: String, context: SubAgentContext): Boolean {
+        if (!DistributionProfile.accessibilityAutomationEnabled) {
+            Log.d(TAG, "AndroidAgent blocked — Accessibility automation is not in this distribution")
+            return false
+        }
         if (context.timeoutMs < 0L) {
             Log.d(TAG, "AndroidAgent blocked — background device execution is disabled")
             return false
@@ -97,6 +102,15 @@ class AndroidAgent(
     override fun execute(input: String, context: SubAgentContext): Flow<AgentEvent> = flow {
         val start = System.currentTimeMillis()
         Log.i(TAG, "ANDROID_AGENT_EXECUTE inputChars=${input.length}")
+
+        if (!DistributionProfile.accessibilityAutomationEnabled) {
+            emit(AgentEvent.Failed(
+                reason = DistributionProfile.accessibilityDisabledMessage(),
+                recoverable = false,
+                errorCode = ERROR_ACCESSIBILITY_NOT_ADMITTED,
+            ))
+            return@flow
+        }
 
         // timeoutMs == -1 is the durable/background sentinel in SubAgentContext.
         // Do not let a scheduled or durable caller reach the Accessibility loop.

@@ -54,7 +54,7 @@ jobs:
       - name: Prepare instrumentation APKs
         run: |
           chmod +x gradlew .github/scripts/set-emulator-locale.sh .github/scripts/run-instrumentation-adb-trace.sh
-          ./gradlew --no-daemon --max-workers=1 \
+          ./gradlew -PairiDistribution=play --no-daemon --max-workers=1 \
             '-Dorg.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m -XX:+UseSerialGC' \
             '-Dkotlin.daemon.jvmargs=-Xmx1536m' \
             :app:assembleDebugAndroidTest --stacktrace

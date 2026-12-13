@@ -19,7 +19,7 @@ object CommandRouter {
                 if (step.appName.isEmpty()) {
                     CommandResult(false, "Missing app name")
                 } else {
-                    AccessibilityCommandBridge.launchApp(step.appName)
+                    AccessibilityAutomationRuntime.launchApp(step.appName)
                 }
             }
 
@@ -27,7 +27,7 @@ object CommandRouter {
                 if (step.query.isEmpty()) {
                     CommandResult(false, "Missing search query")
                 } else {
-                    AccessibilityCommandBridge.search(step.query)
+                    AccessibilityAutomationRuntime.search(step.query)
                 }
             }
 
@@ -35,7 +35,7 @@ object CommandRouter {
                 if (step.targetText.isEmpty()) {
                     CommandResult(false, "Missing click target")
                 } else {
-                    AccessibilityCommandBridge.click(step.targetText)
+                    AccessibilityAutomationRuntime.click(step.targetText)
                 }
             }
 
@@ -43,15 +43,15 @@ object CommandRouter {
                 if (step.text.isEmpty()) {
                     CommandResult(false, "Missing text to type")
                 } else {
-                    AccessibilityCommandBridge.typeText(step.text)
+                    AccessibilityAutomationRuntime.typeText(step.text)
                 }
             }
 
             is PlanStep.Navigate -> {
                 when (step.direction) {
-                    PlanStep.Navigate.NavigationDirection.BACK    -> AccessibilityCommandBridge.performBack()
-                    PlanStep.Navigate.NavigationDirection.HOME    -> AccessibilityCommandBridge.performHome()
-                    PlanStep.Navigate.NavigationDirection.RECENTS -> AccessibilityCommandBridge.performRecents()
+                    PlanStep.Navigate.NavigationDirection.BACK    -> AccessibilityAutomationRuntime.performBack()
+                    PlanStep.Navigate.NavigationDirection.HOME    -> AccessibilityAutomationRuntime.performHome()
+                    PlanStep.Navigate.NavigationDirection.RECENTS -> AccessibilityAutomationRuntime.performRecents()
                 }
             }
 
@@ -63,10 +63,10 @@ object CommandRouter {
 
             is PlanStep.Scroll -> {
                 when (step.direction) {
-                    PlanStep.Scroll.ScrollDirection.UP    -> AccessibilityCommandBridge.scrollUp()
-                    PlanStep.Scroll.ScrollDirection.DOWN  -> AccessibilityCommandBridge.scrollDown()
-                    PlanStep.Scroll.ScrollDirection.LEFT  -> AccessibilityCommandBridge.scrollLeft()
-                    PlanStep.Scroll.ScrollDirection.RIGHT -> AccessibilityCommandBridge.scrollRight()
+                    PlanStep.Scroll.ScrollDirection.UP    -> AccessibilityAutomationRuntime.scrollUp()
+                    PlanStep.Scroll.ScrollDirection.DOWN  -> AccessibilityAutomationRuntime.scrollDown()
+                    PlanStep.Scroll.ScrollDirection.LEFT  -> AccessibilityAutomationRuntime.scrollLeft()
+                    PlanStep.Scroll.ScrollDirection.RIGHT -> AccessibilityAutomationRuntime.scrollRight()
                 }
             }
 
@@ -83,7 +83,7 @@ object CommandRouter {
     //           research, code, etc.) transparently.
     //
     //   Tier 2: Explicit failure for unknown actions. No custom action may
-    //           silently become an AccessibilityCommandBridge call.
+    //           silently become an AccessibilityAutomationRuntime call.
     // ─────────────────────────────────────────────────────────────────────────
 
     private suspend fun executeCustom(step: PlanStep.Custom, traceContext: SubAgentContext?): CommandResult {

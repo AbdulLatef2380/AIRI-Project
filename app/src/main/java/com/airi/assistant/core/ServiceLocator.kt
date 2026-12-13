@@ -975,8 +975,11 @@ object ServiceLocator {
      * Includes all 9 new agent layers from the architecture expansion.
      */
     fun initSubAgentSystem() {
-        val androidAgent = AndroidAgent(accessibilityExecutionEngine)
-        val agents = listOf(
+        val androidAgent = AndroidAgent(accessibilityExecutionEngine).takeIf {
+            DistributionProfile.accessibilityAutomationEnabled
+        }
+        val agents = listOfNotNull(
+            androidAgent,
             // Real agents — verified non-delegation-shell implementations.
             CodingAgent { codingAgentRuntimeProvider() },
             // Real cloud image generation. SubAgentAuthorization enforces cloud/privacy policy

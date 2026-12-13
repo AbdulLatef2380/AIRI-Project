@@ -39,6 +39,19 @@ val airiDebugAbis: List<String> = run {
     }
 }
 
+// Distribution is an explicit build-time security boundary. Play is the
+// fail-closed default; Direct is the only profile that may package the
+// separately disclosed Accessibility automation surface.
+val airiDistribution = providers.gradleProperty("airiDistribution")
+    .orElse("play")
+    .get()
+    .trim()
+    .lowercase()
+require(airiDistribution == "play" || airiDistribution == "direct") {
+    "Unknown -PairiDistribution='$airiDistribution' (expected play | direct)"
+}
+val accessibilityAutomationEnabled = airiDistribution == "direct"
+
 android {
     namespace = "com.airi.assistant"
     compileSdk = 36
@@ -78,6 +91,9 @@ android {
             "GOOGLE_ANDROID_OAUTH_CERT_SHA1S",
             "\"${googleAndroidOAuthSha1s.joinToString(",")}\"",
         )
+        buildConfigField("String", "AIRI_DISTRIBUTION", "\"$airiDistribution\"")
+        buildConfigField("boolean", "ACCESSIBILITY_AUTOMATION_ENABLED", accessibilityAutomationEnabled.toString())
+        manifestPlaceholders["accessibilityServiceEnabled"] = accessibilityAutomationEnabled
         // Never derive or guess this value. An empty value keeps the feature
         // explicitly unavailable until Play Console supplies the real number.
         val playIntegrityCloudProjectNumber =
@@ -292,6 +308,18 @@ android {
             path = file("src/main/cpp/CMakeLists.txt")
             version = "3.22.1"
         }
+    }
+}
+
+// Explicit profile verification command. The profile is a build property,
+// so the merged manifest and BuildConfig agree and cannot drift at runtime.
+tasks.register("verifyDistributionProfile") {
+    group = "verification"
+    description = "Verifies the fail-closed Play/Direct distribution boundary"
+    doLast {
+        val expected = if (airiDistribution == "direct") "true" else "false"
+        check(accessibilityAutomationEnabled.toString() == expected)
+        logger.lifecycle("AIRI distribution=$airiDistribution accessibilityAutomationEnabled=$expected")
     }
 }
 

@@ -11,7 +11,7 @@ import com.airi.assistant.agent.durable.DurableTaskStatus
 import com.airi.assistant.agent.durable.ResumableDeviceAction
 import com.airi.assistant.agent.durable.TaskApprovalStatus
 import com.airi.assistant.agent.loop.AgentLoopExecutionContext
-import com.airi.assistant.agent.execution.command.AccessibilityCommandBridge
+import com.airi.assistant.agent.execution.command.AccessibilityAutomationRuntime
 import com.airi.assistant.agent.loop.tool.ToolDispatcher
 import com.airi.assistant.core.ExecutionGovernanceAudit
 import com.airi.assistant.core.ExecutionTraceGateway
@@ -95,7 +95,7 @@ class DeviceApprovalContinuationRuntime(
             task.currentRunId != execution.runId || task.currentStepId != execution.stepId ||
             task.missionId.orEmpty().ifBlank { task.id } != execution.missionId || task.projectId != execution.projectId
         ) return null
-        val target = AccessibilityCommandBridge.targetFingerprint(toolName, arguments, appContext.packageName) ?: return null
+        val target = AccessibilityAutomationRuntime.targetFingerprint(toolName, arguments, appContext.packageName) ?: return null
         val approval = durableTaskManager.requestApproval(
             taskId = execution.taskId,
             action = "Device action: $toolName",
@@ -174,7 +174,7 @@ class DeviceApprovalContinuationRuntime(
         if (payload == null || !matchesPayload(pending, payload, approvalId)) {
             return claimAndFail(pending, approvalId, "device_payload_missing_or_invalid")
         }
-        val preflightTarget = AccessibilityCommandBridge.targetFingerprint(
+        val preflightTarget = AccessibilityAutomationRuntime.targetFingerprint(
             payload.toolName,
             payload.arguments,
             appContext.packageName,
@@ -184,7 +184,7 @@ class DeviceApprovalContinuationRuntime(
         }
         val claimed = durableTaskManager.claimApprovedContinuation(approvalId) ?: return null
         val claimedDevice = claimed.deviceAction ?: return finishFailure(claimed, approvalId, "claimed_device_descriptor_missing")
-        val nowTarget = AccessibilityCommandBridge.targetFingerprint(payload.toolName, payload.arguments, appContext.packageName)
+        val nowTarget = AccessibilityAutomationRuntime.targetFingerprint(payload.toolName, payload.arguments, appContext.packageName)
             ?: return finishFailure(claimed, approvalId, "device_target_unavailable_after_claim")
         val authorized = claimedDevice.packageName == nowTarget.first &&
             claimedDevice.targetFingerprint == nowTarget.second &&

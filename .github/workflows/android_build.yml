@@ -108,11 +108,11 @@ jobs:
         if-no-files-found: warn
 
     - name: Build and test shared core
-      run: ./gradlew :core-domain:desktopTest :core-domain:compileDebugKotlinAndroid --stacktrace
+      run: ./gradlew -PairiDistribution=play :core-domain:desktopTest :core-domain:compileDebugKotlinAndroid --stacktrace
 
     - name: Clean, compile, and package debug build
       run: |
-        ./gradlew --no-daemon --max-workers=1 \
+        ./gradlew -PairiDistribution=play --no-daemon --max-workers=1 \
           '-Dorg.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=768m -XX:+UseSerialGC' \
           '-Dkotlin.daemon.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=768m' \
           clean :app:assembleDebug \
@@ -131,7 +131,7 @@ jobs:
         if-no-files-found: error
 
     - name: Run unit tests and Android lint
-      run: ./gradlew :app:testDebugUnitTest :app:lintDebug --stacktrace
+      run: ./gradlew -PairiDistribution=play :app:testDebugUnitTest :app:lintDebug --stacktrace
 
     - name: Collect unit test and lint evidence
       if: always()
@@ -153,7 +153,7 @@ jobs:
         if-no-files-found: warn
 
     - name: Compile release sources
-      run: ./gradlew :app:compileReleaseKotlin --stacktrace
+      run: ./gradlew -PairiDistribution=play :app:compileReleaseKotlin --stacktrace
 
     - name: Require release signing on main
       if: github.ref == 'refs/heads/main' && env.RELEASE_SIGNING_READY != 'true'
@@ -165,7 +165,7 @@ jobs:
     - name: Package unsigned release APK
       if: github.ref != 'refs/heads/main' || env.RELEASE_SIGNING_READY != 'true'
       run: |
-        ./gradlew --no-daemon --max-workers=1 \
+        ./gradlew -PairiDistribution=play --no-daemon --max-workers=1 \
           '-Dorg.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=768m -XX:+UseSerialGC' \
           :app:assembleRelease :app:bundleRelease --stacktrace
 
@@ -177,7 +177,7 @@ jobs:
         KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
       run: |
-        ./gradlew --no-daemon --max-workers=1 \
+        ./gradlew -PairiDistribution=play --no-daemon --max-workers=1 \
           '-Dorg.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=768m -XX:+UseSerialGC' \
           :app:assembleRelease :app:bundleRelease --stacktrace
 
@@ -193,7 +193,7 @@ jobs:
 
     - name: Prepare Android instrumentation APKs
       run: |
-        ./gradlew --no-daemon --max-workers=1 \
+        ./gradlew -PairiDistribution=play --no-daemon --max-workers=1 \
           '-Dorg.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m -XX:+UseSerialGC' \
           '-Dkotlin.daemon.jvmargs=-Xmx1536m' \
           :app:assembleDebugAndroidTest --stacktrace
@@ -458,7 +458,7 @@ jobs:
       run: chmod +x gradlew .github/scripts/run-instrumentation.sh .github/scripts/run-instrumentation-traced.sh .github/scripts/run-instrumentation-dispatch.sh .github/scripts/set-emulator-locale.sh
     - name: Prepare instrumentation APKs
       run: |
-        ./gradlew --no-daemon --max-workers=1 \
+        ./gradlew -PairiDistribution=play --no-daemon --max-workers=1 \
           '-Dorg.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m -XX:+UseSerialGC' \
           '-Dkotlin.daemon.jvmargs=-Xmx1536m' \
           :app:assembleDebugAndroidTest --stacktrace

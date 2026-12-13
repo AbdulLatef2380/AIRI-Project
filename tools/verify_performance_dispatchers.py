@@ -29,6 +29,15 @@ require("AgentRunStore deletion uses IO", "launch(Dispatchers.IO) { runCatching 
 require("model native load is off Main", "withContext(Dispatchers.IO) {\n                ModelManager.load" in model)
 require("reminder parsing is not wrapped in Main", "execute(params: Map<String, Any>): SkillResult = withContext(Dispatchers.Main)" not in reminder)
 require("terminal probe/execute are not wrapped in Main", "probe(): OsSandboxCapability = withContext(Dispatchers.Main)" not in terminal and "withContext(Dispatchers.Main) {\n            val requestId" not in terminal)
-require("terminal binding remains Main-safe", "withContext(Dispatchers.Main.immediate)" in terminal)
+require(
+    "terminal binding remains Main-safe",
+    # bindService/unbindService are explicitly posted to Android's main
+    # looper. IPC work itself remains on IO/Default; requiring a literal
+    # Dispatchers.Main.immediate expression would reject this equivalent,
+    # lifecycle-safe Handler implementation.
+    "Handler(Looper.getMainLooper())" in terminal
+    and "mainHandler.post(bindRunnable)" in terminal
+    and "mainHandler.post {" in terminal,
+)
 require("baseline covers send and scroll", "pressKeyCode(66)" in profile and "device.swipe" in profile)
 print("summary: performance dispatcher contracts passed")

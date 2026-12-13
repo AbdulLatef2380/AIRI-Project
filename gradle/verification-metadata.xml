@@ -6518,5 +6518,180 @@
             <sha256 value="a459735434922d92eec7808054393a5b1e7950e04f0d77d027b43be9021b51d5" origin="Verified against https://dl.google.com/dl/android/maven2/"/>
          </artifact>
       </component>
+      <component group="androidx.annotation" name="annotation" version="1.4.0">
+         <artifact name="annotation-1.4.0.module">
+            <sha256 value="c1e04cf467714b7789d517c958233a20826f474a3825aa9b77296a22ff7b7dd7" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.annotation" name="annotation" version="1.7.0">
+         <artifact name="annotation-1.7.0.module">
+            <sha256 value="530708656d380605077ea8bca9ae1372fbd1af38e375f411d4e43263bd510c3c" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.annotation" name="annotation-jvm" version="1.7.0">
+         <artifact name="annotation-jvm-1.7.0.module">
+            <sha256 value="07ce60c377ab94e47c8c902589b9776030064fd1a7e4d5a01a38d700e35e5db4" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.arch.core" name="core-common" version="2.1.0">
+         <artifact name="core-common-2.1.0.pom">
+            <sha256 value="83bbb3960eaabc600ac366c94cb59414e441532a1d6aa9388b0b8bfface5cf01" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.arch.core" name="core-runtime" version="2.1.0">
+         <artifact name="core-runtime-2.1.0.pom">
+            <sha256 value="c0c4ed0160cd2ca18390015de8b392b697c173327c6b2c0947d4e62f6958c05d" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.benchmark" name="benchmark-common" version="1.3.4">
+         <artifact name="benchmark-common-1.3.4.module">
+            <sha256 value="36f4215334dd39702b96fa7e7e9dce1652765f266f64f3bad21754cc4462b2a6" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.benchmark" name="benchmark-macro" version="1.3.4">
+         <artifact name="benchmark-macro-1.3.4.module">
+            <sha256 value="4772ffe23134c28560e19e4786c009cb3eec73434ba2e0a8aa15f1a3898acbb5" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.benchmark" name="benchmark-macro-junit4" version="1.3.4">
+         <artifact name="benchmark-macro-junit4-1.3.4.module">
+            <sha256 value="5583a599aaf8dfced2320a0992f826fd7be93b58d96a1ef595fdf526a30cfad3" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.core" name="core" version="1.9.0">
+         <artifact name="core-1.9.0.module">
+            <sha256 value="8674ade1d12962469dd2d1e6edc03b465f20d180b0840a129bc40b351e8651d1" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-runtime" version="2.3.1">
+         <artifact name="lifecycle-runtime-2.3.1.module">
+            <sha256 value="2a7b90e5049b674b36bccfd68677b3a0b3178b3f7c2ef7ddf618d3895598c4ce" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.profileinstaller" name="profileinstaller" version="1.3.1">
+         <artifact name="profileinstaller-1.3.1.module">
+            <sha256 value="cc7eed0ed4b669de84b852f78797a50018a4f30002e1e38aaa668af22ca5b460" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.test" name="core" version="1.6.1">
+         <artifact name="core-1.6.1.pom">
+            <sha256 value="44d102e5879664a4a4e1006881f2e6d886af99db362d20cb9a659d997b32464b" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.test" name="monitor" version="1.7.1">
+         <artifact name="monitor-1.7.1.pom">
+            <sha256 value="41cebc18bbfee1fef5c0c06aaa1e3cb74658bc25bd720c80719d087da0ad02e7" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.test" name="rules" version="1.5.0">
+         <artifact name="rules-1.5.0.pom">
+            <sha256 value="aa11334fba453ceaccc650ee5894aea940b61df088307384fcdd6473ad2874b0" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.test.ext" name="junit" version="1.2.1">
+         <artifact name="junit-1.2.1.pom">
+            <sha256 value="983e474e47aafea0d078c4bd0b72aab1a292aceac198856371a02e1e1cb51751" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.test.services" name="storage" version="1.5.0">
+         <artifact name="storage-1.5.0.pom">
+            <sha256 value="81aa4b6bacb955c15edbe9bb2ed600b7e97d2c094b0369f4eec86eca3b23465d" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.test.uiautomator" name="uiautomator" version="2.3.0">
+         <artifact name="uiautomator-2.3.0.module">
+            <sha256 value="639b1bbaae4eaa538675ba9866a55888e08d640440f0911e26667553b2af3f71" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.tracing" name="tracing" version="1.1.0">
+         <artifact name="tracing-1.1.0.module">
+            <sha256 value="b1fed4309623b6f20bc817d8fbd70e4ea7085e40647694cd399ae58d2f0049e3" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.tracing" name="tracing-ktx" version="1.0.0">
+         <artifact name="tracing-ktx-1.0.0.module">
+            <sha256 value="f426e636a23a05db8c7fabf2b959f4dab80c9ca97b5131bf411d422555c48c18" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.tracing" name="tracing-ktx" version="1.1.0">
+         <artifact name="tracing-ktx-1.1.0.module">
+            <sha256 value="6ec8aa998df9b964424c7ab215738237a9b2cc4301da135bb9b8cdc62325fb3e" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.tracing" name="tracing-perfetto" version="1.0.0">
+         <artifact name="tracing-perfetto-1.0.0.module">
+            <sha256 value="c2ae89cb6f81abf51cae72f6a0e5e091267a9ab0b381d2bd30d66fb9b8c5e692" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.tracing" name="tracing-perfetto-binary" version="1.0.0">
+         <artifact name="tracing-perfetto-binary-1.0.0.module">
+            <sha256 value="7d113c1199223c2a13ac27a00b588b1aa9312663923edc4a2c70d28710f5d0e9" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="androidx.tracing" name="tracing-perfetto-handshake" version="1.0.0">
+         <artifact name="tracing-perfetto-handshake-1.0.0.module">
+            <sha256 value="baba97bfc2834fbd29275ce3e250ac814305bd0d4beb8b3594248424cc6ff385" origin="Fetched from dl.google.com"/>
+         </artifact>
+      </component>
+      <component group="com.squareup.moshi" name="moshi" version="1.13.0">
+         <artifact name="moshi-1.13.0.module">
+            <sha256 value="dc5640e1a802012f7cf7171dab8a340d52e7714661a9d9dbb0b36788f1db04fc" origin="Fetched from repo.maven.apache.org"/>
+         </artifact>
+      </component>
+      <component group="com.squareup.okio" name="okio" version="2.10.0">
+         <artifact name="okio-2.10.0.module">
+            <sha256 value="11cbeabc3a765c9a803242fa2024a11853eb0865da536c4b05afdcdbb2346370" origin="Fetched from repo.maven.apache.org"/>
+         </artifact>
+      </component>
+      <component group="com.squareup.okio" name="okio" version="3.7.0">
+         <artifact name="okio-3.7.0.module">
+            <sha256 value="f3cae009f0b6c842fbbc52ce77542c19d19d56ee99a5e555647f0bafc9d50cfa" origin="Fetched from repo.maven.apache.org"/>
+         </artifact>
+      </component>
+      <component group="com.squareup.okio" name="okio-jvm" version="3.7.0">
+         <artifact name="okio-jvm-3.7.0.module">
+            <sha256 value="6fae0201b0ae48a19606de006ffe9842d8d0fc2a1e434e0785cecd8b75abe474" origin="Fetched from repo.maven.apache.org"/>
+         </artifact>
+      </component>
+      <component group="com.squareup.wire" name="wire-runtime" version="4.9.7">
+         <artifact name="wire-runtime-4.9.7.module">
+            <sha256 value="4ba4bef4ff24a319cc111b8f55b409d0eb1dee0976512056dd6ec2741d7f8481" origin="Fetched from repo.maven.apache.org"/>
+         </artifact>
+      </component>
+      <component group="com.squareup.wire" name="wire-runtime-jvm" version="4.9.7">
+         <artifact name="wire-runtime-jvm-4.9.7.module">
+            <sha256 value="263c3672509507c6c1d41a0d6614ea8d585489114ac9622a3e3e74fceb489b4c" origin="Fetched from repo.maven.apache.org"/>
+         </artifact>
+      </component>
+      <component group="org.jetbrains.kotlin" name="kotlin-stdlib-jdk7" version="1.9.10">
+         <artifact name="kotlin-stdlib-jdk7-1.9.10.pom">
+            <sha256 value="c7fa67c7961320b89d85a3ca59a2e18c2c65850845595dcae4b46af6945edcd5" origin="Fetched from repo.maven.apache.org"/>
+         </artifact>
+      </component>
+      <component group="org.jetbrains.kotlin" name="kotlin-stdlib-jdk8" version="1.8.0">
+         <artifact name="kotlin-stdlib-jdk8-1.8.0.pom">
+            <sha256 value="2bb6c7551b97c7ba029f9866582e7aa19d63abfd4cd53da3fc0c462f3ab5fc26" origin="Fetched from repo.maven.apache.org"/>
+         </artifact>
+      </component>
+      <component group="org.jetbrains.kotlinx" name="kotlinx-coroutines-bom" version="1.7.1">
+         <artifact name="kotlinx-coroutines-bom-1.7.1.pom">
+            <sha256 value="b925aa988c40a5c7aa0c77b21373feb18c39414926bd51c76ef44434f5bae9c2" origin="Fetched from repo.maven.apache.org"/>
+         </artifact>
+      </component>
+      <component group="org.jetbrains.kotlinx" name="kotlinx-coroutines-core" version="1.3.4">
+         <artifact name="kotlinx-coroutines-core-1.3.4.pom">
+            <sha256 value="c7cc337927e05dfe4437717eb2ca7c3c9a58f10efecb93d387c3b806829adee6" origin="Fetched from repo.maven.apache.org"/>
+         </artifact>
+      </component>
+      <component group="org.jetbrains.kotlinx" name="kotlinx-coroutines-core" version="1.7.1">
+         <artifact name="kotlinx-coroutines-core-1.7.1.module">
+            <sha256 value="a9cc0c2bee3c6fc4ba8d0e753a3f3e70e181da5df3a2589ee54e92807b33accf" origin="Fetched from repo.maven.apache.org"/>
+         </artifact>
+      </component>
+      <component group="org.jetbrains.kotlinx" name="kotlinx-coroutines-core-jvm" version="1.7.1">
+         <artifact name="kotlinx-coroutines-core-jvm-1.7.1.module">
+            <sha256 value="db1fe0110fa82b565d332d39d3f3e62c1dc7eb6238333e3b15e4377fa56e39cb" origin="Fetched from repo.maven.apache.org"/>
+         </artifact>
+      </component>
    </components>
 </verification-metadata>

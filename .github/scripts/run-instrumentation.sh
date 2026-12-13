@@ -67,16 +67,6 @@ if run_tests; then
   exit 0
 fi
 
-echo "Instrumentation attempt failed or timed out; collecting diagnostics." >&2
-dump_diagnostics
-echo "Reconnecting ADB for one bounded environment retry." >&2
-adb start-server || true
-adb reconnect
-wait_for_online_booted_device
-wait_for_package_manager
-if run_tests; then
-  exit 0
-fi
-echo "Instrumentation retry failed or timed out; collecting final diagnostics." >&2
+echo "Instrumentation suite failed or timed out; collecting diagnostics and preserving the original failure." >&2
 dump_diagnostics
 exit 1

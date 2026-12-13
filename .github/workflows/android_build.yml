@@ -202,6 +202,9 @@ jobs:
       uses: reactivecircus/android-emulator-runner@v2
       timeout-minutes: 35
       env:
+        # The full suite reached test 93/128 before the old 15-minute
+        # wrapper killed Gradle; reserve time for diagnostics within the step.
+        INSTRUMENTATION_TEST_TIMEOUT_SECONDS: 1800
         # The hosted runner has no hardware accelerator; emulator-runner passes
         # -accel off and current emulator releases require explicit TCG opt-in.
         ANDROID_I_WANT_MY_TCG: "yes"
@@ -312,6 +315,15 @@ jobs:
           APKSIGNER="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/36.0.0/apksigner"
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose ci-artifacts/release.apk
+          jarsigner -verify -certs ci-artifacts/release.aab >/dev/null
+          APK_SHA256="$("$APKSIGNER" verify --print-certs ci-artifacts/release.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1 | tr '[:upper:]' '[:lower:]')"
+          AAB_SHA256="$(keytool -printcert -jarfile ci-artifacts/release.aab | awk '/SHA256:/ { gsub(":", "", $2); print tolower($2); exit }')"
+          test -n "$APK_SHA256"
+          test -n "$AAB_SHA256"
+          if [ "$APK_SHA256" != "$AAB_SHA256" ]; then
+            echo 'Signed APK and AAB use different signing certificates.' >&2
+            exit 1
+          fi
           APK_SHA1="$("$APKSIGNER" verify --print-certs ci-artifacts/release.apk | sed -n 's/^Signer #1 certificate SHA-1 digest: //p' | head -n 1)"
           test -n "$APK_SHA1"
           python3 scripts/verify_google_oauth_config.py --config app/google-services.json --expected-sha1 "$APK_SHA1"
@@ -373,7 +385,8 @@ jobs:
             target: default
             job_timeout_minutes: 55
             step_timeout_minutes: 45
-            test_timeout_seconds: 900
+            # The suite reached test 93/128 at 900s; allow one complete run.
+            test_timeout_seconds: 2400
           - api-level: 29
             locale: ar-SA
             memory: 4096
@@ -381,7 +394,7 @@ jobs:
             target: default
             job_timeout_minutes: 55
             step_timeout_minutes: 45
-            test_timeout_seconds: 900
+            test_timeout_seconds: 2400
           - api-level: 34
             locale: en-US
             memory: 6144

@@ -69,6 +69,7 @@ class GenUiArtifactWorkspaceTest {
             manager.deleteSession(project)
             Log.i(TAG, "oversized_artifact stage=cleanup_completed")
         }
+        Unit
     }
 
     @Test

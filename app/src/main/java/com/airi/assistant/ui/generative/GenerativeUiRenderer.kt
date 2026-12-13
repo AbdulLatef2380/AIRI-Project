@@ -624,29 +624,28 @@ private fun DiagramBlock(block: GenerativeUiBlock.Diagram, stateKey: String, sta
     val connected = block.edges.filter { it.from == selectedNodeId || it.to == selectedNodeId }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         block.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            block.nodes.forEach { node ->
-                Card(
-                    modifier = Modifier
-                        .sizeIn(minWidth = 120.dp, minHeight = 70.dp)
-                        .clickable {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val narrowOrSingleNode = maxWidth < 360.dp || block.nodes.size == 1
+            if (narrowOrSingleNode) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    block.nodes.forEach { node ->
+                        DiagramNodeCard(node, selectedNodeId) {
                             selectedNodeId = node.id
                             stateStore.update(stateKey) { it.copy(selectedNodeId = node.id) }
                         }
-                        .semantics {
-                            contentDescription = node.description?.let { "${node.label}: $it" } ?: node.label
-                            role = Role.Button
-                        },
-                    colors = CardDefaults.cardColors(containerColor = if (selectedNodeId == node.id) AiriTheme.primary.copy(alpha = 0.22f) else AiriTheme.surface.copy(alpha = 0.85f)),
-                    shape = AIRIShapes.sm,
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.padding(9.dp).sizeIn(minWidth = 120.dp, minHeight = 70.dp)) {
-                        Text(node.label, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 2)
-                        node.description?.let { Text(it, color = AiriTheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 2) }
+                    block.nodes.forEach { node ->
+                        DiagramNodeCard(node, selectedNodeId) {
+                            selectedNodeId = node.id
+                            stateStore.update(stateKey) { it.copy(selectedNodeId = node.id) }
+                        }
                     }
                 }
             }
@@ -657,6 +656,26 @@ private fun DiagramBlock(block: GenerativeUiBlock.Diagram, stateKey: String, sta
                 val suffix = edge.label?.let { stringResource(R.string.generative_ui_edge_label_suffix, it) }.orEmpty()
                 Text(stringResource(R.string.generative_ui_edge, edge.from, edge.to, suffix), color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
             }
+        }
+    }
+}
+
+@Composable
+private fun DiagramNodeCard(node: DiagramNode, selectedNodeId: String?, onSelect: () -> Unit) {
+    Card(
+        modifier = Modifier
+            .sizeIn(minWidth = 120.dp, minHeight = 70.dp)
+            .clickable(onClick = onSelect)
+            .semantics {
+                contentDescription = node.description?.let { "${node.label}: $it" } ?: node.label
+                role = Role.Button
+            },
+        colors = CardDefaults.cardColors(containerColor = if (selectedNodeId == node.id) AiriTheme.primary.copy(alpha = 0.22f) else AiriTheme.surface.copy(alpha = 0.85f)),
+        shape = AIRIShapes.sm,
+    ) {
+        Column(Modifier.padding(9.dp).sizeIn(minWidth = 120.dp, minHeight = 70.dp)) {
+            Text(node.label, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 2)
+            node.description?.let { Text(it, color = AiriTheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 2) }
         }
     }
 }

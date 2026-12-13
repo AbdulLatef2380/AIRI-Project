@@ -850,6 +850,7 @@ data class DurableTask(
                 effectiveStatus != TaskApprovalStatus.APPROVED
             ) {
                 continuation.reject(reason.ifBlank { "Approval ${effectiveStatus.name.lowercase()}" }, nowMs)
+                    .copy(stateVersion = stateVersion + 1L)
             } else {
                 continuation.copy(stateVersion = stateVersion + 1L)
             }

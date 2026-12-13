@@ -1,6 +1,7 @@
 package com.airi.assistant.agent.loop.tool
 
 import com.airi.assistant.ai.CapabilityIntentDetector
+import com.airi.assistant.core.DistributionProfile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -466,8 +467,13 @@ class RuntimeToolCatalogTest {
             intent = CapabilityIntentDetector.detect(request),
             requestText = request,
         )
-        assertTrue(result.schemas.any { it.name == "tap" })
-        assertTrue(result.requiredToolNames.contains("tap"))
+        if (DistributionProfile.accessibilityAutomationEnabled) {
+            assertTrue(result.schemas.any { it.name == "tap" })
+            assertTrue(result.requiredToolNames.contains("tap"))
+        } else {
+            assertFalse(result.schemas.any { it.name == "tap" })
+            assertTrue(result.filtered.any { it.toolName == "tap" })
+        }
         assertFalse(result.schemas.any { it.name == "create_note" })
     }
 }

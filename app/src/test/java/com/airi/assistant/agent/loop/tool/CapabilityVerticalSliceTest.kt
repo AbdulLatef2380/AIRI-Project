@@ -88,6 +88,7 @@ class CapabilityVerticalSliceTest {
             it.begin("terminal-exec")
             assertTrue(it.admitRequest("terminal-exec", "terminal-action", "terminal_execute"))
             assertTrue(it.admitValidated("terminal-exec", "terminal-action", "terminal_execute", passed = true))
+            assertTrue(it.admitDispatched("terminal-exec", "terminal-action", "terminal_execute"))
             assertTrue(it.admitStart("terminal-exec", "terminal-action", "terminal_execute"))
             assertTrue(it.admitOutput("terminal-exec", "terminal-action", "terminal_execute"))
         }
@@ -102,6 +103,7 @@ class CapabilityVerticalSliceTest {
         val lifecycle = ExecutionToolTraceLifecycle().also { it.begin(executionId) }
         assertTrue(lifecycle.admitRequest(executionId, actionId, "test_tool"))
         assertTrue(lifecycle.admitValidated(executionId, actionId, "test_tool", passed = true))
+        assertTrue(lifecycle.admitDispatched(executionId, actionId, "test_tool"))
         assertTrue(lifecycle.admitStart(executionId, actionId, "test_tool"))
         assertTrue(lifecycle.admitOutput(executionId, actionId, "test_tool"))
         assertTrue(lifecycle.requireVerification(executionId, actionId, "test_tool"))

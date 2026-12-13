@@ -44,7 +44,7 @@ class DeviceExecutionPhase1ContractTest {
         assertTrue("ChatViewModel must request device approval", chat.contains("deviceApprovalContinuationRuntime.requestApprovalResult"))
         assertTrue("approval recovery must be wired at application startup", app.contains("resumeApprovedAfterRecovery()"))
         assertTrue("approval recovery must be wired at Accessibility service startup", service.contains("resumeApprovedAfterRecovery()"))
-        assertTrue("Phase 1 must retain evidence of the legacy target binding", approval.contains("AccessibilityCommandBridge.targetFingerprint"))
+        assertTrue("Phase 1 must retain evidence of the legacy target binding", approval.contains("AccessibilityAutomationRuntime.targetFingerprint"))
         assertTrue("approval resume must dispatch through the current audited dispatcher", approval.contains("ToolDispatcher(executionFirewall = executionFirewall)"))
         assertTrue("Phase 2 runtime must exist as a separate boundary from approval recovery", File(root, "app/src/main/java/com/airi/assistant/device/runtime/DeviceActionRuntime.kt").exists())
     }
@@ -72,7 +72,7 @@ class DeviceExecutionPhase1ContractTest {
 
         assertTrue("ToolDispatcher must inject the shared device runtime", dispatcher.contains("deviceActionRuntime: DeviceActionRuntime?"))
         assertTrue("open_app must not call the legacy Accessibility launcher", !dispatcher.contains("AccessibilityCommandBridge.launchApp"))
-        assertTrue("CommandRouter legacy direct caller must remain documented by the audit", router.contains("AccessibilityCommandBridge.launchApp"))
+        assertTrue("CommandRouter legacy direct caller must remain documented by the audit", router.contains("AccessibilityAutomationRuntime.launchApp"))
         assertTrue("the LLM-driven engine must remain identifiable as an Accessibility loop", engine.contains("OBSERVE") && engine.contains("PLAN") && engine.contains("EXECUTE"))
         assertTrue("the service must revoke its capability on destroy", service.contains("SubAgentRegistry.revokeCapability(CAPABILITY_ACCESSIBILITY)"))
         assertTrue("Phase 2 runtime must exist without removing the audited legacy inventory", File(repoRoot(), "app/src/main/java/com/airi/assistant/device/runtime/DeviceActionRuntime.kt").exists())

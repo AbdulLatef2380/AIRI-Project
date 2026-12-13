@@ -12,6 +12,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.room.Update
 import androidx.paging.PagingSource
 import kotlinx.coroutines.flow.Flow
 
@@ -119,6 +120,10 @@ interface AgentRunDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertRun(run: AgentRunEntity)
 
+    /** Updates a run in place so its CASCADE-owned event rows remain intact. */
+    @Update
+    suspend fun updateRun(run: AgentRunEntity): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertEvents(events: List<AgentRunEventEntity>)
 
@@ -191,7 +196,11 @@ interface AgentRunDao {
             taskRunId = run.taskRunId,
             lastCanonicalSequence = maxOf(existingRun.lastCanonicalSequence, nextSequence),
         )
-        upsertRun(mergedRun)
+        if (existingRun == null) {
+            upsertRun(mergedRun)
+        } else {
+            check(updateRun(mergedRun) == 1) { "Canonical projection run disappeared during update" }
+        }
         val inserted = insertEvent(event)
         if (inserted == -1L) {
             val already = eventById(event.eventId)

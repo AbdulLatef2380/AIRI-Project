@@ -234,6 +234,7 @@ object ChatExecutionTraceMapper {
             ExecutionTraceKind.PLAN_CREATED,
             ExecutionTraceKind.REASONING_NOTE,
             ExecutionTraceKind.PLANNING,
+            ExecutionTraceKind.NEXT_MODEL_REQUEST,
             ExecutionTraceKind.STEP_STARTED,
             ExecutionTraceKind.STEP_COMPLETED,
             ExecutionTraceKind.COMPLETED -> AgentStepType.TASK_STEP to (event.status == com.airi.assistant.core.ExecutionTraceStatus.COMPLETED)

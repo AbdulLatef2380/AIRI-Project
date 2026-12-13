@@ -321,6 +321,7 @@ internal fun ExecutionTraceKind.defaultStatus(): ExecutionTraceStatus = when (th
     ExecutionTraceKind.TOOL_COMPLETED,
     ExecutionTraceKind.STEP_COMPLETED,
     ExecutionTraceKind.TOOL_OUTPUT,
+    ExecutionTraceKind.RESULT_RETURNED,
     ExecutionTraceKind.VERIFICATION_PASSED,
     ExecutionTraceKind.COMPLETED -> ExecutionTraceStatus.COMPLETED
     ExecutionTraceKind.TOOL_FAILED,

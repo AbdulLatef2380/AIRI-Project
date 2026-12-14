@@ -405,6 +405,11 @@
     <string name="performance_device_info_sublabel">RAM、CPU、token 速度、性能模式</string>
     <string name="performance_device">性能与设备</string>
     <string name="performance_mode">性能模式</string>
+    <string name="adaptive_inference_title">自适应本地推理</string>
+    <string name="adaptive_inference_description">仅在安全的轮次边界调整 CPU 线程和上下文。</string>
+    <string name="adaptive_inference_safety">不会替换已选择的模型或量化版本。关键稳定性保护始终有效。</string>
+    <string name="adaptive_inference_automatic">自动</string>
+    <string name="adaptive_inference_manual">手动</string>
     <string name="stat_device_info">设备信息</string>
     <string name="stat_device">设备</string>
     <string name="stat_android">Android</string>

@@ -405,6 +405,11 @@
     <string name="performance_device_info_sublabel">RAM, CPU, velocidad de tokens, modo de rendimiento</string>
     <string name="performance_device">Rendimiento y dispositivo</string>
     <string name="performance_mode">Modo de rendimiento</string>
+    <string name="adaptive_inference_title">Inferencia local adaptativa</string>
+    <string name="adaptive_inference_description">Ajusta los hilos de CPU y el contexto solo en límites seguros entre turnos.</string>
+    <string name="adaptive_inference_safety">Nunca se reemplazan el modelo ni la cuantización seleccionados. Las protecciones críticas permanecen activas.</string>
+    <string name="adaptive_inference_automatic">Automático</string>
+    <string name="adaptive_inference_manual">Manual</string>
     <string name="stat_device_info">Información del dispositivo</string>
     <string name="stat_device">Dispositivo</string>
     <string name="stat_android">Android</string>

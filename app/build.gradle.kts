@@ -166,6 +166,9 @@ android {
         // ".invalid" TLD can never match a real link.
         manifestPlaceholders["oauthAppLinkHost"] =
             oauthPublicValue("oauthAppLinkHost", "OAUTH_APP_LINK_HOST").ifBlank { "airi-oauth.invalid" }
+        // Accessibility is explicitly user-enabled in Android Settings; the
+        // manifest must still receive a concrete value in CI/debug variants.
+        manifestPlaceholders["accessibilityServiceEnabled"] = "false"
 
 
         // Native (llama.cpp + JNI bridge) is built from source — see

@@ -2070,19 +2070,12 @@ the tool returns an actual error.
                                     code = approvalErrorCode(decision.decision),
                                 )
                             } else {
-                                dispatcher.execute(
+                                dispatcher.executeNativeDeviceAction(
                                     toolName = toolName,
                                     args = toolArgs,
-                                    context = appContext,
                                     executionId = executionId,
-                                    agentId = SANDBOX_AGENT_ID,
                                     actionId = toolStepId,
-                                    traceId = traceId,
-                                    sessionId = sessionId,
-                                    messageId = messageId,
-                                    cancellationToken = cancellationToken,
-                                    durableExecutionContext = execution,
-                                    userApproved = true,
+                                    agentId = SANDBOX_AGENT_ID,
                                 )
                             }
                         }

@@ -42,6 +42,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import com.airi.assistant.execution.CancellationToken
+import com.airi.assistant.device.runtime.DeviceActionRequest
+import com.airi.assistant.device.runtime.DeviceActionResultStatus
 
 /**
  * ToolDispatcher — maps AgentLoop tool_call names to real implementations.
@@ -109,6 +111,59 @@ class ToolDispatcher(
             val evidence: Evidence = Evidence(kind = Evidence.Kind.GENERIC, provenance = provenance),
         ) : ToolResult()
 
+    }
+
+    /**
+     * Typed native-device boundary used by the AgentLoop approval branch.
+     * Calendar creation is deliberately mapped to the registered native
+     * capability and never falls back to Accessibility or CalendarTool.
+     */
+    suspend fun executeNativeDeviceAction(
+        toolName: String,
+        args: Map<String, String>,
+        executionId: String,
+        actionId: String,
+        agentId: String,
+    ): ToolResult {
+        val capabilityId = "calendar_event"
+        val operation = if (toolName == "calendar_create") "create_event" else toolName
+        val result = com.airi.assistant.core.ServiceLocator.deviceActionRuntime.execute(
+            request = DeviceActionRequest(
+                capabilityId = capabilityId,
+                operation = operation,
+                target = "android.calendar",
+                arguments = args,
+                actionId = actionId,
+                executionId = executionId,
+                idempotencyKey = "${executionId}:${actionId}",
+                previewApproved = true,
+                explicitlyApproved = true,
+            ),
+            agentId = agentId,
+        )
+        return if (result.status == DeviceActionResultStatus.USER_HANDOFF_REQUIRED) {
+            ToolResult.Error(
+                result.redactedMessage,
+                code = ToolErrorCodes.APPROVAL_REQUIRED,
+                confirmationRequest = ToolConfirmationRequest(
+                    action = "calendar_create",
+                    details = result.nextStep ?: "complete_user_handoff",
+                    kind = ApprovalKind.CALENDAR_CREATE,
+                    actionId = actionId,
+                ),
+            )
+        } else if (result.success) {
+            ToolResult.Success(
+                result.redactedMessage,
+                evidence = ToolResult.Evidence(
+                    kind = ToolResult.Evidence.Kind.GENERIC,
+                    semanticVerified = result.verification != "not_executed",
+                    semanticReference = result.verification,
+                ),
+            )
+        } else {
+            ToolResult.Error(result.redactedMessage, code = ToolErrorCodes.EXECUTION_FAILED)
+        }
     }
 
     suspend fun execute(

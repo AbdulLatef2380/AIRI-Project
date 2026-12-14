@@ -103,7 +103,7 @@ class OrchestratorCrashReporter(
     /**
      * Report a structured failure where no throwable is available.
      */
-    fun reportManual(
+	fun reportManual(
         component: String,
         errorTag:  String,
         message:   String,
@@ -122,8 +122,24 @@ class OrchestratorCrashReporter(
         telemetry.report(
             AgentTelemetryEvent.CrashRecorded(component = component, errorTag = errorTag)
         )
-        LoggingService.warn(TAG, "AIRI MANUAL_CRASH component=$component tag=$errorTag id=${report.id}")
-    }
+		LoggingService.warn(TAG, "AIRI MANUAL_CRASH component=$component tag=$errorTag id=${report.id}")
+	}
+
+	/**
+	 * Records a bounded operational health signal without creating a crash report.
+	 * Android trim callbacks and periodic health observations are not crashes and
+	 * must remain separate from crash-rate/error dashboards.
+	 */
+	fun reportHealthSignal(area: String, state: String, reasonTag: String = "") {
+		telemetry.report(
+			AgentTelemetryEvent.RuntimeStateChanged(
+				area = area,
+				state = state,
+				reasonTag = reasonTag,
+			)
+		)
+		LoggingService.warn(TAG, "AIRI HEALTH_SIGNAL area=$area state=$state reason=$reasonTag")
+	}
 
     /**
      * Report a WorkManager durable task failure.

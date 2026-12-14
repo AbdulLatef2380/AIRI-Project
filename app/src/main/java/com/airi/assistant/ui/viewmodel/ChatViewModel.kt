@@ -1090,9 +1090,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     )
     private val attachmentDispatchCoordinator = AttachmentDispatchCoordinator()
 
-    private val conversationExecutionCoordinator = ConversationExecutionCoordinator(
-        execute = { command ->
-            sendMessageCommand(command.input, command.cloudAttachmentConsent)
+	private val conversationExecutionCoordinator = ConversationExecutionCoordinator(
+		execute = { command ->
+			sendMessageCommand(
+				command.input,
+				command.cloudAttachmentConsent,
+				command.onAccepted,
+				command.onRejected,
+			)
         },
         cancelExecution = { clearQueuedRequest ->
             cancelGenerationInternal(clearQueuedRequest)
@@ -1542,11 +1547,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile private var queuedComposerRequest: QueuedComposerRequest? = null
     private val pendingGenerativeUiActions = com.airi.assistant.ui.generative.PendingGenerativeUiActionGate()
 
-    private data class QueuedComposerRequest(
-        val input: String,
-        val attachments: List<com.airi.assistant.domain.ChatAttachment> = emptyList(),
-        val cloudAttachmentConsent: Boolean = false,
-    )
+	private data class QueuedComposerRequest(
+		val input: String,
+		val attachments: List<com.airi.assistant.domain.ChatAttachment> = emptyList(),
+		val cloudAttachmentConsent: Boolean = false,
+		val onAccepted: () -> Unit = {},
+		val onRejected: () -> Unit = {},
+	)
     private data class DeferredLlamaHistory(
         val sessionId: String,
         val messages: List<com.airi.assistant.memory.entity.ChatMessage>,
@@ -1596,15 +1603,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (queuedRequest != null && completedSessionId == _currentSessionId.value) {
             viewModelScope.launch {
-                if (queuedRequest.attachments.isEmpty()) {
-                    sendMessage(queuedRequest.input, queuedRequest.cloudAttachmentConsent)
-                } else {
-                    sendMessageWithAttachments(
+				if (queuedRequest.attachments.isEmpty()) {
+					sendMessage(
+						queuedRequest.input,
+						queuedRequest.cloudAttachmentConsent,
+						onAccepted = queuedRequest.onAccepted,
+						onRejected = queuedRequest.onRejected,
+					)
+				} else {
+					sendMessageWithAttachments(
                         input = queuedRequest.input,
-                        attachments = queuedRequest.attachments,
-                        cloudAttachmentConsent = queuedRequest.cloudAttachmentConsent,
-                        onRejected = { failure ->
-                            _lastExecutionError.value = ExecutionErrorProjection(
+						attachments = queuedRequest.attachments,
+						cloudAttachmentConsent = queuedRequest.cloudAttachmentConsent,
+						onAccepted = queuedRequest.onAccepted,
+						onRejected = { failure ->
+							queuedRequest.onRejected()
+		                            _lastExecutionError.value = ExecutionErrorProjection(
                                 executionId = "queued-generation",
                                 message = "Queued request could not start: ${failure.name}",
                                 messageResId = null,
@@ -2970,7 +2984,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      * preflight work on the Compose/Main callback. The Boolean means accepted for dispatch;
      * user-visible rejection is still projected by sendMessageInternal on the ViewModel state.
      */
-    fun sendMessage(input: String, cloudAttachmentConsent: Boolean = false): Boolean {
+	fun sendMessage(
+		input: String,
+		cloudAttachmentConsent: Boolean = false,
+		onAccepted: () -> Unit = {},
+		onRejected: () -> Unit = {},
+	): Boolean {
         val dispatchAt = SystemClock.elapsedRealtime()
         if (!sendDispatchInFlight.compareAndSet(false, true)) {
             Log.w("AIRI_SEND_TRACE", "send_rejected_in_flight t=$dispatchAt")
@@ -2979,9 +2998,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         Log.i("AIRI_SEND_TRACE", "send_click_dispatched t=$dispatchAt")
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
             try {
-                conversationExecutionCoordinator.dispatch(
-                    ConversationExecutionCoordinator.Command(input, cloudAttachmentConsent)
-                )
+					val dispatched = conversationExecutionCoordinator.dispatch(
+						ConversationExecutionCoordinator.Command(
+							input = input,
+							cloudAttachmentConsent = cloudAttachmentConsent,
+							onAccepted = onAccepted,
+							onRejected = onRejected,
+						)
+					)
+					if (!dispatched) {
+						withContext(Dispatchers.Main.immediate) { onRejected() }
+					}
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
@@ -2996,7 +3023,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         isUser = false,
                     )
                 }
-                _generationNotice.tryEmit(R.string.err_message_dispatch_failed)
+				_generationNotice.tryEmit(R.string.err_message_dispatch_failed)
+				withContext(Dispatchers.Main.immediate) { onRejected() }
             } finally {
                 sendDispatchInFlight.set(false)
             }
@@ -3226,20 +3254,31 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    private fun sendMessageCommand(input: String, cloudAttachmentConsent: Boolean): Boolean {
+	private fun sendMessageCommand(
+		input: String,
+		cloudAttachmentConsent: Boolean,
+		onAccepted: () -> Unit = {},
+		onRejected: () -> Unit = {},
+	): Boolean {
         if (generationBusy()) {
-            queuedComposerRequest = QueuedComposerRequest(
-                input = input,
-                cloudAttachmentConsent = cloudAttachmentConsent,
-            )
+			queuedComposerRequest = QueuedComposerRequest(
+				input = input,
+				cloudAttachmentConsent = cloudAttachmentConsent,
+				onAccepted = onAccepted,
+				onRejected = onRejected,
+			)
             cancelGeneration(clearQueuedRequest = false)
             return true
         }
-        return sendMessageInternal(
-            input,
-            allowLongTextConversion = true,
-            cloudAttachmentConsent = cloudAttachmentConsent,
-        )
+		return sendMessageInternal(
+			input,
+			allowLongTextConversion = true,
+			cloudAttachmentConsent = cloudAttachmentConsent,
+		).also { accepted ->
+			viewModelScope.launch(Dispatchers.Main.immediate) {
+				if (accepted) onAccepted()
+			}
+		}
     }
 
     private fun generationBusy(): Boolean =
@@ -7102,19 +7141,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         cloudAttachmentConsent: Boolean = false,
         onAccepted: () -> Unit = {},
         onRejected: (AttachmentDispatchFailure) -> Unit = {},
-    ) {
-        if (attachments.isEmpty()) {
-            sendMessage(input.trim())
-            return
-        }
+	) {
+		if (attachments.isEmpty()) {
+			sendMessage(
+				input.trim(),
+				onAccepted = onAccepted,
+				onRejected = { onRejected(AttachmentDispatchFailure.DISPATCH_FAILED) },
+			)
+			return
+		}
         if (generationBusy()) {
-            queuedComposerRequest = QueuedComposerRequest(
-                input = input,
-                attachments = attachments,
-                cloudAttachmentConsent = cloudAttachmentConsent,
-            )
-            onAccepted()
-            cancelGeneration(clearQueuedRequest = false)
+			queuedComposerRequest = QueuedComposerRequest(
+				input = input,
+				attachments = attachments,
+				cloudAttachmentConsent = cloudAttachmentConsent,
+				onAccepted = onAccepted,
+				onRejected = { onRejected(AttachmentDispatchFailure.DISPATCH_FAILED) },
+			)
+			cancelGeneration(clearQueuedRequest = false)
             return
         }
         if (_attachmentDispatchInFlight.value) {

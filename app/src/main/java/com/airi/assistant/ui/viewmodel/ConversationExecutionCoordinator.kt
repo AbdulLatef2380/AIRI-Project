@@ -15,10 +15,12 @@ internal class ConversationExecutionCoordinator(
     private val cancelExecution: (clearQueuedRequest: Boolean) -> Unit,
     private val teardown: () -> Unit,
 ) {
-    data class Command(
-        val input: String,
-        val cloudAttachmentConsent: Boolean,
-    )
+	data class Command(
+		val input: String,
+		val cloudAttachmentConsent: Boolean,
+		val onAccepted: () -> Unit = {},
+		val onRejected: () -> Unit = {},
+	)
 
     private val closed = AtomicBoolean(false)
     private val lifecycleLock = Any()

@@ -127,15 +127,15 @@ class RuntimeHealthMonitor(
      * Called from [AIRIApplication.onTrimMemory] with the Android trim level.
      * Records the event to the health report and logs it for crash triage.
      */
-    fun recordMemoryPressure(level: Int) {
-        LoggingService.warn(TAG, "AIRI MEMORY_PRESSURE level=$level")
-        runCatching {
-            crashReporter.reportManual(
-                component = "AIRIApplication",
-                errorTag  = "MEMORY_PRESSURE",
-                message   = "System memory pressure level=$level"
-            )
-        }
+	fun recordMemoryPressure(level: Int) {
+		LoggingService.warn(TAG, "AIRI MEMORY_PRESSURE level=$level")
+		runCatching {
+			crashReporter.reportHealthSignal(
+				area = "memory",
+				state = "pressure",
+				reasonTag = "trim_level_${level.coerceIn(0, 100)}",
+			)
+		}
     }
 
     // ── Public API: event bus rate ─────────────────────────────────────────
@@ -174,10 +174,10 @@ class RuntimeHealthMonitor(
         val lowMemory = heapAvailMb < LOW_MEMORY_MB
         val lowDisk   = diskFreeMb  < LOW_DISK_MB
 
-        if (lowMemory) {
-            LoggingService.warn(TAG, "AIRI HEALTH_LOW_MEMORY heapAvailMb=$heapAvailMb")
-            crashReporter.reportManual("health_monitor", "LOW_MEMORY", "Heap available: ${heapAvailMb}MB")
-        }
+		if (lowMemory) {
+			LoggingService.warn(TAG, "AIRI HEALTH_LOW_MEMORY heapAvailMb=$heapAvailMb")
+			crashReporter.reportHealthSignal("memory", "low", "heap_bucket_${heapAvailMb.coerceAtLeast(0) / 16}")
+		}
         if (lowDisk) {
             LoggingService.warn(TAG, "AIRI HEALTH_LOW_DISK diskFreeMb=$diskFreeMb")
             crashReporter.reportManual("health_monitor", "LOW_DISK", "Free disk: ${diskFreeMb}MB")

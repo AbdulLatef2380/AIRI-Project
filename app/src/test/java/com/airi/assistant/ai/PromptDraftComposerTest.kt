@@ -65,4 +65,18 @@ class PromptDraftComposerTest {
             assertTrue(draft.body, draft.body.contains("none selected"))
         }
     }
+
+    @Test
+    fun composeHandlesAllTemplateTokensWithoutRegexInitializationFailure() {
+        val drafts = PromptDraftComposer.generate(
+            PromptDraftInput(goal = "Create a safe draft"),
+            templates,
+        )
+
+        assertEquals(2, drafts.size)
+        drafts.forEach { draft ->
+            assertFalse(draft.body.contains("{{GOAL}}"))
+            assertFalse(draft.body.contains("{{CONNECTORS}}"))
+        }
+    }
 }

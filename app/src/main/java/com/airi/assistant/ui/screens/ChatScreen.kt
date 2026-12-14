@@ -1181,15 +1181,24 @@ fun ChatScreen(
                             cloudAttachmentProvider = modelState.activeCloudProvider?.displayName.orEmpty()
                             cloudAttachmentProviderKey = modelState.activeCloudProvider
                             rememberCloudAttachmentConsent = false
-                            pendingCloudAttachmentDispatch = {
-                                if (viewModel.sendMessage(text, cloudAttachmentConsent = true)) {
-                                    viewModel.clearCurrentComposerDraft()
-                                    onAccepted()
-                                }
-                            }
-                        } else if (viewModel.sendMessage(text)) {
-                            viewModel.clearCurrentComposerDraft()
-                            onAccepted()
+	                            pendingCloudAttachmentDispatch = {
+	                                viewModel.sendMessage(
+	                                    text,
+	                                    cloudAttachmentConsent = true,
+	                                    onAccepted = {
+	                                        viewModel.clearCurrentComposerDraft()
+	                                        onAccepted()
+	                                    },
+	                                )
+	                            }
+	                        } else {
+	                            viewModel.sendMessage(
+	                                text,
+	                                onAccepted = {
+	                                    viewModel.clearCurrentComposerDraft()
+	                                    onAccepted()
+	                                },
+	                            )
                         }
                     },
                     onCancel      = {

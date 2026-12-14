@@ -66,7 +66,7 @@ object AnalyticsService {
     fun installOpen()                       = track("install_open")
     fun signup(method: String)              = track("signup", "method" to method)
     fun login(method: String)               = track("login", "method" to method)
-    fun sessionStart()                      = track("session_start")
+    fun sessionStart()                      = track("airi_session_start")
     fun sessionEnd(durationMs: Long)        = track("session_end", "duration_ms" to durationMs.toString())
 
     // ── Monetization ──────────────────────────────────────────────────────────

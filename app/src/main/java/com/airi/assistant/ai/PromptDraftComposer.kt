@@ -27,7 +27,7 @@ data class PromptDraftTemplates(
 
 /** Pure prompt composition. It never chooses a provider, grants tool access, or executes the draft. */
 object PromptDraftComposer {
-    private val promptTokenPattern = Regex("""\{\{(?:GOAL|AUDIENCE|CONSTRAINTS|MODEL_PREFERENCE|TONE|SKILLS|CONNECTORS)}}""")
+	private val promptTokenPattern = Regex("""\{\{(?:GOAL|AUDIENCE|CONSTRAINTS|MODEL_PREFERENCE|TONE|SKILLS|CONNECTORS)\}\}""")
 
     fun generate(input: PromptDraftInput, templates: PromptDraftTemplates): List<PromptDraft> {
         val goal = input.goal.trim()

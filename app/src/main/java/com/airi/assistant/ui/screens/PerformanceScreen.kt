@@ -54,6 +54,7 @@ import com.airi.assistant.ai.ModelConfigManager
 import com.airi.assistant.ai.ModelManager
 import com.airi.assistant.ai.PerformanceMode
 import com.airi.assistant.ai.SpeculativeManager
+import com.airi.assistant.ai.adaptive.AdaptiveMode
 import com.airi.assistant.analytics.AnalyticsService
 import com.airi.assistant.ui.theme.CosmicAccent
 import com.airi.assistant.ui.theme.AiriTheme
@@ -70,6 +71,8 @@ fun PerformanceScreen(
     val configManager = remember { ModelConfigManager(context) }
 
     var currentMode by remember { mutableStateOf(configManager.getPerformanceMode()) }
+    var adaptiveEnabled by remember { mutableStateOf(configManager.isAdaptiveInferenceEnabled()) }
+    var adaptiveMode by remember { mutableStateOf(configManager.getAdaptiveInferenceMode()) }
     val deviceInfo = remember { collectDeviceInfo(context) }
     val perfStats  = remember { collectPerfStats(context) }
 
@@ -128,6 +131,12 @@ fun PerformanceScreen(
                             viewModel.setPerformanceMode(mode)
                             AnalyticsService.featureDiscovered("performance_mode_${mode.name.lowercase()}")
                         }
+                    )
+                    AdaptiveInferenceCard(
+                        enabled = adaptiveEnabled,
+                        mode = adaptiveMode,
+                        onEnabledChange = { adaptiveEnabled = it; configManager.setAdaptiveInferenceEnabled(it) },
+                        onModeChange = { adaptiveMode = it; configManager.setAdaptiveInferenceMode(it) }
                     )
                     // Backed by ViewModel-owned StateFlows — no polling here.
                     // Snapshots are emitted at lifecycle boundaries only
@@ -525,6 +534,33 @@ private fun SpecDecodingCard() {
                 color = Color(0xFFFF8A65),
                 fontSize = 12.sp
             )
+        }
+    }
+}
+
+@Composable
+private fun AdaptiveInferenceCard(
+    enabled: Boolean,
+    mode: AdaptiveMode,
+    onEnabledChange: (Boolean) -> Unit,
+    onModeChange: (AdaptiveMode) -> Unit,
+) {
+    SettingsSurface {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.adaptive_inference_title), fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.adaptive_inference_description), style = MaterialTheme.typography.bodySmall, color = AiriTheme.onSurfaceVariant)
+            }
+            Switch(checked = enabled, onCheckedChange = onEnabledChange)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(stringResource(R.string.adaptive_inference_safety), style = MaterialTheme.typography.labelSmall, color = AiriTheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected = mode == AdaptiveMode.AUTOMATIC, onClick = { onModeChange(AdaptiveMode.AUTOMATIC) }, enabled = enabled)
+            Text(stringResource(R.string.adaptive_inference_automatic), style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.width(8.dp))
+            RadioButton(selected = mode == AdaptiveMode.MANUAL, onClick = { onModeChange(AdaptiveMode.MANUAL) }, enabled = enabled)
+            Text(stringResource(R.string.adaptive_inference_manual), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

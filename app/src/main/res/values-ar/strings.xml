@@ -413,6 +413,11 @@
     <string name="performance_device_info_sublabel">الذاكرة، المعالج، سرعة الرموز، وضع الأداء</string>
     <string name="performance_device">الأداء والجهاز</string>
     <string name="performance_mode">وضع الأداء</string>
+    <string name="adaptive_inference_title">الاستدلال المحلي المتكيف</string>
+    <string name="adaptive_inference_description">يضبط خيوط المعالج والسياق عند حدود آمنة بين الأدوار فقط.</string>
+    <string name="adaptive_inference_safety">لا يتم استبدال النموذج أو quantization المحددين. تبقى حماية الاستقرار الحرجة فعالة.</string>
+    <string name="adaptive_inference_automatic">تلقائي</string>
+    <string name="adaptive_inference_manual">يدوي</string>
     <string name="stat_device_info">معلومات الجهاز</string>
     <string name="stat_device">الجهاز</string>
     <string name="stat_android">أندرويد</string>

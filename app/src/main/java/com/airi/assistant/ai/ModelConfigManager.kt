@@ -66,5 +66,24 @@ class ModelConfigManager(context: Context) {
         prefs.edit().putString("performance_mode", mode.name).apply()
     }
 
+    /** AALI is deliberately opt-in until real-device validation is complete. */
+    fun isAdaptiveInferenceEnabled(): Boolean =
+        prefs.getBoolean("adaptive_inference_enabled", false)
+
+    fun setAdaptiveInferenceEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("adaptive_inference_enabled", enabled).apply()
+    }
+
+    fun getAdaptiveInferenceMode(): com.airi.assistant.ai.adaptive.AdaptiveMode =
+        runCatching {
+            com.airi.assistant.ai.adaptive.AdaptiveMode.valueOf(
+                prefs.getString("adaptive_inference_mode", "MANUAL") ?: "MANUAL"
+            )
+        }.getOrDefault(com.airi.assistant.ai.adaptive.AdaptiveMode.MANUAL)
+
+    fun setAdaptiveInferenceMode(mode: com.airi.assistant.ai.adaptive.AdaptiveMode) {
+        prefs.edit().putString("adaptive_inference_mode", mode.name).apply()
+    }
+
     private fun sanitize(id: String) = id.replace(Regex("[^a-zA-Z0-9_]"), "_")
 }

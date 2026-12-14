@@ -408,6 +408,11 @@
     <string name="performance_device_info_sublabel">RAM, CPU, token speed, performance mode</string>
     <string name="performance_device">Performance &amp; Device</string>
     <string name="performance_mode">Performance Mode</string>
+    <string name="adaptive_inference_title">Adaptive local inference</string>
+    <string name="adaptive_inference_description">Adjusts CPU threads and context only at safe turn boundaries.</string>
+    <string name="adaptive_inference_safety">The selected model and quantization are never replaced. Critical stability safeguards remain active.</string>
+    <string name="adaptive_inference_automatic">Automatic</string>
+    <string name="adaptive_inference_manual">Manual</string>
     <string name="stat_device_info">Device Info</string>
     <string name="stat_device">Device</string>
     <string name="stat_android">Android</string>

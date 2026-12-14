@@ -77,6 +77,10 @@ class LlamaManager(private val context: Context) {
     private val maxHistory = 4
 
     private val cancelRequested = AtomicBoolean(false)
+    /** Prevents policy oscillation from scheduling repeated KV/context rebuilds. */
+    @Volatile private var lastAppliedRuntimeMode: PerformanceMode? = null
+    @Volatile private var lastRuntimeModeAppliedAtMs: Long = Long.MIN_VALUE
+    private val runtimeModeCooldownMs = 30_000L
     /** Monotonically increases for every load/unload request. */
     private val lifecycleGeneration = AtomicLong(0L)
 
@@ -328,9 +332,19 @@ class LlamaManager(private val context: Context) {
             if (com.airi.assistant.BuildConfig.DEBUG) Log.d(TAG, "applyRuntimeMode skipped — model not loaded yet")
             return
         }
+        val now = android.os.SystemClock.elapsedRealtime()
+        val previous = lastAppliedRuntimeMode
+        if (previous == mode && now - lastRuntimeModeAppliedAtMs < runtimeModeCooldownMs) {
+            Log.d(TAG, "applyRuntimeMode skipped — duplicate/cooldown mode=${mode.name}")
+            return
+        }
         scope.launch {
             lifecycleLock.withLock {
                 try {
+                    // This coroutine is serialized on llamaDispatcher, so a queued
+                    // apply can only run between generation turns, never inside decode.
+                    val appliedAt = android.os.SystemClock.elapsedRealtime()
+                    if (lastAppliedRuntimeMode == mode && appliedAt - lastRuntimeModeAppliedAtMs < runtimeModeCooldownMs) return@withLock
                     val threads = mode.effectiveThreads
                     LlamaNative.setRuntimeMode(mode.nCtx, threads)
                     // SPRINT 1: Read the LIVE nCtx from the native runtime AFTER setRuntimeMode.
@@ -339,6 +353,8 @@ class LlamaManager(private val context: Context) {
                     // manual derivation (mode.nCtx - NON_HISTORY_OVERHEAD).coerceAtLeast(MIN).
                     contextBudget = ContextBudget.fromNative()
                     invalidateSession()
+                    lastAppliedRuntimeMode = mode
+                    lastRuntimeModeAppliedAtMs = appliedAt
                     Log.i(TAG,
                         "RUNTIME_MODE_APPLIED mode=${mode.name} n_ctx=${contextBudget.nCtx} " +
                         "threads=$threads maxHistoryTokens=$maxHistoryTokens " +

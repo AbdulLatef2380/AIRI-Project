@@ -2,7 +2,7 @@ package com.airi.assistant.agent.loop.tool
 
 import android.content.Context
 import com.airi.assistant.domain.logging.LoggingService
-import com.airi.assistant.agent.execution.command.AccessibilityAutomationRuntime
+import com.airi.assistant.agent.execution.command.AccessibilityCommandBridge
 import com.airi.assistant.agent.execution.node.NodeScanner
 import com.airi.assistant.accessibility.service.ScreenContextHolder
 import com.airi.assistant.accessibility.security.AccessibilityActionGateway
@@ -42,12 +42,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import com.airi.assistant.execution.CancellationToken
-import com.airi.assistant.security.ExecutionFirewall
-import com.airi.assistant.device.runtime.DeviceActionRequest
-import com.airi.assistant.device.runtime.DeviceActionResultStatus
-import com.airi.assistant.device.runtime.DeviceActionRuntime
-import com.airi.assistant.agent.durable.OperationIdentity
-import android.content.pm.PackageManager
 
 /**
  * ToolDispatcher — maps AgentLoop tool_call names to real implementations.
@@ -73,36 +67,15 @@ class ToolDispatcher(
     // Canonical live connector bridge — handles dynamically exposed connector_* tools
     private val connectorToolBridge: com.airi.assistant.connector.ConnectorToolBridge? = null,
     private val artifactManager: ArtifactManager? = null,
-    /** Production callers must supply the common gate; a missing gate fails closed. */
-    private val executionFirewall: ExecutionFirewall? = null,
-    /** Shared native-action runtime; absent means device actions fail closed. */
-    private val deviceActionRuntime: DeviceActionRuntime? = null,
 ) {
     companion object {
         private const val TAG = "AIRI_ToolDispatcher"
         private const val TOOL_TIMEOUT_MS = 120_000L
         private const val MEDIA_GENERATION_TIMEOUT_MS = 600_000L
-        private val PROMPT_MEDIA_TOOLS = setOf(
-            "generate_image_from_prompt",
-            "generate_music_from_prompt",
-            "generate_video_from_prompt",
-        )
-        private val PACKAGE_NAME = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
+        private val PROMPT_MEDIA_TOOLS = setOf("generate_music_from_prompt", "generate_video_from_prompt")
     }
 
     sealed class ToolResult {
-        enum class Status { SUCCEEDED, FAILED }
-
-        data class Verification(
-            val verified: Boolean = false,
-            val reference: String? = null,
-        )
-
-        data class UserHandoff(
-            val required: Boolean,
-            val reason: String? = null,
-        )
-
         /** Structured, redacted execution evidence for trace and verification layers. */
         data class Evidence(
             val kind: Kind,
@@ -122,11 +95,6 @@ class ToolDispatcher(
 
         data class Success(
             val output: String,
-            val capabilityId: String = "",
-            val status: Status = Status.SUCCEEDED,
-            val verification: Verification = Verification(),
-            val userHandoff: UserHandoff? = null,
-            val approvalId: String? = null,
             val provenance: ToolProvenance = ToolProvenance.BUILTIN,
             val evidence: Evidence = Evidence(kind = Evidence.Kind.GENERIC, provenance = provenance),
         ) : ToolResult()
@@ -135,11 +103,6 @@ class ToolDispatcher(
             val message: String,
             val code: String = ToolErrorCodes.EXECUTION_FAILED,
             val retryable: Boolean = false,
-            val capabilityId: String = "",
-            val status: Status = Status.FAILED,
-            val verification: Verification = Verification(),
-            val userHandoff: UserHandoff? = null,
-            val approvalId: String? = null,
             val provenance: ToolProvenance = ToolProvenance.BUILTIN,
             val approval: ToolApprovalContext? = null,
             val confirmationRequest: ToolConfirmationRequest? = null,
@@ -153,7 +116,7 @@ class ToolDispatcher(
         args: Map<String, String>,
         context: Context,
         executionId: String? = null,
-        agentId: String = AgentLoopExecutionContext.AGENT_LOOP_PRINCIPAL,
+        agentId: String = "terminal",
         actionId: String? = null,
         traceId: String? = null,
         sessionId: String? = null,
@@ -163,24 +126,8 @@ class ToolDispatcher(
         cancellationToken: CancellationToken = CancellationToken.NONE,
         skillRuntimeBridge: SkillRuntimeBridge? = null,
         screenModelExposure: ScreenReadConsent.ModelExposure = ScreenReadConsent.ModelExposure.POSSIBLY_CLOUD,
-    ): ToolResult {
-        return try {
+    ): ToolResult = try {
         cancellationToken.throwIfCancelled()
-        val firewall = executionFirewall ?: return ToolResult.Error(
-            message = "Tool admission is unavailable; no tool was executed.",
-            code = ToolErrorCodes.PERMISSION_DENIED,
-        ).withCapabilityId(toolName)
-        try {
-            firewall.guard(agentId, toolName)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (denied: SecurityException) {
-            return ToolResult.Error(
-                message = "This agent is not authorized to use the requested tool.",
-                code = ToolErrorCodes.PERMISSION_DENIED,
-                retryable = false,
-            ).withCapabilityId(toolName)
-        }
         withTimeout(if (toolName in PROMPT_MEDIA_TOOLS) MEDIA_GENERATION_TIMEOUT_MS else TOOL_TIMEOUT_MS) {
             executeWithinDeadline(
                 toolName = toolName,
@@ -200,19 +147,13 @@ class ToolDispatcher(
             )
         }
         .also { cancellationToken.throwIfCancelled() }
-        .withCapabilityId(toolName)
     } catch (timeout: TimeoutCancellationException) {
         currentCoroutineContext().ensureActive()
         ToolResult.Error(
             message = "Tool exceeded its ${(if (toolName in PROMPT_MEDIA_TOOLS) MEDIA_GENERATION_TIMEOUT_MS else TOOL_TIMEOUT_MS) / 1_000}s execution deadline.",
-            code = if (toolName.startsWith("generate_") || toolName.startsWith("process_")) {
-                ToolErrorCodes.GENERATION_TIMEOUT
-            } else {
-                ToolErrorCodes.TIMEOUT
-            },
+            code = ToolErrorCodes.TIMEOUT,
             retryable = true,
-        ).withCapabilityId(toolName)
-        }
+        )
     }
 
     private suspend fun executeWithinDeadline(
@@ -237,12 +178,6 @@ class ToolDispatcher(
         val schema = BuiltinTools.ALL.firstOrNull { it.name == toolName }
             ?: skillToolBridge?.asToolSchemas()?.firstOrNull { it.name == toolName }
             ?: connectorToolBridge?.asToolSchemas(includeUnavailable = true)?.firstOrNull { it.name == toolName }
-        if (schema == null) {
-            return ToolResult.Error(
-                message = "Unknown or unregistered tool: $toolName",
-                code = ToolErrorCodes.TOOL_NOT_FOUND,
-            )
-        }
         schema?.let {
             val validation = TypedArgumentContract.validate(TypedArgumentAdapters.fromSchema(it), args)
             if (!validation.isValid) {
@@ -351,63 +286,38 @@ class ToolDispatcher(
             // ── App launch ─────────────────────────────────────────────────────
             "open_app" -> {
                 val appName = args["app_name"] ?: return ToolResult.Error("Missing app_name", code = ToolErrorCodes.INVALID_ARGUMENT)
-                val packageName = resolveLaunchPackage(context, appName)
-                    ?: return ToolResult.Error("No launchable installed application matched the requested app.", code = ToolErrorCodes.UNSUPPORTED)
-                executeNativeDeviceAction(
-                    toolName = toolName,
-                    capabilityId = "android_intent",
-                    operation = "open_app",
-                    target = packageName,
-                    arguments = mapOf("package" to packageName),
-                    context = context,
-                    executionId = executionId,
-                    actionId = actionId,
-                    agentId = agentId,
-                    userApproved = userApproved,
-                    durableExecutionContext = durableExecutionContext,
-                )
-            }
-
-            "prepare_message" -> {
-                val recipient = args["recipient"] ?: return ToolResult.Error("Missing recipient", code = ToolErrorCodes.INVALID_ARGUMENT)
-                val body = args["body"] ?: return ToolResult.Error("Missing body", code = ToolErrorCodes.INVALID_ARGUMENT)
-                executeNativeDeviceAction(
-                    toolName = toolName,
-                    capabilityId = "message_draft",
-                    operation = "prepare_message",
-                    target = recipient,
-                    arguments = mapOf("recipient" to recipient, "body" to body),
-                    context = context,
-                    executionId = executionId,
-                    actionId = actionId,
-                    agentId = agentId,
-                    userApproved = userApproved,
-                    durableExecutionContext = durableExecutionContext,
-                )
+                var result = AccessibilityCommandBridge.launchApp(appName, userApproved)
+                result.appAccessPackage?.let { pkg ->
+                    if (com.airi.assistant.accessibility.security.AppAccessConsent.ensure(pkg)) {
+                        result = AccessibilityCommandBridge.launchApp(appName, userApproved)
+                    }
+                }
+                if (result.success) ToolResult.Success("Launched $appName", evidence = ToolResult.Evidence(ToolResult.Evidence.Kind.GENERIC, semanticVerified = true, semanticReference = appName.take(128)))
+                else ToolResult.Error(result.message ?: "", code = ToolErrorCodes.EXECUTION_FAILED)
             }
 
             // ── UI interaction ─────────────────────────────────────────────────
             "tap" -> {
                 val target = args["target"] ?: return ToolResult.Error("Missing target", code = ToolErrorCodes.INVALID_ARGUMENT)
-                val result = AccessibilityAutomationRuntime.click(target, userApproved)
+                val result = AccessibilityCommandBridge.click(target, userApproved)
                 if (result.success) ToolResult.Success("Tapped: $target", evidence = ToolResult.Evidence(ToolResult.Evidence.Kind.GENERIC, semanticVerified = true, semanticReference = target.take(128)))
                 else ToolResult.Error(result.message ?: "", code = ToolErrorCodes.EXECUTION_FAILED)
             }
 
             "type_text" -> {
                 val text = args["text"] ?: return ToolResult.Error("Missing text", code = ToolErrorCodes.INVALID_ARGUMENT)
-                val result = AccessibilityAutomationRuntime.typeText(text, userApproved)
+                val result = AccessibilityCommandBridge.typeText(text, userApproved)
                 if (result.success) ToolResult.Success("Typed: ${text.take(60)}", evidence = ToolResult.Evidence(ToolResult.Evidence.Kind.GENERIC, semanticVerified = true, semanticReference = "focused_input"))
                 else ToolResult.Error(result.message ?: "", code = ToolErrorCodes.EXECUTION_FAILED)
             }
 
             "scroll_down" -> {
-                val result = AccessibilityAutomationRuntime.scrollDown(userApproved)
+                val result = AccessibilityCommandBridge.scrollDown(userApproved)
                 if (result.success) ToolResult.Success("Scrolled down", evidence = ToolResult.Evidence(ToolResult.Evidence.Kind.GENERIC, semanticVerified = true, semanticReference = "scroll_down")) else ToolResult.Error(result.message ?: "")
             }
 
             "go_back" -> {
-                val result = AccessibilityAutomationRuntime.performBack(userApproved)
+                val result = AccessibilityCommandBridge.performBack(userApproved)
                 if (result.success) ToolResult.Success("Pressed back", evidence = ToolResult.Evidence(ToolResult.Evidence.Kind.GENERIC, semanticVerified = true, semanticReference = "back_navigation")) else ToolResult.Error(result.message ?: "")
             }
 
@@ -558,31 +468,14 @@ class ToolDispatcher(
             }
 
             "calendar_create" -> {
-                val title = args["title"] ?: return ToolResult.Error("Missing title", code = ToolErrorCodes.INVALID_ARGUMENT)
-                val startMs = parseCalendarStartMillis(args["start_time"])
-                    ?: return ToolResult.Error("start_time must be a valid ISO-8601 timestamp or epoch milliseconds.", code = ToolErrorCodes.INVALID_ARGUMENT)
-                val durationMin = args["duration_min"]?.toLongOrNull() ?: 60L
-                if (durationMin !in 1L..1_440L) return ToolResult.Error("duration_min must be between 1 and 1440.", code = ToolErrorCodes.INVALID_ARGUMENT)
-                val endMs = startMs + durationMin * 60_000L
-                executeNativeDeviceAction(
-                    toolName = toolName,
-                    capabilityId = "calendar_event",
-                    operation = "create_event",
-                    target = args["calendar_id"] ?: "system_calendar",
-                    arguments = buildMap {
-                        put("title", title)
-                        put("start_ms", startMs.toString())
-                        put("end_ms", endMs.toString())
-                        args["calendar_id"]?.let { put("calendar_id", it) }
-                        args["description"]?.let { put("description", it) }
-                        args["location"]?.let { put("location", it) }
-                    },
-                    context = context,
-                    executionId = executionId,
-                    actionId = actionId,
-                    agentId = agentId,
-                    userApproved = userApproved,
-                    durableExecutionContext = durableExecutionContext,
+                // Calendar creation is intentionally not a generic dispatcher action.
+                // AgentLoop must use CalendarCreateRuntime, which owns a private
+                // proposal plus task/run/step-bound one-shot approval before one
+                // provider insert. This prevents raw arguments and live writes from
+                // bypassing durable ownership, review, recovery and evidence.
+                ToolResult.Error(
+                    "Calendar creation requires a task-owned approval session before it can run.",
+                    code = ToolErrorCodes.APPROVAL_REQUIRED,
                 )
             }
 
@@ -771,50 +664,60 @@ class ToolDispatcher(
                     ?: return ToolResult.Error("Missing artifact session scope", code = ToolErrorCodes.PERMISSION_DENIED)
                 val run = executionId ?: durableExecutionContext?.runId
                 val trace = traceId
+                val filename = args["filename"]?.trim()?.takeIf { it.isNotBlank() }
                 val result = try {
-                    com.airi.assistant.attachments.DefaultArtifactGenerationRuntime(context, manager).generate(
-                        com.airi.assistant.attachments.ArtifactGenerationRequest(
-                            toolName = toolName,
-                            sessionId = ownerSession,
-                            args = args,
-                            runId = run,
-                            traceId = trace,
-                            taskId = durableExecutionContext?.taskId,
-                            stepId = durableExecutionContext?.stepId,
-                        ),
-                    )
+                    when (toolName) {
+                        "generate_presentation" -> GeneratedArtifactService(manager).generatePresentation(ownerSession, filename ?: "airi-presentation.odp", args.getValue("content"), run, trace)
+                        "generate_document" -> GeneratedArtifactService(manager).generateDocument(ownerSession, filename ?: "airi-document.md", args.getValue("content"), runId = run, traceId = trace)
+                        "generate_text_artifact" -> GeneratedArtifactService(manager).generateTextArtifact(ownerSession, filename ?: "airi-artifact.txt", args.getValue("content"), run, trace)
+                        "generate_spreadsheet" -> GeneratedArtifactService(manager).generateSpreadsheet(ownerSession, filename ?: "airi-spreadsheet.xlsx", args.getValue("content"), run, trace)
+                        "generate_pdf" -> GeneratedArtifactService(manager).generatePdf(ownerSession, filename ?: "airi-report.pdf", args.getValue("content"), run, trace)
+                        "generate_website" -> GeneratedArtifactService(manager).generateWebsite(ownerSession, filename ?: "airi-website.html", args.getValue("content"), run, trace)
+                        "generate_app" -> GeneratedArtifactService(manager).generateApp(ownerSession, filename ?: "airi-app-source.zip", args.getValue("content"), run, trace)
+                        "compress_files" -> GeneratedArtifactService(manager).compressFiles(ownerSession, args.getValue("artifact_ids").split(',').map(String::trim).filter(String::isNotBlank), args["filename"] ?: "airi-artifacts.zip", run, trace)
+                        "process_image", "generate_image" -> MediaArtifactService(context, manager).processImage(ownerSession, Uri.parse(args.getValue("uri")), args["filename"] ?: "airi-image.jpg", runId = run, traceId = trace)
+                            .also { check(manager.verifyArtifact(it.artifactId)) { "Image artifact was not verified on disk" } }
+                        "generate_image_from_prompt" -> MediaArtifactService(context, manager).generateImageFromPrompt(ownerSession, args.getValue("prompt"), outputName = args["filename"] ?: "airi-generated-image.jpg", runId = run, traceId = trace)
+                            .also { check(manager.verifyArtifact(it.artifactId)) { "Generated image artifact was not verified on disk" } }
+                        "generate_music_from_prompt" -> MediaArtifactService(context, manager).generateMusicFromPrompt(ownerSession, args.getValue("prompt"), args["filename"] ?: "airi-generated-music.mp3", run, trace)
+                            .also { check(manager.verifyArtifact(it.artifactId)) { "Generated music artifact was not verified on disk" } }
+                        "generate_video_from_prompt" -> MediaArtifactService(context, manager).generateVideoFromPrompt(
+                            ownerSession,
+                            args.getValue("prompt"),
+                            args["filename"] ?: "airi-generated-video.mp4",
+                            args["duration_seconds"]?.toIntOrNull() ?: 5,
+                            args["aspect_ratio"] ?: "16:9",
+                            run,
+                            trace,
+                        ).also { check(manager.verifyArtifact(it.artifactId)) { "Generated video artifact was not verified on disk" } }
+                        "process_audio", "generate_audio" -> MediaArtifactService(context, manager).processAudio(ownerSession, Uri.parse(args.getValue("uri")), args["filename"] ?: "airi-audio.m4a", runId = run, traceId = trace)
+                            .also { check(manager.verifyArtifact(it.artifactId)) { "Audio artifact was not verified on disk" } }
+                        else -> MediaArtifactService(context, manager).processVideo(ownerSession, Uri.parse(args.getValue("uri")), args["filename"] ?: "airi-video.mp4", run, trace)
+                            .also { check(manager.verifyArtifact(it.artifactId)) { "Video artifact was not verified on disk" } }
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (mediaFailure: MediaArtifactService.MediaGenerationFailure) {
-                    return ToolResult.Error(
-                        "Artifact generation failed (${mediaFailure.failureCode}).",
-                        code = mediaFailure.failureCode,
-                        retryable = false,
-                    )
                 } catch (error: Exception) {
-                    val code = ToolErrorCodes.generationFailureCode(toolName, error.message)
+                    val code = if (toolName == "generate_image_from_prompt") {
+                        ToolErrorCodes.IMAGE_GENERATION_FAILED
+                    } else {
+                        ToolErrorCodes.EXECUTION_FAILED
+                    }
                     return ToolResult.Error(
-                        "Artifact generation failed ($code).",
+                        error.message ?: "Artifact generation failed",
                         code = code,
-                        retryable = code == ToolErrorCodes.GENERATION_TIMEOUT ||
-                            code == ToolErrorCodes.IMAGE_QUOTA,
-                    )
-                }
-                val structured = result.structured()
-                val id = result.artifactId
-                // Keep the dispatcher as a second delivery boundary. The
-                // generation runtime verifies before returning, but a tool
-                // success must never depend on nested-runtime behavior or
-                // model-readable prose.
-                val verifiedOnDisk = with(manager) {
-                    listOf(result).all { verifyArtifact(it.artifactId) }
-                }
-                if (!verifiedOnDisk) {
-                    return ToolResult.Error(
-                        "Artifact generation completed without a verifiable local file.",
-                        code = ToolErrorCodes.EXECUTION_FAILED,
                         retryable = false,
                     )
+                }
+                val structured = when (result) {
+                            is GeneratedArtifactService.GeneratedArtifactLink -> result.structured()
+                            is MediaArtifactService.MediaArtifactLink -> result.structured()
+                            else -> error("Unsupported artifact result")
+                }
+                val id = when (result) {
+                            is GeneratedArtifactService.GeneratedArtifactLink -> result.artifactId
+                            is MediaArtifactService.MediaArtifactLink -> result.artifactId
+                            else -> null
                 }
                 ExecutionTraceGateway.emitExecution(
                             executionId = executionId,
@@ -824,7 +727,7 @@ class ToolDispatcher(
                             category = ActivityCategory.TOOL,
                             machineTag = "artifact_verified",
                 )
-                ToolResult.Success(structured, evidence = ToolResult.Evidence(kind = ToolResult.Evidence.Kind.FILE_DIFF, artifactId = id, semanticVerified = result.verified, semanticReference = id))
+                ToolResult.Success(structured, evidence = ToolResult.Evidence(kind = ToolResult.Evidence.Kind.FILE_DIFF, artifactId = id, semanticVerified = !id.isNullOrBlank(), semanticReference = id))
             }
 
             // ── Skill instructions on demand (report 3, phase 2) ──────────────
@@ -867,7 +770,6 @@ class ToolDispatcher(
                                         com.airi.assistant.ai.skills.SkillInvocationAccessPolicy.DenyReason.MEMORY_UNAVAILABLE -> "configure_memory"
                                         com.airi.assistant.ai.skills.SkillInvocationAccessPolicy.DenyReason.MODEL_UNAVAILABLE -> "load_model"
                                         com.airi.assistant.ai.skills.SkillInvocationAccessPolicy.DenyReason.INVALID_MANIFEST -> "inspect_skill_manifest"
-                                        com.airi.assistant.ai.skills.SkillInvocationAccessPolicy.DenyReason.RUNTIME_UNAVAILABLE -> "enable_skill_runtime"
                                     },
                                 )
                         }
@@ -1071,94 +973,6 @@ class ToolDispatcher(
         }
     }
 
-    /**
-     * The three Phase 3 vertical slices have one production entry point. A missing
-     * runtime is a hard failure; this method must never fall back to Accessibility.
-     */
-    private suspend fun executeNativeDeviceAction(
-        toolName: String,
-        capabilityId: String,
-        operation: String,
-        target: String,
-        arguments: Map<String, String>,
-        context: Context,
-        executionId: String?,
-        actionId: String?,
-        agentId: String,
-        userApproved: Boolean,
-        durableExecutionContext: AgentLoopExecutionContext?,
-    ): ToolResult {
-        val ownerExecutionId = executionId?.takeIf { it.isNotBlank() }
-            ?: return ToolResult.Error("Device action requires an execution correlation.", code = ToolErrorCodes.PERMISSION_DENIED)
-        val payloadHash = OperationIdentity.payloadHash(arguments)
-        val stableActionId = actionId?.takeIf { it.isNotBlank() }
-            ?: "device-${OperationIdentity.sha256("$ownerExecutionId|$toolName|$payloadHash").take(32)}"
-        val idempotencyKey = OperationIdentity.idempotencyKey(
-            durableExecutionContext?.taskId?.takeIf { it.isNotBlank() } ?: ownerExecutionId,
-            durableExecutionContext?.runId?.takeIf { it.isNotBlank() } ?: ownerExecutionId,
-            durableExecutionContext?.stepId?.takeIf { it.isNotBlank() } ?: stableActionId,
-            stableActionId,
-        )
-        val runtime = deviceActionRuntime
-            ?: return ToolResult.Error("Native device runtime is unavailable; no action was executed.", code = ToolErrorCodes.RUNTIME_UNAVAILABLE)
-        val result = runtime.execute(
-            request = DeviceActionRequest(
-                capabilityId = capabilityId,
-                operation = operation,
-                target = target,
-                arguments = arguments,
-                actionId = stableActionId,
-                executionId = ownerExecutionId,
-                idempotencyKey = idempotencyKey,
-                previewApproved = userApproved,
-                explicitlyApproved = userApproved,
-            ),
-            agentId = agentId,
-        )
-        return when {
-            result.success -> ToolResult.Success(
-                output = result.redactedMessage.ifBlank { "$toolName completed" },
-                evidence = ToolResult.Evidence(
-                    kind = ToolResult.Evidence.Kind.GENERIC,
-                    semanticVerified = result.verification != "not_executed",
-                    semanticReference = result.verification.take(128),
-                ),
-            )
-            result.status == DeviceActionResultStatus.USER_HANDOFF_REQUIRED -> ToolResult.Error(
-                result.redactedMessage,
-                code = ToolErrorCodes.UNSUPPORTED,
-                retryable = false,
-            )
-            result.status == DeviceActionResultStatus.OS_RESTRICTED || result.status == DeviceActionResultStatus.UNSUPPORTED -> ToolResult.Error(
-                result.redactedMessage,
-                code = ToolErrorCodes.UNSUPPORTED,
-                retryable = false,
-            )
-            else -> ToolResult.Error(
-                result.redactedMessage.ifBlank { "Device action did not complete." },
-                code = ToolErrorCodes.EXECUTION_FAILED,
-                retryable = result.status == DeviceActionResultStatus.UNKNOWN,
-            )
-        }
-    }
-
-    private fun resolveLaunchPackage(context: Context, requested: String): String? {
-        val value = requested.trim()
-        if (value.matches(PACKAGE_NAME) && context.packageManager.getLaunchIntentForPackage(value) != null) return value
-        val normalized = value.lowercase()
-        return runCatching {
-            context.packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
-                .asSequence()
-                .filter { context.packageManager.getLaunchIntentForPackage(it.packageName) != null }
-                .filter { info ->
-                    info.loadLabel(context.packageManager).toString().trim().lowercase() == normalized
-                }
-                .map { it.packageName }
-                .distinct()
-                .singleOrNull()
-        }.getOrNull()
-    }
-
     // ── DateTime parsing ───────────────────────────────────────────────────────
 
     private fun parseDateTime(input: String): Long? {
@@ -1195,14 +1009,4 @@ class ToolDispatcher(
         return null
     }
 
-    private fun parseCalendarStartMillis(input: String?): Long? = input
-        ?.trim()
-        ?.takeIf { it.isNotBlank() }
-        ?.let { value -> value.toLongOrNull()?.takeIf { it > 0L } ?: parseDateTime(value) }
-
-}
-
-private fun ToolDispatcher.ToolResult.withCapabilityId(capabilityId: String): ToolDispatcher.ToolResult = when (this) {
-    is ToolDispatcher.ToolResult.Success -> if (this.capabilityId == capabilityId) this else copy(capabilityId = capabilityId)
-    is ToolDispatcher.ToolResult.Error -> if (this.capabilityId == capabilityId) this else copy(capabilityId = capabilityId)
 }

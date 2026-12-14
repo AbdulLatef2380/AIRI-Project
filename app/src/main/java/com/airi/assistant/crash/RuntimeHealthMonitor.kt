@@ -155,7 +155,7 @@ class RuntimeHealthMonitor(
                 runCatching { check() }
                     .onFailure { e ->
                         LoggingService.warn(TAG, "Health check failed: ${e.message}")
-                        crashReporter.reportManual("health_monitor", "CHECK_FAILED", e.message ?: "unknown")
+                        crashReporter.reportHealthSignal("health_monitor", "check_failed", e::class.java.simpleName)
                     }
                 delay(CHECK_INTERVAL_MS)
             }
@@ -180,7 +180,11 @@ class RuntimeHealthMonitor(
 		}
         if (lowDisk) {
             LoggingService.warn(TAG, "AIRI HEALTH_LOW_DISK diskFreeMb=$diskFreeMb")
-            crashReporter.reportManual("health_monitor", "LOW_DISK", "Free disk: ${diskFreeMb}MB")
+            crashReporter.reportHealthSignal(
+                area = "disk",
+                state = "low",
+                reasonTag = "free_mb_${diskFreeMb.coerceAtLeast(0)}",
+            )
         }
 
         // ── Session age ────────────────────────────────────────────────────
@@ -200,8 +204,11 @@ class RuntimeHealthMonitor(
         if (orphanWarn) {
             LoggingService.warn(TAG,
                 "AIRI HEALTH_ORPHAN_COROUTINES count=${liveCoroutines.size} suspects=${orphanKeys.size}")
-            crashReporter.reportManual("health_monitor", "ORPHAN_COROUTINES",
-                "Live=${liveCoroutines.size} suspects=${orphanKeys.take(5)}")
+            crashReporter.reportHealthSignal(
+                area = "coroutines",
+                state = "orphaned",
+                reasonTag = "live_${liveCoroutines.size}_suspects_${orphanKeys.size}",
+            )
         }
 
         // ── Stuck agent detection ──────────────────────────────────────────
@@ -211,8 +218,11 @@ class RuntimeHealthMonitor(
         if (stuckAgentIds.isNotEmpty()) {
             LoggingService.warn(TAG,
                 "AIRI HEALTH_STUCK_AGENTS count=${stuckAgentIds.size} ids=${stuckAgentIds.take(3)}")
-            crashReporter.reportManual("health_monitor", "STUCK_AGENTS",
-                "Stuck: ${stuckAgentIds.take(3)}")
+            crashReporter.reportHealthSignal(
+                area = "agents",
+                state = "stuck",
+                reasonTag = "count_${stuckAgentIds.size}",
+            )
         }
 
         // ── Event bus saturation ───────────────────────────────────────────

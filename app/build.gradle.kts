@@ -39,19 +39,6 @@ val airiDebugAbis: List<String> = run {
     }
 }
 
-// Distribution is an explicit build-time security boundary. Play is the
-// fail-closed default; Direct is the only profile that may package the
-// separately disclosed Accessibility automation surface.
-val airiDistribution = providers.gradleProperty("airiDistribution")
-    .orElse("play")
-    .get()
-    .trim()
-    .lowercase()
-require(airiDistribution == "play" || airiDistribution == "direct") {
-    "Unknown -PairiDistribution='$airiDistribution' (expected play | direct)"
-}
-val accessibilityAutomationEnabled = airiDistribution == "direct"
-
 android {
     namespace = "com.airi.assistant"
     compileSdk = 36
@@ -91,9 +78,6 @@ android {
             "GOOGLE_ANDROID_OAUTH_CERT_SHA1S",
             "\"${googleAndroidOAuthSha1s.joinToString(",")}\"",
         )
-        buildConfigField("String", "AIRI_DISTRIBUTION", "\"$airiDistribution\"")
-        buildConfigField("boolean", "ACCESSIBILITY_AUTOMATION_ENABLED", accessibilityAutomationEnabled.toString())
-        manifestPlaceholders["accessibilityServiceEnabled"] = accessibilityAutomationEnabled
         // Never derive or guess this value. An empty value keeps the feature
         // explicitly unavailable until Play Console supplies the real number.
         val playIntegrityCloudProjectNumber =
@@ -311,18 +295,6 @@ android {
     }
 }
 
-// Explicit profile verification command. The profile is a build property,
-// so the merged manifest and BuildConfig agree and cannot drift at runtime.
-tasks.register("verifyDistributionProfile") {
-    group = "verification"
-    description = "Verifies the fail-closed Play/Direct distribution boundary"
-    doLast {
-        val expected = if (airiDistribution == "direct") "true" else "false"
-        check(accessibilityAutomationEnabled.toString() == expected)
-        logger.lifecycle("AIRI distribution=$airiDistribution accessibilityAutomationEnabled=$expected")
-    }
-}
-
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
@@ -352,7 +324,6 @@ dependencies {
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.runner)
-    androidTestImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation("androidx.room:room-testing:${libs.versions.room.get()}")
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
@@ -385,9 +356,6 @@ dependencies {
     // Room
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
-    implementation(libs.androidx.room.paging)
-    implementation(libs.androidx.paging.runtime)
-    implementation(libs.androidx.paging.compose)
     ksp(libs.androidx.room.compiler)
     // Networking
     implementation(libs.okhttp)
@@ -399,7 +367,6 @@ dependencies {
     // only after the user grants telemetry consent in OnboardingScreen.
     implementation(platform(libs.firebase.bom))
     implementation("com.google.firebase:firebase-auth")
-    implementation("com.google.firebase:firebase-functions")
     // P3 Broker: App Check (Play Integrity) is the app/device-authenticity layer, independent of Auth.
     implementation("com.google.firebase:firebase-appcheck-playintegrity")
     // P3 Broker: HPKE (RFC 9180) to open the server-sealed token result with a one-time device key.
@@ -470,12 +437,6 @@ dependencies {
     // When either is missing the wake-word service exits cleanly and the
     // UI shows the user how to enable it. See PorcupineEngine.kt.
     implementation(libs.porcupineAndroid)
-
-    // CameraX capture UI; all modules use one pinned compatible release.
-    implementation(libs.androidx.camera.core)
-    implementation(libs.androidx.camera.camera2)
-    implementation(libs.androidx.camera.lifecycle)
-    implementation(libs.androidx.camera.view)
 
     // ── TensorFlow Lite (OpenWakeWord — P0-V2) ───────────────────────────
     // TFLite runtime for OpenWakeWord on-device wake-word inference.

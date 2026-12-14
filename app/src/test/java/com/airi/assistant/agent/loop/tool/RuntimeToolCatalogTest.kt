@@ -1,7 +1,6 @@
 package com.airi.assistant.agent.loop.tool
 
 import com.airi.assistant.ai.CapabilityIntentDetector
-import com.airi.assistant.core.DistributionProfile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -122,8 +121,6 @@ class RuntimeToolCatalogTest {
         assertTrue(result.schemas.isEmpty())
         assertEquals(RuntimeToolContract.Readiness.REQUIRES_AUTH, result.candidates.single().readiness)
         assertEquals(RuntimeToolCatalog.Reason.NOT_READY, result.filtered.single().reason)
-        assertEquals(RuntimeToolContract.Readiness.REQUIRES_AUTH, result.filtered.single().readiness)
-        assertEquals("Google data scope is missing", result.filtered.single().detail)
         val inventory = RuntimeCapabilityInventory.from(result, emptySet())
         assertEquals(RuntimeCapabilityInventory.Availability.AUTH_REQUIRED, inventory.entries.single().availability)
     }
@@ -156,8 +153,6 @@ class RuntimeToolCatalogTest {
         assertTrue(result.schemas.isEmpty())
         assertEquals(RuntimeToolContract.Readiness.REQUIRES_AUTH, result.candidates.single().readiness)
         assertEquals(RuntimeToolCatalog.Reason.NOT_READY, result.filtered.single().reason)
-        assertEquals(RuntimeToolContract.Readiness.REQUIRES_AUTH, result.filtered.single().readiness)
-        assertEquals("Google authorization required", result.filtered.single().detail)
     }
 
     @Test
@@ -357,7 +352,7 @@ class RuntimeToolCatalogTest {
             intent = CapabilityIntentDetector.detect(website), requestText = website,
         )
         assertTrue(websiteResult.schemas.any { it.name == "generate_website" })
-        assertFalse("unexpected tools=${websiteResult.schemas.map { it.name }}", websiteResult.schemas.any { it.name == "generate_app" })
+        assertFalse(websiteResult.schemas.any { it.name == "generate_app" })
         assertTrue(websiteResult.requiredToolNames.contains("generate_website"))
 
         val app = "انشئ تطبيق جوال لإدارة المصروفات"
@@ -369,38 +364,6 @@ class RuntimeToolCatalogTest {
         assertTrue(appResult.schemas.any { it.name == "generate_app" })
         assertFalse(appResult.schemas.any { it.name == "generate_website" })
         assertTrue(appResult.requiredToolNames.contains("generate_app"))
-    }
-
-    @Test
-    fun ArabicCompoundGenerationRequestExposesEveryRequestedArtifactTool() {
-        val request = "أريد إنشاء صورة وفيديو وموسيقى وعرض تقديمي وموقع وتطبيق لهذا المشروع"
-        val result = RuntimeToolCatalog.assemble(
-            builtins = listOf(
-                BuiltinTools.GENERATE_IMAGE_FROM_PROMPT,
-                BuiltinTools.GENERATE_VIDEO_FROM_PROMPT,
-                BuiltinTools.GENERATE_MUSIC_FROM_PROMPT,
-                BuiltinTools.GENERATE_PRESENTATION,
-                BuiltinTools.GENERATE_WEBSITE,
-                BuiltinTools.GENERATE_APP,
-            ),
-            skills = emptyList(),
-            connectors = emptyList(),
-            intent = CapabilityIntentDetector.detect(request),
-            requestText = request,
-        )
-
-        assertEquals(
-            setOf(
-                "generate_image_from_prompt",
-                "generate_video_from_prompt",
-                "generate_music_from_prompt",
-                "generate_presentation",
-                "generate_website",
-                "generate_app",
-            ),
-            result.schemas.map { it.name }.toSet(),
-        )
-        assertTrue(result.requiredToolNames.containsAll(result.schemas.map { it.name }))
     }
 
     @Test
@@ -467,13 +430,8 @@ class RuntimeToolCatalogTest {
             intent = CapabilityIntentDetector.detect(request),
             requestText = request,
         )
-        if (DistributionProfile.accessibilityAutomationEnabled) {
-            assertTrue(result.schemas.any { it.name == "tap" })
-            assertTrue(result.requiredToolNames.contains("tap"))
-        } else {
-            assertFalse(result.schemas.any { it.name == "tap" })
-            assertTrue(result.filtered.any { it.toolName == "tap" })
-        }
+        assertTrue(result.schemas.any { it.name == "tap" })
+        assertTrue(result.requiredToolNames.contains("tap"))
         assertFalse(result.schemas.any { it.name == "create_note" })
     }
 }

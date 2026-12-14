@@ -1,7 +1,6 @@
 package com.airi.assistant.agent.loop.tool
 
 import com.airi.assistant.ai.CapabilityIntentDetector
-import com.airi.assistant.core.DistributionProfile
 
 /**
  * Single admission point between registered capabilities and AgentLoop.
@@ -22,10 +21,6 @@ object RuntimeToolCatalog {
     data class FilteredTool(
         val toolName: String,
         val reason: Reason,
-        /** Preserve the real readiness state; filtering must not turn auth/policy into absence. */
-        val readiness: RuntimeToolContract.Readiness = RuntimeToolContract.Readiness.NOT_READY,
-        val detail: String? = null,
-        val nextAction: String? = null,
     )
 
     data class StatusOverride(
@@ -39,14 +34,6 @@ object RuntimeToolCatalog {
         NOT_REQUESTED,
         CONNECTOR_NOT_REQUESTED,
     }
-
-    private fun filtered(contract: RuntimeToolContract, reason: Reason): FilteredTool = FilteredTool(
-        toolName = contract.schema.name,
-        reason = reason,
-        readiness = contract.readiness,
-        detail = contract.reason,
-        nextAction = contract.nextAction,
-    )
 
     fun assemble(
         builtins: List<ToolSchema>,
@@ -92,14 +79,11 @@ object RuntimeToolCatalog {
             val connectorRequested = "*" in requestedConnectorIds ||
                 contract.capabilityId?.let { it in requestedConnectorIds } == true
             when {
-                !DistributionProfile.accessibilityAutomationEnabled &&
-                    contract.schema.name in ACCESSIBILITY_UI_TOOL_NAMES ->
-                    filtered += filtered(contract, Reason.NOT_READY)
                 contract.source == RuntimeToolContract.Source.CONNECTOR &&
                     contract.readiness == RuntimeToolContract.Readiness.AVAILABLE && connectorRequested ->
                     exposed += contract
-                contract.source == RuntimeToolContract.Source.CONNECTOR -> filtered += filtered(
-                    contract,
+                contract.source == RuntimeToolContract.Source.CONNECTOR -> filtered += FilteredTool(
+                    contract.schema.name,
                     if (connectorRequested) Reason.NOT_READY else Reason.CONNECTOR_NOT_REQUESTED,
                 )
                 contract.schema.name == ToolSchema.MEMORY_SAVE_TOOL_NAME -> {
@@ -108,8 +92,8 @@ object RuntimeToolCatalog {
                     ) {
                         exposed += contract
                     } else {
-                        filtered += filtered(
-                            contract,
+                        filtered += FilteredTool(
+                            contract.schema.name,
                             if (contract.readiness == RuntimeToolContract.Readiness.AVAILABLE) Reason.NOT_REQUESTED else Reason.NOT_READY,
                         )
                     }
@@ -119,7 +103,7 @@ object RuntimeToolCatalog {
                         contract.schema.name in deviceTargetedBuiltins ||
                         contract.schema.name in generationTargetedBuiltins ||
                         contract.schema.name in setOf("terminal_execute", "write_file")) -> exposed += contract
-                else -> filtered += filtered(contract, Reason.NOT_READY)
+                else -> filtered += FilteredTool(contract.schema.name, Reason.NOT_READY)
             }
         }
 
@@ -249,13 +233,11 @@ object RuntimeToolCatalog {
         val normalized = CapabilityIntentDetector.normalize(requestText)
         if (intent.requires(CapabilityIntentDetector.Capability.DEVICE_ACTION)) {
             fun requested(vararg phrases: String): Boolean = phrases.any(normalized::contains)
-            if (DistributionProfile.accessibilityAutomationEnabled) {
-                if (requested("افتح تطبيق", "افتح برنامج", "open app", "launch app")) add("open_app")
-                if (requested("اضغط", "انقر", "tap", "click")) add("tap")
-                if (requested("اكتب داخل", "اكتب في الحقل", "type text", "type into")) add("type_text")
-                if (requested("مرر للاسفل", "مرر لأسفل", "scroll down")) add("scroll_down")
-                if (requested("ارجع للخلف", "رجوع", "go back", "back button")) add("go_back")
-            }
+            if (requested("افتح تطبيق", "افتح برنامج", "open app", "launch app")) add("open_app")
+            if (requested("اضغط", "انقر", "tap", "click")) add("tap")
+            if (requested("اكتب داخل", "اكتب في الحقل", "type text", "type into")) add("type_text")
+            if (requested("مرر للاسفل", "مرر لأسفل", "scroll down")) add("scroll_down")
+            if (requested("ارجع للخلف", "رجوع", "go back", "back button")) add("go_back")
             if (requested("فلاش", "المصباح", "الكشاف", "flashlight", "torch")) add("flashlight")
             if (requested("اضبط منبه", "اضبط المنبه", "set alarm", "set an alarm")) add("set_alarm")
             if (requested("انشئ ملاحظة", "انشاء ملاحظة", "أضف ملاحظة", "اضف ملاحظة", "create a note", "add a note")) add("create_note")
@@ -274,8 +256,4 @@ object RuntimeToolCatalog {
         val detail = reason?.takeIf { it.isNotBlank() } ?: "Capability is not ready"
         return schema.copy(description = "${schema.description} [READINESS=$status: $detail]")
     }
-
-    private val ACCESSIBILITY_UI_TOOL_NAMES = setOf(
-        "open_app", "tap", "type_text", "scroll_down", "go_back",
-    )
 }

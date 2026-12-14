@@ -371,20 +371,11 @@ object CapabilityIntentDetector {
         if (namesTerminal || asksToRunCommand) {
             capabilities += Capability.TERMINAL_EXECUTE
         }
-        val generationComplaint = isGenerationCapabilityComplaint(text)
-        if (!generationComplaint &&
-            (fileWritePhrases.any { text.contains(it) } || explicitFileTarget.containsMatchIn(text) || hasCreationTarget(text))
-        ) {
+        if (fileWritePhrases.any { text.contains(it) } || explicitFileTarget.containsMatchIn(text) || hasCreationTarget(text)) {
             capabilities += Capability.FILE_WRITE
         }
-        val generationCapabilities = detectGenerationCapabilities(text)
-        // Artifact requests have their own output contract. CodingTaskDetector
-        // also recognizes generic "build an app" phrasing, so do not expose a
-        // second, conflicting code-task route when a concrete artifact matched.
-        if (!generationComplaint && CodingTaskDetector.isCodingTask(text) && generationCapabilities.none {
-                it in setOf(Capability.PRESENTATION_GENERATE, Capability.WEBSITE_GENERATE, Capability.APP_GENERATE)
-            }) capabilities += Capability.CODE_TASK
-        capabilities += generationCapabilities
+        if (CodingTaskDetector.isCodingTask(text)) capabilities += Capability.CODE_TASK
+        capabilities += detectGenerationCapabilities(text)
         return Intent(capabilities, connectors)
     }
 
@@ -396,8 +387,7 @@ object CapabilityIntentDetector {
 
     private val generationVerbs = normalizedTerms(
         "انشئ", "انشاء", "انشي", "ولد", "توليد", "اصنع", "ارسم", "صمم", "تصميم", "اعمل", "سوي",
-        "اريد", "ابني", "طور", "جهز", "حضر", "اطلب", "ابغي",
-        "generate", "create", "make", "build", "draw", "design", "produce", "render", "compose", "paint",
+        "generate", "create", "make", "draw", "design", "produce", "render", "compose", "paint",
     ).toSet()
 
     /** Verbs that only make sense for files ("write a PDF", "export to Excel"). */
@@ -415,13 +405,12 @@ object CapabilityIntentDetector {
         "موسيقى", "موسيقا", "اغنية", "اغنيه", "لحن", "music", "song", "melody", "soundtrack",
     ).toSet()
     private val documentNouns = normalizedTerms(
-        "pdf", "docx", "word", "document", "report", "file", "note", "resume", "cv",
-        "مستند", "وثيقة", "تقرير", "تقريرا", "ملف", "مذكرة", "سيرة ذاتية", "spreadsheet", "excel", "xlsx", "اكسل", "csv",
+        "pdf", "docx", "word", "مستند", "وثيقة", "spreadsheet", "excel", "xlsx", "اكسل", "csv",
     ).toSet()
     private val documentPhrases = normalizedTerms("جدول بيانات", "ملف اكسل", "ملف وورد", "ملف pdf")
-    private val presentationNouns = normalizedTerms("presentation", "presentations", "slides", "slide deck", "عرض تقديمي", "عروض تقديمية", "عرض", "عروض", "تقديمي", "تقديمية", "شرائح", "بوربوينت", "powerpoint", "odp").toSet()
-    private val websiteNouns = normalizedTerms("website", "web site", "webpage", "landing page", "site", "موقع", "صفحة ويب", "صفحة هبوط").toSet()
-    private val appNouns = normalizedTerms("app", "application", "mobile app", "program", "تطبيق", "تطبيق جوال", "برنامج").toSet()
+    private val presentationNouns = normalizedTerms("presentation", "presentations", "slides", "slide deck", "عرض تقديمي", "عروض تقديمية", "شرائح", "بوربوينت", "powerpoint", "odp").toSet()
+    private val websiteNouns = normalizedTerms("website", "web site", "webpage", "landing page", "موقع", "صفحة ويب", "صفحة هبوط").toSet()
+    private val appNouns = normalizedTerms("app", "application", "mobile app", "تطبيق", "تطبيق جوال", "برنامج").toSet()
 
     /** A first word that makes the message a question or an analysis request, not a build order. */
     private val generationNonRequestOpeners = normalizedTerms(
@@ -430,21 +419,9 @@ object CapabilityIntentDetector {
         "review", "describe", "can", "could", "do", "does", "is", "are", "would",
     ).toSet()
 
-    /** Negative capability questions explain a limitation; they are not create commands. */
-    private val generationCapabilityComplaintPatterns = listOf(
-        Regex("\\b(?:why|what)\\b.{0,80}\\b(?:can'?t|cannot|can not|unable|not able)\\b"),
-        Regex("(?:لماذا|ما سبب).{0,80}(?:لا يمكنك|لا تستطيع|غير قادر|لا تقدر)"),
-    )
-
-    private fun isGenerationCapabilityComplaint(normalizedText: String): Boolean =
-        generationCapabilityComplaintPatterns.any { it.containsMatchIn(normalizedText) }
-
     private val arabicClitics = listOf("ال", "و", "ف", "ب", "ل", "ك")
     private val generationTokenRegex = Regex("[\\p{L}\\p{N}+#]+")
-    // Compound requests commonly enumerate several deliverables after one verb,
-    // e.g. "أنشئ صورة وفيديو وعرضاً وموقعاً وتطبيقاً". Keep the bound finite,
-    // but wide enough to retain every explicit output contract in that request.
-    private const val MAX_VERB_TO_NOUN_DISTANCE = 16
+    private const val MAX_VERB_TO_NOUN_DISTANCE = 5
 
     private fun tokenVariants(token: String): Set<String> {
         val out = linkedSetOf(token)
@@ -462,26 +439,12 @@ object CapabilityIntentDetector {
             frontier = next
         }
         if (token.length > 3 && token.endsWith("s") && token.all { it.code < 128 }) out += token.dropLast(1)
-        // Arabic output nouns often carry short case/possessive endings, for example
-        // "موقعاً" or "تطبيقاً" after diacritic normalization. Keep matching lexical.
-        if (token.length > 4 && token.all { it in '\u0600'..'\u06FF' }) {
-            listOf("ا", "ه", "ها", "ة").forEach { suffix ->
-                if (token.endsWith(suffix) && token.length - suffix.length >= 3) {
-                    out += token.removeSuffix(suffix)
-                }
-            }
-        }
         return out
     }
 
     internal fun detectGenerationCapabilities(normalizedText: String): Set<Capability> {
-        if (isGenerationCapabilityComplaint(normalizedText)) return emptySet()
         val tokens = generationTokenRegex.findAll(normalizedText).map { it.value }.toList()
         if (tokens.size < 2) return emptySet()
-        val explicitWebsitePhrase = normalizedText.contains("landing page") ||
-            normalizedText.contains("web site") || normalizedText.contains("webpage")
-        val explicitAppPhrase = normalizedText.contains("mobile app") ||
-            normalizedText.contains("web app")
         val variants = tokens.map(::tokenVariants)
         if (variants.first().any { it in generationNonRequestOpeners }) {
             // A polite question is still an action request when it contains a
@@ -496,65 +459,32 @@ object CapabilityIntentDetector {
                         val noun = variants[index]
                         noun.any { it in imageNouns || it in videoNouns || it in musicNouns ||
                             it in documentNouns || it in presentationNouns || it in websiteNouns || it in appNouns }
-                        || (explicitWebsitePhrase && normalizedText.contains("landing page"))
-                        || explicitAppPhrase
                     }
             }
             if (!politeAction) return emptySet()
         }
+        // "build a program that draws images" is a code task whose deliverable is a file.
+        if (CodingTaskDetector.isCodingTask(normalizedText)) return emptySet()
+
         val found = linkedSetOf<Capability>()
         for (verbIndex in variants.indices) {
             val isCreationVerb = variants[verbIndex].any { it in generationVerbs }
             val isDocumentVerb = isCreationVerb || variants[verbIndex].any { it in documentOnlyVerbs }
             if (!isDocumentVerb) continue
             val window = (verbIndex + 1)..minOf(tokens.lastIndex, verbIndex + MAX_VERB_TO_NOUN_DISTANCE)
-            fun nounIn(nouns: Set<String>): Boolean {
-                if (window.any { index -> variants[index].any { it in nouns } }) return true
-                val multiWordNouns = nouns.filter { ' ' in it }
-                return multiWordNouns.any { phrase ->
-                    val phraseTokens = phrase.split(' ')
-                    val lastStart = minOf(tokens.lastIndex - phraseTokens.lastIndex, verbIndex + MAX_VERB_TO_NOUN_DISTANCE)
-                    (verbIndex + 1..lastStart).any { start ->
-                        phraseTokens.indices.all { offset ->
-                            variants[start + offset].any { it == phraseTokens[offset] }
-                        }
-                    }
-                }
-            }
+            fun nounIn(nouns: Set<String>): Boolean = window.any { index -> variants[index].any { it in nouns } }
             if (isCreationVerb) {
                 if (nounIn(imageNouns)) found += Capability.IMAGE_GENERATE
                 if (nounIn(videoNouns)) found += Capability.VIDEO_GENERATE
                 if (nounIn(musicNouns)) found += Capability.MUSIC_GENERATE
                 if (nounIn(presentationNouns)) found += Capability.PRESENTATION_GENERATE
-                if (nounIn(websiteNouns) || explicitWebsitePhrase) found += Capability.WEBSITE_GENERATE
-                if (nounIn(appNouns) || explicitAppPhrase) found += Capability.APP_GENERATE
+                if (nounIn(websiteNouns)) found += Capability.WEBSITE_GENERATE
+                if (nounIn(appNouns)) found += Capability.APP_GENERATE
             }
             if (nounIn(documentNouns) || documentPhrases.any { normalizedText.contains(it) }) {
                 found += Capability.DOCUMENT_GENERATE
             }
         }
-        // "build an app using Python" is a coding deliverable, not a request
-        // for AIRI's app artifact tool. Likewise, an app that generates images
-        // describes the code to build, not an image-generation artifact.
-        val codeOrGeneratedAppPhrase = normalizedText.contains("using python") ||
-            normalizedText.contains("using javascript") ||
-            normalizedText.contains("using kotlin") ||
-            normalizedText.contains("that generates images") ||
-            normalizedText.contains("التي تولد الصور")
-        if (codeOrGeneratedAppPhrase && found.any { it == Capability.APP_GENERATE }) {
-            found.remove(Capability.APP_GENERATE)
-            if (normalizedText.contains("that generates images")) found.clear()
-        }
-        // An explicit website/app request is an AIRI artifact contract, not a
-        // generic code task. CodingTaskDetector recognizes phrases such as
-        // "build an app", so only suppress generation when no concrete app or
-        // website noun was found (for example, "build an app that generates
-        // images" remains a code task).
-        if (found.any { it == Capability.WEBSITE_GENERATE || it == Capability.APP_GENERATE }) {
-            return found
-        }
-        // "build a program that draws images" is a code task whose deliverable is a file.
-        if (CodingTaskDetector.isCodingTask(normalizedText)) return emptySet()
         return found
     }
 

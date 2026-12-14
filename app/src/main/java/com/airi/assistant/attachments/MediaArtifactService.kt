@@ -29,9 +29,6 @@ import com.airi.assistant.execution.ExecutionMode
 import com.airi.assistant.execution.prefs.ExecModePreferences
 import com.airi.assistant.execution.security.SecureApiKeyStore
 import com.airi.assistant.R
-import com.google.firebase.functions.FirebaseFunctions
-import kotlinx.coroutines.tasks.await
-import android.util.Base64
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -161,61 +158,11 @@ class PollinationsImageGenerationProvider(
     }
 }
 
-/** Production image boundary: key, quota and upstream request stay server-side. */
-class AiriImageGenerationProvider(
-    private val functions: Lazy<FirebaseFunctions> = lazy { FirebaseFunctions.getInstance() },
-) : ImageGenerationProvider {
-    override val providerId: String = "airi"
-    override val modelId: String = "black-forest-labs/flux.1-schnell"
-
-    override suspend fun generate(prompt: String, width: Int, height: Int): GeneratedImagePayload {
-        require(prompt.isNotBlank() && prompt.length <= MediaArtifactService.MAX_GENERATION_PROMPT_CHARS)
-        require(width in 256..2048 && height in 256..2048)
-        val result = functions.value.getHttpsCallable("generateImageArtifact").call(
-            mapOf(
-                "prompt" to ImagePromptEnhancer.enhance(prompt),
-                "width" to width,
-                "height" to height,
-            ),
-        ).await()
-        val data = result.getData() as? Map<*, *>
-            ?: throw IOException("Image mediator returned an invalid response")
-        val mime = data["mimeType"]?.toString()?.lowercase()
-            ?.takeIf { it in ImageGenerationProvider.OUTPUT_MIME_TYPES }
-            ?: throw IOException("Image mediator returned an unsupported content type")
-        val encoded = data["bytesBase64"]?.toString().orEmpty()
-        val bytes = runCatching { Base64.decode(encoded, Base64.DEFAULT) }
-            .getOrElse { throw IOException("Image mediator returned invalid image data") }
-        require(bytes.isNotEmpty() && bytes.size <= ArtifactManager.MAX_BINARY_ARTIFACT_BYTES) {
-            "Generated image exceeds the binary artifact safety limit"
-        }
-        return GeneratedImagePayload(bytes, mime)
-    }
-}
-
 class MediaArtifactService(
     private val context: Context,
     private val artifactManager: ArtifactManager,
-    private val imageGenerationProvider: ImageGenerationProvider = AiriImageGenerationProvider(),
-    private val executionContext: ArtifactExecutionContext? = null,
+    private val imageGenerationProvider: ImageGenerationProvider = PollinationsImageGenerationProvider(),
 ) {
-    /** Stable, user-actionable failures from prompt media admission. */
-    class MediaGenerationFailure(
-        val failureCode: String,
-        message: String,
-    ) : IllegalStateException(message)
-
-    private fun provenance(projectId: String, toolId: String, modelId: String? = null, summary: String) =
-        ArtifactProvenance(
-            projectId = projectId,
-            taskId = executionContext?.taskId,
-            runId = executionContext?.runId,
-            stepId = executionContext?.stepId,
-            toolId = toolId,
-            modelId = modelId,
-            summary = summary,
-        )
-
     init {
         GenerationRouteCatalog.register(
             GenerationRoute(
@@ -247,7 +194,6 @@ class MediaArtifactService(
         val runId: String? = null,
         val traceId: String? = null,
         val notice: String? = null,
-        val operation: String = "processed_local",
     ) {
         fun markdown(): String = "[$fileName]($link)"
         fun structured(): String = JSONObject().apply {
@@ -257,7 +203,6 @@ class MediaArtifactService(
             put("traceId", traceId ?: JSONObject.NULL)
             put("notice", notice ?: JSONObject.NULL)
             put("shareState", if (downloadUri == null) "unavailable" else "available"); put("verified", true)
-            put("operation", operation); put("artifactScope", "local_workspace"); put("publicationState", "not_published")
         }.toString()
     }
 
@@ -290,7 +235,6 @@ class MediaArtifactService(
                     mimeType = "image/jpeg",
                     description = "Processed image (${scaled.width}×${scaled.height})",
                     agentId = "media_processor",
-                    provenance = provenance(sessionId, "media_processor", summary = "Processed local image"),
                 )
                 check(artifactManager.verifyArtifact(artifact.id)) {
                     "Processed image artifact failed integrity verification"
@@ -370,15 +314,15 @@ class MediaArtifactService(
             mimeType = mime,
             description = "AI-generated image with contemporary art direction downloaded from provider",
             agentId = "image_generator",
-            provenance = provenance(
-                sessionId,
-                "image_generator",
-                providerModelId,
-                "provider=${imageGenerationProvider.providerId}; route=${route.id}; run=${runId?.take(40) ?: "none"}; trace=${traceId?.take(40) ?: "none"}",
+            provenance = ArtifactProvenance(
+                projectId = sessionId,
+                toolId = "image_generator",
+                modelId = providerModelId,
+                summary = "provider=${imageGenerationProvider.providerId}; route=${route.id}; run=${runId?.take(40) ?: "none"}; trace=${traceId?.take(40) ?: "none"}",
             ),
         )
         check(artifactManager.verifyArtifact(artifact.id)) { "Generated image artifact was not verified on disk" }
-        return link(artifact, mime, runId, traceId, operation = "generated_from_prompt")
+        return link(artifact, mime, runId, traceId)
     }
 
     /** Creates a music file only through the currently selected, credentialed cloud provider. */
@@ -431,36 +375,20 @@ class MediaArtifactService(
     ): MediaArtifactLink {
         val preferences = ExecModePreferences(context)
         if (preferences.effectiveMode == ExecutionMode.LOCAL_ONLY) {
-            throw MediaGenerationFailure(
-                "media_generation_cloud_disabled",
-                context.getString(R.string.media_generation_cloud_disabled),
-            )
+            throw IllegalStateException(context.getString(R.string.media_generation_cloud_disabled))
         }
         val activeProvider = preferences.preferredProvider
         if (!PromptMediaGenerationProviders.supports(activeProvider, requirement)) {
-            throw MediaGenerationFailure(
-                "media_generation_unsupported",
-                context.getString(
-                    R.string.media_generation_unsupported,
-                    if (requirement == GenerationRequirement.MUSIC) context.getString(R.string.media_kind_music) else context.getString(R.string.media_kind_video),
-                    localizedProviderName(activeProvider),
-                ),
-            )
+            throw IllegalStateException(context.getString(
+                R.string.media_generation_unsupported,
+                if (requirement == GenerationRequirement.MUSIC) context.getString(R.string.media_kind_music) else context.getString(R.string.media_kind_video),
+                localizedProviderName(activeProvider),
+            ))
         }
         val key = SecureApiKeyStore(context).getKey(activeProvider)
-            ?: throw MediaGenerationFailure(
-                "media_generation_key_missing",
-                context.getString(R.string.media_generation_key_missing, localizedProviderName(activeProvider)),
-            )
+            ?: throw IllegalStateException(context.getString(R.string.media_generation_key_missing, localizedProviderName(activeProvider)))
         val binding = PromptMediaGenerationProviders.create(activeProvider, key, requirement)
-            ?: throw MediaGenerationFailure(
-                "media_generation_unsupported",
-                context.getString(
-                    R.string.media_generation_unsupported,
-                    if (requirement == GenerationRequirement.MUSIC) context.getString(R.string.media_kind_music) else context.getString(R.string.media_kind_video),
-                    localizedProviderName(activeProvider),
-                ),
-            )
+            ?: throw IllegalStateException("The selected media provider route is unavailable.")
         PromptMediaGenerationProviders.register(binding)
         val request = GenerationRequest(
             prompt = prompt,
@@ -496,11 +424,11 @@ class MediaArtifactService(
             mimeType = expectedMime,
             description = if (isMusic) "AI-generated music" else "AI-generated video",
             agentId = if (isMusic) "music_generator" else "video_generator",
-            provenance = provenance(
-                sessionId,
-                if (isMusic) "generate_music_from_prompt" else "generate_video_from_prompt",
-                binding.descriptor.modelId,
-                "provider=${binding.providerId}; route=${route.id}; run=${runId?.take(40) ?: "none"}; trace=${traceId?.take(40) ?: "none"}",
+            provenance = ArtifactProvenance(
+                projectId = sessionId,
+                toolId = if (isMusic) "generate_music_from_prompt" else "generate_video_from_prompt",
+                modelId = binding.descriptor.modelId,
+                summary = "provider=${binding.providerId}; route=${route.id}; run=${runId?.take(40) ?: "none"}; trace=${traceId?.take(40) ?: "none"}",
             ),
         )
         check(artifactManager.verifyArtifact(artifact.id)) { "Generated media artifact was not verified on disk." }
@@ -510,7 +438,6 @@ class MediaArtifactService(
             runId,
             traceId,
             context.getString(R.string.media_generation_cost_notice, localizedProviderName(activeProvider)),
-            operation = "generated_from_prompt",
         )
     }
 
@@ -543,7 +470,6 @@ class MediaArtifactService(
                 mimeType = "audio/mp4",
                 description = "Processed audio (${startMs}–${end} ms)",
                 agentId = "media_processor",
-                provenance = provenance(sessionId, "media_processor", summary = "Processed local audio"),
             )
             link(artifact, "audio/mp4", runId, traceId)
         } finally {
@@ -559,7 +485,7 @@ class MediaArtifactService(
             remuxTracks(input, output)
             require(output.isFile && output.length() > 0L) { "Video output was not produced" }
             require(output.length() <= ArtifactManager.MAX_BINARY_ARTIFACT_BYTES) { "Video exceeds the 25MB safety limit" }
-            val artifact = artifactManager.createBinaryArtifact(sessionId, outputName.substringAfterLast('/').ifBlank { "airi-video.mp4" }, ArtifactManager.ArtifactType.VIDEO, output.readBytes(), "video/mp4", "Processed video", "media_processor", provenance(sessionId, "media_processor", summary = "Processed local video"))
+            val artifact = artifactManager.createBinaryArtifact(sessionId, outputName.substringAfterLast('/').ifBlank { "airi-video.mp4" }, ArtifactManager.ArtifactType.VIDEO, output.readBytes(), "video/mp4", "Processed video", "media_processor")
             check(artifactManager.verifyArtifact(artifact.id)) { "Video artifact was not verified on disk" }
             link(artifact, "video/mp4", runId, traceId)
         } finally { input.delete(); output.delete() }
@@ -653,7 +579,7 @@ class MediaArtifactService(
         return Bitmap.createScaledBitmap(bitmap, (bitmap.width * ratio).toInt(), (bitmap.height * ratio).toInt(), true)
     }
 
-    private fun link(artifact: ArtifactManager.Artifact, mime: String, runId: String? = null, traceId: String? = null, notice: String? = null, operation: String = "processed_local") = MediaArtifactLink(
+    private fun link(artifact: ArtifactManager.Artifact, mime: String, runId: String? = null, traceId: String? = null, notice: String? = null) = MediaArtifactLink(
         artifactId = artifact.id,
         fileName = artifact.name,
         mimeType = mime,
@@ -664,7 +590,6 @@ class MediaArtifactService(
         runId = runId,
         traceId = traceId,
         notice = notice,
-        operation = operation,
     )
 
     private fun imageFileNameForMime(requestedName: String, mimeType: String): String {

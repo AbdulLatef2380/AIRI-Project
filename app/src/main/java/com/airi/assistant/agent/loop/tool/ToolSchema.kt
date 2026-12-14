@@ -85,18 +85,6 @@ object BuiltinTools {
         actionClass = ToolSchema.ActionClass.APPROVAL_REQUIRED,
     )
 
-    val PREPARE_MESSAGE = ToolSchema(
-        name        = "prepare_message",
-        description = "Open a message draft with a recipient and body; never sends automatically.",
-        parameters  = mapOf(
-            "recipient" to ToolSchema.Param("string", "Phone number or message recipient", minLength = 3, maxLength = 32),
-            "body" to ToolSchema.Param("string", "Message body to place in the composer", minLength = 1, maxLength = 4_000),
-        ),
-        category = ToolSchema.Category.AUTOMATION,
-        sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
-        actionClass = ToolSchema.ActionClass.APPROVAL_REQUIRED,
-    )
-
     val TAP = ToolSchema(
         name        = "tap",
         description = "Tap a UI element by its visible text or content description.",
@@ -272,17 +260,15 @@ object BuiltinTools {
     )
     val GENERATE_WEBSITE = ToolSchema(
         name = "generate_website",
-        description = "Create and register one self-contained, verified HTML website file in AIRI's local workspace. This creates source HTML/CSS/JS only; it does not publish a public HTTPS website or return a public URL.",
+        description = "Create and register one self-contained, verified HTML website file. Return complete HTML/CSS/JS in content; external network dependencies are not assumed.",
         parameters = mapOf("filename" to ARTIFACT_NAME, "content" to ARTIFACT_CONTENT), category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
-        actionClass = ToolSchema.ActionClass.APPROVAL_REQUIRED,
     )
     val GENERATE_APP = ToolSchema(
         name = "generate_app",
-        description = "Create and register a verified ZIP containing app source files in AIRI's local workspace. Pass content as JSON mapping safe relative paths to UTF-8 text; this is not a compiled APK, installed app, hosted project, or public URL.",
+        description = "Create and register a verified app project ZIP. Pass content as a JSON object mapping safe relative file paths to UTF-8 text contents; this is not silently presented as a compiled APK.",
         parameters = mapOf("filename" to ARTIFACT_NAME, "content" to ARTIFACT_CONTENT), category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
-        actionClass = ToolSchema.ActionClass.APPROVAL_REQUIRED,
     )
     val PROCESS_IMAGE = ToolSchema(
         name = "process_image", description = "Process a supplied image URI and save a verified AIRI image artifact. This does not generate an image from a prompt.",
@@ -298,7 +284,7 @@ object BuiltinTools {
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
     )
     val PROCESS_AUDIO = ToolSchema(
-        name = "process_audio", description = "Trim/remux a supplied audio URI and save a verified AIRI audio artifact locally. This processes an existing file and does not generate audio or music from a prompt.",
+        name = "process_audio", description = "Trim/remux a supplied audio URI and save a verified AIRI audio artifact. This does not generate audio from a prompt.",
         parameters = mapOf("uri" to ToolSchema.Param("string", "Android content URI", minLength = 1, maxLength = 4096), "filename" to ARTIFACT_NAME), category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
     )
@@ -409,7 +395,7 @@ object BuiltinTools {
 
         /** Full set of tools for an ACTION-capable session. */
     val ALL: List<ToolSchema> = listOf(
-        READ_SCREEN, OPEN_APP, PREPARE_MESSAGE, TAP, TYPE_TEXT, SCROLL_DOWN, GO_BACK,
+        READ_SCREEN, OPEN_APP, TAP, TYPE_TEXT, SCROLL_DOWN, GO_BACK,
         WEB_SEARCH, FETCH_URL, MEMORY_RECALL,
         CALENDAR_READ, CURRENT_TIME, FLASHLIGHT, CALENDAR_CREATE, SET_ALARM, CREATE_NOTE, TERMINAL_EXECUTE, WRITE_FILE,
         RENDER_UI, CREATE_SKILL_PROPOSAL, IMPORT_SKILL_PROPOSAL, LOAD_SKILL,

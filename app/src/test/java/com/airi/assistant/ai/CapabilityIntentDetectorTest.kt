@@ -418,23 +418,6 @@ class CapabilityIntentDetectorTest {
         assertTrue(generation("انشئ كود لآلة حاسبة بلغة python").isEmpty())
         assertTrue(generation("build an app that generates images").isEmpty())
     }
-
-    @Test
-    fun negativeCapabilityComplaintsExplainInsteadOfForcingArtifactGeneration() {
-        listOf(
-            "لماذا لا يمكنك إنشاء صور أو مقاطع فيديو أو تطبيقات أو مواقع أو عروض تقديمية؟",
-            "Why can't you create images, videos, apps, websites, or presentations?",
-            "Why are you unable to generate a picture?",
-        ).forEach { input ->
-            assertTrue(input, generation(input).isEmpty())
-            assertTrue(input, CapabilityIntentDetector.detect(input).capabilities.isEmpty())
-        }
-        assertEquals(
-            setOf(CapabilityIntentDetector.Capability.IMAGE_GENERATE),
-            generation("Can you create an image of a blue flower?"),
-        )
-    }
-
     @Test
     fun presentationIntentIsDetected() {
         assertEquals(setOf(CapabilityIntentDetector.Capability.PRESENTATION_GENERATE),
@@ -444,68 +427,12 @@ class CapabilityIntentDetectorTest {
     }
 
     @Test
-    fun inflectedArabicOutputNounsStillSelectTheArtifactIntent() {
-        assertTrue(CapabilityIntentDetector.detect("أنشئ موقعاً لمخبز").requires(
-            CapabilityIntentDetector.Capability.WEBSITE_GENERATE,
-        ))
-        assertTrue(CapabilityIntentDetector.detect("طوّر تطبيقاً لإدارة المهام").requires(
-            CapabilityIntentDetector.Capability.APP_GENERATE,
-        ))
-        assertTrue(CapabilityIntentDetector.detect("أنشئ عرضاً تقديمياً عن الطاقة").requires(
-            CapabilityIntentDetector.Capability.PRESENTATION_GENERATE,
-        ))
-    }
-
-    @Test
     fun websiteAndAppIntentAreDetectedAndNotConfusedWithCodeTasks() {
         assertEquals(setOf(CapabilityIntentDetector.Capability.WEBSITE_GENERATE),
             CapabilityIntentDetector.detect("create a website for a bakery").capabilities)
         assertEquals(setOf(CapabilityIntentDetector.Capability.APP_GENERATE),
             CapabilityIntentDetector.detect("انشئ تطبيق جوال لإدارة المصروفات").capabilities)
-        assertFalse(CapabilityIntentDetector.detect("انشئ تطبيق جوال لإدارة المصروفات")
-            .requires(CapabilityIntentDetector.Capability.CODE_TASK))
         assertTrue(CapabilityIntentDetector.detect("build an app that generates images").capabilities
             .none { it == CapabilityIntentDetector.Capability.APP_GENERATE })
-    }
-
-    @Test
-    fun ArabicCompoundGenerationRequestKeepsEveryExplicitDeliverable() {
-        val capabilities = CapabilityIntentDetector.detect(
-            "أريد إنشاء صورة وفيديو وموسيقى وعرض تقديمي وموقع وتطبيق لهذا المشروع",
-        ).capabilities
-
-        assertTrue(capabilities.contains(CapabilityIntentDetector.Capability.IMAGE_GENERATE))
-        assertTrue(capabilities.contains(CapabilityIntentDetector.Capability.VIDEO_GENERATE))
-        assertTrue(capabilities.contains(CapabilityIntentDetector.Capability.MUSIC_GENERATE))
-        assertTrue(capabilities.contains(CapabilityIntentDetector.Capability.PRESENTATION_GENERATE))
-        assertTrue(capabilities.contains(CapabilityIntentDetector.Capability.WEBSITE_GENERATE))
-        assertTrue(capabilities.contains(CapabilityIntentDetector.Capability.APP_GENERATE))
-    }
-
-    @Test
-    fun m4GenerationLanguageMatrixKeepsOutputContractsDistinct() {
-        val cases = listOf(
-            "أريد تقريراً عن المبيعات" to CapabilityIntentDetector.Capability.DOCUMENT_GENERATE,
-            "ابغى مستند وورد عن المشروع" to CapabilityIntentDetector.Capability.DOCUMENT_GENERATE,
-            "جهز لي ملف اكسل للميزانية" to CapabilityIntentDetector.Capability.DOCUMENT_GENERATE,
-            "سوّي عرض تقديمي عن الطاقة" to CapabilityIntentDetector.Capability.PRESENTATION_GENERATE,
-            "هل يمكنك إنشاء صورة لشعار AIRI" to CapabilityIntentDetector.Capability.IMAGE_GENERATE,
-            "Can you create a logo for AIRI" to CapabilityIntentDetector.Capability.IMAGE_GENERATE,
-            "build me a landing page for a bakery" to CapabilityIntentDetector.Capability.WEBSITE_GENERATE,
-            "طوّر تطبيقاً لإدارة المهام" to CapabilityIntentDetector.Capability.APP_GENERATE,
-        )
-        cases.forEach { (input, expected) ->
-            assertTrue(input, CapabilityIntentDetector.detect(input).requires(expected))
-        }
-        val ordinarySalesReport = CapabilityIntentDetector.detect("أريد تقريراً عن المبيعات")
-        assertTrue(ordinarySalesReport.requires(CapabilityIntentDetector.Capability.DOCUMENT_GENERATE))
-        assertEquals(setOf(CapabilityIntentDetector.Capability.DOCUMENT_GENERATE), ordinarySalesReport.capabilities)
-    }
-
-    @Test
-    fun singleCreativeNounDoesNotAccidentallyOpenGenerationTools() {
-        assertTrue(CapabilityIntentDetector.detect("logo").capabilities.isEmpty())
-        assertTrue(CapabilityIntentDetector.detect("صورة").capabilities.isEmpty())
-        assertTrue(CapabilityIntentDetector.detect("what is a presentation").capabilities.isEmpty())
     }
 }

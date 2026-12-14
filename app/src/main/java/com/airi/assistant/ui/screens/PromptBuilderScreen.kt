@@ -308,11 +308,6 @@ fun PromptBuilderScreen(
             }
             item {
                 PromptSectionTitle(stringResource(R.string.prompt_builder_skills))
-                Text(
-                    text = stringResource(R.string.prompt_builder_selections_are_preferences),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 ChoiceChips(skillOptions, selectedSkills) { id ->
                     selectedSkills = if (id in selectedSkills) selectedSkills - id else selectedSkills + id
                     clearGeneratedCandidates()
@@ -320,11 +315,6 @@ fun PromptBuilderScreen(
             }
             item {
                 PromptSectionTitle(stringResource(R.string.prompt_builder_connectors))
-                Text(
-                    text = stringResource(R.string.prompt_builder_selections_are_preferences),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 ChoiceChips(connectorOptions, selectedConnectors) { id ->
                     selectedConnectors = if (id in selectedConnectors) selectedConnectors - id else selectedConnectors + id
                     clearGeneratedCandidates()

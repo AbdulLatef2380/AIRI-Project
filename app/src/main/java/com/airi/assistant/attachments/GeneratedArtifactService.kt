@@ -7,20 +7,14 @@ import org.json.JSONTokener
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /** Canonical AgentLoop writer: success is returned only after physical verification. */
-class GeneratedArtifactService(
-    private val artifactManager: ArtifactManager,
-    private val executionContext: ArtifactExecutionContext? = null,
-) {
+class GeneratedArtifactService(private val artifactManager: ArtifactManager) {
     data class GeneratedArtifactLink(
         val artifactId: String, val fileName: String, val mimeType: String,
         val size: Long, val sha256: String, val link: String, val downloadUri: String?,
         val provenance: String, val runId: String? = null, val traceId: String? = null,
-        val artifactScope: String = "local_workspace",
-        val publicationState: String = "not_published",
     ) {
         fun markdown(): String = "[$fileName]($link)"
         fun structured(): String = JSONObject().apply {
@@ -29,7 +23,6 @@ class GeneratedArtifactService(
             put("runId", runId ?: JSONObject.NULL); put("traceId", traceId ?: JSONObject.NULL)
             put("preview", link); put("download", downloadUri ?: JSONObject.NULL)
             put("shareState", if (downloadUri == null) "unavailable" else "available"); put("verified", true)
-            put("artifactScope", artifactScope); put("publicationState", publicationState)
         }.toString()
     }
 
@@ -39,9 +32,7 @@ class GeneratedArtifactService(
         require(content.isNotBlank()) { "Presentation content must not be blank" }
         val slides = content.split(Regex("(?m)^\\s*---+\\s*$")).count { it.isNotBlank() }
         require(slides in 1..100) { "Presentation must contain between 1 and 100 slides" }
-        val extension = fileName.trim().substringAfterLast('.', "").lowercase()
-        val targetExtension = if (extension == "odp" || extension == "pptx") extension else "pptx"
-        return generate(sessionId, ensureExtension(fileName, targetExtension), content, "Generated ${targetExtension.uppercase()} presentation ($slides slides)", "presentation_generator", runId, traceId)
+        return generate(sessionId, ensureExtension(fileName, "odp"), content, "Generated presentation", "presentation_generator", runId, traceId)
     }
 
     /** Creates a verified UTF-8 artifact for CSV, JSON, Markdown, HTML and plain text. */
@@ -49,7 +40,7 @@ class GeneratedArtifactService(
         generateText(sessionId, fileName, content, runId, traceId)
 
     suspend fun generateSpreadsheet(sessionId: String, fileName: String, content: String, runId: String? = null, traceId: String? = null) =
-        generate(sessionId, ensureExtension(fileName, "xlsx"), content, "Generated XLSX table (formulas are preserved; advanced workbook editing is not provided)", "spreadsheet_generator", runId, traceId)
+        generate(sessionId, ensureExtension(fileName, "xlsx"), content, "Generated spreadsheet", "spreadsheet_generator", runId, traceId)
 
     suspend fun generatePdf(sessionId: String, fileName: String, content: String, runId: String? = null, traceId: String? = null) =
         generate(sessionId, ensureExtension(fileName, "pdf"), content, "Generated PDF", "pdf_generator", runId, traceId)
@@ -99,7 +90,6 @@ class GeneratedArtifactService(
             "odt" -> ArtifactManager.ArtifactType.ODT; "ods" -> ArtifactManager.ArtifactType.ODS
             "odp" -> ArtifactManager.ArtifactType.ODP; "epub" -> ArtifactManager.ArtifactType.EPUB
             "docx" -> ArtifactManager.ArtifactType.DOCX; "xlsx" -> ArtifactManager.ArtifactType.XLSX
-            "pptx" -> ArtifactManager.ArtifactType.PPTX
             "pdf" -> ArtifactManager.ArtifactType.PDF
             else -> return generateText(sessionId, generated.fileName, content, runId, traceId)
         }
@@ -172,66 +162,17 @@ class GeneratedArtifactService(
     }
 
     private suspend fun store(sessionId: String, fileName: String, mimeType: String, type: ArtifactManager.ArtifactType, bytes: ByteArray, description: String, agentId: String, runId: String?, traceId: String?): GeneratedArtifactLink {
-        validateBinary(type, mimeType, bytes)
         // ArtifactProvenance only persists durable task/run/step triples. The
         // standalone AgentLoop run/trace are returned in the structured result
         // and kept in the bounded summary until a task step is available.
-        val provenance = ArtifactProvenance(
-            projectId = sessionId,
-            taskId = executionContext?.taskId,
-            runId = executionContext?.runId,
-            stepId = executionContext?.stepId,
-            toolId = agentId,
-            summary = "AgentLoop artifact generation; run=${runId?.take(40) ?: "none"}; trace=${traceId?.take(40) ?: "none"}",
-        )
+        val provenance = ArtifactProvenance(projectId = sessionId, toolId = agentId, summary = "AgentLoop artifact generation; run=${runId?.take(40) ?: "none"}; trace=${traceId?.take(40) ?: "none"}")
         val artifact = artifactManager.createBinaryArtifact(sessionId, fileName, type, bytes, mimeType, description, agentId, provenance)
         check(artifactManager.verifyArtifact(artifact.id)) { "Artifact was not verified on disk" }
         return GeneratedArtifactLink(artifact.id, artifact.name, mimeType, artifact.sizeBytes, artifact.contentHash, artifactManager.internalLink(artifact.id), artifactManager.downloadUri(artifact.id)?.toString(), artifact.provenanceSummary, runId, traceId)
     }
 
-    private fun validateBinary(type: ArtifactManager.ArtifactType, mimeType: String, bytes: ByteArray) {
-        when (type) {
-            ArtifactManager.ArtifactType.PDF -> require(bytes.size >= 5 && bytes.copyOfRange(0, 5).toString(Charsets.US_ASCII) == "%PDF-") {
-                "Generated PDF failed signature validation"
-            }
-            ArtifactManager.ArtifactType.DOCX, ArtifactManager.ArtifactType.XLSX,
-            ArtifactManager.ArtifactType.ODT, ArtifactManager.ArtifactType.ODS,
-            ArtifactManager.ArtifactType.ODP, ArtifactManager.ArtifactType.EPUB, ArtifactManager.ArtifactType.PPTX,
-            ArtifactManager.ArtifactType.ARCHIVE -> {
-                val entries = ZipInputStream(bytes.inputStream()).use { input ->
-                    buildSet {
-                        while (true) {
-                            val entry = input.nextEntry ?: break
-                            add(entry.name)
-                        }
-                    }
-                }
-                require(entries.isNotEmpty()) { "Generated archive is empty or corrupt" }
-                if (type == ArtifactManager.ArtifactType.PPTX) {
-                    require(
-                        "[Content_Types].xml" in entries &&
-                            "ppt/presentation.xml" in entries &&
-                            entries.any { it.matches(Regex("ppt/slides/slide\\d+\\.xml")) }
-                    ) { "Generated PPTX package is missing presentation or slide parts" }
-                }
-                if (mimeType != "application/zip") require(
-                    "content.xml" in entries || "word/document.xml" in entries ||
-                        "xl/workbook.xml" in entries || "ppt/presentation.xml" in entries || "OEBPS/content.opf" in entries
-                ) { "Generated document package is missing its primary content part" }
-            }
-            else -> Unit
-        }
-    }
-
     private suspend fun storeText(sessionId: String, fileName: String, mimeType: String, type: ArtifactManager.ArtifactType, content: String, description: String, agentId: String, physicalExtension: String, runId: String?, traceId: String?): GeneratedArtifactLink {
-        val provenance = ArtifactProvenance(
-            projectId = sessionId,
-            taskId = executionContext?.taskId,
-            runId = executionContext?.runId,
-            stepId = executionContext?.stepId,
-            toolId = agentId,
-            summary = "AgentLoop text artifact; run=${runId?.take(40) ?: "none"}; trace=${traceId?.take(40) ?: "none"}",
-        )
+        val provenance = ArtifactProvenance(projectId = sessionId, toolId = agentId, summary = "AgentLoop text artifact; run=${runId?.take(40) ?: "none"}; trace=${traceId?.take(40) ?: "none"}")
         val artifact = artifactManager.createArtifact(sessionId, fileName, type, content, physicalExtension, description, agentId, provenance)
         check(artifactManager.verifyArtifact(artifact.id)) { "Text artifact was not verified on disk" }
         return GeneratedArtifactLink(artifact.id, artifact.name, mimeType, artifact.sizeBytes, artifact.contentHash, artifactManager.internalLink(artifact.id), artifactManager.downloadUri(artifact.id)?.toString(), artifact.provenanceSummary, runId, traceId)
@@ -239,7 +180,7 @@ class GeneratedArtifactService(
 
     suspend fun updateDocument(artifactId: String, content: String): GeneratedArtifactLink {
         val existing = artifactManager.getArtifact(artifactId) ?: throw IllegalArgumentException("Artifact not found: $artifactId")
-        require(existing.type in setOf(ArtifactManager.ArtifactType.DOCX, ArtifactManager.ArtifactType.XLSX, ArtifactManager.ArtifactType.PPTX, ArtifactManager.ArtifactType.ODT, ArtifactManager.ArtifactType.ODS, ArtifactManager.ArtifactType.ODP, ArtifactManager.ArtifactType.EPUB, ArtifactManager.ArtifactType.PDF))
+        require(existing.type in setOf(ArtifactManager.ArtifactType.DOCX, ArtifactManager.ArtifactType.XLSX, ArtifactManager.ArtifactType.ODT, ArtifactManager.ArtifactType.ODS, ArtifactManager.ArtifactType.ODP, ArtifactManager.ArtifactType.EPUB, ArtifactManager.ArtifactType.PDF))
         val generated = DocumentGenerator.generate(existing.name, content)
         val updated = artifactManager.updateBinaryArtifact(existing.id, generated.bytes) ?: throw IllegalStateException("Artifact could not be updated")
         check(artifactManager.verifyArtifact(updated.id)) { "Updated artifact was not verified on disk" }

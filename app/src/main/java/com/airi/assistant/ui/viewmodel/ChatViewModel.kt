@@ -89,6 +89,7 @@ import com.airi.assistant.ai.skills.SkillModelBridge
 import com.airi.assistant.ai.skills.OfficialSkillLibrary
 import com.airi.assistant.ai.skills.SkillPresentation
 import com.airi.assistant.ai.skills.SkillRegistry
+import com.airi.assistant.ai.skills.SkillToolBridge
 import com.airi.assistant.tools.FileUtils
 import com.airi.assistant.tools.ModelDownloadManager
 import com.airi.assistant.tools.ModelDownloadWorker
@@ -149,13 +150,6 @@ import com.airi.assistant.execution.prefs.AttachmentCloudConsentPreferences
 import com.airi.assistant.execution.prefs.ExecModePreferences
 import com.airi.assistant.execution.router.RuntimeRouter
 import com.airi.assistant.execution.security.SecureApiKeyStore
-import com.airi.assistant.execution.modelcenter.ModelCenterRepository
-import com.airi.assistant.execution.modelcenter.ModelSelection
-import com.airi.assistant.execution.modelcenter.ModelSelectionConstraints
-import com.airi.assistant.execution.modelcenter.ModelSelectionMode
-import com.airi.assistant.execution.modelcenter.ModelCenterDispatchPolicy
-import com.airi.assistant.execution.modelcenter.ModelDispatchDecision
-import com.airi.assistant.execution.modelcenter.ModelCapability
 import com.airi.assistant.ai.LanguagePolicy
 import com.airi.assistant.voice.VoskModelManager
 import com.airi.assistant.voice.VoiceCapabilityPolicy
@@ -175,8 +169,6 @@ import com.airi.assistant.ui.text.AssistantToolOutput
 import com.airi.assistant.agent.loop.tool.AgentFileCard
 import com.airi.assistant.agent.loop.tool.AgentFileCards
 import com.airi.assistant.agent.loop.tool.AgentFileWriter
-import com.airi.assistant.attachments.GeneratedArtifactReceiptParser
-import com.airi.assistant.workspace.ArtifactManager
 import com.airi.assistant.memory.entity.ChatMessagePart
 import com.airi.assistant.memory.entity.ChatMessagePartsCodec
 import com.airi.assistant.memory.entity.TraceMessagePart
@@ -279,8 +271,9 @@ data class ChatMessage(
 /**
  * AgentState — live autonomous execution status surfaced in the UI.
  *
- * Fields updated by [ExecutionStatusBus] as AgentLoop and production
- * orchestration progress. The UI can subscribe to show current work and recovery.
+ * Fields updated by [ExecutionStatusBus] as the UCL/orchestrator progresses
+ * through a graph execution. The UI can subscribe to these to show the user
+ * exactly what AIRI is doing, which node it's on, and whether it's recovering.
  */
 data class ChatInputSuggestion(
     val id: String,
@@ -331,7 +324,6 @@ data class AgentState(
         /** Exact durable ownership coordinates; never inferred from display text. */
         val taskId:            String = "",
         val runId:             String = "",
-        val expectedStateVersion: Long = -1L,
         val stepId:            String = "",
         val actionId:          String = "",
         /** Bounded user-facing context for the approval card. */
@@ -499,13 +491,8 @@ data class DebugState(
 )
 
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
+
     private val appContext        = application.applicationContext
-    /** Canonical provider/catalog state; legacy registry remains a compatibility boundary. */
-    val modelCenter = ServiceLocator.modelCenterRepository
-
-    fun setModelCenterSelection(selection: ModelSelection) = modelCenter.select(selection)
-
-    fun chooseModelFromCenter(constraints: ModelSelectionConstraints) = modelCenter.choose(constraints)
     // Declared next to appContext so it is initialised before any init-time coroutine can use it.
     private val attachmentHistory = ChatAttachmentHistory(appContext)
     private val attachmentCloudConsentPreferences = AttachmentCloudConsentPreferences(appContext)
@@ -516,8 +503,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     )
     private val preferences       = appContext.getSharedPreferences("airi_ui_state", Context.MODE_PRIVATE)
     private val perfPrefs         = appContext.getSharedPreferences("airi_perf_stats", Context.MODE_PRIVATE)
-    // Native llama.cpp state is process-global; all ViewModels share its single owner.
-    private val llamaManager      = ServiceLocator.llamaManager
+    private val llamaManager      = LlamaManager(appContext)
     private val memoryManager     = MemoryManager(appContext)
 
     // Tracks the deferred activity-feed clear so it can be cancelled if a new
@@ -569,19 +555,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     // via PreferenceCoordinator, eliminating split-brain when preferences change.
     private val execModePrefs  = com.airi.assistant.core.ServiceLocator.execModePrefs
     val tokenAccountant     = TokenAccountant(appContext)
-    private val executionGraph = ChatExecutionGraphFactory.create(
-        context = appContext,
-        llamaManager = llamaManager,
-        tokenAccountant = tokenAccountant,
-        execModePreferences = execModePrefs,
-        privacyTelemetryReporter = ServiceLocator.privacyTelemetryReporter,
+    private val localBackend   = LocalLlamaBackend(llamaManager)
+    private val cloudBackend   = CloudBackend(
+        execModePrefs,
+        appContext,
+        tokenAccountant,
+        ServiceLocator.privacyTelemetryReporter
     )
-    private val localBackend = executionGraph.localBackend
-    private val cloudBackend = executionGraph.cloudBackend
-    private val runtimeRouter = executionGraph.runtimeRouter
+    private val runtimeRouter  = RuntimeRouter(localBackend, cloudBackend, execModePrefs)
 
-    // The factory constructs the single production orchestration graph for chat.
-    val hybridOrchestrator = executionGraph.hybridOrchestrator
+    // ── Production execution layer ────────────────────────────────────────────
+    // HybridOrchestrator owns the Mutex-serialized execution ownership gate,
+    // deterministic failover, privacy sanitisation, and live diagnostics.
+    val hybridOrchestrator  = HybridOrchestrator(runtimeRouter, execModePrefs)
     val secureApiKeyStore   = SecureApiKeyStore(appContext)
 
     // ── Domain services ───────────────────────────────────────────────────────
@@ -593,23 +579,38 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val subscriptionManager      = ServiceLocator.subscriptionManager
     private val permissionService        = ServiceLocator.permissionService
 
-    // ── Active AgentLoop — iterative LLM tool-calling loop ─────────────
+    // ── Production Sub-Agent Layer (AIRI Ascension) ───────────────────────────
+    // ProductionAgentOrchestrator executes the real ROUTE→TOOL→VERIFY pipeline.
+    // Sits ABOVE agentService: checked first on every user message.
+    private val productionOrchestrator   = ServiceLocator.productionOrchestrator
+    private val orchestratorObsHub       = ServiceLocator.observabilityHub
+
+    // ──  — UnifiedCognitiveLoop: wired into the ACTION query path ──────
+    // Receives the LLM's raw response after generation completes and executes
+    // any JSON action plan embedded in it via the TypedPlanGraph DAG engine.
+
+    // ── : Real AgentLoop — iterative LLM tool-calling loop ────────────
     // Replaces the regex-DAG (createDAGPlanFromLLM) post-processing path with a
     // genuine iterative loop: LLM sees tool schemas → emits structured JSON →
     // ToolDispatcher executes → result fed back into next LLM turn.
     // Used for ACTION queries when agentLoopEnabled=true.
     private val skillRegistry            = SkillRegistry.shared(appContext)
-    private val toolRuntimeGraph = ChatExecutionGraphFactory.createToolRuntime(
-        context = appContext,
-        skillRegistry = skillRegistry,
-        skillModelBridge = SkillModelBridge.create(hybridOrchestrator, appContext),
-        skillContextProvider = {
+    private val skillToolBridge          = SkillToolBridge(
+        registry    = skillRegistry,
+        context     = appContext,
+        modelBridge = SkillModelBridge.create(hybridOrchestrator, appContext),
+
+        // execution has access to MemoryManager (MemoryManagerSkill) and the
+        // modelBridge is enforced per-skill by SkillToolBridge.invoke() itself.
+
+        // ResearchAgentSkill can use Brave Search without a separate key lookup.
+        skillCtx    = {
             com.airi.assistant.ai.skills.SkillContext(
                 memoryManager = runCatching { ServiceLocator.memoryManager }.getOrNull(),
-                sessionId = _currentSessionId.value,
+                sessionId     = _currentSessionId.value,
             )
         },
-        connectorHealthProvider = { connectorId ->
+        isConnectorHealthy = { connectorId ->
             runCatching {
                 ServiceLocator.connectorRegistry.get(connectorId)
                     ?.state()
@@ -618,30 +619,34 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     ?: false
             }.getOrDefault(false)
         },
-        readinessContextProvider = {
+        readinessCtx = {
             com.airi.assistant.ai.skills.SkillContext(
                 memoryManager = runCatching { ServiceLocator.memoryManager }.getOrNull(),
                 sessionId = _currentSessionId.value,
             )
         },
-        skillApprovalGate = ServiceLocator.skillApprovalGate,
-        connectorRegistry = ServiceLocator.connectorRegistry,
-        connectorRuntimeManager = ServiceLocator.connectorRuntimeManager,
-        connectorAccessProfiles = ServiceLocator.connectorAccessProfileStore,
-        memoryManager = runCatching { ServiceLocator.memoryManager }.getOrNull(),
-        sessionIdProvider = { _currentSessionId.value },
+        approvalGate = ServiceLocator.skillApprovalGate,
+    )
+    private val connectorToolBridge      = com.airi.assistant.connector.ConnectorToolBridge(
+        registry = ServiceLocator.connectorRegistry,
+        runtime = ServiceLocator.connectorRuntimeManager,
+        accessProfiles = ServiceLocator.connectorAccessProfileStore,
+    )
+    private val toolDispatcher           = com.airi.assistant.agent.loop.tool.ToolDispatcher(
+        memoryManager     = runCatching { ServiceLocator.memoryManager }.getOrNull(),
+        sessionIdProvider = { _currentSessionId.value },  // P1-1: live session for semantic memory
+        // Brave Search API key — read at call time so key changes take effect immediately
         braveApiKeyProvider = {
             runCatching {
-                ServiceLocator.secureApiKeyStore.getKey(com.airi.assistant.execution.CloudProvider.BRAVE)
+                ServiceLocator.secureApiKeyStore.getKey(
+                    com.airi.assistant.execution.CloudProvider.BRAVE
+                )
             }.getOrNull()
         },
+        skillToolBridge = skillToolBridge,
+        connectorToolBridge = connectorToolBridge,
         artifactManager = ServiceLocator.artifactManager,
-        executionFirewall = ServiceLocator.executionFirewall,
-        deviceActionRuntime = ServiceLocator.deviceActionRuntime,
     )
-    private val skillToolBridge = toolRuntimeGraph.skillToolBridge
-    private val connectorToolBridge = toolRuntimeGraph.connectorToolBridge
-    private val toolDispatcher = toolRuntimeGraph.toolDispatcher
     /** PHASE 0: universal, redacted runtime evidence; it does not alter execution. */
     private val universalRuntimeTrace = UniversalRuntimeTraceRecorder { event ->
         val severity = when {
@@ -1090,14 +1095,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     )
     private val attachmentDispatchCoordinator = AttachmentDispatchCoordinator()
 
-	private val conversationExecutionCoordinator = ConversationExecutionCoordinator(
-		execute = { command ->
-			sendMessageCommand(
-				command.input,
-				command.cloudAttachmentConsent,
-				command.onAccepted,
-				command.onRejected,
-			)
+    private val conversationExecutionCoordinator = ConversationExecutionCoordinator(
+        execute = { command ->
+            sendMessageCommand(command.input, command.cloudAttachmentConsent)
         },
         cancelExecution = { clearQueuedRequest ->
             cancelGenerationInternal(clearQueuedRequest)
@@ -1547,13 +1547,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile private var queuedComposerRequest: QueuedComposerRequest? = null
     private val pendingGenerativeUiActions = com.airi.assistant.ui.generative.PendingGenerativeUiActionGate()
 
-	private data class QueuedComposerRequest(
-		val input: String,
-		val attachments: List<com.airi.assistant.domain.ChatAttachment> = emptyList(),
-		val cloudAttachmentConsent: Boolean = false,
-		val onAccepted: () -> Unit = {},
-		val onRejected: () -> Unit = {},
-	)
+    private data class QueuedComposerRequest(
+        val input: String,
+        val attachments: List<com.airi.assistant.domain.ChatAttachment> = emptyList(),
+        val cloudAttachmentConsent: Boolean = false,
+    )
     private data class DeferredLlamaHistory(
         val sessionId: String,
         val messages: List<com.airi.assistant.memory.entity.ChatMessage>,
@@ -1603,22 +1601,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (queuedRequest != null && completedSessionId == _currentSessionId.value) {
             viewModelScope.launch {
-				if (queuedRequest.attachments.isEmpty()) {
-					sendMessage(
-						queuedRequest.input,
-						queuedRequest.cloudAttachmentConsent,
-						onAccepted = queuedRequest.onAccepted,
-						onRejected = queuedRequest.onRejected,
-					)
-				} else {
-					sendMessageWithAttachments(
+                if (queuedRequest.attachments.isEmpty()) {
+                    sendMessage(queuedRequest.input, queuedRequest.cloudAttachmentConsent)
+                } else {
+                    sendMessageWithAttachments(
                         input = queuedRequest.input,
-						attachments = queuedRequest.attachments,
-						cloudAttachmentConsent = queuedRequest.cloudAttachmentConsent,
-						onAccepted = queuedRequest.onAccepted,
-						onRejected = { failure ->
-							queuedRequest.onRejected()
-		                            _lastExecutionError.value = ExecutionErrorProjection(
+                        attachments = queuedRequest.attachments,
+                        cloudAttachmentConsent = queuedRequest.cloudAttachmentConsent,
+                        onRejected = { failure ->
+                            _lastExecutionError.value = ExecutionErrorProjection(
                                 executionId = "queued-generation",
                                 message = "Queued request could not start: ${failure.name}",
                                 messageResId = null,
@@ -1751,6 +1742,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 .collect { online -> _isOnline.value = online }
         }
 
+        // ── : Wire real LLM delegate provider into cognitive loop ───────
+        // When UCL.runNode() encounters AgentEvent.Delegate (emitted by delegation-
+        // shell sub-agents like CodingAgent), it calls this provider to produce a
+        // real LLM response rather than returning "[delegated to LLM]".
+        //
+
         // ── : Wire real confirmation gate into AndroidAgent ─────────────
         // ServiceLocator.initSubAgentSystem() exposes the AndroidAgent instance.
         // We inject a suspend lambda that surfaces AgentState.ConfirmationRequest
@@ -1831,17 +1828,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ── : Real accessibility confirmation gate ──────────────────────────
-    private enum class ConfirmationUiDecision {
-        APPROVED,
-        DENIED,
-        EXPIRED,
-        UNAVAILABLE,
-    }
-
-    /** Exactly one of the UI responder or timeout path may resolve a request. */
-    private val pendingConfirmation = java.util.concurrent.atomic.AtomicReference<
-        kotlinx.coroutines.CompletableDeferred<ConfirmationUiDecision>?
-    >(null)
+    @Volatile private var pendingConfirmation: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
 
     /**
      * Called by ChatScreen confirmation dialog when the user responds to a
@@ -1862,13 +1849,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         note: String = "",
         alternative: String? = null,
     ) {
-        val decisionDeferred = pendingConfirmation.getAndSet(null) ?: return
         val pending = _agentState.value
         val request = pending.confirmationRequest
-        if (request == null) {
-            decisionDeferred.complete(ConfirmationUiDecision.UNAVAILABLE)
-            return
-        }
         val durableApproval = request?.let { candidate ->
             ServiceLocator.durableTaskManager.findApproval(candidate.approvalId)
                 ?.takeIf { (task, approval) ->
@@ -1885,11 +1867,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     else com.airi.assistant.agent.durable.ApprovalDecisionRequest.Decision.DENY,
                     note = note,
                     alternative = alternative,
-                    taskId = request.taskId,
-                    taskRunId = request.runId,
-                    stepId = request.stepId,
-                    actionId = request.actionId,
-                    expectedStateVersion = request.expectedStateVersion.takeIf { it >= 0L },
                 ),
                 com.airi.assistant.agent.durable.ApprovalGrantScope.ONCE,
             )
@@ -1900,28 +1877,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (effectiveApproval && rememberForRun && request != null && !request.isDestructive && pending.executionId.isNotBlank()) {
             runScopedAllowances.add(runAllowanceKey(pending.executionId, request.actionDisplayName))
         }
-        val uiDecision = when {
-            !approved -> ConfirmationUiDecision.DENIED
-            effectiveApproval -> ConfirmationUiDecision.APPROVED
-            else -> {
-                val currentApproval = request?.approvalId?.let { approvalId ->
-                    ServiceLocator.durableTaskManager.findApproval(approvalId)?.second
-                }
-                if (currentApproval?.status == com.airi.assistant.agent.durable.TaskApprovalStatus.EXPIRED ||
-                    currentApproval?.expiresAtMs?.let { it <= System.currentTimeMillis() } == true
-                ) {
-                    ConfirmationUiDecision.EXPIRED
-                } else {
-                    ConfirmationUiDecision.UNAVAILABLE
-                }
-            }
-        }
-        decisionDeferred.complete(uiDecision)
+        pendingConfirmation?.complete(effectiveApproval)
+        pendingConfirmation = null
         request?.executionId?.takeIf { it.isNotBlank() }?.let { ownerExecutionId ->
             val actionId = request.actionId.ifBlank { request.approvalId }
-            if (uiDecision == ConfirmationUiDecision.APPROVED) {
+            if (effectiveApproval) {
                 ExecutionStatusBus.onApprovalResumed(ownerExecutionId, request.approvalId)
-            } else if (uiDecision == ConfirmationUiDecision.DENIED) {
+            } else {
                 ExecutionStatusBus.onApprovalCancelled(
                     executionId = ownerExecutionId,
                     actionId = actionId,
@@ -1931,27 +1893,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         request?.let {
-            val auditDecision = when (uiDecision) {
-                ConfirmationUiDecision.APPROVED -> "APPROVED"
-                ConfirmationUiDecision.DENIED -> "REJECTED"
-                ConfirmationUiDecision.EXPIRED -> "EXPIRED"
-                ConfirmationUiDecision.UNAVAILABLE -> "UNAVAILABLE"
-            }
-            val auditType = when (uiDecision) {
-                ConfirmationUiDecision.APPROVED -> GovernanceAuditType.APPROVAL_APPROVED
-                ConfirmationUiDecision.DENIED -> GovernanceAuditType.APPROVAL_REJECTED
-                ConfirmationUiDecision.EXPIRED -> GovernanceAuditType.APPROVAL_EXPIRED
-                ConfirmationUiDecision.UNAVAILABLE -> GovernanceAuditType.APPROVAL_DECISION_UNAVAILABLE
-            }
             emitAccessibilityApprovalAudit(
-                type = auditType,
-                decision = auditDecision,
-                reasonCode = when (uiDecision) {
-                    ConfirmationUiDecision.APPROVED -> "user_approved"
-                    ConfirmationUiDecision.DENIED -> "user_rejected"
-                    ConfirmationUiDecision.EXPIRED -> "approval_expired"
-                    ConfirmationUiDecision.UNAVAILABLE -> "approval_persistence_unavailable"
-                },
+                type = if (effectiveApproval) GovernanceAuditType.APPROVAL_APPROVED else GovernanceAuditType.APPROVAL_REJECTED,
+                decision = if (effectiveApproval) "APPROVED" else "REJECTED",
+                reasonCode = if (effectiveApproval) "user_approved" else "user_rejected",
                 request = it,
             )
         }
@@ -1982,40 +1927,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         targetSummary: String = "",
         durableApprovalRequired: Boolean = false,
     ): Boolean {
-        return awaitAccessibilityConfirmationOutcome(
-            actionDisplayName = actionDisplayName,
-            actionDescription = actionDescription,
-            executionIdOverride = executionIdOverride,
-            taskId = taskId,
-            runId = runId,
-            stepId = stepId,
-            actionId = actionId,
-            approvalId = approvalId,
-            riskSummary = riskSummary,
-            targetSummary = targetSummary,
-            durableApprovalRequired = durableApprovalRequired,
-        ) == ConfirmationUiDecision.APPROVED
-    }
-
-    private suspend fun awaitAccessibilityConfirmationOutcome(
-        actionDisplayName: String,
-        actionDescription: String,
-        executionIdOverride: String = "",
-        taskId: String = "",
-        runId: String = "",
-        stepId: String = "",
-        actionId: String = "",
-        approvalId: String? = null,
-        riskSummary: String = "",
-        targetSummary: String = "",
-        durableApprovalRequired: Boolean = false,
-    ): ConfirmationUiDecision {
         val executionId = executionIdOverride.ifBlank { _agentState.value.executionId }
         if (executionId.isNotBlank() && runAllowanceKey(executionId, actionDisplayName) in runScopedAllowances) {
-            return ConfirmationUiDecision.APPROVED
+            return true
         }
-        val deferred = kotlinx.coroutines.CompletableDeferred<ConfirmationUiDecision>()
-        pendingConfirmation.set(deferred)
+        val deferred = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        pendingConfirmation = deferred
         val request = AgentState.ConfirmationRequest(
             actionDisplayName = actionDisplayName,
             actionDescription = actionDescription,
@@ -2037,17 +1954,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val durableApproval = request.taskId.takeIf { it.isNotBlank() }?.let { taskId ->
             ServiceLocator.durableTaskManager.findApproval(request.approvalId)
                 ?.takeIf { (task, _) -> task.id == taskId }
-        }
-        durableApproval?.let { (task, approval) ->
-            _agentState.update { state ->
-                state.copy(confirmationRequest = request.copy(
-                    expectedStateVersion = task.stateVersion,
-                    taskId = task.id,
-                    runId = approval.taskRunId ?: approval.runId.orEmpty(),
-                    stepId = approval.stepId.orEmpty(),
-                    actionId = approval.actionId,
-                ))
-            }
         }
         if (request.executionId.isNotBlank()) {
             ExecutionStatusBus.onApprovalWaiting(
@@ -2081,19 +1987,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         return try {
             val decision = kotlinx.coroutines.withTimeoutOrNull(30_000L) { deferred.await() }
             if (decision == null) {
-                // A concurrent UI decision owns the request if it already removed the
-                // deferred. Wait for that typed result; do not emit a second terminal audit.
-                if (!pendingConfirmation.compareAndSet(deferred, null)) {
-                    deferred.await()
-                } else {
-                val expirationPersisted = durableApproval?.let {
+                durableApproval?.let {
                     ServiceLocator.durableTaskManager.decideApproval(
-                        approvalId = it.second.id,
-                        status = com.airi.assistant.agent.durable.TaskApprovalStatus.EXPIRED,
-                        scope = com.airi.assistant.agent.durable.ApprovalGrantScope.ONCE,
-                        reason = "Approval timed out",
+                        com.airi.assistant.agent.durable.ApprovalDecisionRequest(
+                            approvalId = it.second.id,
+                            decision = com.airi.assistant.agent.durable.ApprovalDecisionRequest.Decision.DENY,
+                            note = "Approval timed out",
+                        ),
+                        com.airi.assistant.agent.durable.ApprovalGrantScope.ONCE,
                     )
-                } ?: true
+                }
                 if (request.executionId.isNotBlank()) {
                     ExecutionStatusBus.onApprovalTimedOut(
                         executionId = request.executionId,
@@ -2102,30 +2005,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 emitAccessibilityApprovalAudit(
-                    type = if (expirationPersisted) {
-                        GovernanceAuditType.APPROVAL_EXPIRED
-                    } else {
-                        GovernanceAuditType.APPROVAL_DECISION_UNAVAILABLE
-                    },
-                    decision = if (expirationPersisted) "EXPIRED" else "UNAVAILABLE",
-                    reasonCode = if (expirationPersisted) {
-                        "approval_timeout"
-                    } else {
-                        "approval_expiration_persistence_failed"
-                    },
+                    type = GovernanceAuditType.APPROVAL_EXPIRED,
+                    decision = "EXPIRED",
+                    reasonCode = "approval_timeout",
                     request = request,
                 )
-                if (!expirationPersisted) {
-                    ConfirmationUiDecision.UNAVAILABLE
-                } else {
-                    decision ?: ConfirmationUiDecision.EXPIRED
-                }
-                }
-            } else {
-                decision ?: ConfirmationUiDecision.EXPIRED
             }
+            decision ?: false
         } finally {
-            pendingConfirmation.compareAndSet(deferred, null)
+            pendingConfirmation = null
             _agentState.update { it.copy(confirmationRequest = null) }
             com.airi.assistant.ui.run.AgentRunNotifier.cancelApproval(appContext, gateExecutionId)
         }
@@ -2458,36 +2346,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         runCatching {
             val currentEvents = ExecutionStatusBus.traceSnapshot(executionId)
-            // A direct model turn may never open a graph/tool buffer. Keep a bounded public
-            // lifecycle in the message archive so reopening the conversation does not depend on
-            // AgentEventBus.recent or the live ActivityBus. No prompt, reply, or provider payload
-            // is copied into these milestones.
-            val traceEvents = if (currentEvents.isEmpty() && answer.isNotBlank()) listOf(
-                ExecutionTraceEvent(
-                    executionId = executionId,
-                    sequence = 1L,
-                    timestampMs = System.currentTimeMillis(),
-                    kind = ExecutionTraceKind.EXECUTION_STARTED,
-                    summary = "Request accepted",
-                    machineTag = "runtime_request_accepted",
-                ),
-                ExecutionTraceEvent(
-                    executionId = executionId,
-                    sequence = 2L,
-                    timestampMs = System.currentTimeMillis(),
-                    kind = ExecutionTraceKind.EXECUTION_STARTED,
-                    summary = "Model call completed",
-                    machineTag = "runtime_model_call_completed",
-                ),
-                ExecutionTraceEvent(
-                    executionId = executionId,
-                    sequence = 3L,
-                    timestampMs = System.currentTimeMillis(),
-                    kind = ExecutionTraceKind.COMPLETED,
-                    summary = "Response produced",
-                    machineTag = "runtime_response_produced",
-                ),
-            ) else currentEvents
             val terminalKinds = setOf(
                 ExecutionTraceKind.COMPLETED,
                 ExecutionTraceKind.FAILED,
@@ -2497,11 +2355,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 ExecutionTraceKind.APPROVAL_TIMEOUT,
             )
             val events = (if (terminalKind != null &&
-                traceEvents.none { event -> event.kind in terminalKinds }
+                currentEvents.none { event -> event.kind in terminalKinds }
             ) {
-                traceEvents + ExecutionTraceEvent(
+                currentEvents + ExecutionTraceEvent(
                     executionId = executionId,
-                    sequence = (traceEvents.maxOfOrNull { it.sequence } ?: 0L) + 1L,
+                    sequence = (currentEvents.maxOfOrNull { it.sequence } ?: 0L) + 1L,
                     timestampMs = System.currentTimeMillis(),
                     kind = terminalKind,
                     summary = terminalSummary.ifBlank { terminalKind?.name?.lowercase().orEmpty() },
@@ -2509,7 +2367,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     machineTag = "execution_${terminalKind?.name?.lowercase().orEmpty()}",
                 )
             } else {
-                traceEvents
+                currentEvents
             }).map { event ->
                 if (event.messageId == messageId || messageId <= 0L) event
                 else event.copy(messageId = messageId)
@@ -2984,12 +2842,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      * preflight work on the Compose/Main callback. The Boolean means accepted for dispatch;
      * user-visible rejection is still projected by sendMessageInternal on the ViewModel state.
      */
-	fun sendMessage(
-		input: String,
-		cloudAttachmentConsent: Boolean = false,
-		onAccepted: () -> Unit = {},
-		onRejected: () -> Unit = {},
-	): Boolean {
+    fun sendMessage(input: String, cloudAttachmentConsent: Boolean = false): Boolean {
         val dispatchAt = SystemClock.elapsedRealtime()
         if (!sendDispatchInFlight.compareAndSet(false, true)) {
             Log.w("AIRI_SEND_TRACE", "send_rejected_in_flight t=$dispatchAt")
@@ -2998,17 +2851,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         Log.i("AIRI_SEND_TRACE", "send_click_dispatched t=$dispatchAt")
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
             try {
-					val dispatched = conversationExecutionCoordinator.dispatch(
-						ConversationExecutionCoordinator.Command(
-							input = input,
-							cloudAttachmentConsent = cloudAttachmentConsent,
-							onAccepted = onAccepted,
-							onRejected = onRejected,
-						)
-					)
-					if (!dispatched) {
-						withContext(Dispatchers.Main.immediate) { onRejected() }
-					}
+                conversationExecutionCoordinator.dispatch(
+                    ConversationExecutionCoordinator.Command(input, cloudAttachmentConsent)
+                )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
@@ -3023,8 +2868,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         isUser = false,
                     )
                 }
-				_generationNotice.tryEmit(R.string.err_message_dispatch_failed)
-				withContext(Dispatchers.Main.immediate) { onRejected() }
+                _generationNotice.tryEmit(R.string.err_message_dispatch_failed)
             } finally {
                 sendDispatchInFlight.set(false)
             }
@@ -3061,18 +2905,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             parentExecutionId = action.sourceExecutionId,
             accepted = true,
             fieldNames = action.fields.keys,
-        )
-        universalRuntimeTrace.genUiLifecycle(
-            stage = com.airi.assistant.core.GenUiLifecycleStage.ACTION_EXECUTED,
-            executionId = executionId,
-            sessionId = _currentSessionId.value,
-            taskId = action.sourceTaskId,
-            taskRunId = action.sourceRunId,
-            stepId = null,
-            actionId = action.id,
-            messageId = action.sourceMessageId?.toLongOrNull(),
-            genUiDocumentId = "${action.sourceMessageId.orEmpty()}:genui",
-            schemaVersion = action.schemaVersion,
         )
     }
 
@@ -3112,18 +2944,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             recordRejectedGenerativeUiAction(action, source.executionTraceId, currentSession)
             return false
         }
-        universalRuntimeTrace.genUiLifecycle(
-            stage = com.airi.assistant.core.GenUiLifecycleStage.ACTION_REQUESTED,
-            executionId = source.executionTraceId.orEmpty(),
-            sessionId = currentSession,
-            taskId = sourceIdentity.taskId,
-            taskRunId = sourceIdentity.runId,
-            stepId = null,
-            actionId = verified.id,
-            messageId = source.id,
-            genUiDocumentId = "${source.id}:genui",
-            schemaVersion = verified.schemaVersion,
-        )
         val approvalBlock = com.airi.assistant.ui.generative.GenerativeUiCompiler.compile(source.text)
             ?.document?.blocks
             ?.filterIsInstance<com.airi.assistant.ui.generative.GenerativeUiBlock.Approval>()
@@ -3147,41 +2967,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
             viewModelScope.launch(Dispatchers.IO) {
                 val accepted = runCatching {
-                    val durable = ServiceLocator.durableTaskManager.findApproval(approvalBlock.approvalId)
-                    val durableTask = durable?.first
-                    val durableApproval = durable?.second
                     ServiceLocator.durableTaskManager.decideApproval(
                         com.airi.assistant.agent.durable.ApprovalDecisionRequest(
                             approvalId = approvalBlock.approvalId,
                             decision = decision,
                             note = verified.fields["note"].orEmpty(),
                             alternative = verified.fields["alternative"],
-                            taskId = durableTask?.id ?: approvalBlock.taskId,
-                            taskRunId = durableApproval?.taskRunId ?: approvalBlock.runId,
-                            stepId = durableApproval?.stepId ?: approvalBlock.stepId,
-                            actionId = durableApproval?.actionId ?: approvalBlock.actionId,
-                            expectedStateVersion = durableTask?.stateVersion,
                         ),
                         com.airi.assistant.agent.durable.ApprovalGrantScope.ONCE,
                     )
                 }.getOrDefault(false)
-                if (accepted && decision != com.airi.assistant.agent.durable.ApprovalDecisionRequest.Decision.DENY) {
-                    universalRuntimeTrace.genUiLifecycle(
-                        stage = com.airi.assistant.core.GenUiLifecycleStage.ACTION_APPROVED,
-                        executionId = sourceIdentity.executionId.orEmpty(),
-                        sessionId = currentSession,
-                        taskId = sourceIdentity.taskId,
-                        taskRunId = sourceIdentity.runId,
-                        stepId = null,
-                        actionId = verified.id,
-                        messageId = source.id,
-                        genUiDocumentId = "${source.id}:genui",
-                        schemaVersion = verified.schemaVersion,
-                    )
-                } else {
-                    if (!accepted) _generationNotice.tryEmit(R.string.generative_ui_action_rejected)
-                    recordRejectedGenerativeUiAction(verified, source.executionTraceId, currentSession)
-                }
+                if (!accepted) _generationNotice.tryEmit(R.string.generative_ui_action_rejected)
             }
             return true
         }
@@ -3229,20 +3025,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             GenerativeUiStateStore.ActionPhase.FAILED,
         )
         if (executionId.isNullOrBlank()) return
-        universalRuntimeTrace.genUiLifecycle(
-            stage = com.airi.assistant.core.GenUiLifecycleStage.ACTION_FAILED,
-            executionId = executionId,
-            sessionId = sessionId,
-            taskId = action.sourceTaskId,
-            taskRunId = action.sourceRunId,
-            stepId = null,
-            actionId = action.id,
-            messageId = action.sourceMessageId?.toLongOrNull(),
-            genUiDocumentId = "${action.sourceMessageId.orEmpty()}:genui",
-            schemaVersion = action.schemaVersion,
-            accepted = false,
-            reason = "validation_rejected",
-        )
         universalRuntimeTrace.uiInteraction(
             executionId = executionId,
             sessionId = sessionId,
@@ -3254,31 +3036,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-	private fun sendMessageCommand(
-		input: String,
-		cloudAttachmentConsent: Boolean,
-		onAccepted: () -> Unit = {},
-		onRejected: () -> Unit = {},
-	): Boolean {
+    private fun sendMessageCommand(input: String, cloudAttachmentConsent: Boolean): Boolean {
         if (generationBusy()) {
-			queuedComposerRequest = QueuedComposerRequest(
-				input = input,
-				cloudAttachmentConsent = cloudAttachmentConsent,
-				onAccepted = onAccepted,
-				onRejected = onRejected,
-			)
+            queuedComposerRequest = QueuedComposerRequest(
+                input = input,
+                cloudAttachmentConsent = cloudAttachmentConsent,
+            )
             cancelGeneration(clearQueuedRequest = false)
             return true
         }
-		return sendMessageInternal(
-			input,
-			allowLongTextConversion = true,
-			cloudAttachmentConsent = cloudAttachmentConsent,
-		).also { accepted ->
-			viewModelScope.launch(Dispatchers.Main.immediate) {
-				if (accepted) onAccepted()
-			}
-		}
+        return sendMessageInternal(
+            input,
+            allowLongTextConversion = true,
+            cloudAttachmentConsent = cloudAttachmentConsent,
+        )
     }
 
     private fun generationBusy(): Boolean =
@@ -3364,75 +3135,73 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         activeProjectId: String,
         toolOutputs: MutableList<AssistantToolOutput>,
         fileCards: MutableList<AgentFileCard>,
-        generatedArtifacts: MutableList<ArtifactManager.Artifact>,
-    ): String? {
+    ) {
 
-    return when (stepEvent) {
-        is com.airi.assistant.agent.loop.AgentLoop.StepEvent.ToolExecuted -> {
-            Log.i("AIRI", "TOOL_EXEC step=${stepEvent.step} tool=${stepEvent.toolName}")
-            val result = stepEvent.result
-            val overrideResult = if (result.startsWith("SKILL_PROPOSAL_REQUIRED|")) {
-                val proposalId = result.substringAfter('|').trim()
-                val proposalStore = com.airi.assistant.domain.customskill.SkillProposalStore(appContext)
-                val proposal = proposalStore.get(proposalId)
-                if (proposal == null) {
-                    "User could not review the skill proposal because it is no longer available. Do not save or activate it."
-                } else {
-                    val details = buildString {
-                        append("AIRI wants to save this skill in the Skills library.\n")
-                        append("Name: ${proposal.skill.name}\n")
-                        append("Purpose: ${proposal.skill.description}\n")
-                        append("Source: ${proposal.source.name}\n")
-                        proposal.sourceUrl?.let { append("Source URL: $it\n") }
-                        append("Endpoint: ${proposal.skill.config.endpoint}\n")
-                        append("Method: ${proposal.skill.config.method}\n")
-                        append("Permissions: ${proposal.manifest.permissions.ifEmpty { listOf("none declared") }.joinToString()}\n")
-                        proposal.warnings.take(5).takeIf { it.isNotEmpty() }?.let { append("Warnings: ${it.joinToString("; ")}\n") }
-                        proposal.risks.take(5).takeIf { it.isNotEmpty() }?.let { append("Risks: ${it.joinToString("; ")}") }
-                    }
-                    val approved = awaitAccessibilityConfirmation("Save skill: ${proposal.skill.name}", details)
-                    if (approved) {
-                        val persisted = proposalStore.accept(proposal.id) { approvedProposal ->
-                            SkillRegistry.shared(appContext).registerDynamicFromManifest(
-                                manifest = approvedProposal.manifest,
-                                endpoint = approvedProposal.skill.config.endpoint,
-                                method = approvedProposal.skill.config.method,
-                                bodyTemplate = approvedProposal.skill.config.bodyTemplate,
-                                headers = approvedProposal.skill.config.headers,
-                                type = approvedProposal.skill.type,
-                                createdAt = approvedProposal.skill.createdAt,
-                            )
-                        }
-                        if (persisted) "User approved and saved skill '${proposal.skill.name}'. It is now available to the next AgentLoop turns."
-                        else "User approved the skill, but persistence failed. Do not claim that it was saved."
+        return when (stepEvent) {
+            is com.airi.assistant.agent.loop.AgentLoop.StepEvent.ToolExecuted -> {
+                Log.i("AIRI", "TOOL_EXEC step=${stepEvent.step} tool=${stepEvent.toolName}")
+                val result = stepEvent.result
+                val overrideResult = if (result.startsWith("SKILL_PROPOSAL_REQUIRED|")) {
+                    val proposalId = result.substringAfter('|').trim()
+                    val proposalStore = com.airi.assistant.domain.customskill.SkillProposalStore(appContext)
+                    val proposal = proposalStore.get(proposalId)
+                    if (proposal == null) {
+                        "User could not review the skill proposal because it is no longer available. Do not save or activate it."
                     } else {
-                        proposalStore.reject(proposal.id)
-                        "User rejected skill '${proposal.skill.name}'. Do not save or activate it."
+                        val details = buildString {
+                            append("AIRI wants to save this skill in the Skills library.\n")
+                            append("Name: ${proposal.skill.name}\n")
+                            append("Purpose: ${proposal.skill.description}\n")
+                            append("Source: ${proposal.source.name}\n")
+                            proposal.sourceUrl?.let { append("Source URL: $it\n") }
+                            append("Endpoint: ${proposal.skill.config.endpoint}\n")
+                            append("Method: ${proposal.skill.config.method}\n")
+                            append("Permissions: ${proposal.manifest.permissions.ifEmpty { listOf("none declared") }.joinToString()}\n")
+                            proposal.warnings.take(5).takeIf { it.isNotEmpty() }?.let { append("Warnings: ${it.joinToString("; ")}\n") }
+                            proposal.risks.take(5).takeIf { it.isNotEmpty() }?.let { append("Risks: ${it.joinToString("; ")}") }
+                        }
+                        val approved = awaitAccessibilityConfirmation("Save skill: ${proposal.skill.name}", details)
+                        if (approved) {
+                            val persisted = proposalStore.accept(proposal.id) { approvedProposal ->
+                                SkillRegistry.shared(appContext).registerDynamicFromManifest(
+                                    manifest = approvedProposal.manifest,
+                                    endpoint = approvedProposal.skill.config.endpoint,
+                                    method = approvedProposal.skill.config.method,
+                                    bodyTemplate = approvedProposal.skill.config.bodyTemplate,
+                                    headers = approvedProposal.skill.config.headers,
+                                    type = approvedProposal.skill.type,
+                                    createdAt = approvedProposal.skill.createdAt,
+                                )
+                            }
+                            if (persisted) "User approved and saved skill '${proposal.skill.name}'. It is now available to the next AgentLoop turns."
+                            else "User approved the skill, but persistence failed. Do not claim that it was saved."
+                        } else {
+                            proposalStore.reject(proposal.id)
+                            "User rejected skill '${proposal.skill.name}'. Do not save or activate it."
+                        }
                     }
+                } else {
+                    ToolErrorPresentationPolicy.resolve(stepEvent.toolName, result)?.let { presentation ->
+                        val localizedMessage = appContext.getString(
+                            presentation.messageResId,
+                            *presentation.formatArgs.toTypedArray(),
+                        )
+                        _lastExecutionError.value = ExecutionErrorProjection(
+                            executionId = "tool-${generationId}-${stepEvent.step}",
+                            message = localizedMessage,
+                            messageResId = presentation.messageResId,
+                            stage = ExecutionFailureStage.AGENT_LOOP,
+                            sessionId = sessionId,
+                            replyToMessageId = userMessageId,
+                        )
+                        Log.w(
+                            "AIRI_TOOL_UI",
+                            "tool=${stepEvent.toolName} code=${presentation.code} user_message=localized",
+                        )
+                    }
+                    null  // no override — AgentLoop uses original result
                 }
-            } else {
-                ToolErrorPresentationPolicy.resolve(stepEvent.toolName, result)?.let { presentation ->
-                    val localizedMessage = appContext.getString(
-                        presentation.messageResId,
-                        *presentation.formatArgs.toTypedArray(),
-                    )
-                    _lastExecutionError.value = ExecutionErrorProjection(
-                        executionId = "tool-${generationId}-${stepEvent.step}",
-                        message = localizedMessage,
-                        messageResId = presentation.messageResId,
-                        stage = ExecutionFailureStage.AGENT_LOOP,
-                        sessionId = sessionId,
-                        replyToMessageId = userMessageId,
-                    )
-                    Log.w(
-                        "AIRI_TOOL_UI",
-                        "tool=${stepEvent.toolName} code=${presentation.code} user_message=localized",
-                    )
-                }
-                null  // no override — AgentLoop uses original result
-            }
-            val outputForPresentation = overrideResult ?: result
-            if (stepEvent.toolName != "render_ui") {
+                val outputForPresentation = overrideResult ?: result
                 toolOutputs += AssistantToolOutput(
                     id = "tool-$generationId-${stepEvent.step}-${stepEvent.toolName}",
                     toolName = stepEvent.toolName,
@@ -3448,35 +3217,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     ),
                     truncated = outputForPresentation.length > 4_000,
                 )
-            }
-            // Item 7: a successful write_file becomes a Save / Share card.
-            AgentFileCards.fromToolResult(
-                toolName = stepEvent.toolName,
-                args = stepEvent.args,
-                result = result,
-                directory = File(appContext.filesDir, AgentFileWriter.DIRECTORY_NAME),
-            )?.let { card ->
-                val merged = AgentFileCards.merge(fileCards, card)
-                fileCards.clear()
-                fileCards.addAll(merged)
-            }
-            GeneratedArtifactReceiptParser.parse(stepEvent.toolName, result)?.let { receipt ->
-                val manager = ServiceLocator.artifactManager
-                val artifact = manager.getArtifactForProject(receipt.artifactId, sessionId)
-                if (artifact != null && artifact.name == receipt.fileName &&
-                    artifact.mimeType == receipt.mimeType && artifact.contentHash == receipt.sha256 &&
-                    manager.verifyArtifact(artifact.id) && generatedArtifacts.none { it.id == artifact.id }
-                ) {
-                    generatedArtifacts += artifact
+                // Item 7: a successful write_file becomes a Save / Share card.
+                AgentFileCards.fromToolResult(
+                    toolName = stepEvent.toolName,
+                    args = stepEvent.args,
+                    result = result,
+                    directory = File(appContext.filesDir, AgentFileWriter.DIRECTORY_NAME),
+                )?.let { card ->
+                    val merged = AgentFileCards.merge(fileCards, card)
+                    fileCards.clear()
+                    fileCards.addAll(merged)
                 }
+                overrideResult
             }
-            overrideResult
+            is com.airi.assistant.agent.loop.AgentLoop.StepEvent.FinalAnswer -> {
+                Log.i("AIRI", "AGENT_LOOP_FINAL steps=${stepEvent.steps}")
+                null
+            }
         }
-        is com.airi.assistant.agent.loop.AgentLoop.StepEvent.FinalAnswer -> {
-            Log.i("AIRI", "AGENT_LOOP_FINAL steps=${stepEvent.steps}")
-            null
-        }
-    }
 
     }
 
@@ -3567,24 +3325,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val selectedModelIdAtDispatch = _modelState.value.selectedModelId
         val cloudProviderAtDispatch = _modelState.value.activeCloudProvider
             ?.takeIf { _modelState.value.isCloudReady && execModePrefs.effectiveMode != ExecutionMode.LOCAL_ONLY }
-        val activeEmbeddedProviderAtDispatch = com.airi.assistant.execution.cloud.EmbeddedProviderConfig
-            .getActiveProvider(appContext)
-        val activeRemoteModelAtDispatch = if (execModePrefs.effectiveMode == ExecutionMode.LOCAL_ONLY) null
-            else RemoteModelRegistry.getActive()
-        val legacyProviderIdAtDispatch = when {
-            cloudProviderAtDispatch == null -> ""
-            cloudProviderAtDispatch == CloudProvider.CUSTOM &&
-                activeEmbeddedProviderAtDispatch?.provider == CloudProvider.CUSTOM &&
-                activeEmbeddedProviderAtDispatch.id.startsWith("groq_") -> "groq"
-            else -> cloudProviderAtDispatch.name.lowercase()
+        val requestedProviderIdAtDispatch = cloudProviderAtDispatch?.name?.lowercase().orEmpty()
+        val requestedModelIdAtDispatch = if (cloudProviderAtDispatch != null) {
+            _modelState.value.cloudModelName
+        } else {
+            selectedModelIdAtDispatch
         }
-        val legacyModelIdAtDispatch = when {
-            cloudProviderAtDispatch == null -> selectedModelIdAtDispatch
-            activeEmbeddedProviderAtDispatch?.provider == cloudProviderAtDispatch -> activeEmbeddedProviderAtDispatch.defaultModel
-            cloudProviderAtDispatch == CloudProvider.CUSTOM && activeRemoteModelAtDispatch != null -> activeRemoteModelAtDispatch.name
-            else -> _modelState.value.cloudModelName
+        if (cloudProviderAtDispatch != null &&
+            providerPauseBlocks(requestedProviderIdAtDispatch, requestedModelIdAtDispatch)
+        ) {
+            _lastExecutionError.value = ExecutionErrorProjection(
+                executionId = "provider-paused-$requestedProviderIdAtDispatch",
+                message = "This provider/model is paused after a permanent configuration error. Change its credentials, provider, or model in Settings before sending again.",
+                stage = ExecutionFailureStage.PROVIDER,
+                sessionId = generationSessionId,
+                providerPauseActionRequired = true,
+            )
+            return false
         }
-        val centerSelection = modelCenter.selection()
         val traceExecutionId = java.util.UUID.randomUUID().toString()
         val cloudConfigured = RemoteModelRegistry.getActive() != null ||
             com.airi.assistant.execution.cloud.EmbeddedProviderConfig
@@ -3620,80 +3378,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             chatIntent,
             detectedCapabilityIntent,
         )
-        val requiredModelCapabilities = buildSet {
-            add(ModelCapability.CHAT)
-            if (detectedCapabilityIntent.requiresTools) add(ModelCapability.TOOLS)
-        }
-        val remoteCatalogRequired = centerSelection.mode == ModelSelectionMode.MANUAL || centerSelection.strictFree ||
-            centerSelection.maxInputPerMillionUsd != null || centerSelection.maxOutputPerMillionUsd != null
-        if (cloudConfigured && remoteCatalogRequired &&
-            modelCenter.state.value.initialization !is com.airi.assistant.execution.modelcenter.InitializationState.Ready
-        ) {
-            val code = (modelCenter.state.value.initialization as? com.airi.assistant.execution.modelcenter.InitializationState.Failed)?.code
-                ?: "MODEL_CENTER_INITIALIZING"
-            val message = if (code == "MODEL_CENTER_INITIALIZING")
-                "The remote model catalog is still initializing. Retry sending shortly; no alternate model was selected."
-            else "The remote model catalog failed to initialize ($code). Retry initialization in Settings, then resend. No alternate model was selected."
-            _lastExecutionError.value = ExecutionErrorProjection(
-                executionId = traceExecutionId,
-                message = message,
-                failureCode = code,
-                stage = ExecutionFailureStage.PREPARATION,
-                sessionId = generationSessionId,
-            )
-            return false
-        }
-        val modelDispatchDecision = ModelCenterDispatchPolicy.resolve(
-            selection = centerSelection,
-            catalog = modelCenter.models(),
-            activeProviderId = legacyProviderIdAtDispatch,
-            legacyModelId = legacyModelIdAtDispatch,
-            constraints = ModelSelectionConstraints(
-                requiredCapabilities = requiredModelCapabilities,
-                requireVerifiedCapabilities = true,
-            ),
-        )
-        val requestedProviderIdAtDispatch: String
-        val requestedModelIdAtDispatch: String
-        when (modelDispatchDecision) {
-            is ModelDispatchDecision.Selected -> {
-                requestedProviderIdAtDispatch = modelDispatchDecision.model.providerId
-                requestedModelIdAtDispatch = modelDispatchDecision.model.modelId
-            }
-            is ModelDispatchDecision.LegacyFallback -> {
-                requestedProviderIdAtDispatch = modelDispatchDecision.providerId
-                requestedModelIdAtDispatch = modelDispatchDecision.modelId
-            }
-            is ModelDispatchDecision.Rejected -> {
-                val message = when (modelDispatchDecision.reason) {
-                    ModelDispatchDecision.Rejection.MANUAL_MODEL_MISSING -> "The manually selected model is no longer available in the discovered catalog. Refresh the catalog or choose another model."
-                    ModelDispatchDecision.Rejection.MANUAL_PROVIDER_NOT_ACTIVE -> "The selected model belongs to a provider that is not currently active. Activate that provider in Settings; AIRI will not silently route the request elsewhere."
-                    ModelDispatchDecision.Rejection.MODEL_INCOMPATIBLE -> "The selected model does not satisfy this request's required capabilities or configured price limits. Choose a compatible model or adjust the limits."
-                    ModelDispatchDecision.Rejection.NO_FREE_MODEL_AVAILABLE -> "No discovered model from the active provider is verified free and compatible with this request. Refresh the catalog or change the strict-free setting."
-                    ModelDispatchDecision.Rejection.NO_MODEL_WITHIN_PRICE_LIMIT -> "No discovered model from the active provider satisfies the required capabilities and price limits. Refresh the catalog or adjust the limits."
-                }
-                _lastExecutionError.value = ExecutionErrorProjection(
-                    executionId = traceExecutionId,
-                    message = message,
-                    failureCode = "MODEL_CENTER_${modelDispatchDecision.reason.name}",
-                    stage = ExecutionFailureStage.PREPARATION,
-                    sessionId = generationSessionId,
-                )
-                return false
-            }
-        }
-        if (cloudProviderAtDispatch != null &&
-            providerPauseBlocks(requestedProviderIdAtDispatch, requestedModelIdAtDispatch)
-        ) {
-            _lastExecutionError.value = ExecutionErrorProjection(
-                executionId = "provider-paused-$requestedProviderIdAtDispatch",
-                message = "This provider/model is paused after a permanent configuration error. Change its credentials, provider, or model in Settings before sending again.",
-                stage = ExecutionFailureStage.PROVIDER,
-                sessionId = generationSessionId,
-                providerPauseActionRequired = true,
-            )
-            return false
-        }
         val queryType = chatIntent.queryType
         val wordCount = trimmedInput.split(Regex("\\s+")).size
         Log.d("AIRI_INTENT", "type=${queryType.name} input_words=$wordCount")
@@ -3820,23 +3504,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val history    = ResponseOptimizer.smartTrim(rawHistory, isAgentMode = true)
             Log.d("AIRI_TRIM", "before=${rawHistory.size} after=${history.size}")
             preTimeline.mark("history_load")
-            // Allocate a fresh durable identity before inserting the message.
-            // A composer send is always StartNewMission. Continuation is an
-            // explicit task command and must never be inferred from matching
-            // text, provider state, or a previous paused task.
+            // Allocate the durable identity before inserting the message so the
+            // message row and its execution owner can be recovered together.
+            // A fresh accepted composer turn is explicitly a New Mission; a
+            // continuation uses TaskContinuityCommand and never reuses this path.
+            val resumableProviderTask = ServiceLocator.durableTaskManager.activeTasks().firstOrNull { task ->
+                task.status == com.airi.assistant.agent.durable.DurableTaskStatus.PAUSED_PROVIDER &&
+                    task.input == trimmedInput && task.projectId == activeProjectId.takeIf { it.isNotBlank() } &&
+                    (providerPausePrefs.getBoolean("configuration_changed_since_pause", false) ||
+                        !task.providerPauseProviderId.equals(requestedProviderIdAtDispatch, ignoreCase = true) ||
+                        !task.providerPauseModelId.equals(requestedModelIdAtDispatch, ignoreCase = true))
+            }
             val durableManager = ServiceLocator.durableTaskManager
-            val durablePersistenceAvailable = durableManager.awaitPersistenceReady() &&
-                durableManager.persistenceAvailable
-            val admissionDecision = com.airi.assistant.agent.durable.DurableChatTaskAdmissionPolicy
-                .classify(trimmedInput)
-            // Rollout is deliberately opt-in. With the flag off, preserve the
-            // current compatibility behavior; with it on, plain conversation
-            // and bounded web analysis remain ordinary chat turns.
-            val durableTaskAdmission = durablePersistenceAvailable &&
-                (!com.airi.assistant.core.AgentFeatureFlags.isEnabled(
-                    com.airi.assistant.core.AgentFeatureFlag.DURABLE_CHAT_TASK_ADMISSION,
-                ) || admissionDecision.requiresDurableTask)
-            val chatTaskId = java.util.UUID.randomUUID().toString()
+            val durablePersistenceAvailable = durableManager.persistenceAvailable
+            val chatTaskId = resumableProviderTask?.id ?: java.util.UUID.randomUUID().toString()
             val chatRunId = java.util.UUID.randomUUID().toString()
             val persistStartedAt = SystemClock.elapsedRealtime()
             val userMessage = memoryManager.recordChatMessage(
@@ -3845,20 +3526,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 content = trimmedInput,
                 attachmentJson = attachmentJson,
                 projectId = activeProjectId,
-                taskId = chatTaskId.takeIf { durableTaskAdmission },
-                taskRunId = chatRunId.takeIf { durableTaskAdmission },
-                turnMetadataJson = com.airi.assistant.memory.entity.ChatTurnMetadataCodec.encode(
-                    com.airi.assistant.memory.entity.ChatTurnMetadata(
-                        sessionId = sessionId,
-                        taskId = chatTaskId.takeIf { durableTaskAdmission },
-                        taskRunId = chatRunId.takeIf { durableTaskAdmission },
-                        runId = chatRunId.takeIf { durableTaskAdmission },
-                        traceId = traceExecutionId,
-                        executionId = traceExecutionId,
-                        executionMode = if (cloudProviderAtDispatch == null) "LOCAL" else "CLOUD",
-                        taskStateVersion = 0L.takeIf { durableTaskAdmission },
-                    ),
-                ),
+                taskId = chatTaskId.takeIf { durablePersistenceAvailable },
+                taskRunId = chatRunId.takeIf { durablePersistenceAvailable },
             )
             activeUserMessageId = userMessage.id
             Log.i(
@@ -3870,37 +3539,39 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             // runtimes may create child tasks, but the chat task remains the
             // stable identity used by Continue/New Mission and recovery UI.
             val chatStepId = "agent-loop"
-            val durableTaskStarted = if (!durableTaskAdmission) {
+            val durableTaskStarted = if (!durablePersistenceAvailable) {
                 Log.w("AIRI_DURABLE_CHAT", "Durable persistence unavailable; continuing chat without task owner")
                 false
             } else {
                 runCatching {
-                    val chatTask = DurableTask(
-                        id = chatTaskId,
-                        missionId = chatTaskId,
-                        sourceMessageId = userMessage.id,
-                        projectId = activeProjectId.takeIf { it.isNotBlank() },
-                        // Use the same local/authenticated owner scope as the
-                        // rest of ChatViewModel. A generic "anonymous" value
-                        // loses ownership provenance for approvals and recovery.
-                        ownerId = ServiceLocator.authService.currentUserId ?: "anonymous-local",
-                        title = trimmedInput.replace(Regex("\\s+"), " ").take(120),
-                        description = "Chat execution for message ${userMessage.id}",
-                        agentId = "agent-loop",
-                        input = trimmedInput,
-                        showNotification = false,
-                        plan = listOf(TaskPlanStep(id = chatStepId, title = "AgentLoop execution")),
-                    )
-                    check(chatTaskCommands.startNewMission(
-                        command = com.airi.assistant.agent.durable.TaskCommand.StartNewMission(
-                            messageId = userMessage.id,
-                            sessionId = sessionId,
-                        ),
-                        task = chatTask,
-                        runId = chatRunId,
-                        stepId = chatStepId,
-                    )) {
-                        "Chat durable task could not start its run"
+                    if (resumableProviderTask != null) {
+                        check(durableManager.resumeTask(
+                            taskId = resumableProviderTask.id,
+                            expectedStateVersion = resumableProviderTask.stateVersion,
+                            userInstruction = "Resume after changing provider or model configuration",
+                            providerId = requestedProviderIdAtDispatch.ifBlank { "local" },
+                            modelId = requestedModelIdAtDispatch,
+                            providerConfigurationChanged = providerPausePrefs.getBoolean("configuration_changed_since_pause", false),
+                            runId = chatRunId,
+                        )) { "Provider-paused chat task could not resume" }
+                        providerPausePrefs.edit().remove("configuration_changed_since_pause").apply()
+                    } else {
+                        val chatTask = DurableTask(
+                            id = chatTaskId,
+                            missionId = chatTaskId,
+                            sourceMessageId = userMessage.id,
+                            projectId = activeProjectId.takeIf { it.isNotBlank() },
+                            ownerId = "anonymous",
+                            title = trimmedInput.replace(Regex("\\s+"), " ").take(120),
+                            description = "Chat execution for message ${userMessage.id}",
+                            agentId = "agent-loop",
+                            input = trimmedInput,
+                            showNotification = false,
+                            plan = listOf(TaskPlanStep(id = chatStepId, title = "AgentLoop execution")),
+                        )
+                        check(chatTaskCommands.startNewMission(chatTask, chatRunId, chatStepId)) {
+                            "Chat durable task could not start its run"
+                        }
                     }
                     true
                 }.onFailure { error ->
@@ -4078,24 +3749,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             // SPRINT 2: hasAgentTools=true so PromptService skips its narrative skill block.
             // AgentLoop appends its own structured JSON tool schemas (activeTools below),
             // which are the single authoritative description of available capabilities.
-            val requestMode = if (isMetaPromptReview) {
-                com.airi.assistant.agent.request.AgentRequestPlanner.RequestMode.PROMPT_REVIEW
-            } else {
-                com.airi.assistant.agent.request.AgentRequestPlanner.RequestMode.STANDARD
-            }
-            val promptIntentInput = if (isMetaPromptReview) classificationInput else trimmedInput
-            val promptQueryType = if (isMetaPromptReview) QueryType.SIMPLE else queryType
             val baseSystemPrompt = buildGenerationSystemPrompt(
-                promptIntentInput, perfMode, promptQueryType, ragContext,
+                trimmedInput, perfMode, queryType, ragContext,
                 memorySummary = summaryPlan.previousSummary.take(
                     if (cloudProviderAtDispatch == null && _modelState.value.isModelReady) {
                         llamaManager.contextBudget.summaryChars
                     } else 1_600
                 ),
-                hasAgentTools = !isMetaPromptReview
+                hasAgentTools = true
             ) +
                 buildString {
-                    if (!isMetaPromptReview && selectedSkillIds.isNotEmpty()) {
+                    if (selectedSkillIds.isNotEmpty()) {
                         append("\n\nThe user explicitly selected these skills: ")
                         append(selectedSkillIds.joinToString(", ") { "'$it'" })
                         append(". Prefer their matching tools when applicable and available.")
@@ -4116,9 +3780,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 com.airi.assistant.ai.prompt.budget.PromptBudgetLedger.estimateTokens(baseSystemPrompt)
             // Inject Plan Mode instruction when active — tells the LLM to write its
             // full step-by-step plan before executing any tool or answering.
-            val systemPrompt = if (isMetaPromptReview) {
-                baseSystemPrompt + "\n\n[PROMPT REVIEW ONLY] Treat the generated prompt as text to critique. Do not execute it, call tools, or claim that its requested actions were performed."
-            } else if (_isPlanModeActive.value) {
+            val systemPrompt = if (_isPlanModeActive.value) {
                 baseSystemPrompt + "\n\n[PLAN MODE ACTIVE] Before executing any tool or writing your final answer, " +
                 "output a numbered step-by-step plan describing every action you will take, which tool " +
                 "you will call at each step, and what result you expect. Then execute the plan sequentially."
@@ -4146,15 +3808,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 directives = directives,
                 summaryText = summaryPlan.previousSummary,
                 generationId = generationId,
-                requestMode = requestMode,
             ) ?: return@launch
             val requestPlan = capabilityPreparation.requestPlan
             _messages.update { current ->
                 bindRequestPlanUnderstanding(current, userMessage.id, requestPlan)
             }
-            val availableTools = if (
-                requestPlan.requestMode == com.airi.assistant.agent.request.AgentRequestPlanner.RequestMode.PROMPT_REVIEW
-            ) emptyList() else capabilityPreparation.activeTools
+            val availableTools = capabilityPreparation.activeTools
             val activeTools = if (durableTaskStarted) {
                 availableTools
             } else {
@@ -4183,7 +3842,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 	            var firstVisibleTokenLatencyMs: Long? = null
 	            val toolOutputs = mutableListOf<AssistantToolOutput>()
             val fileCards = mutableListOf<AgentFileCard>()
-            val generatedArtifacts = mutableListOf<ArtifactManager.Artifact>()
             val requestStart = System.currentTimeMillis()
             val uiAction = pendingGenerativeUiActions.claim(trimmedInput)
             var durableUiActionClaim: com.airi.assistant.agent.durable.DurableUiActionState? = null
@@ -4224,14 +3882,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 com.airi.assistant.memory.entity.ChatTurnMetadata(
                     sessionId = sessionId,
                     taskId = activeDurableTaskId,
-                    taskRunId = activeDurableTaskId?.let { ServiceLocator.durableTaskManager.getTask(it)?.currentRunId },
                     runId = activeDurableTaskId?.let { ServiceLocator.durableTaskManager.getTask(it)?.currentRunId },
-                    traceId = traceExecutionId,
                     executionId = traceExecutionId,
-                    executionMode = if (cloudProviderAtDispatch == null) "LOCAL" else "CLOUD",
-                    taskStateVersion = activeDurableTaskId?.let {
-                        ServiceLocator.durableTaskManager.getTask(it)?.stateVersion
-                    },
                     requestedProvider = completionMetadata.requestedProviderId
                         .ifBlank { requestedProviderIdAtDispatch }.takeIf { it.isNotBlank() },
                     requestedModel = completionMetadata.requestedModelId
@@ -4285,14 +3937,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         outputAvailable = true,
                     )
                 }
-                generatedArtifacts.forEachIndexed { index, artifact ->
+                fileCards.forEachIndexed { index, card ->
                     parts += ArtifactMessagePart(
-                        id = "$messageKey:generated-artifact-$index",
+                        id = "$messageKey:artifact-$index",
                         order = order++,
-                        artifactId = artifact.id,
-                        displayName = artifact.name,
-                        mediaType = artifact.mimeType,
-                        contentHash = artifact.contentHash,
+                        artifactId = card.fileName,
+                        displayName = card.fileName,
+                        mediaType = card.downloadMimeType,
                     )
                 }
                 val taskId = sourceTaskId?.takeIf { it.isNotBlank() }
@@ -4305,27 +3956,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     val uiCompilation = precompiledUi
                         ?: com.airi.assistant.ui.generative.GenerativeUiCompiler.compileDetailed(content)
                     if (uiCompilation is com.airi.assistant.ui.generative.GenerativeUiCompileResult.Accepted) {
-                        val durableDocumentId = "genui_${messageKey.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(64)}"
-                        val durableDocument = runCatching {
-                            com.airi.assistant.ui.generative.GenUiDocumentFactory.fromResponse(
-                                response = content,
-                                documentId = durableDocumentId,
-                                taskId = taskId,
-                                taskRunId = taskRunId,
-                                messageId = messageKey.toLongOrNull() ?: 0L,
-                                rendererVersion = com.airi.assistant.ui.generative.GenUiRendererCompatibility.CURRENT_RENDERER_VERSION,
-                                artifactReferences = generatedArtifacts.mapNotNull { artifact ->
-                                    artifact.contentHash.takeIf { it.matches(Regex("[a-fA-F0-9]{64}")) }?.let { hash ->
-                                        com.airi.assistant.ui.generative.GenUiArtifactReference(artifact.id, artifact.projectId, hash)
-                                    }
-                                },
-                            )?.takeIf { it.messageId > 0L }
-                        }.getOrNull()
-                        val documentReference = durableDocument?.let { document ->
-                            com.airi.assistant.ui.generative.GenUiDocumentStore(
-                                java.io.File(appContext.filesDir, "workspace/genui"),
-                            ).save(document).takeIf { it }?.let { "genui://${document.taskId}/${document.documentId}" }
-                        }
                         parts += GenUiMessagePart(
                             id = "$messageKey:genui",
                             order = order++,
@@ -4333,7 +3963,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             sourceMessageId = messageKey,
                             sourceTaskId = taskId,
                             sourceRunId = taskRunId,
-                            documentReference = documentReference,
                             sourceExecutionId = traceExecutionId,
                         )
                     }
@@ -4379,79 +4008,171 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
+            // Shared by the partial-response and the final-response branches. Only answers
+            // that really carried an airi-ui candidate leave a projection event.
             fun recordUiProjection(
                 content: String,
                 messageId: Long,
                 uiCompilation: com.airi.assistant.ui.generative.GenerativeUiCompileResult =
                     com.airi.assistant.ui.generative.GenerativeUiCompiler.compileDetailed(content),
-            ) = recordUiProjectionForGeneration(
-                content = content,
-                messageId = messageId,
-                uiCompilation = uiCompilation,
-                requestedProviderId = requestedProviderIdAtDispatch,
-                executionId = traceExecutionId,
-                sessionId = sessionId,
-                taskId = activeDurableTaskId,
-                runId = activeDurableTaskId?.let { ServiceLocator.durableTaskManager.getTask(it)?.currentRunId },
-            )
+            ) {
+                if (uiCompilation !is com.airi.assistant.ui.generative.GenerativeUiCompileResult.Rejected ||
+                    uiCompilation.reason != com.airi.assistant.ui.generative.GenerativeUiRejectReason.NO_FENCE
+                ) {
+                    com.airi.assistant.ui.generative.GenerativeUiComplianceMetrics.record(requestedProviderIdAtDispatch, uiCompilation)
+                }
+                when (uiCompilation) {
+                    is com.airi.assistant.ui.generative.GenerativeUiCompileResult.Accepted ->
+                        universalRuntimeTrace.uiProjection(
+                            executionId = traceExecutionId,
+                            sessionId = sessionId,
+                            outcome = com.airi.assistant.core.UiProjectionOutcome.ACCEPTED,
+                            blockCount = uiCompilation.value.document.blocks.size,
+                            sourceMessageId = messageId.toString(),
+                        )
+                    is com.airi.assistant.ui.generative.GenerativeUiCompileResult.Rejected ->
+                        if (uiCompilation.reason != com.airi.assistant.ui.generative.GenerativeUiRejectReason.NO_FENCE) {
+                            universalRuntimeTrace.uiProjection(
+                                executionId = traceExecutionId,
+                                sessionId = sessionId,
+                                outcome = com.airi.assistant.core.UiProjectionOutcome.REJECTED,
+                                reason = uiCompilation.reason.name.lowercase(),
+                                sourceMessageId = messageId.toString(),
+                            )
+                        }
+                }
+            }
 
-            // Keep the retry implementation outside the generation coroutine so Kotlin does not
-            // emit it into the oversized invokeSuspend method.
-            suspend fun persistAssistantResponse(content: String): Boolean {
-                val savedId = persistAssistantResponseForGeneration(
-                    content = content,
-                    sessionId = sessionId,
-                    activeProjectId = activeProjectId,
-                    activeDurableTaskId = activeDurableTaskId,
-                    trimmedInput = trimmedInput,
+            // One silent, tool-less retry when a finished cloud answer carried an airi-ui block that
+            // the compiler rejected. The original answer is kept unless the retry is strictly valid.
+            suspend fun repairRejectedGenerativeUi(answer: String, toolsInvoked: Int, resolvedProviderId: String): String {
+                val reason = com.airi.assistant.agent.loop.GenerativeUiRepairPolicy
+                    .reasonToRepair(answer, resolvedProviderId, toolsInvoked) ?: return answer
+                if (!isCurrentGeneration(generationId) || _isCancelled.get()) return answer
+                universalRuntimeTrace.uiProjection(
                     executionId = traceExecutionId,
-                    requestedModelId = requestedModelIdAtDispatch,
-                    requestedProviderId = requestedProviderIdAtDispatch,
-                    completionMetadata = completionMetadata,
-                    turnMetadataJson = turnMetadataJson(),
-                    tokenCount = tokenCount,
-                    firstVisibleTokenLatencyMs = firstVisibleTokenLatencyMs,
-                    buildMessageParts = { messageKey, content, taskId, taskRunId, ui ->
-                        assistantMessageParts(messageKey, content, taskId, taskRunId, ui)
-                    },
-                    buildAssistantMessage = { id, text, parts ->
-                        assistantChatMessage(id, text, messageParts = parts)
-                    },
+                    sessionId = sessionId,
+                    outcome = com.airi.assistant.core.UiProjectionOutcome.REJECTED,
+                    reason = reason.name.lowercase(),
                 )
-                if (savedId != null) lastPersistedAssistantMessageId = savedId
-                return savedId != null
+                val repaired = try {
+                    kotlinx.coroutines.withTimeoutOrNull(GENUI_REPAIR_TIMEOUT_MS) {
+                        com.airi.assistant.agent.loop.GenerativeUiRepairRunner(hybridOrchestrator, appContext).repair(
+                            com.airi.assistant.agent.loop.GenerativeUiRepairRunner.Input(
+                                userInput = trimmedInput,
+                                rejectedAnswer = answer,
+                                reason = reason,
+                                systemPrompt = fullSystemPrompt,
+                                priorConversation = PriorConversationProjection.project(
+                                    history.map { PriorConversationProjection.RawTurn(it.role, it.content, it.attachmentJson) }
+                                ),
+                                providerId = requestedProviderIdAtDispatch,
+                                modelId = requestedModelIdAtDispatch,
+                                sessionId = sessionId,
+                                executionId = "$traceExecutionId-genui-repair",
+                            ),
+                        )
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.w("AIRI", "GENUI_REPAIR_FAILED reason=${reason.name.lowercase()}", error)
+                    null
+                }
+                if (repaired == null || !isCurrentGeneration(generationId) || _isCancelled.get()) return answer
+                return ReasoningStreamParser.extractAnswer(repaired).ifBlank { repaired }
+            }
+
+            suspend fun persistAssistantResponse(content: String): Boolean {
+                val safeContent = ReasoningStreamParser.extractAnswer(content).ifBlank { content }.trim()
+                if (safeContent.isBlank()) return false
+                return try {
+                    val messageTaskId = activeDurableTaskId
+                    val messageTaskRunId = messageTaskId?.let { ServiceLocator.durableTaskManager.getTask(it)?.currentRunId }
+                    val uiCompilation = com.airi.assistant.ui.generative.GenerativeUiCompiler.compileDetailed(safeContent)
+                    val parts = assistantMessageParts(
+                        "pending-${java.util.UUID.randomUUID()}", safeContent, messageTaskId, messageTaskRunId, uiCompilation,
+                    )
+                    val saved = memoryManager.recordChatMessage(
+                        sessionId = sessionId,
+                        role = "assistant",
+                        content = safeContent,
+                        partsJson = ChatMessagePartsCodec.encode(parts),
+                        projectId = activeProjectId,
+                        taskId = messageTaskId,
+                        taskRunId = messageTaskRunId,
+                        turnMetadataJson = turnMetadataJson(),
+                        partsJsonForMessageId = { savedId ->
+                            ChatMessagePartsCodec.encode(
+                                assistantMessageParts(
+                                    savedId.toString(), safeContent, messageTaskId, messageTaskRunId, uiCompilation,
+                                ),
+                            )
+                        },
+                    )
+                    val persistedParts = ChatMessagePartsCodec.decodeOrLegacy(saved.partsJson, safeContent, "assistant-${saved.id}")
+                    lastPersistedAssistantMessageId = saved.id
+                    recordUiProjection(safeContent, saved.id, uiCompilation)
+                    persistExecutionTrace(
+                        messageId = saved.id,
+                        sessionId = sessionId,
+                        executionId = traceExecutionId,
+                        userInput = trimmedInput,
+                        answer = safeContent,
+                        model = requestedModelIdAtDispatch.takeIf { it.isNotBlank() },
+                        provider = requestedProviderIdAtDispatch.takeIf { it.isNotBlank() },
+                        requestedModel = completionMetadata.requestedModelId.takeIf { it.isNotBlank() }
+                            ?: requestedModelIdAtDispatch.takeIf { it.isNotBlank() },
+                        requestedProvider = completionMetadata.requestedProviderId.takeIf { it.isNotBlank() }
+                            ?: requestedProviderIdAtDispatch.takeIf { it.isNotBlank() },
+                        resolvedModel = completionMetadata.resolvedModelId.takeIf { it.isNotBlank() },
+                        resolvedProvider = completionMetadata.resolvedProviderId.takeIf { it.isNotBlank() }
+                            ?: completionMetadata.providerId.takeIf { it.isNotBlank() },
+                        fallbackReason = completionMetadata.fallbackReason,
+                        estimatedOutputTokens = tokenCount.takeIf { it > 0 },
+                        firstVisibleTokenLatencyMs = firstVisibleTokenLatencyMs,
+                    )
+                    if (SessionGenerationPolicy.mayPublishToVisibleSession(sessionId, _currentSessionId.value)) {
+                        publishAssistantMessage(assistantChatMessage(saved.id, safeContent, messageParts = persistedParts))
+                    }
+                    true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.w("AIRI_LOOP", "Could not persist partial response type=${error.javaClass.simpleName}")
+                    false
+                }
             }
 
             fun persistExecutionOutcome(
                 kind: ExecutionTraceKind,
                 summary: String,
                 answer: String = "",
-            ) = persistExecutionOutcomeForGeneration(
-                kind = kind,
-                summary = summary,
-                answer = answer,
-                messageId = lastPersistedAssistantMessageId ?: userMessage.id,
-                sessionId = sessionId,
-                executionId = traceExecutionId,
-                userInput = trimmedInput,
-                requestedModelId = requestedModelIdAtDispatch,
-                requestedProviderId = requestedProviderIdAtDispatch,
-                completionMetadata = completionMetadata,
-                tokenCount = tokenCount,
-                firstVisibleTokenLatencyMs = firstVisibleTokenLatencyMs,
-            )
+            ) {
+                persistExecutionTrace(
+                    messageId = lastPersistedAssistantMessageId ?: userMessage.id,
+                    sessionId = sessionId,
+                    executionId = traceExecutionId,
+                    userInput = trimmedInput,
+                    answer = answer,
+                    model = requestedModelIdAtDispatch.takeIf { it.isNotBlank() },
+                    provider = requestedProviderIdAtDispatch.takeIf { it.isNotBlank() },
+                    requestedModel = completionMetadata.requestedModelId.takeIf { it.isNotBlank() }
+                        ?: requestedModelIdAtDispatch.takeIf { it.isNotBlank() },
+                    requestedProvider = completionMetadata.requestedProviderId.takeIf { it.isNotBlank() }
+                        ?: requestedProviderIdAtDispatch.takeIf { it.isNotBlank() },
+                    resolvedModel = completionMetadata.resolvedModelId.takeIf { it.isNotBlank() },
+                    resolvedProvider = completionMetadata.resolvedProviderId.takeIf { it.isNotBlank() }
+                        ?: completionMetadata.providerId.takeIf { it.isNotBlank() },
+                    fallbackReason = completionMetadata.fallbackReason,
+                    estimatedOutputTokens = tokenCount.takeIf { it > 0 },
+                    firstVisibleTokenLatencyMs = firstVisibleTokenLatencyMs,
+                    terminalKind = kind,
+                    terminalSummary = summary,
+                )
+            }
 
             try {
-                // Forward the owning durable task to the trace layer so every event of this execution
-                // carries taskId/runId. Gated: with the flag off the trace identity is exactly as before.
-                val loopTaskId = activeDurableTaskId?.takeIf {
-                    com.airi.assistant.core.AgentFeatureFlags.isEnabled(
-                        com.airi.assistant.core.AgentFeatureFlag.CANONICAL_EXECUTION_IDENTITY,
-                    )
-                }
-                val loopTaskRunId = loopTaskId?.let { id ->
-                    runCatching { ServiceLocator.durableTaskManager.getTask(id)?.currentRunId }.getOrNull()
-                }
                 val loopResult = runChatAgentLoop(
                     input = trimmedInput,
                     systemPrompt = fullSystemPrompt,
@@ -4467,11 +4188,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     attachmentTrace = attachmentTrace,
                     platformCapabilitySnapshot = platformSnapshotBlock,
                     requestedExecutionId = traceExecutionId,
-                    durableTaskId = loopTaskId,
-                    durableTaskRunId = loopTaskRunId,
                     messageId = userMessage.id.toString(),
-                    planMode = requestPlan.requestMode != com.airi.assistant.agent.request.AgentRequestPlanner.RequestMode.PROMPT_REVIEW &&
-                        _isPlanModeActive.value,
+                    planMode = _isPlanModeActive.value,
                     requireToolOnFirstStep = requestPlan.kind == com.airi.assistant.agent.request.RequestPlan.Kind.CODE_TASK,
                     requiredToolNames = requestPlan.requiredTools,
                     requestPlan = requestPlan,
@@ -4500,16 +4218,162 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             activeProjectId = activeProjectId,
                             toolOutputs = toolOutputs,
                             fileCards = fileCards,
-                            generatedArtifacts = generatedArtifacts,
                         )
                     },
-                    onApprovalRequested = { request ->
-                        handleAgentApprovalRequest(
-                            request = request,
-                            trimmedInput = trimmedInput,
-                            sessionId = sessionId,
-                            messageId = userMessage.id.toString(),
+                    onApprovalRequested = approvalCallback@{ request ->
+                        if (request.kind == com.airi.assistant.agent.loop.tool.ApprovalKind.DEVICE_ACTION) {
+                            val task = ServiceLocator.durableTaskManager.getTask(request.taskId)
+                                ?: return@approvalCallback com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                                    com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
+                                )
+                            val toolName = request.toolName
+                                ?: return@approvalCallback com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                                    com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
+                                )
+                            val execution = com.airi.assistant.agent.loop.AgentLoopExecutionContext(
+                                taskId = task.id,
+                                missionId = task.missionId.orEmpty().ifBlank { task.id },
+                                projectId = task.projectId,
+                                runId = request.runId,
+                                stepId = request.stepId,
+                                agentId = com.airi.assistant.agent.loop.AgentLoopExecutionContext.AGENT_LOOP_PRINCIPAL,
+                                sourceSessionId = sessionId,
+                            )
+                            val approvalId = ServiceLocator.deviceApprovalContinuationRuntime.requestApproval(
+                                execution = execution,
+                                toolName = toolName,
+                                arguments = request.arguments,
+                                executionId = request.executionId,
+                            ) ?: return@approvalCallback com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                                com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
+                            )
+                            val approved = awaitAccessibilityConfirmation(
+                                actionDisplayName = if (com.airi.assistant.agent.loop.verification.CodeTaskGate.looksArabic(trimmedInput)) {
+                                    "تنفيذ إجراء على الجهاز"
+                                } else "Perform device action",
+                                actionDescription = if (com.airi.assistant.agent.loop.verification.CodeTaskGate.looksArabic(trimmedInput)) {
+                                    "سينفّذ AIRI الإجراء المحدد مرة واحدة بعد الموافقة. لا تُعرض أو تُحفظ المعاملات الحساسة في سجل المهمة."
+                                } else "AIRI will perform the approved action once. Sensitive parameters are not shown or stored in the task log.",
+                                executionIdOverride = request.executionId,
+                                taskId = request.taskId,
+                                runId = request.runId,
+                                stepId = request.stepId,
+                                actionId = approvalId,
+                                approvalId = approvalId,
+                                riskSummary = "High-impact device action",
+                                targetSummary = toolName,
+                                durableApprovalRequired = true,
+                            )
+                            if (!approved) {
+                                com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                                    com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
+                                )
+                            } else {
+                                when (val result = ServiceLocator.deviceApprovalContinuationRuntime.resume(approvalId)) {
+                                    is com.airi.assistant.agent.loop.tool.ToolDispatcher.ToolResult.Success ->
+                                        com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                                            decision = com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.APPROVED,
+                                            toolResult = result.output,
+                                            toolSucceeded = true,
+                                        )
+                                    is com.airi.assistant.agent.loop.tool.ToolDispatcher.ToolResult.Error ->
+                                        com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                                            decision = com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.APPROVED,
+                                            toolResult = result.message,
+                                            toolSucceeded = false,
+                                            errorCode = result.code,
+                                        )
+                                    null -> com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                                        decision = com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
+                                    )
+                                }
+                            }
+                        } else if (
+                            request.kind == com.airi.assistant.agent.loop.tool.ApprovalKind.TERMINAL ||
+                            request.kind == com.airi.assistant.agent.loop.tool.ApprovalKind.PROJECT_FILE_WRITE
+                        ) {
+                            val task = ServiceLocator.durableTaskManager.getTask(request.taskId)
+                                ?: return@approvalCallback com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                                    com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
+                                )
+                            val toolName = request.toolName
+                                ?: return@approvalCallback com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                                    com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
+                                )
+                            val execution = com.airi.assistant.agent.loop.AgentLoopExecutionContext(
+                                taskId = task.id,
+                                missionId = task.missionId.orEmpty().ifBlank { task.id },
+                                projectId = task.projectId,
+                                runId = request.runId,
+                                stepId = request.stepId,
+                                agentId = com.airi.assistant.agent.loop.AgentLoopExecutionContext.AGENT_LOOP_PRINCIPAL,
+                                sourceSessionId = sessionId,
+                            )
+                            val approvalId = ServiceLocator.externalContentApprovalContinuationRuntime.requestApproval(
+                                execution = execution,
+                                toolName = toolName,
+                                args = request.arguments,
+                                executionId = request.executionId,
+                                sessionId = sessionId,
+                                messageId = userMessage.id.toString(),
+                            ) ?: return@approvalCallback com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                                com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
+                            )
+                            val arabic = com.airi.assistant.agent.loop.verification.CodeTaskGate.looksArabic(trimmedInput)
+                            val approved = awaitAccessibilityConfirmation(
+                                actionDisplayName = request.action,
+                                actionDescription = request.details,
+                                executionIdOverride = request.executionId,
+                                taskId = request.taskId,
+                                runId = request.runId,
+                                stepId = request.stepId,
+                                actionId = approvalId,
+                                approvalId = approvalId,
+                                riskSummary = if (arabic) "إجراء عالي التأثير بعد قراءة محتوى خارجي" else "High-impact action after external content",
+                                targetSummary = request.toolName,
+                                durableApprovalRequired = true,
+                            )
+                            if (!approved) {
+                                com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                                    com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
+                                )
+                            } else {
+                                when (val result = ServiceLocator.externalContentApprovalContinuationRuntime.resume(approvalId)) {
+                                    is com.airi.assistant.agent.loop.tool.ToolDispatcher.ToolResult.Success ->
+                                        com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                                            com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.APPROVED,
+                                            toolResult = result.output,
+                                            toolSucceeded = true,
+                                        )
+                                    is com.airi.assistant.agent.loop.tool.ToolDispatcher.ToolResult.Error ->
+                                        com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                                            com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.APPROVED,
+                                            toolResult = result.message,
+                                            toolSucceeded = false,
+                                            errorCode = result.code,
+                                        )
+                                    null -> com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                                        com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
+                                    )
+                                }
+                            }
+                        } else {
+                        val approved = awaitAccessibilityConfirmation(
+                            actionDisplayName = request.action,
+                            actionDescription = request.details,
+                            executionIdOverride = request.executionId,
+                            taskId = request.taskId,
+                            runId = request.runId,
+                            stepId = request.stepId,
+                            actionId = request.actionId,
+                            riskSummary = "Review required",
+                            targetSummary = request.action.take(160),
                         )
+                        com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                            if (approved) com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.APPROVED
+                            else com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
+                        )
+                        }
                     },
                     executionContextFactory = com.airi.assistant.agent.loop.AgentLoopExecutionContextFactory { toolName ->
                         val parentTask = activeDurableTaskId?.let { taskId ->
@@ -4557,57 +4421,151 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
                 val streamedAnswer = (streamAccumulator.toString() + reasoningParser.finish()).trim()
-                val responseStatus = GenerationResponsePolicy.classify(
-                    loopResult.terminalState,
-                    streamedAnswer,
-                    loopResult.completionMetadata,
-                    hasVerifiedArtifact = generatedArtifacts.isNotEmpty(),
-                )
+                val responseStatus = GenerationResponsePolicy.classify(loopResult.terminalState, streamedAnswer, loopResult.completionMetadata)
                 val initialAnswer = if (responseStatus == GenerationResponseStatus.SUCCESS) {
                     ReasoningStreamParser.extractAnswer(loopResult.finalAnswer).ifBlank { streamedAnswer }
                 } else streamedAnswer
                 val normalizedAnswer = if (responseStatus == GenerationResponseStatus.SUCCESS) {
-                    repairRejectedGenerativeUiForGeneration(
+                    repairRejectedGenerativeUi(
                         answer = initialAnswer,
                         toolsInvoked = loopResult.toolsInvoked.size,
                         resolvedProviderId = loopResult.completionMetadata.resolvedProviderId
                             .ifBlank { loopResult.completionMetadata.providerId }
                             .ifBlank { requestedProviderIdAtDispatch },
-                        generationId = generationId,
-                        traceExecutionId = traceExecutionId,
-                        sessionId = sessionId,
-                        trimmedInput = trimmedInput,
-                        fullSystemPrompt = fullSystemPrompt,
-                        history = history,
-                        requestedProviderId = requestedProviderIdAtDispatch,
-                        requestedModelId = requestedModelIdAtDispatch,
                     )
                 } else initialAnswer
-                val verifiedArtifactLinks = generatedArtifacts.distinctBy { it.id }
-                    .filterNot { normalizedAnswer.contains("airi://artifact/${it.id}") }
-                    .joinToString("\n") { artifact ->
-                        "[${artifact.name}](${ServiceLocator.artifactManager.internalLink(artifact.id)})"
+                when (responseStatus) {
+                    GenerationResponseStatus.CANCELLED -> {
+                        persistExecutionOutcome(
+                            kind = ExecutionTraceKind.CANCELLED,
+                            summary = "Agent execution cancelled",
+                            answer = streamedAnswer,
+                        )
+                        _generationPhase.value = GenerationPhase.CANCELLED
+                        return@launch
                     }
-                val deliveredAnswer = listOf(normalizedAnswer.trim(), verifiedArtifactLinks)
-                    .filter(String::isNotBlank).joinToString("\n\n")
-                if (handleGenerationResponseStatus(
-                        loopResult = loopResult,
-                        responseStatus = responseStatus,
-                        streamedAnswer = streamedAnswer,
-                        normalizedAnswer = normalizedAnswer,
-                        generatedArtifacts = generatedArtifacts,
-                        generationId = generationId,
-                        sessionId = sessionId,
-                        userMessageId = userMessage.id,
-                        activeDurableTaskId = activeDurableTaskId,
-                        requestedModelId = requestedModelIdAtDispatch,
-                        requestedProviderId = requestedProviderIdAtDispatch,
-                        firstTokenReceived = firstTokenReceived,
-                        deliveredAnswer = deliveredAnswer,
-                        persistAssistantResponse = ::persistAssistantResponse,
-                        persistExecutionOutcome = ::persistExecutionOutcome,
-                    )
-                ) return@launch
+                    GenerationResponseStatus.TIMEOUT -> {
+                        val partialSaved = if (GenerationResponsePolicy.shouldPersistIncompleteResponse(responseStatus, streamedAnswer)) {
+                            persistAssistantResponse(streamedAnswer)
+                        } else false
+                        refundMessageIfNothingDelivered(partialSaved, "timeout")
+                        _generationPhase.value = GenerationPhase.CLEANUP
+                        val failure = ExecutionErrorProjectionFactory.timeoutFailureOrFallback(
+                            failure = loopResult.executionFailure,
+                            partialOutputExists = streamedAnswer.isNotBlank(),
+                        )
+                        _lastExecutionError.value = ExecutionErrorProjectionFactory.fromFailure(
+                            failure = failure,
+                            executionId = "generation-$generationId",
+                            requestId = "generation-$generationId",
+                            sessionId = sessionId,
+                            replyToMessageId = userMessage.id,
+                            partialResponseSaved = partialSaved,
+                            toolFailures = loopResult.toolFailures,
+                            resolveMessage = { messageResId -> appContext.getString(messageResId) },
+                        )
+                        persistExecutionOutcome(
+                            kind = ExecutionTraceKind.TIMED_OUT,
+                            summary = "Agent execution timed out",
+                            answer = streamedAnswer,
+                        )
+                        return@launch
+                    }
+                    GenerationResponseStatus.INCOMPLETE -> {
+                        val partialSaved = GenerationResponsePolicy.shouldPersistIncompleteResponse(responseStatus, streamedAnswer) &&
+                            persistAssistantResponse(streamedAnswer)
+                        _generationPhase.value = GenerationPhase.CLEANUP
+                        _lastExecutionError.value = ExecutionErrorProjection(
+                            executionId = "generation-$generationId",
+                            message = appContext.getString(R.string.err_incomplete_response),
+                            messageResId = R.string.err_incomplete_response,
+                            stage = ExecutionFailureStage.RESPONSE,
+                            sessionId = sessionId,
+                            replyToMessageId = userMessage.id,
+                            partialResponseSaved = partialSaved,
+                        )
+                        persistExecutionOutcome(
+                            kind = ExecutionTraceKind.FAILED,
+                            summary = "Agent response was incomplete",
+                            answer = streamedAnswer,
+                        )
+                        return@launch
+                    }
+                    GenerationResponseStatus.FAILURE -> {
+                        val partialSaved = if (GenerationResponsePolicy.shouldPersistIncompleteResponse(responseStatus, streamedAnswer)) {
+                            persistAssistantResponse(streamedAnswer)
+                        } else false
+                        refundMessageIfNothingDelivered(partialSaved, "failure")
+                        _generationPhase.value = GenerationPhase.CLEANUP
+                        val classification = loopResult.executionFailure?.let(ExecutionFailurePolicy::classify)
+                            ?: ExecutionFailurePolicy.classify(
+                                rawMessage = loopResult.failureMessage,
+                                responseStarted = firstTokenReceived,
+                            )
+                        val providerPauseRequired = ExecutionFailurePolicy.requiresProviderPause(classification.kind) &&
+                            requestedProviderIdAtDispatch.isNotBlank()
+                        if (providerPauseRequired) {
+                            recordProviderPause(requestedProviderIdAtDispatch, requestedModelIdAtDispatch, classification.kind.name)
+                            activeDurableTaskId?.let { taskId ->
+                                ServiceLocator.durableTaskManager.pauseForProvider(
+                                    taskId, requestedProviderIdAtDispatch, requestedModelIdAtDispatch, classification.kind.name
+                                )
+                            }
+                        }
+                        val failureResId = ExecutionFailurePolicy.messageResId(classification.kind)
+                        _lastExecutionError.value = ExecutionErrorProjection(
+                            executionId = "generation-$generationId",
+                            requestId = "generation-$generationId",
+                            message = appContext.getString(failureResId),
+                            detail = com.airi.assistant.execution.cloud.ProviderFailureDiagnostics.consume()
+                                .takeIf { classification.kind.name.startsWith("PROVIDER_") }.orEmpty(),
+                            messageResId = failureResId,
+                            failureCode = loopResult.failureCode ?: loopResult.executionFailure?.code ?: loopResult.executionFailure?.type?.name,
+                            stage = classification.stage,
+                            sessionId = sessionId,
+                            replyToMessageId = userMessage.id,
+                            partialResponseSaved = partialSaved,
+                            providerPauseActionRequired = providerPauseRequired,
+                            retryable = loopResult.executionFailure?.retryable ?: classification.retryable,
+                            retryAfterMs = loopResult.executionFailure?.retryAfterMs ?: classification.retryAfterMs,
+                            failureType = loopResult.executionFailure?.type,
+                            recoveryAction = loopResult.executionFailure?.recoveryAction
+                                ?: classification.recoveryAction,
+                            toolFailures = loopResult.toolFailures,
+                        )
+                        persistExecutionOutcome(
+                            kind = ExecutionTraceKind.FAILED,
+                            summary = PrivacyGuard.redactForTrace(
+                                loopResult.failureMessage.orEmpty().ifBlank { "Agent execution failed" },
+                                MAX_TOOL_OUTPUT_TRACE_CHARS,
+                            ),
+                            answer = streamedAnswer,
+                        )
+                        return@launch
+                    }
+                    GenerationResponseStatus.EMPTY_RESPONSE -> {
+                        refundMessageIfNothingDelivered(false, "empty_response")
+                        _generationPhase.value = GenerationPhase.CLEANUP
+                        _lastExecutionError.value = ExecutionErrorProjection(
+                            executionId = "generation-$generationId",
+                            message = appContext.getString(R.string.err_empty_response),
+                            messageResId = R.string.err_empty_response,
+                            stage = ExecutionFailureStage.RESPONSE,
+                            sessionId = sessionId,
+                            replyToMessageId = userMessage.id
+                        )
+                        Log.e("AIRI_LOOP", "EMPTY_RESPONSE generation=$generationId model=$requestedModelIdAtDispatch provider=$requestedProviderIdAtDispatch")
+                        persistExecutionOutcome(
+                            kind = ExecutionTraceKind.FAILED,
+                            summary = "Agent returned an empty response",
+                        )
+                        return@launch
+                    }
+                    GenerationResponseStatus.SUCCESS -> {
+                        // A recovered tool error must not remain visible after a complete answer.
+                        _lastExecutionError.value = null
+                    }
+                }
                 attachmentTrace?.markExecutionCompleted()
                 if (attachmentTrace != null && !attachmentTrace.isTransportSuccessful()) {
                     persistAssistantResponse(normalizedAnswer)
@@ -4654,13 +4612,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 )}
                 AnalyticsService.responseGenerated(elapsedMs, tps, _modelState.value.selectedModelName, false)
 
-                if (deliveredAnswer.isNotBlank()) {
+                if (normalizedAnswer.isNotBlank()) {
                     val messageTaskId = activeDurableTaskId
                     val messageTaskRunId = messageTaskId?.let { ServiceLocator.durableTaskManager.getTask(it)?.currentRunId }
-                    val uiCompilation = com.airi.assistant.ui.generative.GenerativeUiCompiler.compileDetailed(deliveredAnswer)
+                    val uiCompilation = com.airi.assistant.ui.generative.GenerativeUiCompiler.compileDetailed(normalizedAnswer)
                     val assistantParts = assistantMessageParts(
                         "pending-${java.util.UUID.randomUUID()}",
-                        deliveredAnswer,
+                        normalizedAnswer,
                         messageTaskId,
                         messageTaskRunId,
                         uiCompilation,
@@ -4668,7 +4626,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     val assistantMsg = memoryManager.recordChatMessage(
                         sessionId = sessionId,
                         role = "assistant",
-                        content = deliveredAnswer,
+                        content = normalizedAnswer,
                         projectId = activeProjectId,
                         taskId = messageTaskId,
                         taskRunId = messageTaskRunId,
@@ -4677,7 +4635,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         partsJsonForMessageId = { savedId ->
                             ChatMessagePartsCodec.encode(
                                 assistantMessageParts(
-                                    savedId.toString(), deliveredAnswer, messageTaskId, messageTaskRunId, uiCompilation,
+                                    savedId.toString(), normalizedAnswer, messageTaskId, messageTaskRunId, uiCompilation,
                                 ),
                             )
                         },
@@ -4687,7 +4645,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         normalizedAnswer,
                         "assistant-${assistantMsg.id}",
                     )
-                    recordUiProjection(deliveredAnswer, assistantMsg.id, uiCompilation)
+                    recordUiProjection(normalizedAnswer, assistantMsg.id, uiCompilation)
                     persistExecutionTrace(
                         messageId = assistantMsg.id,
                         sessionId = sessionId,
@@ -5015,552 +4973,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      * while preventing ChatViewModel.sendMessageInternal$generationJob from
      * exceeding the JVM method-size limit.
      */
-    private suspend fun handleGenerationResponseStatus(
-        loopResult: com.airi.assistant.agent.loop.AgentLoop.LoopResult,
-        responseStatus: GenerationResponseStatus,
-        streamedAnswer: String,
-        normalizedAnswer: String,
-        generatedArtifacts: List<ArtifactManager.Artifact>,
-        generationId: Long,
-        sessionId: String,
-        userMessageId: Long,
-        activeDurableTaskId: String?,
-        requestedModelId: String,
-        requestedProviderId: String,
-        firstTokenReceived: Boolean,
-        deliveredAnswer: String,
-        persistAssistantResponse: suspend (String) -> Boolean,
-        persistExecutionOutcome: (ExecutionTraceKind, String, String) -> Unit,
-    ): Boolean {
-        when (responseStatus) {
-            GenerationResponseStatus.CANCELLED -> {
-                persistExecutionOutcome(ExecutionTraceKind.CANCELLED, "Agent execution cancelled", streamedAnswer)
-                _generationPhase.value = GenerationPhase.CANCELLED
-                return true
-            }
-            GenerationResponseStatus.TIMEOUT -> {
-                val partialSaved = when {
-                    generatedArtifacts.isNotEmpty() -> persistAssistantResponse(deliveredAnswer)
-                    GenerationResponsePolicy.shouldPersistIncompleteResponse(responseStatus, streamedAnswer) -> persistAssistantResponse(streamedAnswer)
-                    else -> false
-                }
-                refundMessageIfNothingDelivered(partialSaved, "timeout")
-                _generationPhase.value = GenerationPhase.CLEANUP
-                val failure = ExecutionErrorProjectionFactory.timeoutFailureOrFallback(
-                    failure = loopResult.executionFailure,
-                    partialOutputExists = streamedAnswer.isNotBlank(),
-                )
-                _lastExecutionError.value = ExecutionErrorProjectionFactory.fromFailure(
-                    failure = failure,
-                    executionId = "generation-$generationId",
-                    requestId = "generation-$generationId",
-                    sessionId = sessionId,
-                    replyToMessageId = userMessageId,
-                    partialResponseSaved = partialSaved,
-                    toolFailures = loopResult.toolFailures,
-                    resolveMessage = { messageResId -> appContext.getString(messageResId) },
-                )
-                persistExecutionOutcome(ExecutionTraceKind.TIMED_OUT, "Agent execution timed out", streamedAnswer)
-                return true
-            }
-            GenerationResponseStatus.INCOMPLETE -> {
-                val partialSaved = when {
-                    generatedArtifacts.isNotEmpty() -> persistAssistantResponse(deliveredAnswer)
-                    GenerationResponsePolicy.shouldPersistIncompleteResponse(responseStatus, streamedAnswer) -> persistAssistantResponse(streamedAnswer)
-                    else -> false
-                }
-                _generationPhase.value = GenerationPhase.CLEANUP
-                _lastExecutionError.value = ExecutionErrorProjection(
-                    executionId = "generation-$generationId",
-                    message = appContext.getString(R.string.err_incomplete_response),
-                    messageResId = R.string.err_incomplete_response,
-                    stage = ExecutionFailureStage.RESPONSE,
-                    sessionId = sessionId,
-                    replyToMessageId = userMessageId,
-                    partialResponseSaved = partialSaved,
-                )
-                persistExecutionOutcome(ExecutionTraceKind.FAILED, "Agent response was incomplete", streamedAnswer)
-                return true
-            }
-            GenerationResponseStatus.FAILURE -> {
-                val partialSaved = when {
-                    generatedArtifacts.isNotEmpty() -> persistAssistantResponse(deliveredAnswer)
-                    GenerationResponsePolicy.shouldPersistIncompleteResponse(responseStatus, streamedAnswer) -> persistAssistantResponse(streamedAnswer)
-                    else -> false
-                }
-                refundMessageIfNothingDelivered(partialSaved, "failure")
-                _generationPhase.value = GenerationPhase.CLEANUP
-                val classification = loopResult.executionFailure?.let(ExecutionFailurePolicy::classify)
-                    ?: ExecutionFailurePolicy.classify(rawMessage = loopResult.failureMessage, responseStarted = firstTokenReceived)
-                val providerPauseRequired = ExecutionFailurePolicy.requiresProviderPause(classification.kind) && requestedProviderId.isNotBlank()
-                if (providerPauseRequired) {
-                    recordProviderPause(requestedProviderId, requestedModelId, classification.kind.name)
-                    activeDurableTaskId?.let { taskId ->
-                        ServiceLocator.durableTaskManager.pauseForProvider(taskId, requestedProviderId, requestedModelId, classification.kind.name)
-                    }
-                }
-                val failureResId = ExecutionFailurePolicy.messageResId(classification.kind)
-                _lastExecutionError.value = ExecutionErrorProjection(
-                    executionId = "generation-$generationId",
-                    requestId = "generation-$generationId",
-                    message = appContext.getString(failureResId),
-                    detail = com.airi.assistant.execution.cloud.ProviderFailureDiagnostics.consume()
-                        .takeIf { classification.kind.name.startsWith("PROVIDER_") }.orEmpty(),
-                    messageResId = failureResId,
-                    failureCode = loopResult.failureCode ?: loopResult.executionFailure?.code ?: loopResult.executionFailure?.type?.name,
-                    stage = classification.stage,
-                    sessionId = sessionId,
-                    replyToMessageId = userMessageId,
-                    partialResponseSaved = partialSaved,
-                    providerPauseActionRequired = providerPauseRequired,
-                    retryable = loopResult.executionFailure?.retryable ?: classification.retryable,
-                    retryAfterMs = loopResult.executionFailure?.retryAfterMs ?: classification.retryAfterMs,
-                    failureType = loopResult.executionFailure?.type,
-                    recoveryAction = loopResult.executionFailure?.recoveryAction ?: classification.recoveryAction,
-                    toolFailures = loopResult.toolFailures,
-                )
-                persistExecutionOutcome(
-                    ExecutionTraceKind.FAILED,
-                    PrivacyGuard.redactForTrace(loopResult.failureMessage.orEmpty().ifBlank { "Agent execution failed" }, MAX_TOOL_OUTPUT_TRACE_CHARS),
-                    streamedAnswer,
-                )
-                return true
-            }
-            GenerationResponseStatus.EMPTY_RESPONSE -> {
-                val partialSaved = generatedArtifacts.isNotEmpty() && persistAssistantResponse(deliveredAnswer)
-                refundMessageIfNothingDelivered(partialSaved, "empty_response")
-                _generationPhase.value = GenerationPhase.CLEANUP
-                _lastExecutionError.value = ExecutionErrorProjection(
-                    executionId = "generation-$generationId",
-                    message = appContext.getString(R.string.err_empty_response),
-                    messageResId = R.string.err_empty_response,
-                    stage = ExecutionFailureStage.RESPONSE,
-                    sessionId = sessionId,
-                    replyToMessageId = userMessageId,
-                    partialResponseSaved = partialSaved,
-                )
-                Log.e("AIRI_LOOP", "EMPTY_RESPONSE generation=$generationId model=$requestedModelId provider=$requestedProviderId")
-                persistExecutionOutcome(ExecutionTraceKind.FAILED, "Agent returned an empty response", deliveredAnswer)
-                return true
-            }
-            GenerationResponseStatus.SUCCESS -> _lastExecutionError.value = null
-        }
-        return false
-    }
-
-    private suspend fun persistAssistantResponseForGeneration(
-        content: String,
-        sessionId: String,
-        activeProjectId: String,
-        activeDurableTaskId: String?,
-        trimmedInput: String,
-        executionId: String,
-        requestedModelId: String,
-        requestedProviderId: String,
-        completionMetadata: com.airi.assistant.execution.CompletionMetadata,
-        turnMetadataJson: String,
-        tokenCount: Int,
-        firstVisibleTokenLatencyMs: Long?,
-        buildMessageParts: (String, String, String?, String?, com.airi.assistant.ui.generative.GenerativeUiCompileResult?) -> List<ChatMessagePart>,
-        buildAssistantMessage: (Long, String, List<ChatMessagePart>) -> ChatMessage,
-    ): Long? {
-        val safeContent = ReasoningStreamParser.extractAnswer(content).ifBlank { content }.trim()
-        if (safeContent.isBlank()) return null
-        return try {
-            val messageTaskRunId = activeDurableTaskId?.let { ServiceLocator.durableTaskManager.getTask(it)?.currentRunId }
-            val uiCompilation = com.airi.assistant.ui.generative.GenerativeUiCompiler.compileDetailed(safeContent)
-            val parts = buildMessageParts(
-                "pending-${java.util.UUID.randomUUID()}", safeContent, activeDurableTaskId, messageTaskRunId, uiCompilation,
-            )
-            val saved = memoryManager.recordChatMessage(
-                sessionId = sessionId,
-                role = "assistant",
-                content = safeContent,
-                partsJson = ChatMessagePartsCodec.encode(parts),
-                projectId = activeProjectId,
-                taskId = activeDurableTaskId,
-                taskRunId = messageTaskRunId,
-                turnMetadataJson = turnMetadataJson,
-                partsJsonForMessageId = { savedId ->
-                    ChatMessagePartsCodec.encode(
-                        buildMessageParts(savedId.toString(), safeContent, activeDurableTaskId, messageTaskRunId, uiCompilation),
-                    )
-                },
-            )
-            val persistedParts = ChatMessagePartsCodec.decodeOrLegacy(saved.partsJson, safeContent, "assistant-${saved.id}")
-            recordUiProjectionForGeneration(
-                content = safeContent,
-                messageId = saved.id,
-                uiCompilation = uiCompilation,
-                requestedProviderId = requestedProviderId,
-                executionId = executionId,
-                sessionId = sessionId,
-                taskId = activeDurableTaskId,
-                runId = messageTaskRunId,
-            )
-            persistExecutionTrace(
-                messageId = saved.id,
-                sessionId = sessionId,
-                executionId = executionId,
-                userInput = trimmedInput,
-                answer = safeContent,
-                model = requestedModelId.takeIf { it.isNotBlank() },
-                provider = requestedProviderId.takeIf { it.isNotBlank() },
-                requestedModel = completionMetadata.requestedModelId.takeIf { it.isNotBlank() } ?: requestedModelId.takeIf { it.isNotBlank() },
-                requestedProvider = completionMetadata.requestedProviderId.takeIf { it.isNotBlank() } ?: requestedProviderId.takeIf { it.isNotBlank() },
-                resolvedModel = completionMetadata.resolvedModelId.takeIf { it.isNotBlank() },
-                resolvedProvider = completionMetadata.resolvedProviderId.takeIf { it.isNotBlank() } ?: completionMetadata.providerId.takeIf { it.isNotBlank() },
-                fallbackReason = completionMetadata.fallbackReason,
-                estimatedOutputTokens = tokenCount.takeIf { it > 0 },
-                firstVisibleTokenLatencyMs = firstVisibleTokenLatencyMs,
-            )
-            if (SessionGenerationPolicy.mayPublishToVisibleSession(sessionId, _currentSessionId.value)) {
-                _messages.update { current ->
-                    if (current.any { it.id == saved.id }) current
-                    else current + buildAssistantMessage(saved.id, safeContent, persistedParts)
-                }
-            }
-            saved.id
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            Log.w("AIRI_LOOP", "Could not persist partial response type=${error.javaClass.simpleName}")
-            null
-        }
-    }
-
-    private fun recordUiProjectionForGeneration(
-        content: String,
-        messageId: Long,
-        uiCompilation: com.airi.assistant.ui.generative.GenerativeUiCompileResult,
-        requestedProviderId: String,
-        executionId: String,
-        sessionId: String,
-        taskId: String?,
-        runId: String?,
-    ) {
-        com.airi.assistant.ui.generative.GenerativeUiComplianceMetrics.record(requestedProviderId, uiCompilation)
-        val admission = com.airi.assistant.ui.generative.GenerativeUiAdmissionPolicy.evaluate(
-            com.airi.assistant.ui.generative.GenerativeUiAdmissionPolicy.Input(
-                normalization = com.airi.assistant.ui.generative.GenerativeUiNormalization.normalize(content),
-                taskId = taskId,
-                runId = runId,
-                executionId = executionId,
-                laneSupported = true,
-                providerId = requestedProviderId,
-                requiresExecutionContext = false,
-            ),
-        )
-        val admissionReason = admission.reason.takeUnless {
-            uiCompilation is com.airi.assistant.ui.generative.GenerativeUiCompileResult.Accepted &&
-                it == com.airi.assistant.ui.generative.GenerativeUiAdmissionReason.ACCEPTED
-        }
-        admissionReason?.let {
-            com.airi.assistant.ui.generative.GenerativeUiComplianceMetrics.recordAdmissionReason(requestedProviderId, it)
-        }
-        when (uiCompilation) {
-            is com.airi.assistant.ui.generative.GenerativeUiCompileResult.Accepted -> {
-                universalRuntimeTrace.uiProjection(
-                    executionId = executionId,
-                    sessionId = sessionId,
-                    outcome = if (admissionReason == null)
-                        com.airi.assistant.core.UiProjectionOutcome.ACCEPTED
-                    else com.airi.assistant.core.UiProjectionOutcome.REJECTED,
-                    reason = admissionReason?.name?.lowercase(),
-                    blockCount = uiCompilation.value.document.blocks.size,
-                    sourceMessageId = messageId.toString(),
-                )
-            }
-            is com.airi.assistant.ui.generative.GenerativeUiCompileResult.Rejected ->
-                universalRuntimeTrace.uiProjection(
-                    executionId = executionId,
-                    sessionId = sessionId,
-                    outcome = com.airi.assistant.core.UiProjectionOutcome.REJECTED,
-                    reason = admissionReason?.name?.lowercase() ?: uiCompilation.reason.name.lowercase(),
-                    sourceMessageId = messageId.toString(),
-                )
-        }
-    }
-
-    private fun persistExecutionOutcomeForGeneration(
-        kind: ExecutionTraceKind,
-        summary: String,
-        answer: String,
-        messageId: Long,
-        sessionId: String,
-        executionId: String,
-        userInput: String,
-        requestedModelId: String,
-        requestedProviderId: String,
-        completionMetadata: com.airi.assistant.execution.CompletionMetadata,
-        tokenCount: Int,
-        firstVisibleTokenLatencyMs: Long?,
-    ) {
-        persistExecutionTrace(
-            messageId = messageId,
-            sessionId = sessionId,
-            executionId = executionId,
-            userInput = userInput,
-            answer = answer,
-            model = requestedModelId.takeIf { it.isNotBlank() },
-            provider = requestedProviderId.takeIf { it.isNotBlank() },
-            requestedModel = completionMetadata.requestedModelId.takeIf { it.isNotBlank() } ?: requestedModelId.takeIf { it.isNotBlank() },
-            requestedProvider = completionMetadata.requestedProviderId.takeIf { it.isNotBlank() } ?: requestedProviderId.takeIf { it.isNotBlank() },
-            resolvedModel = completionMetadata.resolvedModelId.takeIf { it.isNotBlank() },
-            resolvedProvider = completionMetadata.resolvedProviderId.takeIf { it.isNotBlank() } ?: completionMetadata.providerId.takeIf { it.isNotBlank() },
-            fallbackReason = completionMetadata.fallbackReason,
-            estimatedOutputTokens = tokenCount.takeIf { it > 0 },
-            firstVisibleTokenLatencyMs = firstVisibleTokenLatencyMs,
-            terminalKind = kind,
-            terminalSummary = summary,
-        )
-    }
-
-    private suspend fun repairRejectedGenerativeUiForGeneration(
-        answer: String,
-        toolsInvoked: Int,
-        resolvedProviderId: String,
-        generationId: Long,
-        traceExecutionId: String,
-        sessionId: String,
-        trimmedInput: String,
-        fullSystemPrompt: String,
-        history: List<MemoryChatMessage>,
-        requestedProviderId: String,
-        requestedModelId: String,
-    ): String {
-        val reason = com.airi.assistant.agent.loop.GenerativeUiRepairPolicy
-            .reasonToRepair(answer, resolvedProviderId, toolsInvoked) ?: return answer
-        if (!isCurrentGeneration(generationId) || _isCancelled.get()) return answer
-        universalRuntimeTrace.uiProjection(
-            executionId = traceExecutionId,
-            sessionId = sessionId,
-            outcome = com.airi.assistant.core.UiProjectionOutcome.REJECTED,
-            reason = reason.name.lowercase(),
-        )
-        val repaired = try {
-            kotlinx.coroutines.withTimeoutOrNull(GENUI_REPAIR_TIMEOUT_MS) {
-                com.airi.assistant.agent.loop.GenerativeUiRepairRunner(hybridOrchestrator, appContext).repair(
-                    com.airi.assistant.agent.loop.GenerativeUiRepairRunner.Input(
-                        userInput = trimmedInput,
-                        rejectedAnswer = answer,
-                        reason = reason,
-                        systemPrompt = fullSystemPrompt,
-                        priorConversation = PriorConversationProjection.project(
-                            history.map { PriorConversationProjection.RawTurn(it.role, it.content, it.attachmentJson) }
-                        ),
-                        providerId = requestedProviderId,
-                        modelId = requestedModelId,
-                        sessionId = sessionId,
-                        executionId = "$traceExecutionId-genui-repair",
-                    ),
-                )
-            }
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            Log.w("AIRI", "GENUI_REPAIR_FAILED reason=${reason.name.lowercase()}", error)
-            null
-        }
-        if (repaired == null || !isCurrentGeneration(generationId) || _isCancelled.get()) return answer
-        return ReasoningStreamParser.extractAnswer(repaired).ifBlank { repaired }
-    }
-
-    private suspend fun handleAgentApprovalRequest(
-        request: com.airi.assistant.agent.loop.AgentLoop.ConfirmationRequest,
-        trimmedInput: String,
-        sessionId: String,
-        messageId: String,
-    ): com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome {
-        val denied = com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
-            com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
-            errorCode = "approval_denied_by_user",
-        )
-        val unavailable = com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
-            com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.UNAVAILABLE,
-            errorCode = "approval_context_unavailable",
-        )
-        if (request.kind == com.airi.assistant.agent.loop.tool.ApprovalKind.DEVICE_ACTION) {
-            val task = ServiceLocator.durableTaskManager.getTask(request.taskId) ?: return unavailable
-            val toolName = request.toolName ?: return unavailable
-            val execution = com.airi.assistant.agent.loop.AgentLoopExecutionContext(
-                taskId = task.id,
-                missionId = task.missionId.orEmpty().ifBlank { task.id },
-                projectId = task.projectId,
-                runId = request.runId,
-                stepId = request.stepId,
-                agentId = com.airi.assistant.agent.loop.AgentLoopExecutionContext.AGENT_LOOP_PRINCIPAL,
-                sourceSessionId = sessionId,
-            )
-            val approvalPreparation = ServiceLocator.deviceApprovalContinuationRuntime.requestApprovalResult(
-                execution = execution,
-                toolName = toolName,
-                arguments = request.arguments,
-                executionId = request.executionId,
-            )
-            val approvalId = when (approvalPreparation) {
-                is com.airi.assistant.agent.durable.ApprovalResult.Pending -> approvalPreparation.approvalId
-                is com.airi.assistant.agent.durable.ApprovalResult.Approved -> approvalPreparation.continuationId
-                is com.airi.assistant.agent.durable.ApprovalResult.Expired -> return com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
-                    com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.EXPIRED,
-                    errorCode = "approval_expired",
-                )
-                is com.airi.assistant.agent.durable.ApprovalResult.Unavailable -> return com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
-                    com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.UNAVAILABLE,
-                    errorCode = approvalPreparation.reason,
-                )
-                is com.airi.assistant.agent.durable.ApprovalResult.Failed -> return com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
-                    com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.FAILED,
-                    errorCode = approvalPreparation.errorCode,
-                )
-                is com.airi.assistant.agent.durable.ApprovalResult.Denied -> return denied
-            }
-            val arabic = com.airi.assistant.agent.loop.verification.CodeTaskGate.looksArabic(trimmedInput)
-            val confirmation = awaitAccessibilityConfirmationOutcome(
-                actionDisplayName = if (arabic) "تنفيذ إجراء على الجهاز" else "Perform device action",
-                actionDescription = if (arabic) {
-                    "سينفّذ AIRI الإجراء المحدد مرة واحدة بعد الموافقة. لا تُعرض أو تُحفظ المعاملات الحساسة في سجل المهمة."
-                } else "AIRI will perform the approved action once. Sensitive parameters are not shown or stored in the task log.",
-                executionIdOverride = request.executionId,
-                taskId = request.taskId,
-                runId = request.runId,
-                stepId = request.stepId,
-                actionId = approvalId,
-                approvalId = approvalId,
-                riskSummary = "High-impact device action",
-                targetSummary = toolName,
-                durableApprovalRequired = true,
-            )
-            if (confirmation != ConfirmationUiDecision.APPROVED) {
-                return confirmationOutcomeFromUiDecision(confirmation)
-            }
-            return confirmationOutcomeFromResult(
-                ServiceLocator.deviceApprovalContinuationRuntime.resume(approvalId),
-                unavailableDecision = com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.FAILED,
-            )
-        }
-        if (request.kind == com.airi.assistant.agent.loop.tool.ApprovalKind.TERMINAL ||
-            request.kind == com.airi.assistant.agent.loop.tool.ApprovalKind.PROJECT_FILE_WRITE
-        ) {
-            val task = ServiceLocator.durableTaskManager.getTask(request.taskId) ?: return unavailable
-            val toolName = request.toolName ?: return unavailable
-            val execution = com.airi.assistant.agent.loop.AgentLoopExecutionContext(
-                taskId = task.id,
-                missionId = task.missionId.orEmpty().ifBlank { task.id },
-                projectId = task.projectId,
-                runId = request.runId,
-                stepId = request.stepId,
-                agentId = com.airi.assistant.agent.loop.AgentLoopExecutionContext.AGENT_LOOP_PRINCIPAL,
-                sourceSessionId = sessionId,
-            )
-            val approvalPreparation = ServiceLocator.externalContentApprovalContinuationRuntime.requestApprovalResult(
-                execution = execution,
-                toolName = toolName,
-                args = request.arguments,
-                executionId = request.executionId,
-                sessionId = sessionId,
-                messageId = messageId,
-            )
-            val approvalId = when (approvalPreparation) {
-                is com.airi.assistant.agent.durable.ApprovalResult.Pending -> approvalPreparation.approvalId
-                is com.airi.assistant.agent.durable.ApprovalResult.Approved -> approvalPreparation.continuationId
-                is com.airi.assistant.agent.durable.ApprovalResult.Expired -> return com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
-                    com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.EXPIRED,
-                    errorCode = "approval_expired",
-                )
-                is com.airi.assistant.agent.durable.ApprovalResult.Unavailable -> return com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
-                    com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.UNAVAILABLE,
-                    errorCode = approvalPreparation.reason,
-                )
-                is com.airi.assistant.agent.durable.ApprovalResult.Failed -> return com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
-                    com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.FAILED,
-                    errorCode = approvalPreparation.errorCode,
-                )
-                is com.airi.assistant.agent.durable.ApprovalResult.Denied -> return denied
-            }
-            val arabic = com.airi.assistant.agent.loop.verification.CodeTaskGate.looksArabic(trimmedInput)
-            val confirmation = awaitAccessibilityConfirmationOutcome(
-                actionDisplayName = request.action,
-                actionDescription = request.details,
-                executionIdOverride = request.executionId,
-                taskId = request.taskId,
-                runId = request.runId,
-                stepId = request.stepId,
-                actionId = approvalId,
-                approvalId = approvalId,
-                riskSummary = if (arabic) "إجراء عالي التأثير بعد قراءة محتوى خارجي" else "High-impact action after external content",
-                targetSummary = request.toolName,
-                durableApprovalRequired = true,
-            )
-            if (confirmation != ConfirmationUiDecision.APPROVED) {
-                return confirmationOutcomeFromUiDecision(confirmation)
-            }
-            return confirmationOutcomeFromResult(
-                ServiceLocator.externalContentApprovalContinuationRuntime.resume(approvalId),
-                unavailableDecision = com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.FAILED,
-            )
-        }
-        val approved = awaitAccessibilityConfirmation(
-            actionDisplayName = request.action,
-            actionDescription = request.details,
-            executionIdOverride = request.executionId,
-            taskId = request.taskId,
-            runId = request.runId,
-            stepId = request.stepId,
-            actionId = request.actionId,
-            riskSummary = "Review required",
-            targetSummary = request.action.take(160),
-        )
-        return com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
-            if (approved) com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.APPROVED
-            else com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
-        )
-    }
-
-    private fun confirmationOutcomeFromUiDecision(
-        decision: ConfirmationUiDecision,
-    ): com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome = when (decision) {
-        ConfirmationUiDecision.APPROVED -> com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
-            com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.APPROVED,
-        )
-        ConfirmationUiDecision.DENIED -> com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
-            com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
-            errorCode = "approval_denied_by_user",
-        )
-        ConfirmationUiDecision.EXPIRED -> com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
-            com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.EXPIRED,
-            errorCode = "approval_expired",
-        )
-        ConfirmationUiDecision.UNAVAILABLE -> com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
-            com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.UNAVAILABLE,
-            errorCode = "approval_decision_unavailable",
-        )
-    }
-
-    private fun confirmationOutcomeFromResult(
-        result: com.airi.assistant.agent.loop.tool.ToolDispatcher.ToolResult?,
-        unavailableDecision: com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision =
-            com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.FAILED,
-    ): com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome = when (result) {
-        is com.airi.assistant.agent.loop.tool.ToolDispatcher.ToolResult.Success ->
-            com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
-                decision = com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.APPROVED,
-                toolResult = result.output,
-                toolSucceeded = true,
-            )
-        is com.airi.assistant.agent.loop.tool.ToolDispatcher.ToolResult.Error ->
-            com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
-                decision = com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.APPROVED,
-                toolResult = result.message,
-                toolSucceeded = false,
-                errorCode = result.code,
-            )
-        null -> com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
-            decision = unavailableDecision,
-            errorCode = "approval_continuation_unavailable",
-        )
-    }
-
     private suspend fun runChatAgentLoop(
         input: String,
         systemPrompt: String,
@@ -5576,8 +4988,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         attachmentTrace: com.airi.assistant.execution.AttachmentDeliveryTrace?,
         platformCapabilitySnapshot: String,
         requestedExecutionId: String,
-        durableTaskId: String?,
-        durableTaskRunId: String?,
         messageId: String,
         planMode: Boolean,
         requireToolOnFirstStep: Boolean,
@@ -5613,8 +5023,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         attachmentTrace = attachmentTrace,
         platformCapabilitySnapshot = platformCapabilitySnapshot,
         requestedExecutionId = requestedExecutionId,
-        durableTaskId = durableTaskId,
-        durableTaskRunId = durableTaskRunId,
         messageId = messageId,
         planMode = planMode,
         requireToolOnFirstStep = requireToolOnFirstStep,
@@ -5679,7 +5087,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         directives: InputDirectives,
         summaryText: String,
         generationId: Long,
-        requestMode: com.airi.assistant.agent.request.AgentRequestPlanner.RequestMode,
     ): AgentCapabilityPreparation? {
                     // Merge live skill and connector schemas into the tool list so the LLM sees
                     // the same executable surfaces that ToolDispatcher can route.
@@ -5695,15 +5102,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         intent = chatIntent,
                         runtimeIntent = detectedCapabilityIntent,
                     )
-                    val capabilityIntent = if (requestMode == com.airi.assistant.agent.request.AgentRequestPlanner.RequestMode.PROMPT_REVIEW) {
-                        com.airi.assistant.ai.CapabilityIntentDetector.Intent()
-                    } else {
-                        resolvedRuntimeIntent.toCapabilityIntent()
-                    }
+                    val capabilityIntent = resolvedRuntimeIntent.toCapabilityIntent()
                     val capabilityFailures = mutableListOf<com.airi.assistant.agent.loop.tool.CapabilitySourceFailure>()
-                    val liveSkillSchemas = if (
-                        requestMode == com.airi.assistant.agent.request.AgentRequestPlanner.RequestMode.PROMPT_REVIEW
-                    ) emptyList() else runCatching { skillToolBridge.asToolSchemas(skillRegistry.snapshotForExecution()) }.getOrElse { error ->
+                    val skillSnapshot = skillRegistry.snapshotForExecution()
+                    val liveSkillSchemas = runCatching { skillToolBridge.asToolSchemas(skillSnapshot) }.getOrElse { error ->
                         capabilityFailures += com.airi.assistant.agent.loop.tool.CapabilitySourceFailure(
                             sourceId = "skills",
                             stage = "schema_build",
@@ -5713,18 +5115,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         Log.e("AIRI", "SKILL_SCHEMA_BUILD_FAILED", error)
                         emptyList()
                     }
-                    val connectorSchemaResult = if (
-                        requestMode == com.airi.assistant.agent.request.AgentRequestPlanner.RequestMode.PROMPT_REVIEW
-                    ) runCatching {
-                        com.airi.assistant.agent.loop.tool.RuntimeToolCatalog.assemble(
-                            builtins = emptyList(),
-                            skills = emptyList(),
-                            connectors = emptyList(),
-                            intent = capabilityIntent,
-                            statusOverrides = emptyMap(),
-                            requestText = trimmedInput,
-                        )
-                    } else runCatching {
+                    val connectorSchemaResult = runCatching {
                         val connectorSchemas = connectorToolBridge.asToolSchemas(includeUnavailable = true)
                         val executableConnectorNames = connectorToolBridge.asToolSchemas().map { it.name }.toSet()
                         val connectorStatusOverrides = connectorActionStatusOverrides(connectorSchemas)
@@ -5753,15 +5144,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     val catalog = connectorSchemaResult.getOrElse {
                         com.airi.assistant.agent.loop.tool.RuntimeToolCatalog.assemble(
-                            builtins = if (
-                                requestMode == com.airi.assistant.agent.request.AgentRequestPlanner.RequestMode.PROMPT_REVIEW
-                            ) emptyList() else com.airi.assistant.agent.loop.tool.BuiltinTools.ALL,
+                            builtins = com.airi.assistant.agent.loop.tool.BuiltinTools.ALL,
                             skills = liveSkillSchemas,
                             connectors = emptyList(),
                             intent = capabilityIntent,
-                            statusOverrides = if (
-                                requestMode == com.airi.assistant.agent.request.AgentRequestPlanner.RequestMode.PROMPT_REVIEW
-                            ) emptyMap() else agentLoopBuiltinStatusOverrides(),
+                            statusOverrides = agentLoopBuiltinStatusOverrides(),
                             requestText = trimmedInput,
                         )
                     }
@@ -5812,7 +5199,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             .map { it.name }
                             .toSet(),
                         catalogRequiredToolNames = catalog.requiredToolNames,
-                        requestMode = requestMode,
                     )
                     if (requestPlan.unfulfillable != null) {
                         val reason = requestPlan.unfulfillable.name.lowercase().replace('_', ' ')
@@ -5871,25 +5257,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                     val candidateToolsWithGenUi = if (
-                        requestMode != com.airi.assistant.agent.request.AgentRequestPlanner.RequestMode.PROMPT_REVIEW &&
                         genUiRequested &&
-                        com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportsModel(requestedProviderIdAtDispatch, requestedModelIdAtDispatch)
+                        com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportedProvider(requestedProviderIdAtDispatch)
                     ) {
                         (candidateTools + allActiveTools.filter { it.name == "render_ui" }).distinctBy { it.name }
                     } else candidateTools
                     val requiredToolsWithGenUi = requestPlan.requiredTools + if (
-                        requestMode != com.airi.assistant.agent.request.AgentRequestPlanner.RequestMode.PROMPT_REVIEW &&
                         genUiRequested &&
-                        com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportsModel(requestedProviderIdAtDispatch, requestedModelIdAtDispatch)
+                        com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportedProvider(requestedProviderIdAtDispatch)
                     ) setOf("render_ui") else emptySet()
                     val toolPromptBudget = com.airi.assistant.ai.prompt.budget.ContributorBudgetPolicy
                         .toolCharsCapFor(requestedProviderIdAtDispatch, llamaManager.contextBudget.availableForContent)
                     // Report ب-2: the same pipeline AgentLoop uses, so the two can no longer disagree.
                     val toolExposure = com.airi.assistant.agent.loop.tool.ToolExposurePipeline.resolve(
                         candidates = candidateToolsWithGenUi,
-                        queryType = if (
-                            requestMode == com.airi.assistant.agent.request.AgentRequestPlanner.RequestMode.PROMPT_REVIEW
-                        ) QueryType.SIMPLE else queryType,
+                        queryType = queryType,
                         modelId = requestedModelIdAtDispatch,
                         providerId = requestedProviderIdAtDispatch,
                         codeTask = requestPlan.kind == com.airi.assistant.agent.request.RequestPlan.Kind.CODE_TASK,
@@ -5930,9 +5312,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         catalog = catalog,
                         dispatcherAdmittedNames = dispatcherAdmittedNames,
                         contextOmittedNames = toolSelection.omittedToolNames.toSet(),
-                        additionalEntries = if (
-                            requestMode == com.airi.assistant.agent.request.AgentRequestPlanner.RequestMode.PROMPT_REVIEW
-                        ) emptyList() else connectorCapabilityInventoryEntries(
+                        additionalEntries = connectorCapabilityInventoryEntries(
                             input = trimmedInput,
                             connectorIdsRequested = capabilityIntent.connectorIds,
                             dispatcherAdmittedNames = dispatcherAdmittedNames,
@@ -5971,13 +5351,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         memoryEntries = emptyList(),
                     )
                     _latestPlatformCapabilitySnapshot.value = platformSnapshot
-                    val platformSnapshotBlock = if (
-                        requestMode == com.airi.assistant.agent.request.AgentRequestPlanner.RequestMode.PROMPT_REVIEW
-                    ) "" else platformSnapshot.promptBlock(trimmedInput)
-                    val identitySnapshotBlock = if (
-                        requestMode != com.airi.assistant.agent.request.AgentRequestPlanner.RequestMode.PROMPT_REVIEW &&
-                        AiriIdentityProfile.isIdentityQuestion(trimmedInput)
-                    ) {
+                    val platformSnapshotBlock = platformSnapshot.promptBlock(trimmedInput)
+                    val identitySnapshotBlock = if (AiriIdentityProfile.isIdentityQuestion(trimmedInput)) {
                         "\n\n" + platformSnapshot.identityPromptBlock()
                     } else {
                         ""
@@ -6002,18 +5377,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         ?.takeIf { it.isNotBlank() }
                         ?.let { "\n\n[CAPABILITY_SOURCES_DEGRADED]\nSome non-required capability sources failed during assembly: $it. Do not claim those sources were executed or verified." }
                         .orEmpty()
-                    val inventoryPrompt = if (
-                        requestMode == com.airi.assistant.agent.request.AgentRequestPlanner.RequestMode.PROMPT_REVIEW
-                    ) "" else runtimeInventory.promptBlock(
+                    val inventoryPrompt = runtimeInventory.promptBlock(
                         userInput = trimmedInput,
                         // Capability questions need a truthful inventory projection, not only
                         // the 16 most relevant entries. This is still bounded and does not
                         // grant execution permission or expose unavailable tool schemas.
                         maxEntries = if (inventoryQuestion) 64 else 16,
                     )
-                    val fullSystemPrompt = if (
-                        requestMode == com.airi.assistant.agent.request.AgentRequestPlanner.RequestMode.PROMPT_REVIEW
-                    ) systemPrompt else com.airi.assistant.ai.prompt.DynamicPromptEngine.appendPlatformCapabilitySnapshot(
+                    val fullSystemPrompt = com.airi.assistant.ai.prompt.DynamicPromptEngine.appendPlatformCapabilitySnapshot(
                         systemPrompt + "\n\n" + inventoryPrompt +
                             admissionDecisionBlock + degradedCapabilityNotice + requiredToolBudgetNotice + identitySnapshotBlock,
                         platformSnapshotBlock,
@@ -6137,9 +5508,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 true,
                 "Bounded chronological recent-memory retrieval is available independently of semantic indexing.",
             ),
-        ) + com.airi.assistant.device.runtime.DeviceCapabilityInventorySnapshot
-            .from(ServiceLocator.deviceCapabilityRegistry)
-            .entries
+        )
     }
 
     /** Snapshot only: reads existing runtime/catalog/profile stores; never starts OAuth or connects a provider. */
@@ -7141,24 +6510,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         cloudAttachmentConsent: Boolean = false,
         onAccepted: () -> Unit = {},
         onRejected: (AttachmentDispatchFailure) -> Unit = {},
-	) {
-		if (attachments.isEmpty()) {
-			sendMessage(
-				input.trim(),
-				onAccepted = onAccepted,
-				onRejected = { onRejected(AttachmentDispatchFailure.DISPATCH_FAILED) },
-			)
-			return
-		}
+    ) {
+        if (attachments.isEmpty()) {
+            sendMessage(input.trim())
+            return
+        }
         if (generationBusy()) {
-			queuedComposerRequest = QueuedComposerRequest(
-				input = input,
-				attachments = attachments,
-				cloudAttachmentConsent = cloudAttachmentConsent,
-				onAccepted = onAccepted,
-				onRejected = { onRejected(AttachmentDispatchFailure.DISPATCH_FAILED) },
-			)
-			cancelGeneration(clearQueuedRequest = false)
+            queuedComposerRequest = QueuedComposerRequest(
+                input = input,
+                attachments = attachments,
+                cloudAttachmentConsent = cloudAttachmentConsent,
+            )
+            onAccepted()
+            cancelGeneration(clearQueuedRequest = false)
             return
         }
         if (_attachmentDispatchInFlight.value) {
@@ -8057,52 +7421,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             finishGeneration(generationId)
                             return@launch
                         }
-                        val messageTaskId = activeDurableTaskId
-                        val messageTaskRunId = messageTaskId?.let {
-                            ServiceLocator.durableTaskManager.getTask(it)?.currentRunId
-                        }
-                        val visionParts = buildList {
-                            var order = 0
-                            if (messageTaskId != null && messageTaskRunId != null) {
-                                add(
-                                    TraceMessagePart(
-                                        id = "pending-vision:trace",
-                                        order = order++,
-                                        executionId = "generation-$generationId",
-                                        summary = "Vision execution completed",
-                                        taskId = messageTaskId,
-                                        runId = messageTaskRunId,
-                                    ),
-                                )
-                            }
-                            add(
-                                FinalMessagePart(
-                                    id = "pending-vision:final",
-                                    order = order,
-                                    text = fullText,
-                                    verified = true,
-                                ),
-                            )
-                        }
                         val asstMsg = memoryManager.recordChatMessage(
                             sessionId = sessionId,
                             role = "assistant",
                             content = fullText,
-                            projectId = activeProjectId,
-                            taskId = messageTaskId,
-                            taskRunId = messageTaskRunId,
-                            partsJson = ChatMessagePartsCodec.encode(visionParts),
-                            partsJsonForMessageId = { savedId ->
-                                ChatMessagePartsCodec.encode(
-                                    visionParts.map { part ->
-                                        when (part) {
-                                            is TraceMessagePart -> part.copy(id = "${savedId}:trace")
-                                            is FinalMessagePart -> part.copy(id = "${savedId}:final")
-                                            else -> part
-                                        }
-                                    },
-                                )
-                            },
+                            projectId = activeProjectId
                         )
                         if (SessionGenerationPolicy.mayPublishToVisibleSession(sessionId, _currentSessionId.value)) {
                             _messages.update {

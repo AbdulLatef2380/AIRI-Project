@@ -29,9 +29,9 @@ object PromptBuilderHandoffPolicy {
 
 /**
  * Navigation handoff effect. This composable must live inside the destination that should
- * receive the request. It consumes the saved request before dispatch and never retries a
- * rejected/throwing send automatically. A rejected request is returned to the caller so it
- * can be preserved as an editable composer draft for an explicit user retry.
+ * receive the request. It consumes the saved request only after dispatch is accepted and
+ * never retries a rejected/throwing send automatically. A rejected request remains available
+ * to the caller so it can be preserved as an editable composer draft for an explicit retry.
  */
 @Composable
 fun PromptBuilderHandoffEffect(
@@ -46,9 +46,10 @@ fun PromptBuilderHandoffEffect(
 
     LaunchedEffect(pendingRequest) {
         val request = pendingRequest?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
-        currentOnConsumed()
-        if (PromptBuilderHandoffPolicy.dispatch(request, currentSendMessage) == PromptBuilderHandoffResult.REJECTED) {
-            currentOnRejected(request)
+        when (PromptBuilderHandoffPolicy.dispatch(request, currentSendMessage)) {
+            PromptBuilderHandoffResult.ACCEPTED -> currentOnConsumed()
+            PromptBuilderHandoffResult.REJECTED -> currentOnRejected(request)
+            PromptBuilderHandoffResult.NO_REQUEST -> Unit
         }
     }
 }

@@ -27,7 +27,19 @@ internal class ConversationExecutionCoordinator(
 
     fun dispatch(command: Command): Boolean {
         return synchronized(lifecycleLock) {
-            if (closed.get()) false else execute(command)
+            if (closed.get()) {
+                command.onRejected()
+                false
+            } else {
+                try {
+                    val accepted = execute(command)
+                    if (accepted) command.onAccepted() else command.onRejected()
+                    accepted
+                } catch (failure: Throwable) {
+                    command.onRejected()
+                    throw failure
+                }
+            }
         }
     }
 

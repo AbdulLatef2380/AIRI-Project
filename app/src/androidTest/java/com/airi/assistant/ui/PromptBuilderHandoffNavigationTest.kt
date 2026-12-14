@@ -4,7 +4,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -49,9 +48,9 @@ class PromptBuilderHandoffNavigationTest {
         composeRule.waitForIdle()
         composeRule.runOnIdle {
             assertEquals(1, dispatchCount)
-            assertEquals(1, consumedCount)
+            assertEquals(0, consumedCount)
             assertEquals("improve this prompt", rejectedRequest)
-            assertNull(pendingRequest.value)
+            assertEquals("rejected request must remain an editable draft", "improve this prompt", pendingRequest.value)
 
             chatDestinationComposed.value = false
         }
@@ -61,7 +60,7 @@ class PromptBuilderHandoffNavigationTest {
 
         composeRule.runOnIdle {
             assertEquals("recomposition/navigation must not dispatch a rejected request again", 1, dispatchCount)
-            assertTrue(pendingRequest.value == null)
+            assertTrue(pendingRequest.value == "improve this prompt")
         }
     }
 

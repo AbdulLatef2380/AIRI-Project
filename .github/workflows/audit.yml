@@ -16,6 +16,20 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Setup Android SDK and native toolchain
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          accept-android-sdk-licenses: true
+
+      - name: Install Android build dependencies
+        run: |
+          sdkmanager --install \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;25.2.9519653" \
+            "cmake;3.22.1"
+
       - name: Run Lint
         run: |
           ./gradlew -PairiDistribution=play --no-daemon --max-workers=1 \

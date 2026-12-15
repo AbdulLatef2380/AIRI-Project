@@ -696,7 +696,29 @@ the tool returns an actual error.
                         runtimePath = com.airi.assistant.core.RuntimeExecutionPath.TOOL_DISPATCHER,
                     ),
                 )
-                dispatcher.execute("current_time", timeValidation.arguments!!.canonical, appContext, executionId, actionId = actionId, traceId = traceId, sessionId = sessionId, messageId = messageId, cancellationToken = cancellationToken)
+                val sandbox = agentSandbox
+                if (sandbox == null) {
+                    ToolDispatcher.ToolResult.Error(
+                        "Sandbox is required before deterministic tool execution.",
+                        code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
+                        provenance = com.airi.assistant.agent.loop.tool.ToolProvenance.SYSTEM,
+                    )
+                } else {
+                    sandbox.execute(agentId = SANDBOX_AGENT_ID) { ctx ->
+                        ctx.guardTool("current_time")
+                        dispatcher.execute(
+                            "current_time",
+                            timeValidation.arguments!!.canonical,
+                            appContext,
+                            executionId,
+                            actionId = actionId,
+                            traceId = traceId,
+                            sessionId = sessionId,
+                            messageId = messageId,
+                            cancellationToken = cancellationToken,
+                        )
+                    }
+                }
             } catch (cancelled: CancellationException) {
                 runtimeTrace?.toolCancelled(executionId, sessionId, "current_time", actionId,
                     executionClock.nowMs() - startedAtMs, traceId, "tool_deterministic_current_time")
@@ -710,6 +732,12 @@ the tool returns an actual error.
                 activeToolTrace = null
                 terminal.publish(TerminalStatus.CANCELLED)
                 throw cancelled
+            } catch (_: com.airi.assistant.security.AgentSandbox.SandboxViolationException) {
+                ToolDispatcher.ToolResult.Error(
+                    "Permission denied for current_time.",
+                    code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
+                    provenance = com.airi.assistant.agent.loop.tool.ToolProvenance.SYSTEM,
+                )
             } catch (error: Exception) {
                 ToolDispatcher.ToolResult.Error(
                     "Unable to read device time: ${error.message ?: "unknown error"}",
@@ -2000,20 +2028,45 @@ the tool returns an actual error.
                         )
                     } else {
                         val nativeRuntimeResult = if (toolName in NATIVE_DEVICE_RUNTIME_TOOLS) {
-                            dispatcher.execute(
-                                toolName = toolName,
-                                args = toolArgs,
-                                context = appContext,
-                                executionId = executionId,
-                                agentId = SANDBOX_AGENT_ID,
-                                actionId = toolStepId,
-                                traceId = traceId,
-                                sessionId = sessionId,
-                                messageId = messageId,
-                                cancellationToken = cancellationToken,
-                                durableExecutionContext = durableExecutionContext,
-                                userApproved = true,
-                            )
+                            val sandbox = agentSandbox
+                            if (sandbox == null) {
+                                ToolDispatcher.ToolResult.Error(
+                                    "Sandbox is required before approved device execution.",
+                                    code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
+                                    provenance = com.airi.assistant.agent.loop.tool.ToolProvenance.SYSTEM,
+                                )
+                            } else try {
+                                sandbox.execute(agentId = SANDBOX_AGENT_ID, goalId = execution.taskId) { ctx ->
+                                    ctx.guardTool(toolName)
+                                    dispatcher.execute(
+                                        toolName = toolName,
+                                        args = toolArgs,
+                                        context = appContext,
+                                        executionId = executionId,
+                                        agentId = SANDBOX_AGENT_ID,
+                                        actionId = toolStepId,
+                                        traceId = traceId,
+                                        sessionId = sessionId,
+                                        messageId = messageId,
+                                        cancellationToken = cancellationToken,
+                                        durableExecutionContext = durableExecutionContext,
+                                        userApproved = true,
+                                    )
+                                }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: com.airi.assistant.security.AgentSandbox.SandboxViolationException) {
+                                ToolDispatcher.ToolResult.Error(
+                                    "Permission denied for approved device action.",
+                                    code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
+                                    provenance = com.airi.assistant.agent.loop.tool.ToolProvenance.SYSTEM,
+                                )
+                            } catch (error: Exception) {
+                                ToolDispatcher.ToolResult.Error(
+                                    "Approved device action failed: ${error.message}",
+                                    code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.EXECUTION_FAILED,
+                                )
+                            }
                         } else null
                         if (nativeRuntimeResult != null) {
                             nativeRuntimeResult

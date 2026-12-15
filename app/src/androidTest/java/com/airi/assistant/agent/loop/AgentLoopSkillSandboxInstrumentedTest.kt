@@ -82,7 +82,7 @@ class AgentLoopSkillSandboxInstrumentedTest {
         }
         val firewall = ExecutionFirewall(permissions)
         return Fixture(
-            dispatcher = ToolDispatcher(skillToolBridge = bridge, executionFirewall = firewall),
+            dispatcher = ToolDispatcher(skillToolBridge = bridge),
             sandbox = AgentSandbox(firewall, permissions),
             schemas = bridge.asToolSchemas(),
             appContext = context,

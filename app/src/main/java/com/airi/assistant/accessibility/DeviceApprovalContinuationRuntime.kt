@@ -12,6 +12,7 @@ import com.airi.assistant.agent.durable.ResumableDeviceAction
 import com.airi.assistant.agent.durable.TaskApprovalStatus
 import com.airi.assistant.agent.loop.AgentLoopExecutionContext
 import com.airi.assistant.agent.execution.command.AccessibilityAutomationRuntime
+import com.airi.assistant.agent.loop.tool.ToolErrorCodes
 import com.airi.assistant.agent.loop.tool.ToolDispatcher
 import com.airi.assistant.core.ExecutionGovernanceAudit
 import com.airi.assistant.core.ExecutionTraceGateway
@@ -19,6 +20,7 @@ import com.airi.assistant.core.GovernanceAuditType
 import com.airi.assistant.security.prefs.SecurePrefs
 import com.airi.assistant.security.ExecutionFirewall
 import com.google.gson.Gson
+import kotlinx.coroutines.CancellationException
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -216,7 +218,8 @@ class DeviceApprovalContinuationRuntime(
             agentId = AgentLoopExecutionContext.AGENT_LOOP_PRINCIPAL,
             sourceSessionId = payload.sourceSessionId,
         )
-        val rawResult = runCatching {
+        val rawResult = try {
+            executionFirewall.guard(AgentLoopExecutionContext.AGENT_LOOP_PRINCIPAL, payload.toolName)
             ToolDispatcher().execute(
                 toolName = payload.toolName,
                 args = payload.arguments,
@@ -228,7 +231,21 @@ class DeviceApprovalContinuationRuntime(
                 durableExecutionContext = execution,
                 userApproved = true,
             )
-        }.getOrElse {
+        } catch (cancelled: CancellationException) {
+            try {
+                finishFailure(claimed, approvalId, "device_action_cancelled_after_claim")
+            } catch (cleanupFailure: Exception) {
+                cancelled.addSuppressed(cleanupFailure)
+            } finally {
+                removePayload(approvalId)
+            }
+            throw cancelled
+        } catch (_: SecurityException) {
+            ToolDispatcher.ToolResult.Error(
+                "Approved device action is no longer authorized.",
+                code = ToolErrorCodes.PERMISSION_DENIED,
+            )
+        } catch (_: Exception) {
             ToolDispatcher.ToolResult.Error("Approved device action failed safely.")
         }
         val success = rawResult is ToolDispatcher.ToolResult.Success

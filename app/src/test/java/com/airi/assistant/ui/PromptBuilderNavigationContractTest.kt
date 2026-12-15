@@ -15,8 +15,12 @@ class PromptBuilderNavigationContractTest {
     @Test
     fun promptBuilderHandoffIsConsumedByChatEffect() {
         assertTrue(source.contains("var pendingChatRequest by rememberSaveable"))
-        assertTrue(source.contains("LaunchedEffect(pendingChatRequest, currentRoute)"))
-        assertTrue(source.contains("val request = pendingChatRequest?.takeIf { it.isNotBlank() }"))
+        assertTrue(source.contains("PromptBuilderHandoffEffect("))
+        assertTrue(source.contains("pendingRequest = pendingChatRequest"))
+        assertTrue(source.contains("sendMessage = chatViewModel::sendMessage"))
+        assertTrue(source.contains("onConsumed = { pendingChatRequest = null }"))
+        assertTrue(source.contains("chatViewModel.onInputTextChange(request)"))
+        assertFalse("only the Chat destination may dispatch a pending handoff", source.contains("LaunchedEffect(pendingChatRequest, currentRoute)"))
     }
 
     @Test

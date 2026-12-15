@@ -4,7 +4,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,6 +19,7 @@ class PromptBuilderHandoffNavigationTest {
         val pendingRequest = mutableStateOf<String?>("improve this prompt")
         var dispatchCount = 0
         var rejectedRequest: String? = null
+        var draft: String? = null
         var consumedCount = 0
 
         composeRule.setContent {
@@ -34,7 +34,10 @@ class PromptBuilderHandoffNavigationTest {
                         dispatchCount++
                         false
                     },
-                    onRejected = { rejectedRequest = it },
+                    onRejected = {
+                        rejectedRequest = it
+                        draft = it
+                    },
                 )
             }
         }
@@ -48,9 +51,10 @@ class PromptBuilderHandoffNavigationTest {
         composeRule.waitForIdle()
         composeRule.runOnIdle {
             assertEquals(1, dispatchCount)
-            assertEquals(0, consumedCount)
+            assertEquals(1, consumedCount)
             assertEquals("improve this prompt", rejectedRequest)
-            assertEquals("rejected request must remain an editable draft", "improve this prompt", pendingRequest.value)
+            assertEquals("rejected request must remain an editable draft", "improve this prompt", draft)
+            assertEquals(null, pendingRequest.value)
 
             chatDestinationComposed.value = false
         }
@@ -60,7 +64,8 @@ class PromptBuilderHandoffNavigationTest {
 
         composeRule.runOnIdle {
             assertEquals("recomposition/navigation must not dispatch a rejected request again", 1, dispatchCount)
-            assertTrue(pendingRequest.value == "improve this prompt")
+            assertEquals("improve this prompt", draft)
+            assertEquals(null, pendingRequest.value)
         }
     }
 

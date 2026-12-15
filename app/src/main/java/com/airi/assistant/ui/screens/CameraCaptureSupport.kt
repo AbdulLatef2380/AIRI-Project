@@ -11,6 +11,9 @@ internal object CameraCaptureSupport {
         Lens.FRONT -> Lens.BACK
     }
 
+    fun canStartCapture(isBusy: Boolean, hasCameraFeature: Boolean): Boolean =
+        hasCameraFeature && !isBusy
+
     /**
      * Creates a unique, empty JPEG destination under cache/chat_attachments/, which is
      * already exposed narrowly by the app's FileProvider paths configuration.

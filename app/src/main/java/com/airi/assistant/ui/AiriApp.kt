@@ -213,8 +213,7 @@ fun AiriApp() {
     val planViewModel: AgentPlanViewModel = viewModel()
     val browserHandoff by BrowserUserTakeoverCoordinator.pending.collectAsStateWithLifecycle()
     var browserHandoffUnavailable by remember { mutableStateOf(false) }
-    // Prompt Builder handoff is consumed only after the Chat destination is composed.
-    // This avoids dispatching a generation while Navigation is still switching screens.
+    // The Chat destination consumes a pending Prompt Builder handoff after it is composed.
     var pendingChatRequest by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(authService.currentUserId) {
@@ -248,12 +247,6 @@ fun AiriApp() {
 
     LaunchedEffect(currentRoute) {
         bottomNavRevealed = currentRoute != AiriRoute.CHAT
-    }
-    LaunchedEffect(pendingChatRequest, currentRoute) {
-        if (currentRoute != AiriRoute.CHAT) return@LaunchedEffect
-        val request = pendingChatRequest?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
-        pendingChatRequest = null
-        chatViewModel.sendMessage(request)
     }
     val showBottomNav = currentRoute in bottomNavRoutes &&
         (currentRoute != AiriRoute.CHAT || bottomNavRevealed)

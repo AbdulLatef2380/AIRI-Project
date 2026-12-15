@@ -607,7 +607,7 @@ class AgentLoopVerticalIntegrationTest {
         val orchestrator = SilentSlowOrchestrator()
         val loop = AgentLoop(
             orchestrator = orchestrator,
-            dispatcher = builtinTestDispatcher(),
+            dispatcher = ToolDispatcher(),
             appContext = testContext,
             timeoutMs = 50L,
         )

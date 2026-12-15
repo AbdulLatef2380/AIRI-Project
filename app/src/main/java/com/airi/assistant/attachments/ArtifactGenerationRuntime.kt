@@ -85,48 +85,48 @@ class DefaultArtifactGenerationRuntime(
             if (!runId.isNullOrBlank() && !stepId.isNullOrBlank()) ArtifactExecutionContext(task, runId, stepId) else null
         }
         val result: Any = when (request.toolName) {
-            "generate_presentation" -> GeneratedArtifactService(artifactManager, executionContext).generatePresentation(
+            "generate_presentation" -> GeneratedArtifactService(artifactManager).generatePresentation(
                 request.sessionId, filename ?: "airi-presentation.odp", args.getValue("content"), run, trace,
             )
-            "generate_document" -> GeneratedArtifactService(artifactManager, executionContext).generateDocument(
+            "generate_document" -> GeneratedArtifactService(artifactManager).generateDocument(
                 request.sessionId, filename ?: "airi-document.md", args.getValue("content"), runId = run, traceId = trace,
             )
-            "generate_text_artifact" -> GeneratedArtifactService(artifactManager, executionContext).generateTextArtifact(
+            "generate_text_artifact" -> GeneratedArtifactService(artifactManager).generateTextArtifact(
                 request.sessionId, filename ?: "airi-artifact.txt", args.getValue("content"), run, trace,
             )
-            "generate_spreadsheet" -> GeneratedArtifactService(artifactManager, executionContext).generateSpreadsheet(
+            "generate_spreadsheet" -> GeneratedArtifactService(artifactManager).generateSpreadsheet(
                 request.sessionId, filename ?: "airi-spreadsheet.xlsx", args.getValue("content"), run, trace,
             )
-            "generate_pdf" -> GeneratedArtifactService(artifactManager, executionContext).generatePdf(
+            "generate_pdf" -> GeneratedArtifactService(artifactManager).generatePdf(
                 request.sessionId, filename ?: "airi-report.pdf", args.getValue("content"), run, trace,
             )
-            "generate_website" -> GeneratedArtifactService(artifactManager, executionContext).generateWebsite(
+            "generate_website" -> GeneratedArtifactService(artifactManager).generateWebsite(
                 request.sessionId, filename ?: "airi-website.html", args.getValue("content"), run, trace,
             )
-            "generate_app" -> GeneratedArtifactService(artifactManager, executionContext).generateApp(
+            "generate_app" -> GeneratedArtifactService(artifactManager).generateApp(
                 request.sessionId, filename ?: "airi-app-source.zip", args.getValue("content"), run, trace,
             )
-            "compress_files" -> GeneratedArtifactService(artifactManager, executionContext).compressFiles(
+            "compress_files" -> GeneratedArtifactService(artifactManager).compressFiles(
                 request.sessionId,
                 args.getValue("artifact_ids").split(',').map(String::trim).filter(String::isNotBlank),
                 filename ?: "airi-artifacts.zip",
                 run,
                 trace,
             )
-            "process_image", "generate_image" -> MediaArtifactService(context, artifactManager, executionContext = executionContext).processImage(
+            "process_image", "generate_image" -> MediaArtifactService(context, artifactManager).processImage(
                 request.sessionId,
                 Uri.parse(args.getValue("uri")),
                 filename ?: "airi-image.jpg",
                 runId = run,
                 traceId = trace,
             )
-            "generate_image_from_prompt" -> MediaArtifactService(context, artifactManager, executionContext = executionContext).generateImageFromPrompt(
+            "generate_image_from_prompt" -> MediaArtifactService(context, artifactManager).generateImageFromPrompt(
                 request.sessionId, args.getValue("prompt"), outputName = filename ?: "airi-generated-image.jpg", runId = run, traceId = trace,
             )
-            "generate_music_from_prompt" -> MediaArtifactService(context, artifactManager, executionContext = executionContext).generateMusicFromPrompt(
+            "generate_music_from_prompt" -> MediaArtifactService(context, artifactManager).generateMusicFromPrompt(
                 request.sessionId, args.getValue("prompt"), filename ?: "airi-generated-music.mp3", run, trace,
             )
-            "generate_video_from_prompt" -> MediaArtifactService(context, artifactManager, executionContext = executionContext).generateVideoFromPrompt(
+            "generate_video_from_prompt" -> MediaArtifactService(context, artifactManager).generateVideoFromPrompt(
                 request.sessionId,
                 args.getValue("prompt"),
                 filename ?: "airi-generated-video.mp4",
@@ -135,10 +135,10 @@ class DefaultArtifactGenerationRuntime(
                 run,
                 trace,
             )
-            "process_audio", "generate_audio" -> MediaArtifactService(context, artifactManager, executionContext = executionContext).processAudio(
+            "process_audio", "generate_audio" -> MediaArtifactService(context, artifactManager).processAudio(
                 request.sessionId, Uri.parse(args.getValue("uri")), filename ?: "airi-audio.m4a", runId = run, traceId = trace,
             )
-            "process_video", "generate_video" -> MediaArtifactService(context, artifactManager, executionContext = executionContext).processVideo(
+            "process_video", "generate_video" -> MediaArtifactService(context, artifactManager).processVideo(
                 request.sessionId, Uri.parse(args.getValue("uri")), filename ?: "airi-video.mp4", run, trace,
             )
             else -> throw IllegalArgumentException("Unsupported artifact generation tool")
@@ -167,7 +167,7 @@ class DefaultArtifactGenerationRuntime(
                 sha256 = result.sha256,
                 previewUri = result.link,
                 downloadUri = result.downloadUri,
-                provenance = "${result.operation}; ${result.notice.orEmpty()}".trim(';', ' '),
+                provenance = result.notice.orEmpty().ifBlank { "Generated media artifact" },
                 runId = result.runId,
                 traceId = result.traceId,
                 verified = true,

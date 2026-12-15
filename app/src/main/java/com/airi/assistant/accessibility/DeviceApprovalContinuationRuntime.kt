@@ -217,7 +217,7 @@ class DeviceApprovalContinuationRuntime(
             sourceSessionId = payload.sourceSessionId,
         )
         val rawResult = runCatching {
-            ToolDispatcher(executionFirewall = executionFirewall).execute(
+            ToolDispatcher().execute(
                 toolName = payload.toolName,
                 args = payload.arguments,
                 context = appContext,

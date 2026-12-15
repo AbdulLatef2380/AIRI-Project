@@ -493,6 +493,8 @@ data class DebugState(
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val appContext        = application.applicationContext
+    /** Shared model catalog state used by the cloud model settings projection. */
+    val modelCenter = ServiceLocator.modelCenterRepository
     // Declared next to appContext so it is initialised before any init-time coroutine can use it.
     private val attachmentHistory = ChatAttachmentHistory(appContext)
     private val attachmentCloudConsentPreferences = AttachmentCloudConsentPreferences(appContext)
@@ -3135,7 +3137,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         activeProjectId: String,
         toolOutputs: MutableList<AssistantToolOutput>,
         fileCards: MutableList<AgentFileCard>,
-    ) {
+    ): String? {
 
         return when (stepEvent) {
             is com.airi.assistant.agent.loop.AgentLoop.StepEvent.ToolExecuted -> {
@@ -6303,6 +6305,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Expose current execution preferences snapshot (read-only) to the UI. */
     fun getExecModePrefs(): ExecModePreferences = execModePrefs
+
+    fun setModelCenterSelection(selection: com.airi.assistant.execution.modelcenter.ModelSelection) {
+        modelCenter.select(selection)
+    }
 
     // ── Vision pipeline ( — wired end-to-end) ─────────────────────────
     //

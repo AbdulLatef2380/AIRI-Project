@@ -161,7 +161,7 @@ class ExternalContentApprovalContinuationRuntime(
             sourceSessionId = claimedPayload.sessionId,
         )
         val result = runCatching {
-            ToolDispatcher(executionFirewall = executionFirewall).execute(
+            ToolDispatcher().execute(
                 toolName = claimedPayload.toolName,
                 args = claimedPayload.args,
                 context = appContext,

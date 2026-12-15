@@ -4,6 +4,13 @@ import java.io.File
 
 /** File and result policy for the external system-camera capture flow. */
 internal object CameraCaptureSupport {
+    enum class Lens { BACK, FRONT }
+
+    fun nextLens(lens: Lens): Lens = when (lens) {
+        Lens.BACK -> Lens.FRONT
+        Lens.FRONT -> Lens.BACK
+    }
+
     /**
      * Creates a unique, empty JPEG destination under cache/chat_attachments/, which is
      * already exposed narrowly by the app's FileProvider paths configuration.

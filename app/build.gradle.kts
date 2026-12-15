@@ -78,6 +78,15 @@ android {
             "GOOGLE_ANDROID_OAUTH_CERT_SHA1S",
             "\"${googleAndroidOAuthSha1s.joinToString(",")}\"",
         )
+        val airiDistribution = (project.findProperty("airiDistribution") as? String).orEmpty()
+            .ifBlank { System.getenv("AIRI_DISTRIBUTION").orEmpty() }
+            .ifBlank { "play" }
+            .replace("\"", "")
+        buildConfigField("String", "AIRI_DISTRIBUTION", "\"$airiDistribution\"")
+        val accessibilityAutomationEnabled = (project.findProperty("accessibilityAutomationEnabled") as? String).orEmpty()
+            .ifBlank { System.getenv("ACCESSIBILITY_AUTOMATION_ENABLED").orEmpty() }
+            .equals("true", ignoreCase = true)
+        buildConfigField("boolean", "ACCESSIBILITY_AUTOMATION_ENABLED", accessibilityAutomationEnabled.toString())
         // Never derive or guess this value. An empty value keeps the feature
         // explicitly unavailable until Play Console supplies the real number.
         val playIntegrityCloudProjectNumber =
@@ -431,6 +440,10 @@ dependencies {
     // memory + disk caching, and degrades gracefully (no crash) when an
     // image cannot be opened. See gradle/libs.versions.toml for version.
     implementation(libs.coil.compose)
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
 
     // Accompanist permissions — runtime permission helpers for Compose (OnboardingScreen).
     // Version 0.32.0 is compatible with Compose BOM 2023.10.01 (Compose 1.5.x).

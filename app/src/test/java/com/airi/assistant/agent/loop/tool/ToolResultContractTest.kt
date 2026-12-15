@@ -30,38 +30,40 @@ class ToolResultContractTest {
     }
 
     @Test
-    fun unifiedResultFieldsCarryCapabilityVerificationHandoffAndApproval() {
+    fun dispatcherEvidenceAndApprovalUseSupportedTypedFields() {
         val success = ToolDispatcher.ToolResult.Success(
-            output = "done",
-            capabilityId = "connector_google_gmail_read",
-            verification = ToolDispatcher.ToolResult.Verification(
-                verified = true,
-                reference = "message:abc",
-            ),
+            output = "message list",
+            provenance = ToolProvenance.CONNECTOR,
             evidence = ToolDispatcher.ToolResult.Evidence(
                 kind = ToolDispatcher.ToolResult.Evidence.Kind.CONNECTOR,
                 semanticVerified = true,
+                semanticReference = "message:abc",
+                provenance = ToolProvenance.CONNECTOR,
             ),
         )
-        assertEquals("connector_google_gmail_read", success.capabilityId)
-        assertEquals(ToolDispatcher.ToolResult.Status.SUCCEEDED, success.status)
-        assertTrue(success.verification.verified)
-        assertEquals("message:abc", success.verification.reference)
+        assertEquals("message list", success.output)
+        assertEquals(ToolProvenance.CONNECTOR, success.provenance)
+        assertTrue(success.evidence.semanticVerified)
+        assertEquals("message:abc", success.evidence.semanticReference)
 
         val blocked = ToolDispatcher.ToolResult.Error(
             message = "Approval required",
             code = ToolErrorCodes.APPROVAL_REQUIRED,
-            capabilityId = "calendar_create",
-            approvalId = "approval-1",
-            userHandoff = ToolDispatcher.ToolResult.UserHandoff(
-                required = true,
-                reason = "user_approval",
+            confirmationRequest = ToolConfirmationRequest("Review connector action", "Confirm access"),
+            approval = ToolApprovalContext(
+                approvalId = "approval-1",
+                kind = ApprovalKind.CONNECTOR,
+                actionId = "connector_google_gmail_read",
             ),
         )
-        assertEquals("calendar_create", blocked.capabilityId)
-        assertEquals(ToolDispatcher.ToolResult.Status.FAILED, blocked.status)
-        assertEquals("approval-1", blocked.approvalId)
-        assertTrue(blocked.userHandoff?.required == true)
+        assertEquals(ToolErrorCodes.APPROVAL_REQUIRED, blocked.code)
+        assertEquals("approval-1", blocked.approval?.approvalId)
+        assertEquals(ApprovalKind.CONNECTOR, blocked.approval?.kind)
+        assertEquals("Review connector action", blocked.confirmationRequest?.action)
+        assertEquals(
+            CapabilityExecutionResult.ApprovalRequired("approval-1", "connector_google_gmail_read"),
+            blocked.toCapabilityExecutionResult("execution-1", "connector_google_gmail_read", "connector_google_gmail_read"),
+        )
     }
 
     @Test

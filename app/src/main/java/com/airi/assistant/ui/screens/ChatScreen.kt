@@ -901,11 +901,11 @@ fun ChatScreen(
     }
     fun launchCameraCapture() {
         val hasCameraFeature = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
-        if (!hasCameraFeature) {
-            launchSystemCameraFallback()
+        val isBusy = pendingCameraCapturePath != null || showCameraXCapture || cameraPermissionRequestInFlight
+        if (!CameraCaptureSupport.canStartCapture(isBusy = isBusy, hasCameraFeature = hasCameraFeature)) {
+            if (!hasCameraFeature) launchSystemCameraFallback()
             return
         }
-        if (pendingCameraCapturePath != null || showCameraXCapture || cameraPermissionRequestInFlight) return
         val outputFile = CameraCaptureSupport.createOutputFile(context.cacheDir)
         if (outputFile == null) {
             scope.launch { snackbarHost.showSnackbar(context.getString(R.string.camera_capture_failed)) }

@@ -11,9 +11,11 @@ import com.airi.assistant.agent.durable.ResumableFileWrite
 import com.airi.assistant.agent.durable.ResumableTerminalAction
 import com.airi.assistant.agent.durable.TaskApprovalStatus
 import com.airi.assistant.agent.loop.tool.ToolDispatcher
+import com.airi.assistant.agent.loop.tool.ToolErrorCodes
 import com.airi.assistant.security.prefs.SecurePrefs
 import com.airi.assistant.security.ExecutionFirewall
 import com.google.gson.Gson
+import kotlinx.coroutines.CancellationException
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -160,7 +162,8 @@ class ExternalContentApprovalContinuationRuntime(
             agentId = AgentLoopExecutionContext.AGENT_LOOP_PRINCIPAL,
             sourceSessionId = claimedPayload.sessionId,
         )
-        val result = runCatching {
+        val result = try {
+            executionFirewall.guard(AgentLoopExecutionContext.AGENT_LOOP_PRINCIPAL, claimedPayload.toolName)
             ToolDispatcher().execute(
                 toolName = claimedPayload.toolName,
                 args = claimedPayload.args,
@@ -174,7 +177,23 @@ class ExternalContentApprovalContinuationRuntime(
                 durableExecutionContext = execution,
                 userApproved = true,
             )
-        }.getOrElse { ToolDispatcher.ToolResult.Error("Approved external-content action failed safely.") }
+        } catch (cancelled: CancellationException) {
+            try {
+                finishFailure(claimed, approvalId, "external_content_action_cancelled_after_claim")
+            } catch (cleanupFailure: Exception) {
+                cancelled.addSuppressed(cleanupFailure)
+            } finally {
+                removePayload(approvalId)
+            }
+            throw cancelled
+        } catch (_: SecurityException) {
+            ToolDispatcher.ToolResult.Error(
+                "Approved external-content action is no longer authorized.",
+                code = ToolErrorCodes.PERMISSION_DENIED,
+            )
+        } catch (_: Exception) {
+            ToolDispatcher.ToolResult.Error("Approved external-content action failed safely.")
+        }
         val success = result is ToolDispatcher.ToolResult.Success
         durableTaskManager.finishApprovalContinuation(
             claimed.id,

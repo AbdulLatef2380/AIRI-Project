@@ -151,8 +151,9 @@ class AgentLoopVerticalIntegrationTest {
             val orchestrator = ScriptedOrchestrator("The current time was read.")
             val loop = AgentLoop(
                 orchestrator = orchestrator,
-                dispatcher = builtinTestDispatcher(),
+                dispatcher = ToolDispatcher(),
                 appContext = ContextWrapper(null),
+                agentSandbox = builtinTestSandbox(),
             )
 
             val result = loop.run(
@@ -175,6 +176,35 @@ class AgentLoopVerticalIntegrationTest {
                 1,
                 trace.count { it.kind == ExecutionTraceKind.TOOL_COMPLETED && it.actionId == "tool_deterministic_current_time" },
             )
+        } finally {
+            ExecutionStatusBus.reset()
+        }
+    }
+
+    @Test
+    fun deterministicBuiltinToolFailsClosedWhenSandboxIsMissing() = runBlocking {
+        ExecutionStatusBus.reset()
+        try {
+            val orchestrator = ScriptedOrchestrator("The deterministic tool was blocked safely.")
+            val result = AgentLoop(
+                orchestrator = orchestrator,
+                dispatcher = ToolDispatcher(),
+                appContext = ContextWrapper(null),
+            ).run(
+                input = "What time is it right now?",
+                systemPrompt = "You are AIRI.",
+                tools = listOf(BuiltinTools.CURRENT_TIME),
+                requestedExecutionId = "execution-time-without-sandbox",
+                onToken = {},
+            )
+
+            assertEquals(AgentLoop.TerminalState.SUCCESS, result.terminalState)
+            assertTrue(orchestrator.requests.single().conversationHistory.any {
+                it.kind == "tool_result" && it.content.contains("Sandbox is required")
+            })
+            val trace = ExecutionStatusBus.traceSnapshot("execution-time-without-sandbox")
+            assertTrue(trace.any { it.kind == ExecutionTraceKind.TOOL_FAILED })
+            assertTrue(trace.none { it.kind == ExecutionTraceKind.TOOL_COMPLETED })
         } finally {
             ExecutionStatusBus.reset()
         }
@@ -615,18 +645,18 @@ class AgentLoopVerticalIntegrationTest {
         }
         val firewall = ExecutionFirewall(permissions)
         return Fixture(
-            dispatcher = ToolDispatcher(connectorToolBridge = bridge, executionFirewall = firewall),
+            dispatcher = ToolDispatcher(connectorToolBridge = bridge),
             readSchema = bridge.asToolSchemas().singleOrNull()
                 ?: ToolSchema("connector_vertical_read", "Read vertical fixture"),
             sandbox = AgentSandbox(firewall, permissions),
         )
     }
 
-    private fun builtinTestDispatcher(): ToolDispatcher {
+    private fun builtinTestSandbox(): AgentSandbox {
         val permissions = ScopedPermissionRegistry().apply {
             grant("agent_loop", ScopedPermissionRegistry.AgentPermission.READ_DEVICE_INFO)
         }
-        return ToolDispatcher(executionFirewall = ExecutionFirewall(permissions))
+        return AgentSandbox(ExecutionFirewall(permissions), permissions)
     }
 
     private data class Fixture(

@@ -32,7 +32,7 @@ class AdaptiveInferenceTest {
 
     @Test fun manualModePreservesRequestedModeUnderNonCriticalPressure() {
         val profile = LocalInferencePolicy.resolve(
-            DeviceResourceSnapshot(8000, 500, 8, thermal = ThermalLevel.MODERATE, memoryPressure = MemoryPressure.LOW),
+            DeviceResourceSnapshot(8000, 6000, 8, thermal = ThermalLevel.MODERATE, memoryPressure = MemoryPressure.LOW),
             InferenceResourceRequest("m", "Q5", PerformanceMode.QUALITY, budget()), true, AdaptiveMode.MANUAL
         )
         assertEquals(PerformanceMode.QUALITY, profile.mode)

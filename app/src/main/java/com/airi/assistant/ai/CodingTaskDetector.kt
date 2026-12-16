@@ -113,6 +113,13 @@ object CodingTaskDetector {
                     )
             }?.second
             val target = noun ?: cuedLanguage ?: continue
+            // A bare "create an app" is an artifact-generation request in AIRI,
+            // not proof that the user wants source code. Keep app/application
+            // as coding targets only when the request also names an implementation
+            // language; explicit language-bearing coding requests remain intact.
+            if (target in setOf("app", "application", "تطبيق", "تطبيقات", "تطبيقا") && languageNames.isEmpty()) {
+                continue
+            }
             return Match(languages = languageNames, verb = verb, target = target)
         }
         return null

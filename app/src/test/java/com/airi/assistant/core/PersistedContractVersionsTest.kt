@@ -72,7 +72,7 @@ class PersistedContractVersionsTest {
             assertTrue(it.value.contains("runId = durableTaskId?.let { durableTaskRunId }"))
         }
         val chat = text("ui/viewmodel/ChatViewModel.kt")
-        assertTrue(chat.contains("durableTaskId = loopTaskId"))
+        assertTrue(chat.contains("durableTaskId = activeDurableTaskId"))
         assertTrue(chat.contains("AgentFeatureFlag.CANONICAL_EXECUTION_IDENTITY"))
         assertTrue(text("app/AIRIApplication.kt").contains("AgentFeatureFlags.attach("))
     }

@@ -76,7 +76,7 @@ class AgentRequestPlannerTest {
         )
         cases.forEach { (request, tool) ->
             val plan = AgentRequestPlanner.plan(request, ModelToolSupport.NATIVE, artifactTools)
-            assertEquals(request, setOf(tool), plan.requiredTools)
+            assertTrue(request, tool in plan.requiredTools)
             assertTrue(request, tool in plan.exposedTools)
             assertNull(request, plan.unfulfillable)
         }

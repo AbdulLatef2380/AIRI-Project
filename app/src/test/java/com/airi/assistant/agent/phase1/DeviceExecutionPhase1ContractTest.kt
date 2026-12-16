@@ -70,7 +70,7 @@ class DeviceExecutionPhase1ContractTest {
         val engine = source("app/src/main/java/com/airi/assistant/accessibility/execution/AccessibilityExecutionEngine.kt")
         val service = source("app/src/main/java/com/airi/assistant/accessibility/service/AiriAccessibilityService.kt")
 
-        assertTrue("ToolDispatcher must inject the shared device runtime", dispatcher.contains("deviceActionRuntime: DeviceActionRuntime?"))
+        assertTrue("ToolDispatcher must use the shared device runtime", dispatcher.contains("ServiceLocator.deviceActionRuntime.execute("))
         assertTrue("open_app must not call the legacy Accessibility launcher", !dispatcher.contains("AccessibilityCommandBridge.launchApp"))
         assertTrue("CommandRouter legacy direct caller must remain documented by the audit", router.contains("AccessibilityAutomationRuntime.launchApp"))
         assertTrue("the LLM-driven engine must remain identifiable as an Accessibility loop", engine.contains("OBSERVE") && engine.contains("PLAN") && engine.contains("EXECUTE"))

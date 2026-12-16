@@ -43,7 +43,7 @@ class Phase3NativeAdapterContractTest {
         assertTrue(dispatcher.contains("capabilityId = \"android_intent\""))
         assertTrue(dispatcher.contains("capabilityId = \"message_draft\""))
         assertTrue(dispatcher.contains("capabilityId = \"calendar_event\""))
-        assertTrue(dispatcher.contains("deviceActionRuntime: DeviceActionRuntime?"))
+        assertTrue(dispatcher.contains("ServiceLocator.deviceActionRuntime.execute("))
         assertFalse(dispatcher.contains("AccessibilityCommandBridge.launchApp"))
         assertTrue(loop.contains("NATIVE_DEVICE_RUNTIME_TOOLS"))
         assertTrue(loop.contains("userApproved = true"))

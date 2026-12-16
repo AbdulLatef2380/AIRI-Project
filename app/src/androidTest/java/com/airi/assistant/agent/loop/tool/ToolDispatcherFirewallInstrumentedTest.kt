@@ -22,7 +22,7 @@ class ToolDispatcherFirewallInstrumentedTest {
 
     @Test
     fun firewallDenialRejectsBeforeAnyToolExecution() = runBlocking {
-        val result = ToolDispatcher(executionFirewall = ExecutionFirewall(ScopedPermissionRegistry()))
+        val result = ToolDispatcher()
             .execute("current_time", emptyMap(), context, agentId = "agent_loop")
         assertEquals(ToolErrorCodes.PERMISSION_DENIED, (result as ToolDispatcher.ToolResult.Error).code)
     }

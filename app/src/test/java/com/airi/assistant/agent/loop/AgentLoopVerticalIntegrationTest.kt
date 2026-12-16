@@ -615,7 +615,7 @@ class AgentLoopVerticalIntegrationTest {
         }
         val firewall = ExecutionFirewall(permissions)
         return Fixture(
-            dispatcher = ToolDispatcher(connectorToolBridge = bridge, executionFirewall = firewall),
+            dispatcher = ToolDispatcher(connectorToolBridge = bridge),
             readSchema = bridge.asToolSchemas().singleOrNull()
                 ?: ToolSchema("connector_vertical_read", "Read vertical fixture"),
             sandbox = AgentSandbox(firewall, permissions),
@@ -626,7 +626,7 @@ class AgentLoopVerticalIntegrationTest {
         val permissions = ScopedPermissionRegistry().apply {
             grant("agent_loop", ScopedPermissionRegistry.AgentPermission.READ_DEVICE_INFO)
         }
-        return ToolDispatcher(executionFirewall = ExecutionFirewall(permissions))
+        return ToolDispatcher()
     }
 
     private data class Fixture(

@@ -6,6 +6,10 @@ import java.io.File
 internal object CameraCaptureSupport {
     enum class Lens { BACK, FRONT }
 
+    /** Camera launch is allowed only when hardware exists and no capture is active. */
+    fun canStartCapture(isBusy: Boolean, hasCameraFeature: Boolean): Boolean =
+        !isBusy && hasCameraFeature
+
     fun nextLens(lens: Lens): Lens = when (lens) {
         Lens.BACK -> Lens.FRONT
         Lens.FRONT -> Lens.BACK

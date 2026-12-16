@@ -45,7 +45,7 @@ class DeviceExecutionPhase1ContractTest {
         assertTrue("approval recovery must be wired at application startup", app.contains("resumeApprovedAfterRecovery()"))
         assertTrue("approval recovery must be wired at Accessibility service startup", service.contains("resumeApprovedAfterRecovery()"))
         assertTrue("Phase 1 must retain evidence of the legacy target binding", approval.contains("AccessibilityAutomationRuntime.targetFingerprint"))
-        assertTrue("approval resume must dispatch through the current audited dispatcher", approval.contains("ToolDispatcher(executionFirewall = executionFirewall)"))
+        assertTrue("approval resume must dispatch through the current audited dispatcher", approval.contains("ToolDispatcher().execute("))
         assertTrue("Phase 2 runtime must exist as a separate boundary from approval recovery", File(root, "app/src/main/java/com/airi/assistant/device/runtime/DeviceActionRuntime.kt").exists())
     }
 

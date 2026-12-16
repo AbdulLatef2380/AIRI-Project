@@ -148,13 +148,6 @@ android {
             .ifBlank { System.getenv("BOX_OAUTH_BROKER_URL").orEmpty() }
         buildConfigField("String", "BOX_CLIENT_ID", "\"" + boxClientId.replace("\"", "\\\"") + "\"")
         buildConfigField("String", "BOX_OAUTH_BROKER_URL", "\"" + boxOAuthBrokerUrl.replace("\"", "\\\"") + "\"")
-        // Distribution capabilities are explicit build inputs. Direct builds may
-        // opt in through environment variables; automation stays disabled by default.
-        val distribution = System.getenv("AIRI_DISTRIBUTION")?.trim().orEmpty().ifBlank { "direct" }
-        val accessibilityAutomationEnabled = System.getenv("ACCESSIBILITY_AUTOMATION_ENABLED")
-            ?.trim()?.equals("true", ignoreCase = true) == true
-        buildConfigField("String", "AIRI_DISTRIBUTION", "\"${distribution.replace("\"", "\\\"")}\"")
-        buildConfigField("boolean", "ACCESSIBILITY_AUTOMATION_ENABLED", accessibilityAutomationEnabled.toString())
 
         // P2 shared OAuth engine: public identifiers only, supplied by CI. Blank means
         // "not configured": the connector reports that honestly and never asks the user.

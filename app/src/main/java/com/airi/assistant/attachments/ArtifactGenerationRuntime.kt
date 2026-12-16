@@ -167,7 +167,7 @@ class DefaultArtifactGenerationRuntime(
                 sha256 = result.sha256,
                 previewUri = result.link,
                 downloadUri = result.downloadUri,
-                provenance = result.notice.orEmpty().ifBlank { "Generated media artifact" },
+provenance = result.notice?.takeIf { it.isNotBlank() } ?: "generated_media",
                 runId = result.runId,
                 traceId = result.traceId,
                 verified = true,

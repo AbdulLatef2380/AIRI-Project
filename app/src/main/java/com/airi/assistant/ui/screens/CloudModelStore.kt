@@ -34,6 +34,7 @@ import com.airi.assistant.ui.viewmodel.ChatViewModel
 import com.airi.assistant.ui.viewmodel.ModelUiState
 import com.airi.assistant.execution.modelcenter.ModelSelection
 import com.airi.assistant.execution.modelcenter.ModelSelectionMode
+import com.airi.assistant.core.ServiceLocator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -72,7 +73,8 @@ fun CloudModelStoreSection(
     var execModeExpanded by remember { mutableStateOf(false) }
 
     val execPrefs = remember { viewModel.getExecModePrefs() }
-    val modelCenterState by viewModel.modelCenter.state.collectAsState()
+    val modelCenter = remember(context) { ServiceLocator.modelCenterRepository }
+    val modelCenterState by modelCenter.state.collectAsState()
     var builtinKeyAvailability by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     LaunchedEffect(context, modelCenterState.initialization) {
         builtinKeyAvailability = if (modelCenterState.initialization is com.airi.assistant.execution.modelcenter.InitializationState.Ready) {
@@ -183,7 +185,7 @@ fun CloudModelStoreSection(
 	        com.airi.assistant.execution.modelcenter.InitializationState.Ready -> Unit
 	    }
 	    if (modelCenterState.initialization is com.airi.assistant.execution.modelcenter.InitializationState.Failed) {
-	        TextButton(onClick = { viewModel.modelCenter.retryInitialization() }) {
+        TextButton(onClick = { modelCenter.retryInitialization() }) {
 	            Text(stringResource(R.string.model_center_retry_initialization))
 	        }
 	    }
@@ -197,7 +199,7 @@ fun CloudModelStoreSection(
 	                selected = modelCenterState.selection.mode == mode,
 	                onClick = {
 	                    if (mode == ModelSelectionMode.AUTO) {
-	                        viewModel.setModelCenterSelection(ModelSelection(ModelSelectionMode.AUTO))
+                                modelCenter.select(ModelSelection(ModelSelectionMode.AUTO))
 	                    }
 	                },
 	                label = { Text(mode.name) },
@@ -216,14 +218,14 @@ fun CloudModelStoreSection(
 	                        append(connection.status.name)
 	                        append(" · ").append(if (connection.isCached) "CACHED" else "LIVE")
 	                        connection.lastValidatedAt?.let { append(" · ").append(java.util.Date(it)) }
-	                        connection.lastError?.let { append(" · ").append(it.safeMessage) }
+                        connection.lastError?.let { append(" · ").append(it.safeMessage) }
 	                    },
 	                    color = if (connection.status == com.airi.assistant.execution.modelcenter.ConnectionStatus.INVALID) AiriTheme.colorScheme.error else AiriTheme.onSurfaceVariant,
 	                    fontSize = 10.sp,
 	                )
 	            }
 	            TextButton(enabled = modelCenterState.initialization is com.airi.assistant.execution.modelcenter.InitializationState.Ready,
-	                onClick = { scope.launch { viewModel.modelCenter.refresh(connection.providerId, force = true) } }) {
+                onClick = { scope.launch { modelCenter.refresh(connection.providerId, force = true) } }) {
 	                Text(if (connection.status == com.airi.assistant.execution.modelcenter.ConnectionStatus.DEGRADED) "Retry" else "Refresh")
 	            }
 	        }
@@ -242,7 +244,7 @@ fun CloudModelStoreSection(
                     modifier = Modifier
                         .fillMaxWidth()
 	                        .clickable(enabled = modelCenterState.initialization is com.airi.assistant.execution.modelcenter.InitializationState.Ready) {
-                            viewModel.setModelCenterSelection(
+                            modelCenter.select(
                                 ModelSelection(ModelSelectionMode.MANUAL, descriptor.providerId, descriptor.modelId)
                             )
                         }

@@ -473,6 +473,10 @@ object CapabilityIntentDetector {
                 }
         } && variants.first().any { it in generationVerbs }
         if (appBuildWithNestedGeneration) return emptySet()
+        // Keep the same boundary for ordinary English inflection and longer
+        // nested clauses; the outer build request owns the intent.
+        if (Regex("\\b(build|create|make|develop|implement)\\b.*\\b(app|application)\\b.*\\b(generate|generates|draw|render|renders)\\b")
+                .containsMatchIn(normalizedText)) return emptySet()
         // "build a program that draws images" is a code task whose deliverable is a file.
         if (CodingTaskDetector.isCodingTask(normalizedText)) return emptySet()
 

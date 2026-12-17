@@ -300,6 +300,12 @@ class ToolDispatcher(
         screenModelExposure: ScreenReadConsent.ModelExposure = ScreenReadConsent.ModelExposure.POSSIBLY_CLOUD,
     ): ToolResult {
         cancellationToken.throwIfCancelled()
+        if (executionFirewall == null) {
+            return ToolResult.Error(
+                "Tool execution requires the production execution firewall.",
+                code = ToolErrorCodes.PERMISSION_DENIED,
+            )
+        }
         val schema = BuiltinTools.ALL.firstOrNull { it.name == toolName }
             ?: skillToolBridge?.asToolSchemas()?.firstOrNull { it.name == toolName }
             ?: connectorToolBridge?.asToolSchemas(includeUnavailable = true)?.firstOrNull { it.name == toolName }
@@ -333,13 +339,11 @@ class ToolDispatcher(
                 )
             }
         }
-        executionFirewall?.let { firewall ->
-            runCatching { firewall.guard(agentId, toolName) }.getOrElse {
-                return ToolResult.Error(
-                    "Tool execution was denied by the execution firewall.",
-                    code = ToolErrorCodes.PERMISSION_DENIED,
-                )
-            }
+        runCatching { executionFirewall.guard(agentId, toolName) }.getOrElse {
+            return ToolResult.Error(
+                "Tool execution was denied by the execution firewall.",
+                code = ToolErrorCodes.PERMISSION_DENIED,
+            )
         }
         if (toolName in NATIVE_DEVICE_RUNTIME_TOOLS) {
             if (!userApproved) {

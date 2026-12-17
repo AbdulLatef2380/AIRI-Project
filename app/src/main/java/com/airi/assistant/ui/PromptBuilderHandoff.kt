@@ -3,7 +3,9 @@ package com.airi.assistant.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.CancellationException
 
 /** The result of consuming a Prompt Builder request after the chat destination is composed. */
@@ -43,12 +45,17 @@ fun PromptBuilderHandoffEffect(
     val currentOnConsumed by rememberUpdatedState(onConsumed)
     val currentSendMessage by rememberUpdatedState(sendMessage)
     val currentOnRejected by rememberUpdatedState(onRejected)
+    var rejectedRequest by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(pendingRequest) {
         val request = pendingRequest?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        if (request == rejectedRequest) return@LaunchedEffect
         when (PromptBuilderHandoffPolicy.dispatch(request, currentSendMessage)) {
             PromptBuilderHandoffResult.ACCEPTED -> currentOnConsumed()
-            PromptBuilderHandoffResult.REJECTED -> currentOnRejected(request)
+            PromptBuilderHandoffResult.REJECTED -> {
+                rejectedRequest = request
+                currentOnRejected(request)
+            }
             PromptBuilderHandoffResult.NO_REQUEST -> Unit
         }
     }

@@ -121,7 +121,7 @@ object CodingTaskDetector {
                 // A calculator/task app is still an implementation request even
                 // when the user omits the language. Do not classify a generic
                 // "build an app" as code unless it has a concrete coding target.
-                val hasConcreteAppTarget = window.any { index ->
+                val hasConcreteAppTarget = tokenVariants.indices.any { index ->
                     tokenVariants[index].any { it in setOf("calculator", "حاسبة", "اله حاسبة", "آلة حاسبة", "arithmetic") }
                 }
                 if (!hasConcreteAppTarget) continue

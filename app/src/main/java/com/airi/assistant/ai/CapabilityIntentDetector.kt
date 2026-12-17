@@ -386,7 +386,7 @@ object CapabilityIntentDetector {
     // the thing to create (same shape as CodingTaskDetector), and never opens as a question.
 
     private val generationVerbs = normalizedTerms(
-        "انشئ", "انشاء", "انشي", "ولد", "توليد", "اصنع", "ارسم", "صمم", "تصميم", "اعمل", "سوي",
+        "انشئ", "انشاء", "انشي", "ولد", "توليد", "اصنع", "ارسم", "صمم", "تصميم", "طور", "طوّر", "تطوير", "اعمل", "سوي",
         "generate", "create", "make", "draw", "design", "produce", "render", "compose", "paint",
     ).toSet()
 

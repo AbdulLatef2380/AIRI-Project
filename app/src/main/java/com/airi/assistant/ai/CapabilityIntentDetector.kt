@@ -409,8 +409,8 @@ object CapabilityIntentDetector {
     ).toSet()
     private val documentPhrases = normalizedTerms("جدول بيانات", "ملف اكسل", "ملف وورد", "ملف pdf")
     private val presentationNouns = normalizedTerms("presentation", "presentations", "slides", "slide deck", "عرض", "عرضا", "تقديمي", "تقديميا", "عروض", "تقديمية", "عرض تقديمي", "عروض تقديمية", "شرائح", "بوربوينت", "powerpoint", "odp").toSet()
-    private val websiteNouns = normalizedTerms("website", "web site", "webpage", "landing page", "موقع", "صفحة ويب", "صفحة هبوط").toSet()
-    private val appNouns = normalizedTerms("app", "application", "mobile app", "تطبيق", "تطبيق جوال", "برنامج").toSet()
+    private val websiteNouns = normalizedTerms("website", "web site", "webpage", "landing page", "موقع", "موقعا", "مواقع", "صفحة ويب", "صفحة هبوط").toSet()
+    private val appNouns = normalizedTerms("app", "application", "mobile app", "تطبيق", "تطبيقا", "تطبيقات", "تطبيق جوال", "برنامج", "برنامجا", "برامج").toSet()
 
     /** A first word that makes the message a question or an analysis request, not a build order. */
     private val generationNonRequestOpeners = normalizedTerms(
@@ -512,6 +512,9 @@ object CapabilityIntentDetector {
     fun normalize(input: String): String = input
         .lowercase()
         .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
+        // Tatweel is orthographic decoration, not part of a token. Removing it
+        // keeps forms such as "بـKotlin" discoverable as "ب Kotlin".
+        .replace('\u0640', ' ')
         .replace('أ', 'ا')
         .replace('إ', 'ا')
         .replace('آ', 'ا')

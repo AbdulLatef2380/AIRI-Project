@@ -74,6 +74,15 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     private val taskJsonCodec = DurableTaskJsonCodec(gson)
     private val taskStore = DurableTaskRoomStore(AiriDatabase.getDatabase(context), taskJsonCodec)
     private val externalOperationWorkScheduler = ExternalOperationWorkScheduler(context)
+    private val outboxDispatcher = OutboxDispatcher(
+        pending = { nowMs -> taskStore.pendingOutbox(nowMs) },
+        taskFor = { taskId -> taskCache[taskId] },
+        enqueue = { task, event -> submitToWorkManager(task, event) },
+        markDispatched = { eventId, nowMs -> taskStore.markOutboxDispatched(eventId, nowMs) },
+        recordFailure = { eventId, nowMs, nextAttemptAtMs, errorCode ->
+            taskStore.recordOutboxAttempt(eventId, nowMs, nextAttemptAtMs, errorCode)
+        },
+    )
     // ── In-memory cache (source of truth for UI) ──────────────────────────────
 
     private val taskCache = ConcurrentHashMap<String, DurableTask>()
@@ -1575,7 +1584,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
         _tasks.value = DurableTaskSchedulingPolicy.order(taskCache.values)
     }
 
-    private fun submitToWorkManager(task: DurableTask) {
+    private fun submitToWorkManager(task: DurableTask, outbox: DurableTaskOutboxEntity? = null) {
         val constraints = DurableTaskWorkPolicy.constraints(task).let { policy ->
             Constraints.Builder().apply {
                 if (policy.requiresNetwork) setRequiredNetworkType(NetworkType.CONNECTED)
@@ -1586,13 +1595,15 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
         // The run identity is deterministic for a persisted queued task. A
         // WorkManager retry keeps this input/run ID; a later run gets a new
         // suffix after the previous run is committed to Room.
-        val runId = scheduledRunId(task)
+        val runId = outbox?.taskRunId?.takeIf { it.isNotBlank() } ?: scheduledRunId(task)
+        val stepId = outbox?.stepId?.takeIf { it.isNotBlank() }
+            ?: task.currentStepId
+            ?: task.plan.firstOrNull { it.status == TaskStepStatus.PENDING || it.status == TaskStepStatus.PAUSED }?.id.orEmpty()
+        val operationType = outbox?.operationType ?: DurableTaskOutboxEntity.COMMAND_SCHEDULE_TASK
         val inputBuilder = Data.Builder()
             .putString(DurableTaskWorker.KEY_TASK_ID, task.id)
             .putString(DurableTaskWorker.KEY_RUN_ID, runId)
-        (task.currentStepId ?: task.plan.firstOrNull {
-            it.status == TaskStepStatus.PENDING || it.status == TaskStepStatus.PAUSED
-        }?.id)?.let { stepId ->
+        stepId.takeIf { it.isNotBlank() }?.let {
             inputBuilder.putString(DurableTaskWorker.KEY_STEP_ID, stepId)
         }
         val inputData = inputBuilder.build()
@@ -1607,7 +1618,8 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
 
         WorkManager.getInstance(context)
             .enqueueUniqueWork(
-                BackgroundWorkNames.durableTask(task.id, runId),
+                outbox?.workKey?.takeIf { it.isNotBlank() }
+                    ?: BackgroundWorkNames.durableTask(task.id, runId, stepId, operationType),
                 androidx.work.ExistingWorkPolicy.KEEP,
                 request
             )
@@ -1687,22 +1699,9 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     /** Dispatch committed enqueue intents idempotently; WorkManager stays outside the DB transaction. */
     @Synchronized
     private fun drainTaskOutbox() {
-        taskStore.pendingOutbox().sortedWith(
-            compareByDescending<DurableTaskOutboxEntity> { taskCache[it.taskId]?.priority ?: DurableTaskSchedulingPolicy.DEFAULT_PRIORITY }
-                .thenBy { taskCache[it.taskId]?.queuedAtMs ?: it.createdAtMs }
-        ).forEach { event ->
-            if (event.command != DurableTaskOutboxEntity.COMMAND_SCHEDULE_TASK) return@forEach
-            val task = taskCache[event.taskId]
-            if (task == null || task.status != DurableTaskStatus.QUEUED) {
-                taskStore.recordOutboxAttempt(event.eventId)
-                return@forEach
-            }
-            runCatching { submitToWorkManager(task) }
-                .onSuccess { taskStore.markOutboxDispatched(event.eventId) }
-                .onFailure { error ->
-                    taskStore.recordOutboxAttempt(event.eventId)
-                    Log.e(TAG, "Task outbox dispatch deferred id=${event.eventId}", error)
-                }
+        val summary = outboxDispatcher.drain()
+        if (summary.failures > 0) {
+            Log.w(TAG, "Task outbox dispatch deferred failures=${summary.failures} next=${summary.nextAttemptAtMs}")
         }
     }
 

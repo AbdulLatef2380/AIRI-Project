@@ -18,6 +18,10 @@ object BackgroundWorkNames {
         require(taskId.isNotBlank() && runId.isNotBlank())
         return "durable_task_${taskId}_run_${runId}"
     }
+    fun durableTask(taskId: String, runId: String, stepId: String, operationType: String): String {
+        require(taskId.isNotBlank() && runId.isNotBlank() && operationType.isNotBlank())
+        return "durable_task_${taskId}_run_${runId}_step_${stepId.ifBlank { "root" }}_op_${operationType}"
+    }
     fun durableTaskTag(taskId: String): String = "durable_task_owner_$taskId"
 }
 

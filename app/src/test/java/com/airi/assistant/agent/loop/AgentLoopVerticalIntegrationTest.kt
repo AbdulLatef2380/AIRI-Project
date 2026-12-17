@@ -611,6 +611,9 @@ class AgentLoopVerticalIntegrationTest {
         val bridge = ConnectorToolBridge(registry, ConnectorRuntimeManager(registry, profiles), profiles)
         val permissions = ScopedPermissionRegistry().apply {
             grant("agent_loop", ScopedPermissionRegistry.AgentPermission.CALL_CONNECTOR_API)
+            // Direct legacy dispatch defaults to the terminal principal; keep the
+            // fixture explicit without weakening the production firewall.
+            grant("terminal", ScopedPermissionRegistry.AgentPermission.CALL_CONNECTOR_API)
             if (artifactWriteGranted) grant("agent_loop", ScopedPermissionRegistry.AgentPermission.WRITE_FILES)
         }
         val firewall = ExecutionFirewall(permissions)

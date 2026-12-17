@@ -47,6 +47,7 @@ data class DurableTaskEntity(
         Index(value = ["state", "createdAtMs"], name = "index_durable_task_outbox_state_createdAtMs"),
         Index(value = ["taskId", "command"], name = "index_durable_task_outbox_taskId_command"),
         Index(value = ["taskId", "taskRunId", "stepId", "operationType"], name = "index_durable_task_outbox_identity"),
+        Index(value = ["workKey"], name = "index_durable_task_outbox_workKey", unique = true),
     ]
 )
 data class DurableTaskOutboxEntity(
@@ -57,6 +58,7 @@ data class DurableTaskOutboxEntity(
     val taskRunId: String = "",
     val stepId: String = "",
     val operationType: String = command,
+    val workKey: String = eventId,
     val state: String = STATE_PENDING,
     val createdAtMs: Long,
     val attemptCount: Int = 0,
@@ -380,8 +382,8 @@ interface DurableTaskRoomDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     fun insertOutbox(event: DurableTaskOutboxEntity): Long
 
-    @Query("SELECT * FROM durable_task_outbox WHERE command='SCHEDULE_TASK' AND state = 'PENDING' ORDER BY createdAtMs, eventId")
-    fun pendingOutbox(): List<DurableTaskOutboxEntity>
+    @Query("SELECT * FROM durable_task_outbox WHERE command='SCHEDULE_TASK' AND state = 'PENDING' AND (nextAttemptAtMs IS NULL OR nextAttemptAtMs <= :nowMs) ORDER BY createdAtMs, eventId")
+    fun pendingOutbox(nowMs: Long): List<DurableTaskOutboxEntity>
 
     @Query("SELECT * FROM durable_task_outbox WHERE eventId=:eventId LIMIT 1")
     fun outboxEvent(eventId: String): DurableTaskOutboxEntity?
@@ -392,8 +394,8 @@ interface DurableTaskRoomDao {
     @Query("UPDATE durable_task_outbox SET state='DISPATCHED', attemptCount=attemptCount+1, lastAttemptAtMs=:nowMs WHERE eventId=:eventId AND state='PENDING'")
     fun markOutboxDispatched(eventId: String, nowMs: Long): Int
 
-    @Query("UPDATE durable_task_outbox SET attemptCount=attemptCount+1, lastAttemptAtMs=:nowMs WHERE eventId=:eventId AND state='PENDING'")
-    fun recordOutboxAttempt(eventId: String, nowMs: Long): Int
+    @Query("UPDATE durable_task_outbox SET attemptCount=attemptCount+1, lastAttemptAtMs=:nowMs, nextAttemptAtMs=:nextAttemptAtMs, lastErrorCode=:safeErrorCode WHERE eventId=:eventId AND state='PENDING'")
+    fun recordOutboxAttempt(eventId: String, nowMs: Long, nextAttemptAtMs: Long, safeErrorCode: String): Int
 
     @Query("UPDATE durable_task_outbox SET state='PENDING', attemptCount=attemptCount+1, lastAttemptAtMs=:nowMs, nextAttemptAtMs=:nextAttemptAtMs, lastErrorCode=:safeErrorCode WHERE eventId=:eventId AND command='PROJECT_CANONICAL_EVENT'")
     fun recordProjectionFailure(eventId: String, nowMs: Long, nextAttemptAtMs: Long, safeErrorCode: String): Int
@@ -511,6 +513,9 @@ class DurableTaskRoomStore(
         task: DurableTask,
         scheduleOutbox: Boolean = false,
         expectedStateVersion: Long? = null,
+        outboxTaskRunId: String? = null,
+        outboxStepId: String? = null,
+        outboxOperationType: String = DurableTaskOutboxEntity.COMMAND_SCHEDULE_TASK,
     ) {
             val normalized = MissionKernel.normalize(task)
             require(MissionKernel.validate(normalized) is MissionOwnershipValidation.Valid) {
@@ -541,17 +546,25 @@ class DurableTaskRoomStore(
                 syncChildRows(normalized)
                 verifyChildCounts(normalized)
                 if (scheduleOutbox) {
+                    val scheduledRunId = outboxTaskRunId ?: normalized.currentRunId.orEmpty()
+                    val scheduledStepId = outboxStepId ?: normalized.currentStepId
+                        ?: normalized.plan.firstOrNull {
+                            it.status == TaskStepStatus.PENDING || it.status == TaskStepStatus.PAUSED
+                        }?.id.orEmpty()
                     dao.insertOutbox(
                         DurableTaskOutboxEntity(
                             eventId = taskScheduleEventId(normalized),
                             taskId = normalized.id,
                             command = DurableTaskOutboxEntity.COMMAND_SCHEDULE_TASK,
-                            taskRunId = normalized.currentRunId.orEmpty(),
-                            stepId = normalized.currentStepId
-                                ?: normalized.plan.firstOrNull {
-                                    it.status == TaskStepStatus.PENDING || it.status == TaskStepStatus.PAUSED
-                                }?.id.orEmpty(),
-                            operationType = DurableTaskOutboxEntity.OPERATION_TASK_EXECUTION,
+                            taskRunId = scheduledRunId,
+                            stepId = scheduledStepId,
+                            operationType = outboxOperationType,
+                            workKey = DurableTaskWorkIdentity.key(
+                                normalized.id,
+                                scheduledRunId,
+                                scheduledStepId,
+                                outboxOperationType,
+                            ),
                             createdAtMs = normalized.updatedAtMs,
                         )
                     )
@@ -560,8 +573,8 @@ class DurableTaskRoomStore(
             }
     }
 
-    fun pendingOutbox(): List<DurableTaskOutboxEntity> =
-        dao.pendingOutbox()
+    fun pendingOutbox(nowMs: Long = System.currentTimeMillis()): List<DurableTaskOutboxEntity> =
+        dao.pendingOutbox(nowMs)
 
     /** Reloads one committed aggregate for consumers whose in-memory snapshot predates a CAS write. */
     fun loadTask(taskId: String): DurableTask? = dao.task(taskId)?.let(::fromEntity)
@@ -569,8 +582,12 @@ class DurableTaskRoomStore(
     fun markOutboxDispatched(eventId: String, nowMs: Long = System.currentTimeMillis()): Boolean =
         dao.markOutboxDispatched(eventId, nowMs) == 1
 
-    fun recordOutboxAttempt(eventId: String, nowMs: Long = System.currentTimeMillis()) =
-        dao.recordOutboxAttempt(eventId, nowMs)
+    fun recordOutboxAttempt(
+        eventId: String,
+        nowMs: Long = System.currentTimeMillis(),
+        nextAttemptAtMs: Long = nowMs + OUTBOX_RETRY_BASE_MS,
+        safeErrorCode: String = "dispatch_failed",
+    ) = dao.recordOutboxAttempt(eventId, nowMs, nextAttemptAtMs, safeErrorCode.take(120))
 
     private fun validateAndNormalize(tasks: List<DurableTask>): List<DurableTask> {
         val seen = HashSet<String>(tasks.size)
@@ -787,6 +804,7 @@ class DurableTaskRoomStore(
     companion object {
         const val LEGACY_IMPORT_ID = "durable_tasks_json_v1"
         private const val MAX_PROJECTION_TEXT_CHARS = 480
+        private const val OUTBOX_RETRY_BASE_MS = 1_000L
         private val SENSITIVE_PROJECTION_PATTERN = Regex(
             "(?i)(api[_ -]?key|password|secret|authorization|bearer\\s+[a-z0-9._-]+)"
         )

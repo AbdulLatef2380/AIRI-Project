@@ -87,7 +87,7 @@ import java.io.File
         DurableOperationEntity::class,
         DurableTaskLeaseEntity::class
     ],
-    version = 25,
+    version = 26,
     exportSchema = true
 )
 @TypeConverters(AuditLogTypeConverters::class)
@@ -575,6 +575,16 @@ abstract class AiriDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_25_26 = object : Migration(25, 26) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // v22→v23 already introduced taskRunId/stepId/operationType.
+                // This migration is additive for the current main schema.
+                db.execSQL("ALTER TABLE durable_task_outbox ADD COLUMN workKey TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE durable_task_outbox SET workKey=eventId WHERE workKey='' ")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_durable_task_outbox_workKey ON durable_task_outbox(workKey)")
+            }
+        }
+
         internal fun migrations(): Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -599,7 +609,8 @@ abstract class AiriDatabase : RoomDatabase() {
             MIGRATION_21_22,
             MIGRATION_22_23,
             MIGRATION_23_24,
-            MIGRATION_24_25
+            MIGRATION_24_25,
+            MIGRATION_25_26
         )
 
         fun getDatabase(context: Context): AiriDatabase {

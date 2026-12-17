@@ -128,6 +128,23 @@ object CodingTaskDetector {
             }
             return Match(languages = languageNames, verb = verb, target = target)
         }
+        // Arabic calculator requests are often phrased as an app requirement rather than
+        // an explicit "write code" command (for example: "أحتاج تطبيقاً يحسب العمليات
+        // الحسابية بـKotlin"). A named implementation language plus a calculator goal is
+        // sufficient evidence of a source-code deliverable; the opener guard above still
+        // keeps questions and explanations out of this path.
+        val hasCalculatorGoal = tokenVariants.indices.any { index ->
+            tokenVariants[index].any {
+                it in setOf("calculator", "حاسبة", "الحاسبة", "arithmetic", "العمليات", "الحسابية")
+            }
+        }
+        val calculatorVerbIndex = tokenVariants.indexOfFirst { variantsForToken ->
+            variantsForToken.any { it in creationVerbs }
+        }
+        if (languageNames.isNotEmpty() && hasCalculatorGoal && calculatorVerbIndex >= 0) {
+            val verb = tokenVariants[calculatorVerbIndex].first { it in creationVerbs }
+            return Match(languages = languageNames, verb = verb, target = "calculator")
+        }
         return null
     }
 

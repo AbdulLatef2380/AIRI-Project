@@ -49,7 +49,7 @@ object PersistedContractVersions {
             name = AIRI_DATABASE,
             store = "Room airi database (durable_tasks, durable_task_events, durable_task_outbox, durable_operations, ...)",
             versioning = Versioning.ROOM_DATABASE_VERSION,
-            currentVersion = 25,
+            currentVersion = 26,
             oldestReadableVersion = 1,
             governing = true,
             note = "Governing store. exportSchema = true; schemas are exported to app/schemas through the current checked-in schema. " +

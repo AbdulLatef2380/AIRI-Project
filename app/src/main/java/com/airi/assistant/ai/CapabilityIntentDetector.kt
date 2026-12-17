@@ -405,7 +405,7 @@ object CapabilityIntentDetector {
         "موسيقى", "موسيقا", "اغنية", "اغنيه", "لحن", "music", "song", "melody", "soundtrack",
     ).toSet()
     private val documentNouns = normalizedTerms(
-        "pdf", "docx", "word", "مستند", "وثيقة", "spreadsheet", "excel", "xlsx", "اكسل", "csv",
+        "pdf", "docx", "word", "مستند", "وثيقة", "تقرير", "تقريرا", "تقارير", "spreadsheet", "excel", "xlsx", "اكسل", "csv",
     ).toSet()
     private val documentPhrases = normalizedTerms("جدول بيانات", "ملف اكسل", "ملف وورد", "ملف pdf")
     private val presentationNouns = normalizedTerms("presentation", "presentations", "slides", "slide deck", "عرض", "عرضا", "تقديمي", "تقديميا", "عروض", "تقديمية", "عرض تقديمي", "عروض تقديمية", "شرائح", "بوربوينت", "powerpoint", "odp").toSet()

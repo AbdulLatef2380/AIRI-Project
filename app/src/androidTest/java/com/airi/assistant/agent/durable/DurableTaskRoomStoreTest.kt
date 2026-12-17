@@ -85,7 +85,7 @@ class DurableTaskRoomStoreTest {
 
         assertTrue(runCatching { store.persist(task("atomic-task"), scheduleOutbox = true) }.isFailure)
         assertEquals(0, database.durableTaskDao().taskCount())
-        assertTrue(database.durableTaskDao().pendingOutbox().isEmpty())
+        assertTrue(database.durableTaskDao().pendingOutbox(System.currentTimeMillis()).isEmpty())
     }
 
     @Test

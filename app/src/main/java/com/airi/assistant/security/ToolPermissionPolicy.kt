@@ -9,6 +9,7 @@ internal object ToolPermissionPolicy {
         "import_skill_proposal" to ScopedPermissionRegistry.AgentPermission.MANAGE_SKILLS,
         "read_screen" to ScopedPermissionRegistry.AgentPermission.ACCESSIBILITY_ACTIONS,
         "open_app" to ScopedPermissionRegistry.AgentPermission.ACCESSIBILITY_ACTIONS,
+        // Native message draft opens a user-visible composer; it does not send.
         "prepare_message" to ScopedPermissionRegistry.AgentPermission.TRIGGER_INTENT,
         "tap" to ScopedPermissionRegistry.AgentPermission.ACCESSIBILITY_ACTIONS,
         "type_text" to ScopedPermissionRegistry.AgentPermission.ACCESSIBILITY_ACTIONS,

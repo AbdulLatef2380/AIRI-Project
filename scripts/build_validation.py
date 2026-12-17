@@ -554,17 +554,61 @@ def resolve_imports(src: Path, table: dict[str, KtSymbol]) -> list[Blocker]:
 
 # ─── Phase 3: Constructor call verification ───────────────────────────────────
 
-# Explicit constructor call sites we know about (from ChatViewModel)
+# Explicit constructor call sites we know about.  The chat execution graph is
+# intentionally composed by ChatExecutionGraphFactory; keeping backend/router
+# entries pointed at ChatViewModel would report a false architectural defect
+# after the composition-root extraction.
 KNOWN_CTOR_CALLS = [
     # (file, constructor_name, arg_count_min, arg_count_max, expected_types_hint)
-    ("ui/viewmodel/ChatViewModel.kt", "LocalLlamaBackend",  1, 1, ["LlamaManager"]),
-    ("ui/viewmodel/ChatViewModel.kt", "CloudBackend",       2, 3, ["ExecModePreferences","Context"]),
-    ("ui/viewmodel/ChatViewModel.kt", "RuntimeRouter",      3, 3, ["LocalLlamaBackend","CloudBackend","ExecModePreferences"]),
-    ("ui/viewmodel/ChatViewModel.kt", "HybridOrchestrator", 2, 2, ["RuntimeRouter","ExecModePreferences"]),
+    ("ui/viewmodel/ChatExecutionGraphFactory.kt", "LocalLlamaBackend",  1, 2, ["LlamaManager"]),
+    ("ui/viewmodel/ChatExecutionGraphFactory.kt", "CloudBackend",       2, 8, ["ExecModePreferences","Context"]),
+    ("ui/viewmodel/ChatExecutionGraphFactory.kt", "RuntimeRouter",      3, 3, ["LocalLlamaBackend","CloudBackend","ExecModePreferences"]),
+    ("ui/viewmodel/ChatExecutionGraphFactory.kt", "HybridOrchestrator", 2, 2, ["RuntimeRouter","ExecModePreferences"]),
     ("ui/viewmodel/ChatViewModel.kt", "AgentLoop",          3, 3, ["HybridOrchestrator","ToolDispatcher","Context"]),
-    ("ui/viewmodel/ChatViewModel.kt", "ToolDispatcher",     0, 1, ["MemoryManager"]),
     ("ui/viewmodel/ChatViewModel.kt", "ModelController",    12, 12, []),
 ]
+
+def verify_chat_composition_root(src: Path) -> list[Blocker]:
+    """Enforce the production chat ownership boundary without muting tests.
+
+    ChatViewModel may consume graph outputs, but it must not construct the
+    dispatcher or either bridge.  The factory must own both graph entry points
+    and the single dispatcher construction.
+    """
+    blockers = []
+    chat_rel = "ui/viewmodel/ChatViewModel.kt"
+    factory_rel = "ui/viewmodel/ChatExecutionGraphFactory.kt"
+    chat_path = src / chat_rel
+    factory_path = src / factory_rel
+    chat = chat_path.read_text(errors="replace") if chat_path.exists() else ""
+    factory = factory_path.read_text(errors="replace") if factory_path.exists() else ""
+
+    required_chat = ("ChatExecutionGraphFactory.create(", "ChatExecutionGraphFactory.createToolRuntime(")
+    for marker in required_chat:
+        if marker not in chat:
+            blockers.append(Blocker(
+                severity="CRITICAL", category="CHAT_GRAPH_FACTORY_MISSING",
+                file=chat_rel, line=0, symbol=marker,
+                message=f"ChatViewModel does not consume required graph entry '{marker}'",
+                confidence=0.98, reason="Production chat execution is not composed through the canonical factory"
+            ))
+    for forbidden in ("ToolDispatcher(", "AccessibilityCommandBridge"):
+        if forbidden in chat:
+            blockers.append(Blocker(
+                severity="CRITICAL", category="CHAT_PARALLEL_GRAPH_CONSTRUCTION",
+                file=chat_rel, line=0, symbol=forbidden,
+                message=f"ChatViewModel contains forbidden parallel construction/reference '{forbidden}'",
+                confidence=0.99, reason="The ViewModel must not own a second dispatcher or legacy bridge"
+            ))
+    for marker in ("val dispatcher = ToolDispatcher(", "return ToolRuntimeGraph(skillBridge, connectorBridge, dispatcher)"):
+        if marker not in factory:
+            blockers.append(Blocker(
+                severity="CRITICAL", category="CHAT_GRAPH_FACTORY_INCOMPLETE",
+                file=factory_rel, line=0, symbol=marker,
+                message=f"Canonical graph factory is missing '{marker}'",
+                confidence=0.98, reason="Factory does not prove ownership of the production tool graph"
+            ))
+    return blockers
 
 def verify_constructors(src: Path, table: dict[str, KtSymbol]) -> list[Blocker]:
     blockers = []
@@ -911,7 +955,8 @@ def main():
     print("[6/7] Verifying key method calls...")
     call_blockers = verify_method_calls(SRC, table)
     al_blockers   = verify_agentloop_run(SRC, table)
-    method_blockers = call_blockers + al_blockers
+    composition_blockers = verify_chat_composition_root(SRC)
+    method_blockers = call_blockers + al_blockers + composition_blockers
     print(f"      {len(method_blockers)} issues")
     
     # Gather all

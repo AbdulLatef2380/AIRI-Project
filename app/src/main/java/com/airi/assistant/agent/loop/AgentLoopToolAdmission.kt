@@ -23,8 +23,9 @@ object AgentLoopToolAdmission {
         explicitlyRequestedToolNames: Set<String> = emptySet(),
     ): List<ToolSchema> = tools.filter { schema ->
         val typedContextAvailable = when (schema.name) {
-            // Calendar creation requires both the durable context and the
-            // calendar capability route; do not advertise an unavailable writer.
+            // Calendar creation requires both the caller-owned durable context
+            // and a ready native calendar route. A missing adapter must not be
+            // converted into an executable tool that will fail later.
             "calendar_create" -> hasExecutionContext && hasCalendarRuntime
             in AgentLoopTaskRuntime.DURABLE_TOOLS -> hasExecutionContext
             // Skill mutations use the skill's own approval gate, but still need

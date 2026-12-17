@@ -1,6 +1,7 @@
 package com.airi.assistant.agent.loop.tool
 
 import com.airi.assistant.ai.CapabilityIntentDetector
+import com.airi.assistant.core.DistributionProfile
 
 /**
  * Single admission point between registered capabilities and AgentLoop.
@@ -72,6 +73,21 @@ object RuntimeToolCatalog {
         // generate_* tools are WRITE-class, so the READ-only rule below withheld them even when the
         // user plainly asked for an image/video/music/document. They are exposed on explicit intent only.
         val generationTargetedBuiltins = generationTargetedBuiltinNames(intent)
+        val generationBuiltinNames = setOf(
+            "generate_image_from_prompt",
+            "generate_video_from_prompt",
+            "generate_music_from_prompt",
+            "generate_presentation",
+            "generate_document",
+            "generate_pdf",
+            "generate_spreadsheet",
+            "generate_text_artifact",
+            "generate_website",
+            "generate_app",
+        )
+        val accessibilityBuiltinNames = setOf(
+            "tap", "type_text", "scroll_down", "go_back", "read_screen",
+        )
         val exposed = mutableListOf<RuntimeToolContract>()
         val filtered = mutableListOf<FilteredTool>()
 
@@ -79,6 +95,12 @@ object RuntimeToolCatalog {
             val connectorRequested = "*" in requestedConnectorIds ||
                 contract.capabilityId?.let { it in requestedConnectorIds } == true
             when {
+                contract.schema.name in accessibilityBuiltinNames &&
+                    !DistributionProfile.accessibilityAutomationEnabled ->
+                    filtered += FilteredTool(contract.schema.name, Reason.NOT_READY)
+                contract.schema.name in generationBuiltinNames &&
+                    contract.schema.name !in generationTargetedBuiltins ->
+                    filtered += FilteredTool(contract.schema.name, Reason.NOT_REQUESTED)
                 contract.source == RuntimeToolContract.Source.CONNECTOR &&
                     contract.readiness == RuntimeToolContract.Readiness.AVAILABLE && connectorRequested ->
                     exposed += contract

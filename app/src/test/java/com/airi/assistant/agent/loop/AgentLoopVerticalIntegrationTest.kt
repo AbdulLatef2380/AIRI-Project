@@ -628,6 +628,9 @@ class AgentLoopVerticalIntegrationTest {
     private fun builtinTestDispatcher(): ToolDispatcher {
         val permissions = ScopedPermissionRegistry().apply {
             grant("agent_loop", ScopedPermissionRegistry.AgentPermission.READ_DEVICE_INFO)
+            // The deterministic current_time branch calls ToolDispatcher directly
+            // without overriding its legacy default principal ("terminal").
+            grant("terminal", ScopedPermissionRegistry.AgentPermission.READ_DEVICE_INFO)
         }
         return ToolDispatcher(executionFirewall = ExecutionFirewall(permissions))
     }

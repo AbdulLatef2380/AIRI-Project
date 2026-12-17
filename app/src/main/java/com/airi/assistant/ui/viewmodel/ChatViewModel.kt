@@ -583,12 +583,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val subscriptionManager      = ServiceLocator.subscriptionManager
     private val permissionService        = ServiceLocator.permissionService
 
-    // ── Production Sub-Agent Layer (AIRI Ascension) ───────────────────────────
-    // ProductionAgentOrchestrator executes the real ROUTE→TOOL→VERIFY pipeline.
-    // Sits ABOVE agentService: checked first on every user message.
-    private val productionOrchestrator   = ServiceLocator.productionOrchestrator
-    private val orchestratorObsHub       = ServiceLocator.observabilityHub
-
     // ──  — UnifiedCognitiveLoop: wired into the ACTION query path ──────
     // Receives the LLM's raw response after generation completes and executes
     // any JSON action plan embedded in it via the TypedPlanGraph DAG engine.
@@ -4195,6 +4189,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     reasoningParser = reasoningParser,
                     streamAccumulator = streamAccumulator,
                     streamCheckpoint = streamCheckpoint,
+                    durableTaskId = activeDurableTaskId,
+                    durableTaskRunId = activeDurableTaskId?.let {
+                        ServiceLocator.durableTaskManager.getTask(it)?.currentRunId
+                    },
+                    canonicalIdentityEnabled = com.airi.assistant.core.AgentFeatureFlags.isEnabled(
+                        com.airi.assistant.core.AgentFeatureFlag.CANONICAL_EXECUTION_IDENTITY
+                    ),
                     isFirstToken = { !firstTokenReceived },
                     onFirstToken = {
                         firstTokenReceived = true
@@ -4998,6 +4999,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         reasoningParser: ReasoningStreamParser,
         streamAccumulator: StringBuilder,
         streamCheckpoint: StreamCheckpointStore,
+        durableTaskId: String?,
+        durableTaskRunId: String?,
+        canonicalIdentityEnabled: Boolean,
         isFirstToken: () -> Boolean,
         onFirstToken: () -> Unit,
         onTokenCount: (Int) -> Unit,
@@ -5022,6 +5026,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         platformCapabilitySnapshot = platformCapabilitySnapshot,
         requestedExecutionId = requestedExecutionId,
         messageId = messageId,
+        durableTaskId = durableTaskId.takeIf { canonicalIdentityEnabled },
+        durableTaskRunId = durableTaskRunId.takeIf { canonicalIdentityEnabled },
         planMode = planMode,
         requireToolOnFirstStep = requireToolOnFirstStep,
         requiredToolNames = requiredToolNames,

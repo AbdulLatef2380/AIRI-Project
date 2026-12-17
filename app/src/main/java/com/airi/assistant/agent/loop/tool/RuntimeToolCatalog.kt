@@ -152,7 +152,13 @@ object RuntimeToolCatalog {
             }
             .map { it.schema.name }
             .toSet()
-        val requiredToolNames = targetedBuiltins + deviceTargetedBuiltins + requiredConnectorNames
+        // A tool can be semantically targeted but still unavailable in this
+        // distribution (for example accessibility actions in Play). Such a
+        // tool must remain visible in `filtered` for diagnostics, but it must
+        // not be marked required for prompt admission or budget selection.
+        val availableNames = exposed.mapTo(mutableSetOf()) { it.schema.name }
+        val requiredToolNames = (targetedBuiltins + deviceTargetedBuiltins + requiredConnectorNames)
+            .intersect(availableNames)
         val normalizedRequest = CapabilityIntentDetector.normalize(requestText)
         val ordered = exposed.distinctBy { it.schema.name }.sortedWith(
             compareBy<RuntimeToolContract> { contract ->

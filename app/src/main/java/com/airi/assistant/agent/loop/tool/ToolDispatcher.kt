@@ -300,7 +300,7 @@ class ToolDispatcher(
         screenModelExposure: ScreenReadConsent.ModelExposure = ScreenReadConsent.ModelExposure.POSSIBLY_CLOUD,
     ): ToolResult {
         cancellationToken.throwIfCancelled()
-        if (executionFirewall == null) {
+        val firewall = executionFirewall ?: run {
             return ToolResult.Error(
                 "Tool execution requires the production execution firewall.",
                 code = ToolErrorCodes.PERMISSION_DENIED,
@@ -339,7 +339,7 @@ class ToolDispatcher(
                 )
             }
         }
-        runCatching { executionFirewall.guard(agentId, toolName) }.getOrElse {
+        runCatching { firewall.guard(agentId, toolName) }.getOrElse {
             return ToolResult.Error(
                 "Tool execution was denied by the execution firewall.",
                 code = ToolErrorCodes.PERMISSION_DENIED,

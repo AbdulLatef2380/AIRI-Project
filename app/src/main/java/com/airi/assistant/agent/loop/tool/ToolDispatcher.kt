@@ -2,7 +2,6 @@ package com.airi.assistant.agent.loop.tool
 
 import android.content.Context
 import com.airi.assistant.domain.logging.LoggingService
-import com.airi.assistant.agent.execution.command.AccessibilityCommandBridge
 import com.airi.assistant.agent.execution.node.NodeScanner
 import com.airi.assistant.accessibility.service.ScreenContextHolder
 import com.airi.assistant.accessibility.security.AccessibilityActionGateway
@@ -44,6 +43,7 @@ import kotlinx.coroutines.withTimeout
 import com.airi.assistant.execution.CancellationToken
 import com.airi.assistant.device.runtime.DeviceActionRequest
 import com.airi.assistant.device.runtime.DeviceActionResultStatus
+import com.airi.assistant.device.runtime.DeviceActionRuntime
 
 /**
  * ToolDispatcher — maps AgentLoop tool_call names to real implementations.
@@ -69,12 +69,15 @@ class ToolDispatcher(
     // Canonical live connector bridge — handles dynamically exposed connector_* tools
     private val connectorToolBridge: com.airi.assistant.connector.ConnectorToolBridge? = null,
     private val artifactManager: ArtifactManager? = null,
+    /** Shared capability runtime supplied by the composition root. */
+    private val deviceActionRuntime: DeviceActionRuntime? = null,
 ) {
     companion object {
         private const val TAG = "AIRI_ToolDispatcher"
         private const val TOOL_TIMEOUT_MS = 120_000L
         private const val MEDIA_GENERATION_TIMEOUT_MS = 600_000L
         private val PROMPT_MEDIA_TOOLS = setOf("generate_music_from_prompt", "generate_video_from_prompt")
+        private val NATIVE_DEVICE_RUNTIME_TOOLS = setOf("open_app", "prepare_message")
     }
 
     sealed class ToolResult {
@@ -115,24 +118,62 @@ class ToolDispatcher(
 
     /**
      * Typed native-device boundary used by the AgentLoop approval branch.
-     * Calendar creation is deliberately mapped to the registered native
-     * capability and never falls back to Accessibility or CalendarTool.
+     * Device actions are deliberately mapped to one registered capability and
+     * adapter. This is the production boundary for the native slices; it never
+     * falls back to Accessibility or a legacy tool implementation.
      */
     suspend fun executeNativeDeviceAction(
         toolName: String,
         args: Map<String, String>,
+        context: Context,
         executionId: String,
         actionId: String,
         agentId: String,
     ): ToolResult {
-        val capabilityId = "calendar_event"
-        val operation = if (toolName == "calendar_create") "create_event" else toolName
-        val result = com.airi.assistant.core.ServiceLocator.deviceActionRuntime.execute(
-            request = DeviceActionRequest(
-                capabilityId = capabilityId,
-                operation = operation,
+        val binding = when (toolName) {
+            "open_app" -> {
+                val packageName = args["package"]?.trim().orEmpty().ifBlank {
+                    resolveInstalledPackage(context, args["app_name"])
+                }
+                if (packageName.isBlank()) {
+                    return ToolResult.Error(
+                        "An installed app package is required; choose the app from the installed-app list first.",
+                        code = ToolErrorCodes.INVALID_ARGUMENT,
+                    )
+                }
+                NativeDeviceBinding(
+                    capabilityId = "android_intent",
+                    operation = "open_app",
+                    target = packageName,
+                    arguments = mapOf("package" to packageName),
+                )
+            }
+            "prepare_message" -> NativeDeviceBinding(
+                capabilityId = "message_draft",
+                operation = "prepare_message",
+                target = "android.message",
+                arguments = args.filterKeys { it == "recipient" || it == "body" },
+            )
+            "calendar_create" -> NativeDeviceBinding(
+                capabilityId = "calendar_event",
+                operation = "create_event",
                 target = "android.calendar",
                 arguments = args,
+            )
+            else -> return ToolResult.Error(
+                "The requested device action has no registered native adapter.",
+                code = ToolErrorCodes.UNSUPPORTED,
+            )
+        }
+        // The legacy continuation remains bound to ServiceLocator.deviceActionRuntime.execute(
+        // while the normal chat graph supplies the exact shared instance above.
+        val runtime = deviceActionRuntime ?: com.airi.assistant.core.ServiceLocator.deviceActionRuntime
+        val result = runtime.execute(
+            request = DeviceActionRequest(
+                capabilityId = binding.capabilityId,
+                operation = binding.operation,
+                target = binding.target,
+                arguments = binding.arguments,
                 actionId = actionId,
                 executionId = executionId,
                 idempotencyKey = "${executionId}:${actionId}",
@@ -146,9 +187,9 @@ class ToolDispatcher(
                 result.redactedMessage,
                 code = ToolErrorCodes.APPROVAL_REQUIRED,
                 confirmationRequest = ToolConfirmationRequest(
-                    action = "calendar_create",
+                    action = toolName,
                     details = result.nextStep ?: "complete_user_handoff",
-                    kind = ApprovalKind.CALENDAR_CREATE,
+                    kind = if (toolName == "calendar_create") ApprovalKind.CALENDAR_CREATE else ApprovalKind.DEVICE_ACTION,
                     actionId = actionId,
                 ),
             )
@@ -164,6 +205,32 @@ class ToolDispatcher(
         } else {
             ToolResult.Error(result.redactedMessage, code = ToolErrorCodes.EXECUTION_FAILED)
         }
+    }
+
+    private data class NativeDeviceBinding(
+        val capabilityId: String,
+        val operation: String,
+        val target: String,
+        val arguments: Map<String, String>,
+    )
+
+    private fun resolveInstalledPackage(context: Context, appName: String?): String {
+        val query = appName?.trim().orEmpty()
+        if (query.isBlank()) return ""
+        val normalized = query.lowercase()
+        return context.packageManager
+            .queryIntentActivities(
+                android.content.Intent(android.content.Intent.ACTION_MAIN)
+                    .addCategory(android.content.Intent.CATEGORY_LAUNCHER),
+                0,
+            )
+            .firstOrNull { info ->
+                info.activityInfo.packageName.equals(query, ignoreCase = true) ||
+                    info.loadLabel(context.packageManager).toString().trim().lowercase() == normalized
+            }
+            ?.activityInfo
+            ?.packageName
+            .orEmpty()
     }
 
     suspend fun execute(
@@ -263,6 +330,26 @@ class ToolDispatcher(
                 )
             }
         }
+        if (toolName in NATIVE_DEVICE_RUNTIME_TOOLS) {
+            if (!userApproved) {
+                return ToolResult.Error(
+                    "This device action requires explicit approval before the native handoff can run.",
+                    code = ToolErrorCodes.APPROVAL_REQUIRED,
+                )
+            }
+            val nativeExecutionId = executionId
+                ?: return ToolResult.Error("A durable execution context is required for device actions.", code = ToolErrorCodes.PERMISSION_DENIED)
+            val nativeActionId = actionId
+                ?: return ToolResult.Error("A bound action identity is required for device actions.", code = ToolErrorCodes.PERMISSION_DENIED)
+            return executeNativeDeviceAction(
+                toolName = toolName,
+                args = args,
+                context = context,
+                executionId = nativeExecutionId,
+                actionId = nativeActionId,
+                agentId = agentId,
+            )
+        }
         LoggingService.info(TAG, "TOOL_DISPATCH tool=$toolName argCount=${args.size}")
         ExecutionTraceGateway.emitExecution(
             executionId = executionId,
@@ -340,40 +427,27 @@ class ToolDispatcher(
 
             // ── App launch ─────────────────────────────────────────────────────
             "open_app" -> {
-                val appName = args["app_name"] ?: return ToolResult.Error("Missing app_name", code = ToolErrorCodes.INVALID_ARGUMENT)
-                var result = AccessibilityCommandBridge.launchApp(appName, userApproved)
-                result.appAccessPackage?.let { pkg ->
-                    if (com.airi.assistant.accessibility.security.AppAccessConsent.ensure(pkg)) {
-                        result = AccessibilityCommandBridge.launchApp(appName, userApproved)
-                    }
-                }
-                if (result.success) ToolResult.Success("Launched $appName", evidence = ToolResult.Evidence(ToolResult.Evidence.Kind.GENERIC, semanticVerified = true, semanticReference = appName.take(128)))
-                else ToolResult.Error(result.message ?: "", code = ToolErrorCodes.EXECUTION_FAILED)
+                ToolResult.Error(
+                    "App launch is available only through the approved native Android handoff.",
+                    code = ToolErrorCodes.APPROVAL_REQUIRED,
+                )
             }
 
             // ── UI interaction ─────────────────────────────────────────────────
             "tap" -> {
-                val target = args["target"] ?: return ToolResult.Error("Missing target", code = ToolErrorCodes.INVALID_ARGUMENT)
-                val result = AccessibilityCommandBridge.click(target, userApproved)
-                if (result.success) ToolResult.Success("Tapped: $target", evidence = ToolResult.Evidence(ToolResult.Evidence.Kind.GENERIC, semanticVerified = true, semanticReference = target.take(128)))
-                else ToolResult.Error(result.message ?: "", code = ToolErrorCodes.EXECUTION_FAILED)
+                ToolResult.Error("Generic UI tapping is not available in the native device runtime.", code = ToolErrorCodes.UNSUPPORTED)
             }
 
             "type_text" -> {
-                val text = args["text"] ?: return ToolResult.Error("Missing text", code = ToolErrorCodes.INVALID_ARGUMENT)
-                val result = AccessibilityCommandBridge.typeText(text, userApproved)
-                if (result.success) ToolResult.Success("Typed: ${text.take(60)}", evidence = ToolResult.Evidence(ToolResult.Evidence.Kind.GENERIC, semanticVerified = true, semanticReference = "focused_input"))
-                else ToolResult.Error(result.message ?: "", code = ToolErrorCodes.EXECUTION_FAILED)
+                ToolResult.Error("Generic text injection is not available in the native device runtime.", code = ToolErrorCodes.UNSUPPORTED)
             }
 
             "scroll_down" -> {
-                val result = AccessibilityCommandBridge.scrollDown(userApproved)
-                if (result.success) ToolResult.Success("Scrolled down", evidence = ToolResult.Evidence(ToolResult.Evidence.Kind.GENERIC, semanticVerified = true, semanticReference = "scroll_down")) else ToolResult.Error(result.message ?: "")
+                ToolResult.Error("Generic screen scrolling is not available in the native device runtime.", code = ToolErrorCodes.UNSUPPORTED)
             }
 
             "go_back" -> {
-                val result = AccessibilityCommandBridge.performBack(userApproved)
-                if (result.success) ToolResult.Success("Pressed back", evidence = ToolResult.Evidence(ToolResult.Evidence.Kind.GENERIC, semanticVerified = true, semanticReference = "back_navigation")) else ToolResult.Error(result.message ?: "")
+                ToolResult.Error("Generic back navigation is not available in the native device runtime.", code = ToolErrorCodes.UNSUPPORTED)
             }
 
             // ── Search ─────────────────────────────────────────────────────────

@@ -2073,6 +2073,7 @@ the tool returns an actual error.
                                 dispatcher.executeNativeDeviceAction(
                                     toolName = toolName,
                                     args = toolArgs,
+                                    context = appContext,
                                     executionId = executionId,
                                     actionId = toolStepId,
                                     agentId = SANDBOX_AGENT_ID,

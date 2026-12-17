@@ -4241,14 +4241,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 agentId = com.airi.assistant.agent.loop.AgentLoopExecutionContext.AGENT_LOOP_PRINCIPAL,
                                 sourceSessionId = sessionId,
                             )
-                            val approvalId = ServiceLocator.deviceApprovalContinuationRuntime.requestApproval(
+                            val approvalId = when (val preparation = ServiceLocator.deviceApprovalContinuationRuntime.requestApprovalResult(
                                 execution = execution,
                                 toolName = toolName,
                                 arguments = request.arguments,
                                 executionId = request.executionId,
-                            ) ?: return@approvalCallback com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
-                                com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
-                            )
+                            )) {
+                                is com.airi.assistant.agent.durable.ApprovalResult.Pending -> preparation.approvalId
+                                else -> return@approvalCallback com.airi.assistant.agent.loop.AgentLoop.ConfirmationOutcome(
+                                    com.airi.assistant.agent.loop.AgentLoop.ConfirmationDecision.DENIED,
+                                )
+                            }
                             val approved = awaitAccessibilityConfirmation(
                                 actionDisplayName = if (com.airi.assistant.agent.loop.verification.CodeTaskGate.looksArabic(trimmedInput)) {
                                     "تنفيذ إجراء على الجهاز"

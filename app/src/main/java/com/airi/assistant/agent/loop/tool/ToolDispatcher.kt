@@ -44,6 +44,7 @@ import com.airi.assistant.execution.CancellationToken
 import com.airi.assistant.device.runtime.DeviceActionRequest
 import com.airi.assistant.device.runtime.DeviceActionResultStatus
 import com.airi.assistant.device.runtime.DeviceActionRuntime
+import com.airi.assistant.security.ExecutionFirewall
 
 /**
  * ToolDispatcher — maps AgentLoop tool_call names to real implementations.
@@ -71,6 +72,8 @@ class ToolDispatcher(
     private val artifactManager: ArtifactManager? = null,
     /** Shared capability runtime supplied by the composition root. */
     private val deviceActionRuntime: DeviceActionRuntime? = null,
+    /** Optional production firewall; direct JVM fixtures remain independently constructible. */
+    private val executionFirewall: ExecutionFirewall? = null,
 ) {
     companion object {
         private const val TAG = "AIRI_ToolDispatcher"
@@ -327,6 +330,14 @@ class ToolDispatcher(
                 return ToolResult.Error(
                     "This high-impact action requires explicit approval before execution.",
                     code = ToolErrorCodes.APPROVAL_REQUIRED,
+                )
+            }
+        }
+        executionFirewall?.let { firewall ->
+            runCatching { firewall.guard(agentId, toolName) }.getOrElse {
+                return ToolResult.Error(
+                    "Tool execution was denied by the execution firewall.",
+                    code = ToolErrorCodes.PERMISSION_DENIED,
                 )
             }
         }

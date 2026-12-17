@@ -106,6 +106,7 @@ internal object ChatExecutionGraphFactory {
             connectorToolBridge = connectorBridge,
             artifactManager = artifactManager,
             deviceActionRuntime = deviceActionRuntime,
+            executionFirewall = executionFirewall,
         )
         return ToolRuntimeGraph(skillBridge, connectorBridge, dispatcher)
     }

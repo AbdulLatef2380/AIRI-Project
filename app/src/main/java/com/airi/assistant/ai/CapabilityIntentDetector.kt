@@ -463,6 +463,16 @@ object CapabilityIntentDetector {
             }
             if (!politeAction) return emptySet()
         }
+        // "build/create an app that generates images" asks for source code,
+        // not an image artifact. The nested generation verb must not override
+        // the outer application-build intent.
+        val appBuildWithNestedGeneration = variants.indices.any { appIndex ->
+            variants[appIndex].any { it in appNouns } &&
+                variants.indices.any { verbIndex ->
+                    verbIndex > appIndex && variants[verbIndex].any { it in generationVerbs }
+                }
+        } && variants.first().any { it in generationVerbs }
+        if (appBuildWithNestedGeneration) return emptySet()
         // "build a program that draws images" is a code task whose deliverable is a file.
         if (CodingTaskDetector.isCodingTask(normalizedText)) return emptySet()
 
@@ -481,7 +491,8 @@ object CapabilityIntentDetector {
                 if (nounIn(websiteNouns)) found += Capability.WEBSITE_GENERATE
                 if (nounIn(appNouns)) found += Capability.APP_GENERATE
             }
-            if (nounIn(documentNouns) || documentPhrases.any { normalizedText.contains(it) }) {
+            if (nounIn(documentNouns) || documentPhrases.any { normalizedText.contains(it) } ||
+                (nounIn(setOf("pdf")) && variants[verbIndex].any { it in documentOnlyVerbs })) {
                 found += Capability.DOCUMENT_GENERATE
             }
         }

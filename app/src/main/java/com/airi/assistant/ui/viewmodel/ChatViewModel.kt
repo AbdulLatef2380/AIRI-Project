@@ -583,10 +583,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val subscriptionManager      = ServiceLocator.subscriptionManager
     private val permissionService        = ServiceLocator.permissionService
 
-    // ──  — UnifiedCognitiveLoop: wired into the ACTION query path ──────
-    // Receives the LLM's raw response after generation completes and executes
-    // any JSON action plan embedded in it via the TypedPlanGraph DAG engine.
-
     // ── : Real AgentLoop — iterative LLM tool-calling loop ────────────
     // Replaces the regex-DAG (createDAGPlanFromLLM) post-processing path with a
     // genuine iterative loop: LLM sees tool schemas → emits structured JSON →

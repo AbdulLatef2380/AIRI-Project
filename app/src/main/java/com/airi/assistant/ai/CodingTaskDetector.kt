@@ -118,7 +118,13 @@ object CodingTaskDetector {
             // as coding targets only when the request also names an implementation
             // language; explicit language-bearing coding requests remain intact.
             if (target in setOf("app", "application", "تطبيق", "تطبيقات", "تطبيقا") && languageNames.isEmpty()) {
-                continue
+                // A calculator/task app is still an implementation request even
+                // when the user omits the language. Do not classify a generic
+                // "build an app" as code unless it has a concrete coding target.
+                val hasConcreteAppTarget = window.any { index ->
+                    tokenVariants[index].any { it in setOf("calculator", "حاسبة", "اله حاسبة", "آلة حاسبة", "arithmetic") }
+                }
+                if (!hasConcreteAppTarget) continue
             }
             return Match(languages = languageNames, verb = verb, target = target)
         }

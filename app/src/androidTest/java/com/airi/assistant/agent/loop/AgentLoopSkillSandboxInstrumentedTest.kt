@@ -82,7 +82,10 @@ class AgentLoopSkillSandboxInstrumentedTest {
         }
         val firewall = ExecutionFirewall(permissions)
         return Fixture(
-            dispatcher = ToolDispatcher(skillToolBridge = bridge),
+            // ToolDispatcher deliberately fails closed when its production firewall is absent.
+            // Keep the instrumentation fixture on the same route as the app instead of
+            // weakening that boundary just to make the test callable.
+            dispatcher = ToolDispatcher(skillToolBridge = bridge, executionFirewall = firewall),
             sandbox = AgentSandbox(firewall, permissions),
             schemas = bridge.asToolSchemas(),
             appContext = context,

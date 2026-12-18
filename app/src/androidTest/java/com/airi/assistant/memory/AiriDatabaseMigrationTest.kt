@@ -77,7 +77,10 @@ class AiriDatabaseMigrationTest {
         assertTrue("durable_task_outbox" in tables)
         assertTrue("durable_task_imports" in tables)
         assertTrue("durable_task_leases" in tables)
-        assertEquals(25, database!!.openHelper.writableDatabase.version)
+        // v25→v26 adds the unique durable outbox workKey used by WorkManager
+        // dispatch. The migrated database must reach the current production
+        // contract, not stop at the previous schema version.
+        assertEquals(26, database!!.openHelper.writableDatabase.version)
         val messageColumns = database!!.openHelper.writableDatabase.query(
             "PRAGMA table_info('episodic_memory')"
         ).use { cursor -> buildSet { while (cursor.moveToNext()) add(cursor.getString(cursor.getColumnIndexOrThrow("name"))) } }
@@ -134,7 +137,7 @@ class AiriDatabaseMigrationTest {
         val outboxColumns = database!!.openHelper.writableDatabase.query(
             "PRAGMA table_info('durable_task_outbox')"
         ).use { cursor -> buildSet { while (cursor.moveToNext()) add(cursor.getString(cursor.getColumnIndexOrThrow("name"))) } }
-        assertTrue(setOf("nextAttemptAtMs", "lastErrorCode", "taskRunId", "stepId", "operationType").all { it in outboxColumns })
+        assertTrue(setOf("nextAttemptAtMs", "lastErrorCode", "taskRunId", "stepId", "operationType", "workKey").all { it in outboxColumns })
         val leaseColumns = database!!.openHelper.writableDatabase.query(
             "PRAGMA table_info('durable_task_leases')"
         ).use { cursor -> buildSet { while (cursor.moveToNext()) add(cursor.getString(cursor.getColumnIndexOrThrow("name"))) } }

@@ -8,6 +8,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.CancellationException
+import java.util.LinkedHashMap
 
 /** The result of consuming a Prompt Builder request after the chat destination is composed. */
 enum class PromptBuilderHandoffResult {
@@ -31,6 +32,29 @@ object PromptBuilderHandoffPolicy {
 }
 
 /**
+ * Bounded process memory for rejected navigation handoffs. The effect is owned
+ * by a navigation destination, so its remember state disappears when that
+ * destination is removed. This marker prevents a rejected request from being
+ * dispatched again while keeping the request available to the composer for an
+ * explicit user retry.
+ */
+private object RejectedHandoffLedger {
+    private const val MAX_ENTRIES = 64
+    private val rejected = object : LinkedHashMap<String, Unit>(MAX_ENTRIES, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>?): Boolean =
+            size > MAX_ENTRIES
+    }
+
+    @Synchronized
+    fun contains(request: String): Boolean = request in rejected
+
+    @Synchronized
+    fun remember(request: String) {
+        rejected[request] = Unit
+    }
+}
+
+/**
  * Navigation handoff effect. This composable must live inside the destination that should
  * receive the request. It consumes the saved request only after dispatch is accepted and
  * never retries a rejected/throwing send automatically. A rejected request remains available
@@ -50,11 +74,12 @@ fun PromptBuilderHandoffEffect(
 
     LaunchedEffect(pendingRequest) {
         val request = pendingRequest?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
-        if (request == rejectedRequest) return@LaunchedEffect
+        if (request == rejectedRequest || RejectedHandoffLedger.contains(request)) return@LaunchedEffect
         when (PromptBuilderHandoffPolicy.dispatch(request, currentSendMessage)) {
             PromptBuilderHandoffResult.ACCEPTED -> currentOnConsumed()
             PromptBuilderHandoffResult.REJECTED -> {
                 rejectedRequest = request
+                RejectedHandoffLedger.remember(request)
                 currentOnRejected(request)
             }
             PromptBuilderHandoffResult.NO_REQUEST -> Unit

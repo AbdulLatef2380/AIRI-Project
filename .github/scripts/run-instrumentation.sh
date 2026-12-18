@@ -53,6 +53,37 @@ wait_for_online_booted_device() {
   return 1
 }
 
+disable_unstable_android34_peripherals() {
+  # The API 34 aosp_atd image used by GitHub-hosted runners has a known
+  # failure mode where droid.bluetooth aborts and restarts under load. The
+  # restart blocks ActivityManager/Compose instrumentation and presents as a
+  # test hang or an unexplained instrumentation process crash. AIRI's
+  # instrumentation contract does not exercise Bluetooth, so remove that
+  # unrelated peripheral from the test environment and verify the state
+  # before starting the suite. This is intentionally not a timeout increase.
+  if [[ "${EXPECTED_API_LEVEL:-}" != "34" ]]; then
+    return 0
+  fi
+
+  echo "Disabling Bluetooth on API 34 test device to prevent peripheral-service restarts..."
+  adb shell svc bluetooth disable >/dev/null 2>&1 ||
+    adb shell cmd bluetooth_manager disable >/dev/null 2>&1 || true
+
+  local attempt bluetooth_state
+  for attempt in $(seq 1 30); do
+    bluetooth_state="$(adb shell settings get global bluetooth_on 2>/dev/null | tr -d '\r' || true)"
+    if [[ "$bluetooth_state" == "0" ]]; then
+      echo "Bluetooth disabled before instrumentation."
+      return 0
+    fi
+    sleep 1
+  done
+
+  echo "Bluetooth could not be disabled on the API 34 test device." >&2
+  adb shell settings get global bluetooth_on >&2 || true
+  return 1
+}
+
 run_tests() {
   timeout --signal=TERM --kill-after=30s "${TEST_TIMEOUT_SECONDS}s" \
     ./gradlew "${GRADLE_ARGS[@]}"
@@ -62,6 +93,7 @@ run_tests() {
 wait_for_online_booted_device
 test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "$EXPECTED_API_LEVEL"
 wait_for_package_manager
+disable_unstable_android34_peripherals
 
 if run_tests; then
   exit 0

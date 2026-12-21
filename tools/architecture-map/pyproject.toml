@@ -1,0 +1,16 @@
+[project]
+name = "airi-map"
+version = "1.0.0"
+description = "Local-first architecture mapping and dependency intelligence for the AIRI Android project"
+requires-python = ">=3.11"
+dependencies = []          # standard library only
+
+[project.scripts]
+airi-map = "airi_map.cli:main"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["airi_map"]

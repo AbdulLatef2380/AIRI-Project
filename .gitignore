@@ -31,3 +31,12 @@ Thumbs.db
 # Python bytecode
 __pycache__/
 *.py[cod]
+
+# AIRI architecture-map generated reports, caches, and local packaging output
+/.airi-map/
+/tools/architecture-map/.venv/
+/tools/architecture-map/.pytest_cache/
+/tools/architecture-map/build/
+/tools/architecture-map/dist/
+/tools/architecture-map/*.egg-info/
+/tools/architecture-map/.coverage

@@ -3427,6 +3427,7 @@
     <string name="attachment_save">حفظ</string>
     <string name="attachment_share">مشاركة</string>
     <string name="attachment_copy">نسخ</string>
+    <string name="attachment_more_actions">المزيد من الإجراءات</string>
     <string name="attachment_sensitive_warning">قد يشير اسم هذا المرفق إلى بيانات اعتماد أو مفتاح خاص. راجع جهة الإرسال قبل المتابعة.</string>
     <string name="attachment_remove">إزالة %1$s</string>
     <string name="attachment_video_unavailable">الفيديو غير متاح</string>
@@ -3476,6 +3477,16 @@
     <string name="run_pending_approvals">%1$d موافقة معلقة</string>
     <string name="run_pending_external">%1$d عملية خارجية معلقة</string>
     <string name="run_subagents">%1$d وكلاء فرعيون</string>
+    <string name="run_label_latest_event">آخر حدث</string>
+    <string name="run_label_pending_external">عمليات خارجية معلقة</string>
+    <string name="run_label_subagents">الوكلاء الفرعيون</string>
+    <string name="trace_step_type_skill">مهارة</string>
+    <string name="trace_step_type_tool">أداة</string>
+    <string name="trace_step_type_task_step">خطوة مهمة</string>
+    <string name="trace_step_type_intent">النية</string>
+    <string name="trace_step_type_plan">خطة</string>
+    <string name="trace_step_type_verify">تحقق</string>
+    <string name="trace_step_type_model">النموذج</string>
     <string name="run_artifacts_genui">تتوفر مرفقات أو GenUI</string>
     <string name="run_reconciliation_required">المصالحة مطلوبة — تعذر مطابقة حدث</string>
     <string name="run_message_linked">رسالة محادثة مرتبطة</string>

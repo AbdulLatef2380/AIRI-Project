@@ -22,26 +22,69 @@ class AgentTraceStore(private val file: File) {
 
     private val lock = Any()
 
+    /** True after a read found the file unreadable (corrupt or over budget); see [save]. */
+    @Volatile private var unreadable = false
+
     fun load(): List<AgentTrace> = synchronized(lock) {
         loadOrNull() ?: emptyList()
     }
 
     fun save(traces: List<AgentTrace>) = synchronized(lock) {
+        // An unreadable file is moved aside instead of being silently overwritten by the next snapshot.
+        if (unreadable) quarantineUnreadable()
         write(traces)
     }
 
-    private fun loadOrNull(): List<AgentTrace>? = runCatching {
-        if (!file.exists()) return@runCatching emptyList()
-        if (file.length() > MAX_STORE_BYTES) {
-            LoggingService.warn("AIRI_TRACE", "Agent trace store exceeds its retention budget; ignoring oversized snapshot")
-            return@runCatching null
-        }
-        val array = JSONArray(file.readText())
-        (0 until array.length()).map { index ->
-            traceFromJson(array.getJSONObject(index))
-        }
-    }.onFailure { LoggingService.error("AIRI_TRACE", "Agent trace store read failed; preserving existing file", it) }
-        .getOrNull()
+    /**
+     * Reads every record that can be read. One damaged record (for example one without an id) no longer
+     * hides the whole history: it is skipped and counted. Only a file that is not a JSON array at all, or
+     * one over the size budget, is reported as unreadable (null).
+     */
+    private fun loadOrNull(): List<AgentTrace>? {
+        val result = runCatching<List<AgentTrace>?> {
+            if (!file.exists()) return@runCatching emptyList()
+            if (file.length() > MAX_STORE_BYTES) {
+                LoggingService.warn("AIRI_TRACE", "Agent trace store exceeds its retention budget; ignoring oversized snapshot")
+                return@runCatching null
+            }
+            val array = JSONArray(file.readText())
+            var skipped = 0
+            val readable = (0 until array.length()).mapNotNull { index ->
+                runCatching { traceFromJson(array.getJSONObject(index)) }
+                    .onFailure { skipped++ }
+                    .getOrNull()
+            }
+            if (skipped > 0) {
+                LoggingService.warn("AIRI_TRACE", "Agent trace store skipped $skipped damaged record(s); kept ${readable.size}")
+            }
+            // Records written by a NEWER app version are still read field-by-field (unknown fields are
+            // ignored) but the downgrade is no longer silent: a later save rewrites them in this
+            // version's shape.
+            val newer = readable.count { it.schemaVersion > AgentTrace.CURRENT_SCHEMA_VERSION }
+            if (newer > 0) {
+                LoggingService.warn(
+                    "AIRI_TRACE",
+                    "Agent trace store holds $newer record(s) from a newer schema (> ${AgentTrace.CURRENT_SCHEMA_VERSION}); unknown fields are dropped on the next save",
+                )
+            }
+            readable
+        }.onFailure { LoggingService.error("AIRI_TRACE", "Agent trace store read failed; preserving existing file", it) }
+            .getOrNull()
+        unreadable = result == null
+        return result
+    }
+
+    private fun quarantineFile(): File = File(file.parentFile, file.name + ".corrupt")
+
+    private fun quarantineUnreadable() {
+        runCatching {
+            if (file.exists()) {
+                Files.move(file.toPath(), quarantineFile().toPath(), StandardCopyOption.REPLACE_EXISTING)
+                LoggingService.warn("AIRI_TRACE", "Unreadable agent trace store moved aside before the next save")
+            }
+        }.onFailure { LoggingService.error("AIRI_TRACE", "Agent trace store quarantine failed", it) }
+        unreadable = false
+    }
 
     private fun write(traces: List<AgentTrace>) {
         runCatching {
@@ -49,14 +92,26 @@ class AgentTraceStore(private val file: File) {
             // truncate JSON in the middle of a trace.
             val kept = ArrayDeque<JSONObject>()
             var bytes = 2L // []
+            var dropped = 0
             traces.asReversed().forEach { trace ->
-                val encoded = traceToJson(trace)
-                val encodedBytes = encoded.toString().toByteArray(Charsets.UTF_8).size.toLong()
+                var encoded = traceToJson(trace)
+                var encodedBytes = encoded.toString().toByteArray(Charsets.UTF_8).size.toLong()
+                if (bytes + encodedBytes + 1L > MAX_STORE_BYTES) {
+                    // One oversized (typically the newest) record must not vanish: keep it without the
+                    // bulky source timeline and say so, instead of losing the whole run.
+                    encoded = traceToJson(trace.copy(timeline = emptyList(), timelineTruncated = true))
+                    encodedBytes = encoded.toString().toByteArray(Charsets.UTF_8).size.toLong()
+                }
                 val separatorBytes = if (kept.isEmpty()) 0L else 1L
                 if (bytes + encodedBytes + separatorBytes <= MAX_STORE_BYTES) {
                     kept.addFirst(encoded)
                     bytes += encodedBytes + separatorBytes
+                } else {
+                    dropped++
                 }
+            }
+            if (dropped > 0) {
+                LoggingService.warn("AIRI_TRACE", "Agent trace store retention budget dropped $dropped older record(s)")
             }
             val array = JSONArray()
             kept.forEach(array::put)
@@ -86,13 +141,35 @@ class AgentTraceStore(private val file: File) {
     fun deleteMatching(predicate: (AgentTrace) -> Boolean) = synchronized(lock) {
         // A corrupt file must never be interpreted as an empty valid store and
         // then overwritten by a delete operation.
-        val existing = loadOrNull() ?: return@synchronized
+        val existing = loadOrNull()
+        if (existing == null) {
+            // The file cannot be filtered record by record. Leaving it would keep the content the user
+            // just asked to delete on disk until some later save, so remove it (it was unreadable anyway).
+            removeUnreadable()
+            return@synchronized
+        }
         write(existing.filterNot(predicate))
+    }
+
+    private fun removeUnreadable() {
+        runCatching {
+            file.delete()
+            quarantineFile().delete()
+        }.onFailure { LoggingService.error("AIRI_TRACE", "Unreadable agent trace store could not be removed", it) }
+        unreadable = false
+        LoggingService.warn("AIRI_TRACE", "Unreadable agent trace store removed on delete request")
     }
 
     fun clear() = synchronized(lock) {
         runCatching { file.delete() }
             .onFailure { LoggingService.error("AIRI_TRACE", "Agent trace store clear failed", it) }
+        runCatching { quarantineFile().delete() }
+        unreadable = false
+        // Interrupted writes leave ".<name>.<thread>.tmp" files that still hold trace content.
+        runCatching {
+            file.parentFile?.listFiles { f -> f.isFile && f.name.startsWith(".${file.name}.") && f.name.endsWith(".tmp") }
+                ?.forEach { it.delete() }
+        }.onFailure { LoggingService.error("AIRI_TRACE", "Agent trace store temp cleanup failed", it) }
     }
 
     internal companion object {
@@ -125,12 +202,17 @@ class AgentTraceStore(private val file: File) {
             put("droppedSteps", trace.droppedSteps)
             put("droppedAtIndex", trace.droppedAtIndex)
             put("timelineTruncated", trace.timelineTruncated)
+            trace.terminalKind?.let { put("terminalKind", it) }
+            // A running snapshot is persisted so a process death leaves evidence; it is read back as
+            // an interrupted run, never as a run that is still going.
+            if (trace.inProgress) put("interrupted", true)
             put("timeline", JSONArray().also { events -> trace.timeline.forEach { events.put(eventToJson(it)) } })
             put("steps", JSONArray().also { steps -> trace.steps.forEach { steps.put(stepToJson(it)) } })
         }
 
         fun traceFromJson(json: JSONObject): AgentTrace {
             val stepsJson = json.optJSONArray("steps") ?: JSONArray()
+            val interrupted = json.optBoolean("interrupted", false)
             return AgentTrace(
                 schemaVersion = json.optInt("schemaVersion", 1),
                 id = json.getString("id"),
@@ -138,7 +220,7 @@ class AgentTraceStore(private val file: File) {
                 originalInput = json.optString("originalInput"),
                 steps = (0 until stepsJson.length()).map { stepFromJson(stepsJson.getJSONObject(it)) },
                 finalResult = json.optString("finalResult"),
-                success = json.optBoolean("success", false),
+                success = !interrupted && json.optBoolean("success", false),
                 timestamp = json.optLong("timestamp", System.currentTimeMillis()),
                 executionId = json.optString("executionId"),
                 messageId = if (json.has("messageId")) json.getLong("messageId") else null,
@@ -164,33 +246,27 @@ class AgentTraceStore(private val file: File) {
                     }
                 },
                 timelineTruncated = json.optBoolean("timelineTruncated", false),
+                terminalKind = if (interrupted) INTERRUPTED_KIND
+                else if (json.has("terminalKind")) json.getString("terminalKind") else null,
             )
         }
 
-        private fun eventToJson(event: ExecutionTraceEvent): JSONObject = JSONObject().apply {
-            put("executionId", event.executionId)
-            put("sequence", event.sequence)
-            put("timestampMs", event.timestampMs)
-            put("kind", event.kind.name)
-            put("status", event.status.name)
-            put("summary", event.summary)
-            event.detail?.let { put("detail", it) }
-            event.actionId?.let { put("actionId", it) }
-            event.durationMs?.let { put("durationMs", it) }
-            event.errorCode?.let { put("errorCode", it) }
-            put("sessionId", event.sessionId)
-            event.taskId?.let { put("taskId", it) }
-            event.runId?.let { put("runId", it) }
-            event.stepId?.let { put("stepId", it) }
-            event.messageId?.let { put("messageId", it) }
-            event.machineTag?.let { put("machineTag", it) }
-            event.parentId?.let { put("parentId", it) }
-            put("inputParams", JSONObject().also { params -> event.inputParams.forEach { (k, v) -> params.put(k, v) } })
-            event.outputSummary?.let { put("outputSummary", it) }
-            event.provenance?.let { put("provenance", it) }
-        }
+        /** Terminal kind given to a run that was still in progress when the process died. */
+        const val INTERRUPTED_KIND = "INTERRUPTED"
 
-        private fun eventFromJson(json: JSONObject): ExecutionTraceEvent = ExecutionTraceEvent(
+        /**
+         * Same codec as [com.airi.assistant.core.ExecutionTraceArchive], so the two stores can no longer
+         * disagree: the exact tool name and the policy/approval governance evidence survive a restart.
+         */
+        private fun eventToJson(event: ExecutionTraceEvent): JSONObject =
+            com.airi.assistant.core.ExecutionTraceArchive.eventToJson(event)
+
+        private fun eventFromJson(json: JSONObject): ExecutionTraceEvent =
+            runCatching { com.airi.assistant.core.ExecutionTraceArchive.eventFromJson(json) }
+                .getOrElse { lenientEventFromJson(json) }
+
+        /** Fallback for records the strict codec rejects (unknown kind, missing field); never throws. */
+        private fun lenientEventFromJson(json: JSONObject): ExecutionTraceEvent = ExecutionTraceEvent(
             executionId = json.optString("executionId"),
             sequence = json.optLong("sequence"),
             timestampMs = json.optLong("timestampMs"),
@@ -230,6 +306,7 @@ class AgentTraceStore(private val file: File) {
             put("timestampMs", step.timestampMs)
             put("eventId", step.eventId)
             step.actionId?.let { put("actionId", it) }
+            step.errorCode?.let { put("errorCode", it) }
             put("traceStatus", step.traceStatus.name)
             put("lifecycleKinds", JSONArray().also { kinds -> step.lifecycleKinds.forEach { kinds.put(it.name) } })
             put("orphanedParent", step.orphanedParent)
@@ -262,6 +339,7 @@ class AgentTraceStore(private val file: File) {
                 },
                 orphanedParent = json.optBoolean("orphanedParent", false),
                 sequence = json.optLong("sequence", 0L),
+                errorCode = if (json.has("errorCode")) json.getString("errorCode") else null,
             )
         }
     }

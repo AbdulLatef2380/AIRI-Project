@@ -16,6 +16,28 @@ internal object CreditBudgetPolicy {
 
     fun clampedUsed(used: Int, budget: Int): Int = used.coerceIn(0, budget)
 
+    /**
+     * Returns [credits] charged for [action]. Nothing can go below zero, and the per-action ledger entry is
+     * removed when it reaches zero, so a refund can never create credit the user did not spend.
+     */
+    fun refund(
+        dailyTotal: Int,
+        lifetimeTotal: Long,
+        perActionDay: Map<String, Int>,
+        action: String,
+        credits: Int,
+    ): CreditRefund {
+        require(credits >= 0) { "credits must not be negative" }
+        val remainingForAction = ((perActionDay[action] ?: 0) - credits).coerceAtLeast(0)
+        val ledger = perActionDay.toMutableMap()
+        if (remainingForAction == 0) ledger.remove(action) else ledger[action] = remainingForAction
+        return CreditRefund(
+            dailyTotal = (dailyTotal - credits).coerceAtLeast(0),
+            lifetimeTotal = (lifetimeTotal - credits).coerceAtLeast(0L),
+            perActionDay = ledger,
+        )
+    }
+
     fun removeLegacyTokenCharges(
         dailyTotal: Int,
         lifetimeTotal: Long,
@@ -36,6 +58,13 @@ internal object CreditBudgetPolicy {
         )
     }
 }
+
+/** Result of returning previously consumed credits to the meter. */
+internal data class CreditRefund(
+    val dailyTotal: Int,
+    val lifetimeTotal: Long,
+    val perActionDay: Map<String, Int>,
+)
 
 internal data class LegacyTokenChargeMigration(
     val dailyTotal: Int,

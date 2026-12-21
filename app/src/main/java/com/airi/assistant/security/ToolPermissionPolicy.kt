@@ -33,23 +33,6 @@ internal object ToolPermissionPolicy {
         "file_read" to ScopedPermissionRegistry.AgentPermission.READ_FILES,
         "write_file" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
         "file_write" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
-        "generate_presentation" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
-        "generate_website" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
-        "generate_app" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
-        "generate_document" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
-        "generate_text_artifact" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
-        "generate_spreadsheet" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
-        "generate_pdf" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
-        "compress_files" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
-        "process_image" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
-        "generate_image" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
-        "generate_image_from_prompt" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
-        "process_audio" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
-        "generate_audio" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
-        "generate_music_from_prompt" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
-        "process_video" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
-        "generate_video" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
-        "generate_video_from_prompt" to ScopedPermissionRegistry.AgentPermission.WRITE_FILES,
         "terminal_execute" to ScopedPermissionRegistry.AgentPermission.EXECUTE_TERMINAL,
         "load_skill" to ScopedPermissionRegistry.AgentPermission.MANAGE_SKILLS,
         "memory_read" to ScopedPermissionRegistry.AgentPermission.READ_MEMORY,
@@ -72,7 +55,8 @@ internal object ToolPermissionPolicy {
         "gmail_list_emails" to ScopedPermissionRegistry.AgentPermission.READ_EMAIL,
         "drive_search_file" to ScopedPermissionRegistry.AgentPermission.READ_DRIVE,
         "calendar_next_events" to ScopedPermissionRegistry.AgentPermission.READ_CALENDAR
-    )
+    ) + // Every artifact-writing tool is a WRITE_FILES action; the list lives in ArtifactToolRegistry only.
+        com.airi.assistant.attachments.ArtifactToolRegistry.ALL.associateWith { ScopedPermissionRegistry.AgentPermission.WRITE_FILES }
 
     // Construct the canonical builtin portion from the dispatcher catalog;
     // declared entries remain the least-privilege policy labels, while additions

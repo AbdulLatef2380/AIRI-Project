@@ -51,9 +51,7 @@ class ActionCompletionGuard(
             Capability.VIDEO_GENERATE to setOf("generate_video_from_prompt"),
             Capability.MUSIC_GENERATE to setOf("generate_music_from_prompt"),
             Capability.PRESENTATION_GENERATE to setOf("generate_presentation"),
-            Capability.DOCUMENT_GENERATE to setOf(
-                "generate_document", "generate_pdf", "generate_spreadsheet", "generate_text_artifact",
-            ),
+            Capability.DOCUMENT_GENERATE to com.airi.assistant.attachments.ArtifactToolRegistry.DOCUMENT_TOOLS,
             Capability.WEBSITE_GENERATE to setOf("generate_website"),
             Capability.APP_GENERATE to setOf("generate_app"),
             Capability.DEVICE_ACTION to setOf(

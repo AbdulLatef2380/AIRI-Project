@@ -12,12 +12,7 @@ data class GeneratedArtifactReceipt(
 
 /** Parses only the structured, verified response contract emitted by AIRI artifact tools. */
 object GeneratedArtifactReceiptParser {
-    private val artifactTools = setOf(
-        "generate_presentation", "generate_document", "generate_text_artifact", "generate_spreadsheet",
-        "generate_pdf", "generate_website", "generate_app", "generate_image_from_prompt",
-        "generate_music_from_prompt", "generate_video_from_prompt", "generate_image", "generate_audio",
-        "generate_video", "process_image", "process_audio", "process_video", "compress_files",
-    )
+    private val artifactTools = ArtifactToolRegistry.ALL
     private val idPattern = Regex("[A-Za-z0-9_-]{1,64}")
     private val sha256Pattern = Regex("[a-fA-F0-9]{64}")
 

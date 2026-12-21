@@ -21,15 +21,87 @@ class AgentTraceStoreTest {
     )
 
     @Test
-    fun deleteMatchingDoesNotOverwriteAcorruptStore() {
+    fun deleteMatchingRemovesAnUnreadableStoreInsteadOfLeavingDeletedContentOnDisk() {
         val file = File.createTempFile("agent-traces-corrupt", ".json").apply { deleteOnExit() }
-        val corrupt = "[{\"id\":\"valid-prefix\""
-        file.writeText(corrupt)
+        file.writeText("[{\"id\":\"valid-prefix\"")
         val store = AgentTraceStore(file)
 
         store.deleteMatching { true }
 
-        assertEquals(corrupt, file.readText())
+        assertTrue(!file.exists())
+    }
+
+    @Test
+    fun oneDamagedRecordDoesNotHideTheRestOfTheHistory() {
+        val file = File.createTempFile("agent-traces-partial", ".json").apply { deleteOnExit() }
+        val store = AgentTraceStore(file)
+        store.save(listOf(trace("good-1"), trace("good-2")))
+        val array = JSONArray(file.readText())
+        array.put(org.json.JSONObject().put("originalInput", "no id here"))
+        file.writeText(array.toString())
+
+        val loaded = AgentTraceStore(file).load()
+
+        assertEquals(listOf("good-1", "good-2"), loaded.map { it.id })
+    }
+
+    @Test
+    fun saveAfterAnUnreadableLoadMovesTheOldFileAsideInsteadOfOverwritingIt() {
+        val file = File.createTempFile("agent-traces-bad-save", ".json").apply { deleteOnExit() }
+        file.writeText("{not json")
+        val store = AgentTraceStore(file)
+        assertTrue(store.load().isEmpty())
+
+        store.save(listOf(trace("fresh")))
+
+        val aside = File(file.parentFile, file.name + ".corrupt").apply { deleteOnExit() }
+        assertTrue(aside.exists())
+        assertEquals("{not json", aside.readText())
+        assertEquals(listOf("fresh"), store.load().map { it.id })
+        store.clear()
+        assertTrue(!aside.exists())
+    }
+
+    @Test
+    fun terminalKindErrorCodeToolNameAndGovernanceSurviveARestart() {
+        val file = File.createTempFile("agent-traces-fidelity", ".json").apply { deleteOnExit() }
+        val store = AgentTraceStore(file)
+        val event = ExecutionTraceEvent(
+            "exec-f", 1, 100, ExecutionTraceKind.TOOL_FAILED, summary = "failed",
+            actionId = "a1", toolName = "file_read",
+        )
+        val original = trace("exec-f").copy(
+            terminalKind = "CANCELLED",
+            steps = listOf(AgentStep(0, AgentStepType.TOOL, "file_read", errorCode = "io_error")),
+            timeline = listOf(event),
+        )
+
+        store.save(listOf(original))
+        val loaded = store.load().single()
+
+        assertEquals("CANCELLED", loaded.terminalKind)
+        assertEquals("io_error", loaded.steps.single().errorCode)
+        assertEquals("file_read", loaded.timeline.single().toolName)
+    }
+
+    @Test
+    fun clearAlsoRemovesInterruptedTempFiles() {
+        val dir = java.nio.file.Files.createTempDirectory("agent-traces-clear").toFile()
+        try {
+            val file = File(dir, "agent_traces.json")
+            val store = AgentTraceStore(file)
+            store.save(listOf(trace("a")))
+            val leftover = File(dir, ".agent_traces.json.77.tmp").apply { writeText("[]") }
+            val unrelated = File(dir, "other.json").apply { writeText("keep") }
+
+            store.clear()
+
+            assertTrue(!file.exists())
+            assertTrue(!leftover.exists())
+            assertTrue(unrelated.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test

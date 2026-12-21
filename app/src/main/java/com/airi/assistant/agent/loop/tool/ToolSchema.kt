@@ -243,14 +243,14 @@ object BuiltinTools {
 
     val GENERATE_PRESENTATION = ToolSchema(
         name = "generate_presentation",
-        description = "Create and register a verified ODP presentation from the user's request. Use Markdown-style headings and slide separators (---) to define slides.",
+        description = "Create and register a verified PowerPoint (.pptx) presentation from the user's request; use a .odp file name for OpenDocument. The first line of each slide is its title, the following lines are bullets, and slides are separated by a line containing ---. Long slides continue on numbered slides; more than 100 slides is rejected.",
         parameters = mapOf("filename" to ARTIFACT_NAME, "content" to ARTIFACT_CONTENT),
         category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true,
         sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
     )
     val GENERATE_DOCUMENT = ToolSchema(
-        name = "generate_document", description = "Create and register a verified document or text artifact (DOCX, ODF, EPUB, Markdown, CSV, JSON, HTML, or TXT).",
+        name = "generate_document", description = "Create and register a verified document or text artifact (DOCX, XLSX, PPTX, PDF, ODF, EPUB, Markdown, CSV, JSON, HTML, or TXT).",
         parameters = mapOf("filename" to ARTIFACT_NAME, "content" to ARTIFACT_CONTENT), category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
     )
@@ -349,9 +349,9 @@ object BuiltinTools {
     /** Emits a validated GenUI document through the normal AgentLoop tool path. */
     val RENDER_UI = ToolSchema(
         name = "render_ui",
-        description = "Render a validated AIRI UI document for the user. Pass only the JSON document; do not include an airi-ui fence.",
+        description = "Render a validated AIRI UI document (chart, table, checklist, diagram, form, quick actions) for the user when a visual surface clearly beats prose. Pass only the JSON document as a string; do not include an airi-ui fence. If the tool reports the document was rejected, fix exactly what it names and call it again once.",
         parameters = mapOf(
-            "document" to ToolSchema.Param("string", "AIRI UI JSON document, version 1", minLength = 2, maxLength = 32_000),
+            "document" to ToolSchema.Param("string", com.airi.assistant.ui.generative.GenerativeUiPromptContract.compactSchema(), minLength = 2, maxLength = 32_000),
             "text" to ToolSchema.Param("string", "Optional short text shown before the UI", required = false, maxLength = 2_000),
         ),
         category = ToolSchema.Category.SYSTEM,

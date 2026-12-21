@@ -60,6 +60,18 @@ object GenerativeUiStructuredOutput {
     fun supportsPromptContract(descriptor: ModelCapabilityDescriptor): Boolean =
         supportsModel(descriptor) || supportsCanonicalFallback(descriptor)
 
+    /**
+     * Whether the `render_ui` tool route may be offered: the model must be able to call tools.
+     * It does not require native structured output, because the tool carries the document as a
+     * string argument that the canonical compiler validates. The on-device model keeps the fenced
+     * route: a tool block is too large for its context window.
+     */
+    fun supportsToolRoute(providerId: String, modelId: String): Boolean {
+        if (providerId.isBlank() || providerId.equals("local", ignoreCase = true)) return false
+        val descriptor = ModelCapabilityEngine.fromProvider(providerId, modelId)
+        return descriptor.isReady(Capability.TOOL_CALLING) || descriptor.isReady(Capability.FUNCTION_CALLING)
+    }
+
     /** Capability-first lookup for call sites that have model identity but no cached descriptor. */
     fun supportsModel(providerId: String, modelId: String): Boolean {
         val descriptor = ModelCapabilityEngine.fromProvider(providerId, modelId)

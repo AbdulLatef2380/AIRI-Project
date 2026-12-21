@@ -27,8 +27,16 @@ object RenderUiTool {
                 val prefix = text?.trim()?.takeIf { it.isNotBlank() }?.let { "$it\n\n" }.orEmpty()
                 Result.Accepted(prefix + candidate, compiled.value.document.blocks.size)
             }
-            is GenerativeUiCompileResult.Rejected ->
-                Result.Rejected("GenUI document rejected: ${compiled.reason.name.lowercase()}")
+            is GenerativeUiCompileResult.Rejected -> Result.Rejected(
+                // Name the problem so the model can fix it: reason, how to fix that class of
+                // error, and the first concrete violation the compiler found.
+                buildString {
+                    append("GenUI document rejected: ").append(compiled.reason.name.lowercase())
+                    append(" - ").append(com.airi.assistant.agent.loop.GenerativeUiRepairPolicy.hint(compiled.reason))
+                    compiled.detail?.let { append(" (detail: ").append(it).append(')') }
+                    append(". Fix this and call render_ui once more, or answer in plain text.")
+                },
+            )
         }
     }
 }

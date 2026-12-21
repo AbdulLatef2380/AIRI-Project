@@ -161,7 +161,15 @@ object CloudAdapterFactory {
         request: com.airi.assistant.execution.ExecutionRequest? = null,
         transport: CloudHttpTransport = DefaultCloudHttpTransport
     ): CloudProviderAdapter {
-        val remote = RemoteModelRegistry.getActive()
+        // A turn is bound to the server that was active at dispatch (see CustomEndpointPin); only an unpinned
+        // request follows the registry's current active entry.
+        val pinnedUrl = request?.let { CustomEndpointPin.serverUrlFor(it.requestedModelId) }
+        val remote = if (pinnedUrl == null) {
+            RemoteModelRegistry.getActive()
+        } else {
+            RemoteModelRegistry.getAll().firstOrNull { it.serverUrl == pinnedUrl }
+                ?: throw IllegalStateException("The custom server selected for this request is no longer configured")
+        }
         if (remote != null) {
             Log.i(TAG, "CUSTOM_REMOTE_MODEL_CONFIGURED")
             val requestedModel = resolveRequestedModel(CloudProvider.CUSTOM, request)

@@ -51,9 +51,7 @@ object AgentRequestPlanner {
         Capability.PRESENTATION_GENERATE to setOf("generate_presentation"),
         Capability.WEBSITE_GENERATE to setOf("generate_website"),
         Capability.APP_GENERATE to setOf("generate_app"),
-        Capability.DOCUMENT_GENERATE to setOf(
-            "generate_document", "generate_pdf", "generate_spreadsheet", "generate_text_artifact",
-        ),
+        Capability.DOCUMENT_GENERATE to com.airi.assistant.attachments.ArtifactToolRegistry.DOCUMENT_TOOLS,
     )
 
     /** Capabilities whose request is not satisfied by a text answer. */

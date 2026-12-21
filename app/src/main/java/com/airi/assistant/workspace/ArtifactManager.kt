@@ -1,6 +1,7 @@
 package com.airi.assistant.workspace
 
 import android.content.Context
+import com.airi.assistant.attachments.ArtifactFormatVerifier
 import com.airi.assistant.core.ExecutionTraceGateway
 import android.util.Log
 import com.airi.assistant.memory.dao.ArtifactDao
@@ -212,6 +213,8 @@ class ArtifactManager(
             "Binary artifact type is not permitted"
         }
         require(contentTypeMatches(type, mimeType, bytes)) { "Artifact content does not match its declared type" }
+        // Document and archive types must also be structurally valid, not merely start with the right signature.
+        if (type in FORMAT_VERIFIED_TYPES) verifyDocumentFormat(safeArtifactName(name), type, mimeType, bytes)
         val validatedProvenance = validateProvenance(sessionId, provenance)
         val id = UUID.randomUUID().toString().take(8)
         val dir = File(context.filesDir, "workspace/artifacts/$sessionId").also { it.mkdirs() }
@@ -303,6 +306,7 @@ class ArtifactManager(
         require(bytes.size <= MAX_BINARY_ARTIFACT_BYTES) { "Artifact exceeds the 25MB safety limit" }
         val existing = artifacts[id] ?: return@withContext null
         require(contentTypeMatches(existing.type, existing.mimeType, bytes)) { "Artifact content does not match its declared type" }
+        if (existing.type in FORMAT_VERIFIED_TYPES) verifyDocumentFormat(existing.name, existing.type, existing.mimeType, bytes)
         val file = File(existing.filePath)
         if (!file.exists()) return@withContext null
         val history = historyFile(existing, existing.version).also { it.parentFile?.mkdirs() }
@@ -620,6 +624,11 @@ class ArtifactManager(
         }
     }
 
+    private fun verifyDocumentFormat(fileName: String, type: ArtifactType, mimeType: String, bytes: ByteArray) {
+        val named = if (fileName.substringAfterLast('.', "").isEmpty()) "$fileName.${type.ext}" else fileName
+        ArtifactFormatVerifier.verify(named, mimeType, bytes).requireValid()
+    }
+
     private fun ByteArray.startsWithAscii(prefix: String): Boolean = size >= prefix.length &&
         copyOfRange(0, prefix.length).toString(Charsets.US_ASCII) == prefix
 
@@ -647,12 +656,20 @@ class ArtifactManager(
         if (historyDirectory(artifact).listFiles().orEmpty().isEmpty()) historyDirectory(artifact).delete()
     }
 
+    /**
+     * Sanitizes to `[A-Za-z0-9._-]` while always keeping the extension. A name made only of non-ASCII letters
+     * (for example an Arabic title) used to collapse to just "pdf"; it is now "artifact.pdf".
+     */
     private fun safeArtifactName(value: String): String {
-        val normalized = value.trim()
+        val trimmed = value.trim()
+        val extension = trimmed.substringAfterLast('.', "").replace(Regex("[^A-Za-z0-9]+"), "").lowercase().take(10)
+        val stemSource = if (extension.isNotEmpty() && trimmed.contains('.')) trimmed.substringBeforeLast('.') else trimmed
+        val stem = stemSource
             .replace(Regex("[^A-Za-z0-9._-]+"), "_")
             .trim('.', '_', '-')
             .take(MAX_ARTIFACT_NAME_CHARS)
-        return normalized.ifBlank { "artifact" }
+            .ifBlank { "artifact" }
+        return if (extension.isNotEmpty() && trimmed.contains('.')) "$stem.$extension" else stem
     }
 
     private fun publishAll() {
@@ -733,6 +750,10 @@ class ArtifactManager(
             ArtifactType.ODT, ArtifactType.ODS, ArtifactType.ODP, ArtifactType.EPUB,
             ArtifactType.DOCX, ArtifactType.XLSX, ArtifactType.PPTX, ArtifactType.PDF, ArtifactType.IMAGE,
             ArtifactType.AUDIO, ArtifactType.VIDEO, ArtifactType.ARCHIVE, ArtifactType.UNKNOWN,
+        )
+        private val FORMAT_VERIFIED_TYPES = setOf(
+            ArtifactType.ODT, ArtifactType.ODS, ArtifactType.ODP, ArtifactType.EPUB,
+            ArtifactType.DOCX, ArtifactType.XLSX, ArtifactType.PPTX, ArtifactType.PDF, ArtifactType.ARCHIVE,
         )
         val VERSION_PATTERN = Regex("version-(\\d+)\\.[A-Za-z0-9]+")
 

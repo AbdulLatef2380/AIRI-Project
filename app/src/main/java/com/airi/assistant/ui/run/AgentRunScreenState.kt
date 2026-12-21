@@ -15,12 +15,8 @@ sealed interface AgentRunScreenState {
     data object Offline : AgentRunScreenState
 }
 
-private val CANCEL_MARKERS = listOf("cancel", "أُلغ", "ألغ", "stopped")
-
 internal fun AgentTrace.looksCancelled(): Boolean =
-    !success && !inProgress &&
-        CANCEL_MARKERS.any { finalResult.contains(it, ignoreCase = true) } &&
-        steps.none { it.error != null && !it.success }
+    com.airi.assistant.data.run.AgentRunMapper.isCancelled(this)
 
 /**
  * @param loaded whether the store has emitted at least once (distinguishes Loading from Missing)

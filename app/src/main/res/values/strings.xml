@@ -3492,6 +3492,7 @@
     <string name="attachment_save">Save</string>
     <string name="attachment_share">Share</string>
     <string name="attachment_copy">Copy</string>
+    <string name="attachment_more_actions">More actions</string>
     <string name="attachment_sensitive_warning">This attachment name may indicate credentials or a private key. Review the destination before sending.</string>
     <string name="attachment_remove">Remove %1$s</string>
     <string name="attachment_video_unavailable">Video unavailable</string>
@@ -3541,6 +3542,16 @@
     <string name="run_pending_approvals">%1$d approval pending</string>
     <string name="run_pending_external">%1$d external operation pending</string>
     <string name="run_subagents">%1$d subagents</string>
+    <string name="run_label_latest_event">Latest event</string>
+    <string name="run_label_pending_external">Pending external operations</string>
+    <string name="run_label_subagents">Subagents</string>
+    <string name="trace_step_type_skill">Skill</string>
+    <string name="trace_step_type_tool">Tool</string>
+    <string name="trace_step_type_task_step">Task step</string>
+    <string name="trace_step_type_intent">Intent</string>
+    <string name="trace_step_type_plan">Plan</string>
+    <string name="trace_step_type_verify">Verify</string>
+    <string name="trace_step_type_model">Model</string>
     <string name="run_artifacts_genui">Artifacts / GenUI available</string>
     <string name="run_reconciliation_required">Reconciliation required — an event could not be matched</string>
     <string name="run_message_linked">Linked chat message</string>

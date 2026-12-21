@@ -118,6 +118,20 @@ object ModelTurnSteps {
 
     fun isModelTurn(step: AgentStep): Boolean = step.type == AgentStepType.MODEL_TURN
 
+    private const val MAX_PARAM_CHARS = 160
+
+    /**
+     * Parameters of a stored model turn after the final privacy boundary. The keys are fixed and the
+     * values are identifiers, counters and enum names; the only free text (fallback reason, error)
+     * goes through the redactor again and everything is length-bounded.
+     */
+    fun redactedParams(step: AgentStep): Map<String, String> = step.inputParams.mapValues { (key, value) ->
+        val bounded = value.take(MAX_PARAM_CHARS)
+        if (key == K_FALLBACK || key == K_ERROR) {
+            com.airi.assistant.execution.privacy.PrivacyGuard.redactForTrace(bounded, MAX_PARAM_CHARS)
+        } else bounded
+    }
+
     fun toStep(record: ModelTurnRecord, redact: (String) -> String = { it }): AgentStep {
         val params = linkedMapOf(
             K_TURN to record.turn.toString(),

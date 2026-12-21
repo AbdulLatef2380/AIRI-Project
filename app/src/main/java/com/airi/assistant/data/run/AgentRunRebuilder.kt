@@ -51,6 +51,11 @@ object AgentRunRebuilder {
             resolvedModel = run.model,
             resolvedProvider = run.provider,
             inProgress = false,
+            // The row's status is the stored terminal outcome; it keeps "cancelled" distinct from "failed".
+            terminalKind = when (run.status) {
+                "COMPLETED", "FAILED", "CANCELLED" -> run.status
+                else -> null
+            },
         )
     }
 

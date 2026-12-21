@@ -7,6 +7,7 @@ import com.airi.assistant.execution.ExecutionRequest
 import com.airi.assistant.ui.generative.GenerativeUiCompileResult
 import com.airi.assistant.ui.generative.GenerativeUiCompiler
 import com.airi.assistant.ui.generative.GenerativeUiLimits
+import com.airi.assistant.ui.generative.GenerativeUiNormalization
 import com.airi.assistant.ui.generative.GenerativeUiRejectReason
 
 /**
@@ -49,6 +50,15 @@ object GenerativeUiRepairPolicy {
         if (answer.length > GenerativeUiRepairPolicy.MAX_ECHOED_ANSWER_CHARS) return null
         val rejected = GenerativeUiCompiler.compileDetailed(answer) as? GenerativeUiCompileResult.Rejected
             ?: return null
+        if (rejected.reason == GenerativeUiRejectReason.NO_FENCE) {
+            // A provider's native structured output is raw JSON with no fence at all. When it is
+            // truncated or malformed it must be repairable too, not shown to the person as text.
+            val normalized = GenerativeUiNormalization.normalize(answer)
+            if (normalized is GenerativeUiNormalization.Result.Rejected &&
+                normalized.reason != GenerativeUiRejectReason.NO_FENCE
+            ) return normalized.reason.takeIf { isRepairable(it) }
+            return null
+        }
         return rejected.reason.takeIf { isRepairable(it) }
     }
 
@@ -88,6 +98,9 @@ object GenerativeUiRepairPolicy {
     fun acceptRepaired(repaired: String): String? {
         val text = repaired.trim()
         if (text.isBlank()) return null
+        // A raw JSON document (native structured output) is converted to the canonical fence.
+        (GenerativeUiNormalization.normalize(text) as? GenerativeUiNormalization.Result.Accepted)
+            ?.let { return it.value.fencedText }
         return when (val result = GenerativeUiCompiler.compileDetailed(text)) {
             is GenerativeUiCompileResult.Accepted -> text
             is GenerativeUiCompileResult.Rejected ->

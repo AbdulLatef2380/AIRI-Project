@@ -130,12 +130,7 @@ class AgentLoopTaskRuntime(
         const val CALENDAR_CREATE = "calendar_create"
         const val TERMINAL_EXECUTE = "terminal_execute"
         const val WRITE_FILE = "write_file"
-        val ARTIFACT_TOOLS = setOf(
-            "generate_presentation", "generate_document", "generate_text_artifact", "generate_spreadsheet", "generate_pdf",
-            "generate_website", "generate_app",
-            "process_image", "generate_image", "generate_image_from_prompt", "process_audio", "generate_audio",
-            "generate_music_from_prompt", "process_video", "generate_video", "generate_video_from_prompt", "compress_files",
-        )
+        val ARTIFACT_TOOLS: Set<String> = com.airi.assistant.attachments.ArtifactToolRegistry.ALL
         val DURABLE_TOOLS = setOf(
             CALENDAR_CREATE, TERMINAL_EXECUTE, WRITE_FILE,
             "open_app", "prepare_message", "tap", "type_text", "scroll_down", "go_back", "flashlight",

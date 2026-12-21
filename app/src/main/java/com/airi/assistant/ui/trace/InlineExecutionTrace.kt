@@ -34,8 +34,11 @@ fun InlineExecutionTrace(
     val context = LocalContext.current
     val planningTaskLabel = stringResource(R.string.agent_trace_live_planning_task)
     val executionCompletedLabel = stringResource(R.string.agent_trace_kind_completed)
-    val canonicalEvents = AgentEventBus.recent.collectAsStateWithLifecycle().value
-        .filter { it.executionId == executionId }
+    val recentEvents = AgentEventBus.recent.collectAsStateWithLifecycle().value
+    // Filtered once per change of the feed or the owner, not on every recomposition of every bubble.
+    val canonicalEvents = remember(recentEvents, executionId) {
+        recentEvents.filter { it.executionId == executionId }
+    }
     val projection = remember(
         executionId,
         entries,
@@ -99,8 +102,10 @@ fun executionTraceAdmitted(
     executionCompletedLabel = "",
 ).let { it.admitted && it.events.isNotEmpty() }
 
+private val TRACE_TAG_PATTERN = Regex("[a-z0-9_]+")
+
 private fun localizedTraceTitle(context: Context, machineTag: String?, fallback: String): String {
-    val tag = machineTag?.substringBefore(':')?.trim()?.lowercase()?.takeIf { it.matches(Regex("[a-z0-9_]+")) }
+    val tag = machineTag?.substringBefore(':')?.trim()?.lowercase()?.takeIf { it.matches(TRACE_TAG_PATTERN) }
         ?: return fallback
     val resourceId = context.resources.getIdentifier(
         "agent_trace_title_$tag",

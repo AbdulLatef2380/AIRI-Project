@@ -13,7 +13,16 @@ import kotlinx.coroutines.flow.StateFlow
  * ChatViewModel without retaining provider responses or secrets.
  */
 class GenerativeUiStateStore(context: Context? = null, ownerScopeId: String = "default") {
-    enum class ActionPhase { STAGED, RUNNING, SUCCEEDED, FAILED }
+    enum class ActionPhase {
+        STAGED, RUNNING, SUCCEEDED, FAILED;
+
+        /**
+         * A control stays locked only while its action is in flight or finished. A STAGED action
+         * (text parked in the composer, possibly discarded or restored after a restart) and a FAILED
+         * one must stay retryable, otherwise a refused tap kills the control for good.
+         */
+        val locksControl: Boolean get() = this == RUNNING || this == SUCCEEDED
+    }
 
     data class State(
         val selectedIndex: Int = -1,
@@ -46,9 +55,15 @@ class GenerativeUiStateStore(context: Context? = null, ownerScopeId: String = "d
     @Synchronized
     fun update(key: String, transform: (State) -> State): State {
         val scopedKey = stateNamespace + key
-        val next = transform(states[scopedKey].orEmptyState()).bounded()
+        val previous = states[scopedKey]
+        val next = transform(previous.orEmptyState()).bounded()
         states[scopedKey] = next
-        persistSafeState(scopedKey, next)
+        // Only the durable allowlist (checked items, selected index) is written. Typing in a form
+        // or dragging a slider changes none of it, and used to rewrite and rescan every stored
+        // entry on the main thread for each keystroke.
+        if (previous == null || previous.checkedItems != next.checkedItems ||
+            previous.selectedIndex != next.selectedIndex
+        ) persistSafeState(scopedKey, next)
         while (states.size > MAX_KEYS) {
             val eldest = states.keys.iterator()
             eldest.next()
@@ -193,15 +208,20 @@ class GenerativeUiStateStore(context: Context? = null, ownerScopeId: String = "d
         safe.put("selectedIndex", state.selectedIndex.coerceIn(-1, MAX_ITEMS_INDEX))
         val now = System.currentTimeMillis()
         val editor = prefs.edit().putString(key, safe.toString())
-        val keys = prefs.all.keys.filter { it.startsWith(stateNamespace) && ":action:" !in it }
-        keys.forEach { persistedKey ->
-            val age = runCatching {
-                JSONObject(prefs.getString(persistedKey, null).orEmpty()).optLong("savedAt", 0L)
-            }.getOrDefault(0L)
-            if (age <= 0L || now - age > ENTRY_TTL_MS) editor.remove(persistedKey)
-        }
-        val retained = keys.filter { it != key }.takeLast(MAX_PERSISTED_KEYS - 1)
-        keys.filter { it != key && it !in retained }.forEach(editor::remove)
+        // Keep the newest entries by their saved time. SharedPreferences keys come back in hash
+        // order, so "the last N keys" is an arbitrary subset, not the most recent one.
+        val stored = prefs.all.keys
+            .filter { it.startsWith(stateNamespace) && ":action:" !in it && it != key }
+            .map { persistedKey ->
+                persistedKey to runCatching {
+                    JSONObject(prefs.getString(persistedKey, null).orEmpty()).optLong("savedAt", 0L)
+                }.getOrDefault(0L)
+            }
+        val (live, expired) = stored.partition { (_, savedAt) -> savedAt > 0L && now - savedAt <= ENTRY_TTL_MS }
+        expired.forEach { (persistedKey, _) -> editor.remove(persistedKey) }
+        live.sortedByDescending { it.second }
+            .drop(MAX_PERSISTED_KEYS - 1)
+            .forEach { (persistedKey, _) -> editor.remove(persistedKey) }
         editor.apply()
     }
 

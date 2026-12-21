@@ -12,7 +12,12 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
-/** Independent audit stream; it is not keyed by chat message/session and exposes no delete API. */
+/**
+ * Independent audit stream; it is not keyed by chat message/session. Individual records can never be
+ * deleted or edited (the chain would break), but the whole stream is removed by [wipeForAccountDeletion]
+ * so account deletion leaves no derived trace data on the device. Design decision: privacy wins over
+ * keeping the chain after the owner deleted the account.
+ */
 object ExecutionAuditLog {
     const val MAX_BYTES = 8L * 1024L * 1024L
     const val RETENTION_AGE_MS = 90L * 24L * 60L * 60L * 1000L
@@ -55,6 +60,22 @@ object ExecutionAuditLog {
             a.expiresAtMs?.let { put("expiresAtMs", it) }; put("timestampMs", a.timestampMs)
         }
         appendPayload(target, "governance", payload)
+    }
+
+    /**
+     * Removes the audit file, its head marker and any interrupted temp marker. Queued appends are
+     * drained first so none can recreate the file afterwards. Returns false if a file could not be removed.
+     */
+    fun wipeForAccountDeletion(): Boolean {
+        val target = synchronized(lock) { file } ?: return true
+        runCatching { writer.submit(Runnable { }).get(5, TimeUnit.SECONDS) }
+        return synchronized(lock) {
+            val head = headFile(target)
+            val candidates = listOf(target, head, File(head.parentFile, head.name + ".tmp"))
+            val ok = candidates.map { f -> runCatching { f.delete() || !f.exists() }.getOrDefault(false) }.all { it }
+            lastFailureCode = null
+            ok
+        }
     }
 
     /** Fail-open queue: trace producers do not block on fsync or a slow filesystem. */

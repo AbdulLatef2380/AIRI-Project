@@ -98,12 +98,13 @@ class DocumentGeneratorTest {
         DocumentGenerator.generate("empty.pptx", "   ")
     }
 
-    @Test fun pdfDoesNotReplaceUnicodeWithQuestionMarks() {
-        val generated = DocumentGenerator.generate("arabic.pdf", "تقرير AIRI مرحبا")
-        val pdf = generated.bytes.toString(Charsets.ISO_8859_1)
-        assertTrue(pdf.startsWith("%PDF-1.4"))
-        assertTrue("?" !in pdf.substringAfter("stream\n").substringBefore("endstream"))
-        assertTrue(pdf.contains("/Identity-H"))
+    @Test fun pdfRejectsScriptsItCannotDrawInsteadOfWritingBoxes() {
+        PdfWriter.backendOverride = PortablePdfBackend
+        try {
+            val error = runCatching { DocumentGenerator.generate("arabic.pdf", "تقرير AIRI مرحبا") }.exceptionOrNull()
+            assertTrue(error is IllegalArgumentException)
+            assertTrue(error!!.message!!.contains("U+"))
+        } finally { PdfWriter.backendOverride = null }
     }
 
     @Test fun xlsxPreservesNumericCellsAndFormulaCells() {

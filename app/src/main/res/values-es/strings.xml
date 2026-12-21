@@ -3173,6 +3173,7 @@
     <string name="attachment_save">Guardar</string>
     <string name="attachment_share">Compartir</string>
     <string name="attachment_copy">Copiar</string>
+    <string name="attachment_more_actions">Más acciones</string>
     <string name="attachment_sensitive_warning">El nombre de este adjunto puede indicar credenciales o una clave privada. Revisa el destino antes de enviarlo.</string>
     <string name="attachment_remove">Eliminar %1$s</string>
     <string name="attachment_video_unavailable">Vídeo no disponible</string>
@@ -3218,6 +3219,16 @@
     <string name="run_pending_approvals">%1$d aprobación pendiente</string>
     <string name="run_pending_external">%1$d operación externa pendiente</string>
     <string name="run_subagents">%1$d subagentes</string>
+    <string name="run_label_latest_event">Último evento</string>
+    <string name="run_label_pending_external">Operaciones externas pendientes</string>
+    <string name="run_label_subagents">Subagentes</string>
+    <string name="trace_step_type_skill">Habilidad</string>
+    <string name="trace_step_type_tool">Herramienta</string>
+    <string name="trace_step_type_task_step">Paso de tarea</string>
+    <string name="trace_step_type_intent">Intención</string>
+    <string name="trace_step_type_plan">Plan</string>
+    <string name="trace_step_type_verify">Verificar</string>
+    <string name="trace_step_type_model">Modelo</string>
     <string name="run_artifacts_genui">Hay artefactos o GenUI</string>
     <string name="run_reconciliation_required">Reconciliación necesaria: no se pudo vincular un evento</string>
     <string name="run_message_linked">Mensaje de chat vinculado</string>

@@ -43,4 +43,19 @@ class CreditBudgetPolicyTest {
         assertEquals(200, CreditBudgetPolicy.clampedUsed(1_204, budget = 200))
         assertEquals(0, CreditBudgetPolicy.remaining(1_204, budget = 200))
     }
+
+    @Test
+    fun refundReturnsExactlyTheChargedCreditsAndNeverGoesBelowZero() {
+        val result = CreditBudgetPolicy.refund(
+            dailyTotal = 5, lifetimeTotal = 40L, perActionDay = mapOf("MESSAGE" to 3, "SKILL_USE" to 2),
+            action = "MESSAGE", credits = 1,
+        )
+        assertEquals(4, result.dailyTotal)
+        assertEquals(39L, result.lifetimeTotal)
+        assertEquals(2, result.perActionDay["MESSAGE"])
+        val excessive = CreditBudgetPolicy.refund(1, 1L, mapOf("MESSAGE" to 1), "MESSAGE", credits = 10)
+        assertEquals(0, excessive.dailyTotal)
+        assertEquals(0L, excessive.lifetimeTotal)
+        assertFalse(excessive.perActionDay.containsKey("MESSAGE"))
+    }
 }

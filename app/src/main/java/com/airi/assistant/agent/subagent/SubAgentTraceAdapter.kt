@@ -64,7 +64,7 @@ class SubAgentTraceAdapter(
             }
             is AgentEvent.Delegate -> {
                 val actionId = actionId("delegate:${event.targetAgentId}")
-                activeActions[actionId] = event.targetAgentId
+                activeActions[actionId] = "subagent_delegate"
                 val safeTarget = event.targetAgentId.take(80)
                 ExecutionStatusBus.onToolRequested(
                     executionId = executionId,
@@ -85,15 +85,18 @@ class SubAgentTraceAdapter(
             }
             is AgentEvent.PartialResult -> {
                 partialText.append(event.text)
-                if (partialEmissions < MAX_PARTIAL_EMISSIONS &&
-                    partialText.length - lastPublishedLength >= PARTIAL_CHUNK_CHARS
-                ) {
-                    publishPartial(force = event.isFinal)
+                val unpublished = partialText.length - lastPublishedLength
+                // A final chunk is always published (even a short one); intermediate ones are batched
+                // and capped so a chatty sub-agent cannot flood the bounded trace.
+                if (event.isFinal && unpublished > 0) {
+                    publishPartial(force = true)
+                } else if (partialEmissions < MAX_PARTIAL_EMISSIONS && unpublished >= PARTIAL_CHUNK_CHARS) {
+                    publishPartial()
                 }
             }
             is AgentEvent.Complete -> {
                 terminal = true
-                if (partialText.isNotEmpty()) publishPartial(force = true)
+                if (partialText.length > lastPublishedLength) publishPartial(force = true)
                 val safeOutput = PrivacyGuard.redactForTrace(event.result, MAX_OUTPUT_CHARS)
                 ExecutionStatusBus.onSubAgentOutput(
                     executionId = executionId,

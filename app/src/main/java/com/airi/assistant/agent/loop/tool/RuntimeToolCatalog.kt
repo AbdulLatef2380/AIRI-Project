@@ -73,18 +73,7 @@ object RuntimeToolCatalog {
         // generate_* tools are WRITE-class, so the READ-only rule below withheld them even when the
         // user plainly asked for an image/video/music/document. They are exposed on explicit intent only.
         val generationTargetedBuiltins = generationTargetedBuiltinNames(intent)
-        val generationBuiltinNames = setOf(
-            "generate_image_from_prompt",
-            "generate_video_from_prompt",
-            "generate_music_from_prompt",
-            "generate_presentation",
-            "generate_document",
-            "generate_pdf",
-            "generate_spreadsheet",
-            "generate_text_artifact",
-            "generate_website",
-            "generate_app",
-        )
+        val generationBuiltinNames = com.airi.assistant.attachments.ArtifactToolRegistry.GENERATION_BUILTINS
         val accessibilityBuiltinNames = setOf(
             "tap", "type_text", "scroll_down", "go_back", "read_screen",
         )
@@ -250,7 +239,7 @@ object RuntimeToolCatalog {
         if (intent.requires(CapabilityIntentDetector.Capability.WEBSITE_GENERATE)) add("generate_website")
         if (intent.requires(CapabilityIntentDetector.Capability.APP_GENERATE)) add("generate_app")
         if (intent.requires(CapabilityIntentDetector.Capability.DOCUMENT_GENERATE)) {
-            addAll(listOf("generate_document", "generate_pdf", "generate_spreadsheet", "generate_text_artifact"))
+            addAll(com.airi.assistant.attachments.ArtifactToolRegistry.DOCUMENT_TOOLS)
         }
     }
 

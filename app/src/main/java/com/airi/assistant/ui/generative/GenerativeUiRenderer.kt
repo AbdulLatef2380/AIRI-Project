@@ -57,6 +57,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -359,6 +362,15 @@ private fun ApprovalBlock(
     }
 }
 
+/** Canvas draws in physical coordinates; mirror it so charts read right-to-left in RTL locales. */
+private fun DrawScope.mirrorIfRtl(content: DrawScope.() -> Unit) {
+    if (layoutDirection == LayoutDirection.Rtl) {
+        scale(scaleX = -1f, scaleY = 1f, pivot = center) { content() }
+    } else {
+        content()
+    }
+}
+
 @Composable
 private fun StatBlock(block: GenerativeUiBlock.Stat) {
     Card(modifier = Modifier.semantics { contentDescription = listOfNotNull(block.title, block.value, block.supportingText).joinToString(", ") }, colors = CardDefaults.cardColors(containerColor = AiriTheme.surface.copy(alpha = 0.72f)), shape = AIRIShapes.md) {
@@ -400,6 +412,7 @@ private fun BarChartBlock(block: GenerativeUiBlock.BarChart, stateKey: String, s
                 Canvas(
                     modifier = Modifier.weight(1f).height(22.dp),
                 ) {
+                  mirrorIfRtl {
                     val valuePosition = scale.fraction(value)
                     val zeroPosition = size.width * scale.zeroFraction
                     val valuePositionPx = size.width * valuePosition
@@ -419,6 +432,7 @@ private fun BarChartBlock(block: GenerativeUiBlock.BarChart, stateKey: String, s
                         size = androidx.compose.ui.geometry.Size(width.coerceAtLeast(2f), size.height - 6f),
                         cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f),
                     )
+                  }
                 }
                 Text("${formatNumber(value)}${block.unit.orEmpty()}", color = AiriTheme.onBackground, fontSize = 11.sp)
             }
@@ -451,6 +465,7 @@ private fun LineChartBlock(block: GenerativeUiBlock.LineChart, stateKey: String,
                     }.joinToString()
                 },
         ) {
+          mirrorIfRtl {
             val step = if (block.values.size == 1) size.width else size.width / (block.values.size - 1)
             val points = block.values.mapIndexed { index, value ->
                 Offset(index * step, size.height - ((value - minValue) / range) * size.height)
@@ -459,6 +474,7 @@ private fun LineChartBlock(block: GenerativeUiBlock.LineChart, stateKey: String,
             points.forEachIndexed { index, point ->
                 drawCircle(if (index == selectedIndex) selectedColor else primaryColor, 7f, point)
             }
+          }
         }
         Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             block.labels.forEachIndexed { index, label ->
@@ -564,7 +580,7 @@ private fun CardsBlock(block: GenerativeUiBlock.Cards, onAction: (GenerativeUiAc
                     Text(item.body, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
                     item.actionId?.let { actionId ->
                         val phase = stateStore.actionPhase(messageId, actionId)
-                        TextButton(enabled = phase == null, onClick = {
+                        TextButton(enabled = phase?.locksControl != true, onClick = {
                             onAction(GenerativeUiAction(actionId, sourceExecutionId = executionId, sourceMessageId = messageId, sourceTaskId = taskId, sourceRunId = runId, schemaVersion = schemaVersion))
                         }) { Text(stringResource(R.string.generative_ui_action_preview_use)) }
                         ActionPhaseText(phase)
@@ -760,7 +776,7 @@ private fun FormBlock(block: GenerativeUiBlock.Form, onAction: (GenerativeUiActi
         }
         val phase = stateStore.actionPhase(sourceMessageId, block.actionId)
         Button(
-            enabled = phase == null,
+            enabled = phase?.locksControl != true,
             onClick = {
                 if (missingRequired || invalidDate) {
                     submitted = true
@@ -783,7 +799,7 @@ private fun ActionsBlock(block: GenerativeUiBlock.Actions, onAction: (Generative
         block.options.forEach { option ->
             val phase = stateStore.actionPhase(sourceMessageId, option.id)
             Button(
-                enabled = phase == null,
+                enabled = phase?.locksControl != true,
                 onClick = {
                     if (option.local) {
                         // Local actions are intentionally limited to UI state transitions;
@@ -945,7 +961,7 @@ private fun RatingBlock(
             (1..block.maximum).forEach { candidate ->
                 val selected = candidate <= value
                 TextButton(
-                    enabled = phase == null,
+                    enabled = phase?.locksControl != true,
                     onClick = {
                         value = candidate
                         stateStore.update(stateKey) { it.copy(ratingValues = it.ratingValues + (block.id to candidate), submitted = false) }
@@ -957,7 +973,7 @@ private fun RatingBlock(
         }
         if (block.actionId != null) {
             Button(
-                enabled = value in 1..block.maximum && phase == null,
+                enabled = value in 1..block.maximum && phase?.locksControl != true,
                 onClick = { onAction(GenerativeUiAction(block.actionId, mapOf("value" to value.toString()), sourceExecutionId, sourceMessageId, sourceTaskId, sourceRunId, schemaVersion = schemaVersion)) },
                 modifier = Modifier.align(Alignment.End),
                 shape = AIRIShapes.md,

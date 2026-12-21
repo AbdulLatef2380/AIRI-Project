@@ -45,7 +45,7 @@ class DocumentGenerationSkill(private val context: Context) : AiriSkill {
 
     override fun score(input: String, context: SkillContext): Int {
         val lower = input.lowercase()
-        val format = listOf(".docx", ".xlsx", ".odt", ".ods", ".odp", ".epub", ".md", ".csv", ".tsv", ".json", ".html", ".txt", "markdown file", "csv file", "generate a document")
+        val format = listOf(".docx", ".xlsx", ".pptx", ".pdf", ".odt", ".ods", ".odp", ".epub", ".md", ".csv", ".tsv", ".json", ".html", ".txt", "markdown file", "csv file", "generate a document")
         return (format.count(lower::contains) * 35).coerceAtMost(100)
     }
 

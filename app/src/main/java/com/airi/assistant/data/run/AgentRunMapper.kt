@@ -11,6 +11,9 @@ object AgentRunMapper {
     /** Default preview cap in characters; callers may lower it from developer settings. */
     const val DEFAULT_PREVIEW_CAP = 600
 
+    /** Room preview cap for model-turn parameters, which are structured and larger than a tool preview. */
+    const val MODEL_TURN_PREVIEW_CAP = 2_048
+
     /** Cap for the full request and answer kept on the run row (characters). */
     const val FULL_TEXT_CAP = 16_000
 
@@ -20,8 +23,26 @@ object AgentRunMapper {
     fun status(trace: AgentTrace): String = when {
         trace.inProgress -> "RUNNING"
         trace.success -> "COMPLETED"
-        trace.finalResult.contains("cancel", ignoreCase = true) && trace.steps.none { it.error != null } -> "CANCELLED"
+        isCancelled(trace) -> "CANCELLED"
         else -> "FAILED"
+    }
+
+    private val CANCEL_TEXT_MARKERS = listOf("cancel", "إلغاء", "أُلغ", "ألغ", "stopped")
+
+    /**
+     * Whether a finished, unsuccessful run was stopped rather than failed. The stored terminal kind is
+     * authoritative; the structured step state is next; answer text is only the last resort for legacy
+     * records written before the terminal kind existed (a failed answer that merely mentions "cancel"
+     * must not become "cancelled", and a cancelled step carries an error so the old text rule missed it).
+     */
+    fun isCancelled(trace: AgentTrace): Boolean {
+        if (trace.inProgress || trace.success) return false
+        trace.terminalKind?.let { return it == "CANCELLED" || it == "APPROVAL_CANCELLED" }
+        val cancelledStep = trace.steps.any { it.traceStatus == com.airi.assistant.core.ExecutionTraceStatus.CANCELLED }
+        val failedStep = trace.steps.any { it.traceStatus == com.airi.assistant.core.ExecutionTraceStatus.FAILED }
+        if (cancelledStep && !failedStep) return true
+        return CANCEL_TEXT_MARKERS.any { trace.finalResult.contains(it, ignoreCase = true) } &&
+            trace.steps.none { it.error != null }
     }
 
     fun category(step: AgentStep): String {
@@ -83,8 +104,11 @@ object AgentRunMapper {
                     (!step.success || step.error != null)
                 ) "FAILED" else step.traceStatus.name,
                 durationMs = step.durationMs.takeIf { it > 0 },
-                errorCode = step.error?.let { "tool_error" },
-                inputPreview = step.inputParams.entries.joinToString("; ") { "${it.key}=${it.value}" }.take(previewCap),
+                errorCode = step.error?.let { step.errorCode ?: "tool_error" },
+                // A model turn packs ~20 key=value pairs (UUID ids make it exceed the generic cap), so its
+                // trailing keys (runtime type, timestamps, attempt) used to be cut off after a reload.
+                inputPreview = step.inputParams.entries.joinToString("; ") { "${it.key}=${it.value}" }
+                    .take(if (step.type == AgentStepType.MODEL_TURN) maxOf(previewCap, MODEL_TURN_PREVIEW_CAP) else previewCap),
                 outputPreview = output.take(previewCap),
                 // Output beyond the cap is not kept in the row; the workspace writer owns blobs.
                 blobRef = null,

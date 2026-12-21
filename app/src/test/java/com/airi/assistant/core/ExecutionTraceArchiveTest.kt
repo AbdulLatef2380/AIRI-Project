@@ -77,6 +77,32 @@ class ExecutionTraceArchiveTest {
     }
 
     @Test
+    fun clearRemovesBackupAndTempCopiesOfDeletedTraces() {
+        val dir = java.nio.file.Files.createTempDirectory("trace-archive-clear").toFile()
+        try {
+            val file = File(dir, "execution_trace_archive.json")
+            val event = ExecutionTraceEvent("exec-clear", 1, 1L, ExecutionTraceKind.PLANNING, summary = "plan", sessionId = "s")
+            ExecutionTraceArchive.attach(file)
+            ExecutionTraceArchive.put(1L, listOf(event))
+            ExecutionTraceArchive.put(2L, listOf(event.copy(executionId = "exec-clear-2")))
+            val deadline = System.currentTimeMillis() + 5_000L
+            // Wait until the second (last) write has fully landed, so no writer is still running during clear().
+            while (!(file.exists() && runCatching { file.readText().contains("exec-clear-2") }.getOrDefault(false)) &&
+                System.currentTimeMillis() < deadline) Thread.sleep(10L)
+            assertTrue(File(dir, "execution_trace_archive.json.bak").exists())
+            File(dir, "execution_trace_archive.json.tmp").writeText("interrupted")
+
+            ExecutionTraceArchive.clear()
+
+            assertTrue(!file.exists())
+            assertTrue(!File(dir, "execution_trace_archive.json.bak").exists())
+            assertTrue(!File(dir, "execution_trace_archive.json.tmp").exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun eventJson_keepsNullOptionalFieldsNull() {
         val event = ExecutionTraceEvent("e", 1, 1L, ExecutionTraceKind.PLANNING, summary = "plan")
         assertEquals(event, ExecutionTraceArchive.eventFromJson(ExecutionTraceArchive.eventToJson(event)))

@@ -63,6 +63,12 @@ data class AgentTrace(
     val timeline: List<ExecutionTraceEvent> = emptyList(),
     /** True when the source event buffer indicates that part of the timeline was evicted. */
     val timelineTruncated: Boolean = false,
+    /**
+     * Name of the [com.airi.assistant.core.ExecutionTraceKind] that closed the execution (COMPLETED,
+     * FAILED, CANCELLED, TIMED_OUT, APPROVAL_CANCELLED, APPROVAL_TIMEOUT); null while running and for
+     * legacy records. Stored explicitly so "cancelled by the user" is never guessed from answer text.
+     */
+    val terminalKind: String? = null,
 ) {
     /** Whether this record contains enough source evidence for deterministic replay analysis. */
     val isReconstructable: Boolean
@@ -95,7 +101,10 @@ data class AgentTrace(
             val roots = mutableListOf<AgentTraceNode>()
             allNodes.forEach { node ->
                 val parent = node.step.parentId?.let { nodes[it] }
-                if (parent == null) roots += node else parent.children += node
+                // A self-parent or a parent chain that leads back to this node would make the node a
+                // child of itself and remove it from the roots; such a node is kept as a root instead.
+                if (parent == null || parent === node || node.contains(parent)) roots += node
+                else parent.children += node
             }
             return roots
         }
@@ -125,7 +134,7 @@ data class AgentTrace(
         const val DEFAULT_AGENT_VERSION = "unknown"
         const val SOURCE_SKILL = "skill"
         const val SOURCE_CHAT = "chat"
-        private val TERMINAL_KINDS = setOf("COMPLETED", "FAILED", "CANCELLED", "TIMED_OUT", "APPROVAL_CANCELLED", "APPROVAL_TIMEOUT")
+        private val TERMINAL_KINDS: Set<String> = com.airi.assistant.core.EXECUTION_TERMINAL_KINDS.map { it.name }.toSet()
         private val TERMINAL_STATUSES = setOf(
             ExecutionTraceStatus.COMPLETED,
             ExecutionTraceStatus.FAILED,
@@ -137,4 +146,7 @@ data class AgentTrace(
 /** A non-persisted tree node used by run history and trace consumers. */
 class AgentTraceNode(val step: AgentStep) {
     val children: MutableList<AgentTraceNode> = mutableListOf()
+
+    /** True when [other] is one of this node's descendants. */
+    fun contains(other: AgentTraceNode): Boolean = children.any { it === other || it.contains(other) }
 }

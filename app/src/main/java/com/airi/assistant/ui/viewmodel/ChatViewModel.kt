@@ -57,6 +57,7 @@ import com.airi.assistant.ai.remote.RemoteModelRegistry
 import com.airi.assistant.core.ServiceLocator
 import com.airi.assistant.core.ExecutionStatusBus
 import com.airi.assistant.core.ExecutionTraceKind
+import com.airi.assistant.core.isExecutionTerminal
 import com.airi.assistant.core.ExecutionTraceGateway
 import com.airi.assistant.core.ExecutionGovernanceAudit
 import com.airi.assistant.core.GovernanceAuditType
@@ -1558,6 +1559,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun finishGeneration(generationId: Long) {
         if (!isCurrentGeneration(generationId)) return
+        com.airi.assistant.execution.cloud.CustomEndpointPin.clear()
         val completedSessionId = activeGenerationSessionId
         val queuedRequest = queuedComposerRequest
         queuedComposerRequest = null
@@ -2306,6 +2308,38 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
+     * A request refused before an execution exists (paused provider, missing internet permission) used to
+     * leave no trace at all. This records a minimal, content-free terminal record with the refusal reason
+     * code; it never touches the status bus, so the active run's UI state is unaffected.
+     */
+    private fun recordRejectedRequestTrace(sessionId: String, userInput: String, reasonCode: String) {
+        runCatching {
+            val executionId = "rejected-${java.util.UUID.randomUUID()}"
+            val event = ExecutionTraceEvent(
+                executionId = executionId,
+                sequence = 1L,
+                timestampMs = System.currentTimeMillis(),
+                kind = ExecutionTraceKind.FAILED,
+                summary = "Request rejected before execution",
+                sessionId = sessionId,
+                errorCode = reasonCode,
+                machineTag = "request_rejected",
+            )
+            ChatExecutionTraceMapper.toAgentTrace(
+                executionId = executionId,
+                sessionId = sessionId,
+                messageId = 0L,
+                userInput = userInput,
+                events = listOf(event),
+                answerText = "Request rejected: $reasonCode",
+                agentId = "chat_agent",
+                agentVersion = BuildConfig.VERSION_NAME,
+                traceId = "trace-$executionId",
+            )?.let { AgentTraceManager.instance.recordChatExecution(it) }
+        }.onFailure { Log.w("AIRI_TRACE", "Could not record rejected request type=${it.javaClass.simpleName}") }
+    }
+
+    /**
      * Saves this turn's execution trace twice: durably with the message (so the
      * inline trace survives a restart) and into the agent-log store (so the logs
      * screen shows real chat runs). Never throws into the chat path.
@@ -2330,17 +2364,30 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         traceId: String = "trace-$executionId",
     ) {
         runCatching {
+            if (terminalKind != null &&
+                ExecutionStatusBus.traceSnapshot(executionId).none { event -> event.kind.isExecutionTerminal }
+            ) {
+                // Close the execution at the source so the status bus, the audit log and the event bus end
+                // with the same outcome the archive records (the synthetic event below only fills the gap
+                // when the bus no longer accepts events for this execution).
+                runCatching {
+                    when (terminalKind) {
+                        ExecutionTraceKind.CANCELLED -> ExecutionStatusBus.onGraphCancelled(executionId)
+                        ExecutionTraceKind.TIMED_OUT -> ExecutionStatusBus.onGraphTimedOut(
+                            executionId,
+                            terminalSummary.ifBlank { "Execution timed out" },
+                        )
+                        else -> ExecutionStatusBus.onGraphCompleted(
+                            success = false,
+                            executionId = executionId,
+                            failureCode = "execution_ended_without_result",
+                        )
+                    }
+                }
+            }
             val currentEvents = ExecutionStatusBus.traceSnapshot(executionId)
-            val terminalKinds = setOf(
-                ExecutionTraceKind.COMPLETED,
-                ExecutionTraceKind.FAILED,
-                ExecutionTraceKind.TIMED_OUT,
-                ExecutionTraceKind.CANCELLED,
-                ExecutionTraceKind.APPROVAL_CANCELLED,
-                ExecutionTraceKind.APPROVAL_TIMEOUT,
-            )
             val events = (if (terminalKind != null &&
-                currentEvents.none { event -> event.kind in terminalKinds }
+                currentEvents.none { event -> event.kind.isExecutionTerminal }
             ) {
                 currentEvents + ExecutionTraceEvent(
                     executionId = executionId,
@@ -3095,6 +3142,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (partialSaved) return
         runCatching { subscriptionManager.refundMessage() }
         Log.i("AIRI", "MESSAGE_QUOTA_REFUNDED reason=$reason")
+        refundCreditIfNothingDelivered(reason)
+    }
+
+    /** The credit receipt of the turn in flight; consumed once, so a second call is a harmless no-op. */
+    @Volatile private var activeCreditReceipt: com.airi.assistant.domain.monetization.ConsumeResult.Allowed? = null
+
+    private fun refundCreditIfNothingDelivered(reason: String) {
+        val receipt = activeCreditReceipt ?: return
+        activeCreditReceipt = null
+        val refunded = runCatching { ServiceLocator.creditMeteringEngine.refund(receipt) }.getOrDefault(false)
+        Log.i("AIRI_CREDIT", "CREDIT_REFUND reason=$reason refunded=$refunded")
     }
 
     /**
@@ -3326,6 +3384,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 sessionId = generationSessionId,
                 providerPauseActionRequired = true,
             )
+            recordRejectedRequestTrace(generationSessionId, trimmedInput, "provider_paused")
             return false
         }
         val traceExecutionId = java.util.UUID.randomUUID().toString()
@@ -3344,6 +3403,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 stage = ExecutionFailureStage.PREPARATION,
                 sessionId = _currentSessionId.value.takeIf { it.isNotBlank() }
             )
+            recordRejectedRequestTrace(generationSessionId, trimmedInput, "internet_permission_required")
             return false
         }
         // One request-boundary classification is shared by diagnostics, capability assembly and
@@ -3403,11 +3463,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // request ran anyway. It now stops here with the same paywall path as the quota gate.
         // A metering failure (exception) still lets the request through: the quota gate above
         // remains the enforcement path in that case.
-        val creditDenied = runCatching {
+        activeCreditReceipt = null
+        val creditResult = runCatching {
             ServiceLocator.creditMeteringEngine
                 .consume(com.airi.assistant.domain.monetization.ActionType.MESSAGE)
-                as? com.airi.assistant.domain.monetization.ConsumeResult.Denied
         }.getOrNull()
+        val creditDenied = creditResult as? com.airi.assistant.domain.monetization.ConsumeResult.Denied
+        // Kept so every exit that delivers no reply can give the credit back (see refundCreditIfNothingDelivered).
+        activeCreditReceipt = creditResult as? com.airi.assistant.domain.monetization.ConsumeResult.Allowed
         if (creditDenied != null) {
             Log.w("AIRI_CREDIT", "Credit denied daily_total=${creditDenied.dailyTotal}/${creditDenied.budget}")
             _messages.update {
@@ -3428,9 +3491,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             _messages.update {
                 it + ChatMessage(appContext.getString(R.string.err_select_model_first), isUser = false)
             }
+            // The credit was consumed above, but nothing will run: give it back.
+            refundCreditIfNothingDelivered("model_not_ready")
             return false
         }
 
+        // Bind this turn to the custom server active right now, so a registry change mid-turn cannot move
+        // later steps to another server.
+        if (cloudProviderAtDispatch == com.airi.assistant.execution.CloudProvider.CUSTOM) {
+            com.airi.assistant.execution.cloud.CustomEndpointPin.pin(
+                requestedModelIdAtDispatch,
+                RemoteModelRegistry.getActive()?.serverUrl.orEmpty(),
+            )
+        } else {
+            com.airi.assistant.execution.cloud.CustomEndpointPin.clear()
+        }
         val generationId = generationSequence.incrementAndGet()
         activeGenerationId = generationId
         activeGenerationSessionId = generationSessionId
@@ -3546,7 +3621,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             missionId = chatTaskId,
                             sourceMessageId = userMessage.id,
                             projectId = activeProjectId.takeIf { it.isNotBlank() },
-                            ownerId = "anonymous",
+                            // Real signed-in owner when there is one; "anonymous" only for signed-out use.
+                            ownerId = ServiceLocator.authService.currentUserId?.takeIf { it.isNotBlank() } ?: "anonymous",
                             title = trimmedInput.replace(Regex("\\s+"), " ").take(120),
                             description = "Chat execution for message ${userMessage.id}",
                             agentId = "agent-loop",
@@ -4104,8 +4180,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         executionId = traceExecutionId,
                         userInput = trimmedInput,
                         answer = safeContent,
-                        model = requestedModelIdAtDispatch.takeIf { it.isNotBlank() },
-                        provider = requestedProviderIdAtDispatch.takeIf { it.isNotBlank() },
+                        // Attribute the answer to the backend that actually produced it; after a fallback this is not the chosen model.
+                        model = completionMetadata.resolvedModelId.takeIf { it.isNotBlank() } ?: requestedModelIdAtDispatch.takeIf { it.isNotBlank() },
+                        provider = completionMetadata.resolvedProviderId.takeIf { it.isNotBlank() } ?: requestedProviderIdAtDispatch.takeIf { it.isNotBlank() },
                         requestedModel = completionMetadata.requestedModelId.takeIf { it.isNotBlank() }
                             ?: requestedModelIdAtDispatch.takeIf { it.isNotBlank() },
                         requestedProvider = completionMetadata.requestedProviderId.takeIf { it.isNotBlank() }
@@ -4140,8 +4217,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     executionId = traceExecutionId,
                     userInput = trimmedInput,
                     answer = answer,
-                    model = requestedModelIdAtDispatch.takeIf { it.isNotBlank() },
-                    provider = requestedProviderIdAtDispatch.takeIf { it.isNotBlank() },
+                    // Attribute the answer to the backend that actually produced it; after a fallback this is not the chosen model.
+                    model = completionMetadata.resolvedModelId.takeIf { it.isNotBlank() } ?: requestedModelIdAtDispatch.takeIf { it.isNotBlank() },
+                    provider = completionMetadata.resolvedProviderId.takeIf { it.isNotBlank() } ?: requestedProviderIdAtDispatch.takeIf { it.isNotBlank() },
                     requestedModel = completionMetadata.requestedModelId.takeIf { it.isNotBlank() }
                         ?: requestedModelIdAtDispatch.takeIf { it.isNotBlank() },
                     requestedProvider = completionMetadata.requestedProviderId.takeIf { it.isNotBlank() }
@@ -4647,8 +4725,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         executionId = traceExecutionId,
                         userInput = trimmedInput,
                         answer = normalizedAnswer,
-                        model = requestedModelIdAtDispatch.takeIf { it.isNotBlank() },
-                        provider = requestedProviderIdAtDispatch.takeIf { it.isNotBlank() },
+                        model = loopResult.completionMetadata.resolvedModelId.takeIf { it.isNotBlank() }
+                            ?: requestedModelIdAtDispatch.takeIf { it.isNotBlank() },
+                        provider = loopResult.completionMetadata.resolvedProviderId.takeIf { it.isNotBlank() }
+                            ?: requestedProviderIdAtDispatch.takeIf { it.isNotBlank() },
                         requestedModel = loopResult.completionMetadata.requestedModelId.takeIf { it.isNotBlank() }
                             ?: requestedModelIdAtDispatch.takeIf { it.isNotBlank() },
                         requestedProvider = loopResult.completionMetadata.requestedProviderId.takeIf { it.isNotBlank() }
@@ -4813,37 +4893,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } finally {
                 streamCheckpoint.clearIfOwner(generationId)
-                if (!isCurrentGeneration(generationId)) return@launch
                 // Safety net for setup/provider failures that bypass a normal
                 // response-status branch: every started execution must leave a
                 // terminal, user-safe trace rather than disappearing silently.
+                // It runs BEFORE the generation check: a replaced generation used to return here and its
+                // trace stayed "running" until the stale-trace sweep removed it ten minutes later.
                 val hasTerminalTrace = ExecutionStatusBus.traceSnapshot(traceExecutionId).any {
-                    it.kind in setOf(
-                        ExecutionTraceKind.COMPLETED,
-                        ExecutionTraceKind.FAILED,
-                        ExecutionTraceKind.TIMED_OUT,
-                        ExecutionTraceKind.CANCELLED,
-                        ExecutionTraceKind.APPROVAL_CANCELLED,
-                        ExecutionTraceKind.APPROVAL_TIMEOUT,
-                    )
+                    it.kind.isExecutionTerminal
                 }
                 if (!hasTerminalTrace) {
+                    val superseded = !isCurrentGeneration(generationId)
                     persistExecutionOutcome(
-                        kind = ExecutionTraceKind.FAILED,
-                        summary = "Execution ended without a terminal result",
+                        kind = if (superseded) ExecutionTraceKind.CANCELLED else ExecutionTraceKind.FAILED,
+                        summary = if (superseded) "Superseded by a newer request" else "Execution ended without a terminal result",
                         answer = streamAccumulator.toString().take(MAX_TOOL_OUTPUT_TRACE_CHARS),
                     )
                 }
+                if (!isCurrentGeneration(generationId)) return@launch
                 activeDurableTaskId?.let { taskId ->
                     val terminalKind = ExecutionStatusBus.traceSnapshot(traceExecutionId)
-                        .lastOrNull { event -> event.kind in setOf(
-                            ExecutionTraceKind.COMPLETED,
-                            ExecutionTraceKind.FAILED,
-                            ExecutionTraceKind.TIMED_OUT,
-                            ExecutionTraceKind.CANCELLED,
-                            ExecutionTraceKind.APPROVAL_CANCELLED,
-                            ExecutionTraceKind.APPROVAL_TIMEOUT,
-                        ) }?.kind
+                        .lastOrNull { event -> event.kind.isExecutionTerminal }?.kind
                     runCatching {
                         if (ServiceLocator.durableTaskManager.getTask(taskId)?.status ==
                             com.airi.assistant.agent.durable.DurableTaskStatus.PAUSED_PROVIDER
@@ -4870,14 +4939,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 uiAction?.let { action ->
                     val executionEvents = ExecutionStatusBus.traceSnapshot(traceExecutionId)
                     val terminalKind = executionEvents
-                        .lastOrNull { event -> event.kind in setOf(
-                            ExecutionTraceKind.COMPLETED,
-                            ExecutionTraceKind.FAILED,
-                            ExecutionTraceKind.TIMED_OUT,
-                            ExecutionTraceKind.CANCELLED,
-                            ExecutionTraceKind.APPROVAL_CANCELLED,
-                            ExecutionTraceKind.APPROVAL_TIMEOUT,
-                        ) }?.kind
+                        .lastOrNull { event -> event.kind.isExecutionTerminal }?.kind
                     val actionSucceeded = terminalKind == ExecutionTraceKind.COMPLETED &&
                         executionEvents.any { event ->
                             event.kind == ExecutionTraceKind.TOOL_COMPLETED &&
@@ -5256,16 +5318,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             ) ?: plannerTools
                         }
                     }
-                    val candidateToolsWithGenUi = if (
-                        genUiRequested &&
-                        com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportedProvider(requestedProviderIdAtDispatch)
-                    ) {
+                    // render_ui is offered only to models that can call tools; the others keep the
+                    // fenced airi-ui route from the system prompt. (The previous check used a
+                    // deprecated provider-name test that always returned false.)
+                    val genUiToolRoute = genUiRequested &&
+                        requestPlan.toolChoice != com.airi.assistant.execution.ExecutionRequest.ToolChoice.NONE &&
+                        com.airi.assistant.ui.generative.GenerativeUiStructuredOutput
+                            .supportsToolRoute(requestedProviderIdAtDispatch, requestedModelIdAtDispatch)
+                    val candidateToolsWithGenUi = if (genUiToolRoute) {
                         (candidateTools + allActiveTools.filter { it.name == "render_ui" }).distinctBy { it.name }
                     } else candidateTools
-                    val requiredToolsWithGenUi = requestPlan.requiredTools + if (
-                        genUiRequested &&
-                        com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportedProvider(requestedProviderIdAtDispatch)
-                    ) setOf("render_ui") else emptySet()
+                    // Kept visible under the prompt budget but never mandatory (see AgentLoop).
+                    val requiredToolsWithGenUi = requestPlan.requiredTools +
+                        if (genUiToolRoute) setOf("render_ui") else emptySet()
                     val toolPromptBudget = com.airi.assistant.ai.prompt.budget.ContributorBudgetPolicy
                         .toolCharsCapFor(requestedProviderIdAtDispatch, llamaManager.contextBudget.availableForContent)
                     // Report ب-2: the same pipeline AgentLoop uses, so the two can no longer disagree.

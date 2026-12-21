@@ -206,12 +206,12 @@ class LocalLlamaBackend(
         }
         val requestedModelId = request.requestedModelId
         val loadedModelId = ModelManager.getCurrent()?.id.orEmpty()
-        if (requestedModelId.isNotBlank() && requestedModelId != loadedModelId) {
-            // Never silently execute the user's request on a different model.
+        LocalModelBinding.violation(requestedModelId, loadedModelId, request.sessionTag)?.let { code ->
+            // Never silently execute the user's request on a different (or unspecified) model.
             // The caller may route to a compatible backend or surface a precise
             // model-reload action instead of corrupting model ownership.
-            Log.w(TAG, "model binding mismatch requested=$requestedModelId loaded=$loadedModelId")
-            onError("Selected model is not loaded; reload the selected model before retrying.")
+            Log.w(TAG, "model binding $code requested=$requestedModelId loaded=$loadedModelId")
+            onError(LocalModelBinding.userMessage(code))
             return
         }
         val startMs  = System.currentTimeMillis()
@@ -370,13 +370,13 @@ class LocalLlamaBackend(
         }
         val requestedModelId = request.requestedModelId
         val loadedModelId = ModelManager.getCurrent()?.id.orEmpty()
-        if (requestedModelId.isNotBlank() && requestedModelId != loadedModelId) {
-            Log.w(TAG, "model binding mismatch requested=$requestedModelId loaded=$loadedModelId")
+        LocalModelBinding.violation(requestedModelId, loadedModelId, request.sessionTag)?.let { code ->
+            Log.w(TAG, "model binding $code requested=$requestedModelId loaded=$loadedModelId")
             return ExecutionResult.Failure(
-                error = "Selected model is not loaded; reload the selected model before retrying.",
+                error = LocalModelBinding.userMessage(code),
                 origin = ExecOrigin.LOCAL,
                 retryable = false,
-                code = "model_mismatch",
+                code = code,
             )
         }
 

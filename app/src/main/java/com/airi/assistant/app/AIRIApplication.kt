@@ -173,9 +173,12 @@ class AIRIApplication : Application() {
                     }
                 }
                 applicationScope.launch {
-                    com.airi.assistant.core.AgentEventBus.events.collect { event ->
+                    // Lossless intake: the live SharedFlow may drop events for a slow subscriber, the durable
+                    // queue does not, so a slow database write can no longer create holes in canonical history.
+                    com.airi.assistant.core.AgentEventBus.durableEvents.collect { event ->
                         runCatching {
-                            val result = taskEventWriter.append(event)
+                            // Events without a task id are not canonical task history; they only feed the read model.
+                            val result = event.taskId?.let { taskEventWriter.append(event) }
                             when {
                                 event.taskId == null -> taskEventProjector.project(event)
                                 result is com.airi.assistant.agent.durable.TaskEventWriter.WriteResult.Inserted ->
@@ -188,6 +191,9 @@ class AIRIApplication : Application() {
                                         ServiceLocator.reconcileCanonicalTaskState(requireNotNull(event.taskId))
                                         taskEventProjector.projectCanonical(result.event)
                                     }
+                                result is com.airi.assistant.agent.durable.TaskEventWriter.WriteResult.Rejected ->
+                                    // Counted in TaskEventWriteMetrics; the reason has no payload so it is safe to log.
+                                    LoggingService.warn(TAG, "Canonical event rejected reason=${result.reason.substringBefore(':')} type=${event.type}")
                             }
                         }.onFailure {
                             // Persistence diagnostics must remain visible without changing the run outcome.

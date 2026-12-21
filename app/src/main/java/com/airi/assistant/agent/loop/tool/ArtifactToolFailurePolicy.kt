@@ -19,25 +19,7 @@ object ArtifactToolFailurePolicy {
         ToolErrorCodes.MEDIA_GENERATION_KEY_MISSING,
     )
 
-    private val ARTIFACT_TOOLS = setOf(
-        "generate_presentation",
-        "generate_document",
-        "generate_text_artifact",
-        "generate_spreadsheet",
-        "generate_pdf",
-        "generate_website",
-        "generate_app",
-        "compress_files",
-        "process_image",
-        "generate_image",
-        "generate_image_from_prompt",
-        "process_audio",
-        "generate_audio",
-        "process_video",
-        "generate_video",
-        "generate_music_from_prompt",
-        "generate_video_from_prompt",
-    )
+    private val ARTIFACT_TOOLS = com.airi.assistant.attachments.ArtifactToolRegistry.ALL
 
     fun shouldStopExecution(toolName: String, result: ToolDispatcher.ToolResult): Boolean =
         toolName in ARTIFACT_TOOLS && result is ToolDispatcher.ToolResult.Error

@@ -20,7 +20,7 @@ object GenerativeUiNormalization {
 
     sealed interface Result {
         data class Accepted(val value: CanonicalGenerativeUiDocument) : Result
-        data class Rejected(val reason: GenerativeUiRejectReason) : Result
+        data class Rejected(val reason: GenerativeUiRejectReason, val detail: String? = null) : Result
     }
 
     fun normalize(response: String): Result {
@@ -30,7 +30,7 @@ object GenerativeUiNormalization {
             is GenerativeUiCompileResult.Accepted -> Result.Accepted(
                 CanonicalGenerativeUiDocument(compiled.value, candidate.format, fenced),
             )
-            is GenerativeUiCompileResult.Rejected -> Result.Rejected(compiled.reason)
+            is GenerativeUiCompileResult.Rejected -> Result.Rejected(compiled.reason, compiled.detail)
         }
     }
 
@@ -52,10 +52,15 @@ object GenerativeUiNormalization {
                 ?.let { Candidate(it, SourceFormat.JSON_FENCE) }
         }
         if (raw.startsWith("{")) {
-            if (runCatching { JSONObject(raw).has("blocks") }.getOrDefault(false)) {
-                return Candidate(raw, SourceFormat.RAW_JSON)
+            val parsed = runCatching { JSONObject(raw) }.getOrNull()
+            if (parsed == null) {
+                // Malformed or cut-off (for example by the output-token limit). If it was clearly
+                // meant to be a document, surface BAD_JSON so the repair path can ask for it again
+                // instead of showing raw JSON to the person or throwing here.
+                return if (raw.contains("\"blocks\"")) Candidate(raw, SourceFormat.RAW_JSON) else null
             }
-            extractEnvelopeText(JSONObject(raw))?.let { nested ->
+            if (parsed.has("blocks")) return Candidate(raw, SourceFormat.RAW_JSON)
+            extractEnvelopeText(parsed)?.let { nested ->
                 extractCandidate(nested)?.let { return it.copy(format = SourceFormat.PROVIDER_ENVELOPE) }
             }
         }

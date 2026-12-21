@@ -10,14 +10,28 @@ import com.airi.assistant.execution.privacy.PrivacyGuard
  * Canonical event boundary. Every durable event enters AiriDatabase through this class.
  * Live delivery remains bounded and independent; governing events are never dropped here.
  */
-class TaskEventWriter(private val repository: TaskEventRepository) {
+class TaskEventWriter(
+    private val repository: TaskEventRepository,
+    val metrics: TaskEventWriteMetrics = TaskEventWriteMetrics.shared,
+) {
     sealed interface WriteResult {
         data class Inserted(val event: CanonicalTaskEvent) : WriteResult
         data class Duplicate(val event: CanonicalTaskEvent) : WriteResult
         data class Rejected(val eventId: String?, val reason: String) : WriteResult
     }
 
-    fun append(event: CanonicalTaskEvent): WriteResult {
+    fun append(event: CanonicalTaskEvent): WriteResult = record(appendChecked(event))
+
+    private fun record(result: WriteResult): WriteResult {
+        when (result) {
+            is WriteResult.Inserted -> metrics.record("inserted")
+            is WriteResult.Duplicate -> metrics.record("duplicate")
+            is WriteResult.Rejected -> metrics.rejected(result.reason, result.eventId)
+        }
+        return result
+    }
+
+    private fun appendChecked(event: CanonicalTaskEvent): WriteResult {
         val violations = event.validate(requireScopeFields = true)
         if (violations.isNotEmpty()) return WriteResult.Rejected(event.eventId, "invalid:${violations.joinToString()}")
         val taskId = event.taskId ?: return WriteResult.Rejected(event.eventId, "missing_task_id")
@@ -35,7 +49,7 @@ class TaskEventWriter(private val repository: TaskEventRepository) {
         val mapped = CanonicalEventMapper.fromAgentEvent(event)
     ) {
         is CanonicalMapping.Mapped -> append(mapped.event)
-        is CanonicalMapping.Rejected -> WriteResult.Rejected(mapped.sourceEventId, "mapping_rejected:${mapped.eventViolations.joinToString()}")
+        is CanonicalMapping.Rejected -> record(WriteResult.Rejected(mapped.sourceEventId, "mapping_rejected:${mapped.eventViolations.joinToString()}"))
     }
 
     private fun transitionStatus(event: CanonicalTaskEvent): String? = when (event.eventType.substringAfter('.')) {

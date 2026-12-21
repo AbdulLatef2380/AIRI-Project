@@ -448,7 +448,14 @@ internal object UnifiedExecutionTraceProjector {
                 ) {
                     approvalWaiting
                 } else {
-                    actionEntries.lastOrNull { it.kind in key.family.terminalKinds }
+                    // A real outcome wins; otherwise an explicit failure of a lifecycle step (for example a
+                    // rejected TOOL_VALIDATED); otherwise the request itself, as before.
+                    actionEntries.lastOrNull {
+                        it.kind in key.family.terminalKinds && it.kind != ExecutionTraceKind.TOOL_REQUESTED
+                    } ?: actionEntries.lastOrNull {
+                        key.family == ActionFamily.TOOL &&
+                            (it.status == ExecutionTraceStatus.FAILED || it.status == ExecutionTraceStatus.CANCELLED)
+                    } ?: actionEntries.lastOrNull { it.kind in key.family.terminalKinds }
                 }
                 val source = terminal ?: first
                 val parentId = actionEntries.asSequence().mapNotNull { it.parentId }.firstOrNull()
@@ -517,6 +524,7 @@ internal object UnifiedExecutionTraceProjector {
             ExecutionTraceKind.TOOL_REQUESTED,
             ExecutionTraceKind.TOOL_COMPLETED,
             ExecutionTraceKind.TOOL_FAILED,
+            ExecutionTraceKind.TOOL_UNKNOWN,
             ExecutionTraceKind.TOOL_CANCELLED,
             ExecutionTraceKind.WAITING_FOR_APPROVAL,
             ExecutionTraceKind.APPROVAL_CANCELLED,
@@ -532,6 +540,8 @@ internal object UnifiedExecutionTraceProjector {
         ExecutionTraceKind.TOOL_REQUESTED, ExecutionTraceKind.TOOL_STARTED, ExecutionTraceKind.TOOL_OUTPUT,
         ExecutionTraceKind.TOOL_COMPLETED,
         ExecutionTraceKind.TOOL_FAILED, ExecutionTraceKind.TOOL_CANCELLED,
+        ExecutionTraceKind.TOOL_UNKNOWN, ExecutionTraceKind.TOOL_VALIDATED,
+        ExecutionTraceKind.TOOL_DISPATCHED, ExecutionTraceKind.RESULT_RETURNED,
         ExecutionTraceKind.WAITING_FOR_APPROVAL,
         ExecutionTraceKind.APPROVAL_CANCELLED,
         ExecutionTraceKind.APPROVAL_TIMEOUT -> ActionFamily.TOOL
@@ -785,7 +795,21 @@ internal object UnifiedExecutionTraceProjector {
         }
     }
 
-    private fun ExecutionTraceKind.toTaskStatus(traceStatus: ExecutionTraceStatus? = null): TaskStatus = when (this) {
+    /**
+     * An explicit failed/cancelled status always wins over the "still running" default of a lifecycle kind
+     * (a rejected TOOL_VALIDATED used to render as a spinner that never stops).
+     */
+    private fun ExecutionTraceKind.toTaskStatus(traceStatus: ExecutionTraceStatus? = null): TaskStatus {
+        val base = baseTaskStatus(traceStatus)
+        if (base != TaskStatus.RUNNING) return base
+        return when (traceStatus) {
+            ExecutionTraceStatus.FAILED -> TaskStatus.FAILED
+            ExecutionTraceStatus.CANCELLED -> TaskStatus.CANCELLED
+            else -> base
+        }
+    }
+
+    private fun ExecutionTraceKind.baseTaskStatus(traceStatus: ExecutionTraceStatus?): TaskStatus = when (this) {
         ExecutionTraceKind.EXECUTION_STARTED, ExecutionTraceKind.PLAN_CREATED,
         ExecutionTraceKind.REASONING_NOTE, ExecutionTraceKind.PLANNING, ExecutionTraceKind.STEP_STARTED,
         ExecutionTraceKind.TOOL_REQUESTED, ExecutionTraceKind.TOOL_VALIDATED,

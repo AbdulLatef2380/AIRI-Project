@@ -202,7 +202,7 @@ class MediaArtifactService(
             put("download", downloadUri ?: JSONObject.NULL); put("runId", runId ?: JSONObject.NULL)
             put("traceId", traceId ?: JSONObject.NULL)
             put("notice", notice ?: JSONObject.NULL)
-            put("shareState", if (downloadUri == null) "unavailable" else "available"); put("verified", true)
+            put("shareState", if (downloadUri == null) "unavailable" else "local_share_available"); put("verified", true)
         }.toString()
     }
 

@@ -22,7 +22,33 @@ internal class SensitiveLocalFileCleaner(private val filesDir: File) {
             val child = File(filesDir, name)
             if (!deleteNoFollow(child)) throw IOException("Unable to remove private user data directory: $name")
         }
-        return targets
+        // Backups and interrupted temp files of the trace stores hold copies of deleted data
+        // (e.g. execution_trace_archive.json.bak, .agent_traces.json.<thread>.tmp, audit head markers).
+        val swept = sweepDerivedFiles()
+        return targets + swept
+    }
+
+    private fun sweepDerivedFiles(): Set<String> {
+        val removed = mutableSetOf<String>()
+        val children = filesDir.listFiles() ?: return removed
+        children.forEach { child ->
+            val name = child.name
+            val derived = TRACE_FILE_BASES.any { base -> name == base || name.startsWith("$base.") || name.startsWith(".$base.") }
+            if (derived) {
+                if (!deleteNoFollow(child)) throw IOException("Unable to remove private trace file: $name")
+                removed += name
+            }
+        }
+        return removed
+    }
+
+    private companion object {
+        val TRACE_FILE_BASES = listOf(
+            "agent_traces.json",
+            "execution_trace_archive.json",
+            "execution_audit_log.jsonl",
+            "agent_file_history",
+        )
     }
 
     private fun deleteNoFollow(file: File): Boolean {

@@ -273,10 +273,10 @@ fun AgentTraceDetailScreen(
                             "waiting_network" -> stringResource(R.string.run_execution_waiting_network)
                             else -> stringResource(R.string.run_execution_unknown)
                         })
-                        insights.latestEvent?.let { TraceMetadataRow(stringResource(R.string.run_latest_event, "").substringBefore(":"), it) }
+                        insights.latestEvent?.let { TraceMetadataRow(stringResource(R.string.run_label_latest_event), it) }
                         if (insights.pendingApprovals > 0) TraceMetadataRow(stringResource(R.string.task_approvals), stringResource(R.string.run_pending_approvals, insights.pendingApprovals))
-                        if (insights.pendingExternalOperations > 0) TraceMetadataRow(stringResource(R.string.run_pending_external, "").substringBefore(":"), insights.pendingExternalOperations.toString())
-                        if (insights.subagentCount > 0) TraceMetadataRow(stringResource(R.string.run_subagents, "").substringBefore("0").trim(), insights.subagentCount.toString())
+                        if (insights.pendingExternalOperations > 0) TraceMetadataRow(stringResource(R.string.run_label_pending_external), insights.pendingExternalOperations.toString())
+                        if (insights.subagentCount > 0) TraceMetadataRow(stringResource(R.string.run_label_subagents), insights.subagentCount.toString())
                         if (insights.hasArtifacts || insights.hasGenUi) TraceMetadataRow(stringResource(R.string.run_artifacts_genui), stringResource(R.string.run_artifacts_genui))
                         if (t.messageId != null) TraceMetadataRow(stringResource(R.string.run_message_linked), t.messageId.toString())
                         if (insights.requiresReconciliation) Text(stringResource(R.string.run_reconciliation_required), color = warningColor, fontSize = 12.sp)
@@ -519,8 +519,8 @@ private fun AgentStepCard(index: Int, step: AgentStep, onClick: () -> Unit = {})
                     )
                     Text(
                         text = if (modelTurn != null) {
-                            listOfNotNull(modelTurn.provider, modelTurn.model).joinToString(" · ").ifBlank { step.typeLabel }
-                        } else step.typeLabel,
+                            listOfNotNull(modelTurn.provider, modelTurn.model).joinToString(" · ").ifBlank { stepTypeLabel(step.type) }
+                        } else stepTypeLabel(step.type),
                         color = AiriTheme.outline, fontSize = 10.sp,
                     )
                 }
@@ -728,3 +728,17 @@ private fun StepDetailDialog(step: AgentStep, onDismiss: () -> Unit) {
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } }
     )
 }
+
+/** Localized step-type label; AgentStep.typeLabel stays an English diagnostic string for logs and exports. */
+@androidx.compose.runtime.Composable
+private fun stepTypeLabel(type: com.airi.assistant.ai.agent.trace.AgentStepType): String = stringResource(
+    when (type) {
+        com.airi.assistant.ai.agent.trace.AgentStepType.SKILL -> R.string.trace_step_type_skill
+        com.airi.assistant.ai.agent.trace.AgentStepType.TOOL -> R.string.trace_step_type_tool
+        com.airi.assistant.ai.agent.trace.AgentStepType.TASK_STEP -> R.string.trace_step_type_task_step
+        com.airi.assistant.ai.agent.trace.AgentStepType.INTENT -> R.string.trace_step_type_intent
+        com.airi.assistant.ai.agent.trace.AgentStepType.PLAN -> R.string.trace_step_type_plan
+        com.airi.assistant.ai.agent.trace.AgentStepType.VERIFY -> R.string.trace_step_type_verify
+        com.airi.assistant.ai.agent.trace.AgentStepType.MODEL_TURN -> R.string.trace_step_type_model
+    },
+)

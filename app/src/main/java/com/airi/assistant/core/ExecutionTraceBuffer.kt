@@ -20,6 +20,19 @@ class ExecutionTraceBuffer(
     private var activeExecutionId = ""
     private var activeSessionId = ""
     private var activeIdentity = ExecutionTraceIdentity()
+    private val rejections = LinkedHashMap<String, Int>()
+
+    /**
+     * Why events were refused (reason code -> count) since [begin]. Refusals used to be completely
+     * silent, so a missing step could not be told apart from a truncated timeline.
+     */
+    @Synchronized
+    fun rejectionCounts(): Map<String, Int> = LinkedHashMap(rejections)
+
+    private fun reject(reason: String): ExecutionTraceEvent? {
+        rejections[reason] = (rejections[reason] ?: 0) + 1
+        return null
+    }
 
     @Synchronized
     fun begin(
@@ -29,6 +42,7 @@ class ExecutionTraceBuffer(
     ): List<ExecutionTraceEvent> {
         require(executionId.isNotBlank()) { "executionId is required" }
         entries.clear()
+        rejections.clear()
         nextSequence = 1L
         activeExecutionId = executionId.trim()
         activeSessionId = sessionId.trim().take(MAX_ID_CHARS)
@@ -39,6 +53,7 @@ class ExecutionTraceBuffer(
     @Synchronized
     fun clear() {
         entries.clear()
+        rejections.clear()
         nextSequence = 1L
         activeExecutionId = ""
         activeSessionId = ""
@@ -68,7 +83,8 @@ class ExecutionTraceBuffer(
         timestampMs: Long = System.currentTimeMillis(),
         status: ExecutionTraceStatus = kind.defaultStatus(),
     ): ExecutionTraceEvent? {
-        if (executionId.isBlank() || executionId != activeExecutionId || summary.isBlank()) return null
+        if (executionId.isBlank() || executionId != activeExecutionId) return reject(REJECT_EXECUTION_MISMATCH)
+        if (summary.isBlank()) return reject(REJECT_BLANK_SUMMARY)
         val requiresActionIdentity = kind in setOf(
             ExecutionTraceKind.TOOL_REQUESTED,
             ExecutionTraceKind.TOOL_DISPATCHED,
@@ -88,7 +104,7 @@ class ExecutionTraceBuffer(
             ExecutionTraceKind.APPROVAL_EXECUTED,
             ExecutionTraceKind.APPROVAL_DECISION_UNAVAILABLE,
         )
-        if (requiresActionIdentity && actionId.isNullOrBlank()) return null
+        if (requiresActionIdentity && actionId.isNullOrBlank()) return reject(REJECT_MISSING_ACTION_ID)
         val event = ExecutionTraceEvent(
             executionId = executionId,
             sequence = nextSequence++,
@@ -121,7 +137,7 @@ class ExecutionTraceBuffer(
                 .associate { it.key.trim().take(MAX_FIELD_CHARS) to it.value.take(MAX_FIELD_VALUE_CHARS) },
             outputSummary = outputSummary?.trim()?.take(MAX_DETAIL_CHARS)?.takeIf { it.isNotBlank() },
             provenance = provenance?.trim()?.take(MAX_TAG_CHARS)?.takeIf { it.isNotBlank() },
-            toolName = toolName?.trim()?.takeIf { it.matches(Regex("[A-Za-z0-9_.:-]{1,80}")) },
+            toolName = toolName?.trim()?.takeIf { it.matches(TOOL_NAME_PATTERN) },
         )
         entries.addLast(event)
         while (entries.size > maxEntries) {
@@ -142,6 +158,11 @@ class ExecutionTraceBuffer(
     fun snapshot(): List<ExecutionTraceEvent> = entries.toList()
 
     companion object {
+        private val TOOL_NAME_PATTERN = Regex("[A-Za-z0-9_.:-]{1,80}")
+        const val REJECT_EXECUTION_MISMATCH = "execution_mismatch"
+        const val REJECT_BLANK_SUMMARY = "blank_summary"
+        const val REJECT_MISSING_ACTION_ID = "missing_action_id"
+
         // Keep enough room for a 100-tool run (started + completed plus lifecycle
         // evidence) while retaining a strict bounded buffer.
         const val DEFAULT_MAX_ENTRIES = 512
@@ -286,6 +307,22 @@ enum class ExecutionTraceKind {
     FAILED,
     CANCELLED,
 }
+
+/**
+ * Kinds that close an execution. The single definition shared by the mapper, the live projector, the
+ * archive-based reconstruction and the chat layer (they used to keep five diverging copies, so an
+ * approval-cancelled run could stay "in progress" forever in one view and be finished in another).
+ */
+val EXECUTION_TERMINAL_KINDS: Set<ExecutionTraceKind> = setOf(
+    ExecutionTraceKind.COMPLETED,
+    ExecutionTraceKind.FAILED,
+    ExecutionTraceKind.CANCELLED,
+    ExecutionTraceKind.TIMED_OUT,
+    ExecutionTraceKind.APPROVAL_CANCELLED,
+    ExecutionTraceKind.APPROVAL_TIMEOUT,
+)
+
+val ExecutionTraceKind.isExecutionTerminal: Boolean get() = this in EXECUTION_TERMINAL_KINDS
 
 enum class ExecutionTraceStatus {
     PENDING,

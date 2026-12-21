@@ -408,7 +408,7 @@ object CapabilityIntentDetector {
         "pdf", "docx", "word", "مستند", "وثيقة", "تقرير", "تقريرا", "تقارير", "spreadsheet", "excel", "xlsx", "اكسل", "csv",
     ).toSet()
     private val documentPhrases = normalizedTerms("جدول بيانات", "ملف اكسل", "ملف وورد", "ملف pdf")
-    private val presentationNouns = normalizedTerms("presentation", "presentations", "slides", "slide deck", "عرض", "عرضا", "تقديمي", "تقديميا", "عروض", "تقديمية", "عرض تقديمي", "عروض تقديمية", "شرائح", "بوربوينت", "powerpoint", "odp").toSet()
+    private val presentationNouns = normalizedTerms("presentation", "presentations", "slides", "slide deck", "عرض", "عرضا", "تقديمي", "تقديميا", "عروض", "تقديمية", "عرض تقديمي", "عروض تقديمية", "شرائح", "بوربوينت", "powerpoint", "pptx", "odp").toSet()
     private val websiteNouns = normalizedTerms("website", "web site", "webpage", "landing page", "موقع", "موقعا", "مواقع", "صفحة ويب", "صفحة هبوط").toSet()
     private val appNouns = normalizedTerms("app", "application", "mobile app", "تطبيق", "تطبيقا", "تطبيقات", "تطبيق جوال", "برنامج", "برنامجا", "برامج").toSet()
 

@@ -32,6 +32,31 @@ class SensitiveLocalFileCleanerTest {
     }
 
     @Test
+    fun clearsTraceBackupsTempFilesAndAuditStreamButNotUnrelatedLookalikes() {
+        val root = Files.createTempDirectory("airi-private-derived-test").toFile()
+        try {
+            val derived = listOf(
+                "execution_trace_archive.json.bak",
+                "execution_trace_archive.json.tmp",
+                ".agent_traces.json.42.tmp",
+                "execution_audit_log.jsonl",
+                "execution_audit_log.jsonl.head",
+                "execution_audit_log.jsonl.head.tmp",
+            ).map { File(root, it).apply { writeText("derived copy of deleted data") } }
+            File(root, "agent_file_history/abc/001.meta").apply { parentFile!!.mkdirs(); writeText("snapshot") }
+            val unrelated = File(root, "agent_traces_notes.txt").apply { writeText("keep") }
+
+            SensitiveLocalFileCleaner(root).clear()
+
+            derived.forEach { assertFalse("${it.name} must be removed", it.exists()) }
+            assertFalse(File(root, "agent_file_history").exists())
+            assertTrue(unrelated.isFile)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun removesSymlinkWithoutDeletingItsExternalTarget() {
         val root = Files.createTempDirectory("airi-private-link-test").toFile()
         val outside = Files.createTempDirectory("airi-outside-private-test").toFile()

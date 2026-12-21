@@ -40,6 +40,10 @@ data class ArtifactGenerationOutput(
     val traceId: String?,
     val verified: Boolean,
     val deliveryState: DeliveryState,
+    /** Human-readable format verdict (e.g. "pptx verified"); empty for media artifacts. */
+    val verification: String = "",
+    /** Provider/processing notice for media artifacts. */
+    val notice: String? = null,
 ) {
     enum class DeliveryState { OPENABLE_ONLY, OPEN_AND_SHAREABLE }
 
@@ -56,6 +60,10 @@ data class ArtifactGenerationOutput(
         put("traceId", traceId ?: JSONObject.NULL)
         put("verified", verified)
         put("deliveryState", deliveryState.name.lowercase())
+        // The download URI is a local FileProvider grant, never a public link.
+        put("shareState", if (downloadUri == null) "unavailable" else "local_share_available")
+        put("verification", verification)
+        put("notice", notice ?: JSONObject.NULL)
         put("artifactScope", "local_workspace")
         put("publicationState", "not_published")
     }.toString()
@@ -86,7 +94,7 @@ class DefaultArtifactGenerationRuntime(
         }
         val result: Any = when (request.toolName) {
             "generate_presentation" -> GeneratedArtifactService(artifactManager).generatePresentation(
-                request.sessionId, filename ?: "airi-presentation.odp", args.getValue("content"), run, trace,
+                request.sessionId, filename ?: GeneratedArtifactService.DEFAULT_PRESENTATION_FILE, args.getValue("content"), run, trace,
             )
             "generate_document" -> GeneratedArtifactService(artifactManager).generateDocument(
                 request.sessionId, filename ?: "airi-document.md", args.getValue("content"), runId = run, traceId = trace,
@@ -156,8 +164,10 @@ class DefaultArtifactGenerationRuntime(
                 provenance = result.provenance,
                 runId = result.runId,
                 traceId = result.traceId,
-                verified = true,
+                // Integrity AND structural format verification, computed by GeneratedArtifactService.
+                verified = result.verified,
                 deliveryState = if (result.downloadUri == null) ArtifactGenerationOutput.DeliveryState.OPENABLE_ONLY else ArtifactGenerationOutput.DeliveryState.OPEN_AND_SHAREABLE,
+                verification = result.verification,
             )
             is MediaArtifactService.MediaArtifactLink -> ArtifactGenerationOutput(
                 artifactId = result.artifactId,
@@ -172,11 +182,14 @@ provenance = result.notice?.takeIf { it.isNotBlank() } ?: "generated_media",
                 traceId = result.traceId,
                 verified = true,
                 deliveryState = if (result.downloadUri == null) ArtifactGenerationOutput.DeliveryState.OPENABLE_ONLY else ArtifactGenerationOutput.DeliveryState.OPEN_AND_SHAREABLE,
+                notice = result.notice,
             )
             else -> error("Unsupported artifact result")
         }
         check(output.artifactId.isNotBlank() && output.previewUri.isNotBlank()) { "Artifact result is missing its canonical identity" }
-        check(artifactManager.verifyArtifact(output.artifactId)) { "Artifact was not verified on disk" }
-        return output
+        val physicallyVerified = artifactManager.verifyArtifact(output.artifactId)
+        check(physicallyVerified) { "Artifact was not verified on disk" }
+        // `verified` is never a constant: it is the generator's format verdict combined with the disk check just made.
+        return output.copy(verified = output.verified && physicallyVerified)
     }
 }

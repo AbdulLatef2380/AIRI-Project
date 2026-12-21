@@ -71,6 +71,11 @@ object ExecutionStatusBus {
         else traceHistory[executionId]?.toList()
             ?: traceBuffers[executionId]?.snapshot().orEmpty()
     }
+
+    /** Reason codes (and counts) of events the buffer refused for [executionId]; empty when none were dropped. */
+    fun traceRejections(executionId: String): Map<String, Int> = synchronized(traceLock) {
+        traceBuffers[executionId]?.rejectionCounts().orEmpty()
+    }
     private val _modelTurnTicks = MutableStateFlow(0L)
 
     /** Increments whenever a model turn is recorded, so live views can refresh between trace events. */
@@ -97,26 +102,33 @@ object ExecutionStatusBus {
      * Dropped silently for an unknown or finished execution and once the per-run cap is reached.
      */
     fun recordModelTurn(executionId: String, record: com.airi.assistant.ai.agent.trace.ModelTurnRecord) {
-        var accepted = false
+        var pendingEvent: AgentEvent? = null
         synchronized(traceLock) {
             if (!isOpenExecutionLocked(executionId)) return
             val list = modelTurnStore.getOrPut(executionId) { mutableListOf() }
             if (list.size >= com.airi.assistant.ai.agent.trace.ModelTurnSteps.MAX_TURNS) return
             val safeRecord = record.copy(
-                providerId = safeIdentifier(record.providerId),
-                modelId = safeIdentifier(record.modelId),
-                requestedProviderId = safeIdentifier(record.requestedProviderId),
-                requestedModelId = safeIdentifier(record.requestedModelId),
+                // Model ids such as "anthropic/claude-..." or "meta-llama/..." legitimately contain "/".
+                providerId = safeModelIdentifier(record.providerId),
+                modelId = safeModelIdentifier(record.modelId),
+                requestedProviderId = safeModelIdentifier(record.requestedProviderId),
+                requestedModelId = safeModelIdentifier(record.requestedModelId),
                 toolChoice = record.toolChoice.takeIf { it in setOf("auto", "required") } ?: "auto",
                 finishReason = safeIdentifier(record.finishReason).uppercase(),
                 usageSource = safeIdentifier(record.usageSource),
                 fallbackReason = record.fallbackReason?.let { PrivacyGuard.redactForTrace(it, 120) },
             )
             list += safeRecord
-            accepted = true
+            // The turn belongs to the execution that recorded it, not to whichever run is currently
+            // the single visible status owner (two concurrent executions would swap sessions).
+            val ownerSession = traceBuffers[executionId]?.snapshot()
+                ?.firstOrNull { it.sessionId.isNotBlank() }?.sessionId
+                ?: _status.value.sessionId.takeIf { _status.value.executionId == executionId }.orEmpty()
             // Bridge only the sanitized copy, never the caller-owned record.
-            if (accepted) AgentEventBus.emit(AgentEvent.modelTurn(executionId, _status.value.sessionId, safeRecord))
+            pendingEvent = AgentEvent.modelTurn(executionId, ownerSession, safeRecord)
         }
+        // Emit outside traceLock so a slow subscriber can never block trace producers.
+        pendingEvent?.let { AgentEventBus.emit(it) }
         _modelTurnTicks.update { it + 1 }
     }
 
@@ -582,6 +594,25 @@ object ExecutionStatusBus {
     /** Records the ordered hand-off from tool result processing to the next model turn. */
     fun onNextModelRequest(executionId: String, detail: String? = null, actionId: String? = null) {
         if (!isOpenExecution(executionId)) return
+        // The loop is about to ask the model again after a failed / unknown / cancelled tool: that is the
+        // recovery attempt. Without this producer the success rule (which requires RECOVERING) could never
+        // clear a failure, so every run that survived a failed tool was recorded as unsuccessful.
+        synchronized(traceLock) {
+            val snapshot = traceSnapshot(executionId)
+            val lastFailure = snapshot.lastOrNull { it.kind in RECOVERABLE_FAILURE_KINDS }
+            if (lastFailure != null &&
+                snapshot.none { it.kind == ExecutionTraceKind.RECOVERING && it.sequence > lastFailure.sequence }
+            ) {
+                appendTrace(
+                    executionId,
+                    ExecutionTraceKind.RECOVERING,
+                    "Recovering step",
+                    "continuing after ${lastFailure.kind.name.lowercase()}",
+                    actionId = lastFailure.actionId,
+                    machineTag = "step_recovering",
+                )
+            }
+        }
         appendTrace(
             executionId = executionId,
             kind = ExecutionTraceKind.NEXT_MODEL_REQUEST,
@@ -1181,18 +1212,24 @@ object ExecutionStatusBus {
                 errorCode = normalizedErrorCode,
                 machineTag = machineTag,
                 parentId = parentId,
-                inputParams = inputParams.mapValues { "[OMITTED]" },
+                // Same field-level policy as the persisted trace: control keys only, free text omitted.
+                inputParams = com.airi.assistant.ai.agent.trace.TraceContentPolicy.redactParams(inputParams),
                 outputSummary = outputSummary?.let { "Output omitted (${it.length.coerceAtLeast(0)} chars)" },
                 provenance = provenance?.let { PrivacyGuard.redactForTrace(it, ExecutionTraceBuffer.MAX_TAG_CHARS) },
                 toolName = toolName ?: actionId?.let { toolTraceLifecycles[executionId]?.toolName(executionId, it) },
                 governance = governance,
                 timestampMs = timestampMs,
                 status = status ?: kind.defaultStatus(),
-            ) ?: return false
+            ) ?: run {
+                // Never silent: the reason codes carry no user content.
+                safeLog { Log.w(TAG, "TRACE_EVENT_REJECTED kind=$kind owner=${executionId.take(8)} reasons=${buffer.rejectionCounts()}") }
+                return false
+            }
             val currentSnapshot = buffer.snapshot()
             traceHistory[executionId] = currentSnapshot
             while (traceHistory.size > maxTraceHistory) {
-                val evictedKey = traceHistory.keys.first()
+                // Never evict the execution that is being written (nor its model turns).
+                val evictedKey = traceHistory.keys.firstOrNull { it != executionId } ?: break
                 traceHistory.remove(evictedKey)
                 modelTurnStore.remove(evictedKey)
             }
@@ -1209,7 +1246,7 @@ object ExecutionStatusBus {
 
     private fun safeTraceSummary(summary: String, kind: ExecutionTraceKind): String {
         val toolLabel = summary.substringAfter(": ", "").trim()
-            .takeIf { it.matches(Regex("[A-Za-z0-9_.:-]{1,80}")) }
+            .takeIf { it.matches(SAFE_IDENTIFIER) }
         return if (toolLabel != null && kind in setOf(
                 ExecutionTraceKind.TOOL_REQUESTED, ExecutionTraceKind.TOOL_VALIDATED,
                 ExecutionTraceKind.TOOL_DISPATCHED,
@@ -1254,8 +1291,21 @@ object ExecutionStatusBus {
         "Approval expired", "Execution failed", "Execution timed out", "Cancelled", "Done", "Stopping…",
     )
 
+    private val SAFE_IDENTIFIER = Regex("[A-Za-z0-9_.:-]{1,80}")
+    private val SAFE_MODEL_IDENTIFIER = Regex("[A-Za-z0-9_.:/-]{1,80}")
+
     private fun safeIdentifier(value: String): String = value.trim().take(80)
-        .takeIf { it.matches(Regex("[A-Za-z0-9_.:-]{1,80}")) } ?: "unknown"
+        .takeIf { SAFE_IDENTIFIER.matches(it) } ?: "unknown"
+
+    /** Provider/model ids may contain "/" (vendor/model); everything else stays restricted. */
+    private fun safeModelIdentifier(value: String): String = value.trim().take(80)
+        .takeIf { SAFE_MODEL_IDENTIFIER.matches(it) && !it.contains("..") } ?: "unknown"
+
+    private val RECOVERABLE_FAILURE_KINDS = setOf(
+        ExecutionTraceKind.TOOL_FAILED,
+        ExecutionTraceKind.TOOL_UNKNOWN,
+        ExecutionTraceKind.TOOL_CANCELLED,
+    )
 
     // ── Internal helper ───────────────────────────────────────────────────────
 

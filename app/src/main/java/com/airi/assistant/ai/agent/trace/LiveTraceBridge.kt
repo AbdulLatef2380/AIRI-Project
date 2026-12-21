@@ -1,7 +1,8 @@
 package com.airi.assistant.ai.agent.trace
 
 import com.airi.assistant.core.ExecutionTraceEvent
-import com.airi.assistant.core.ExecutionTraceKind
+import com.airi.assistant.core.isExecutionTerminal
+import com.airi.assistant.domain.logging.LoggingService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -12,13 +13,6 @@ import kotlinx.coroutines.launch
  * Pure function so it can be unit-tested without Android.
  */
 object LiveTraceProjector {
-
-    private val TERMINAL = setOf(
-        ExecutionTraceKind.COMPLETED,
-        ExecutionTraceKind.FAILED,
-        ExecutionTraceKind.TIMED_OUT,
-        ExecutionTraceKind.CANCELLED,
-    )
 
     /** Same identity the chat path uses for its final record, so the final one replaces this one. */
     fun traceIdFor(executionId: String): String = "trace-$executionId"
@@ -42,7 +36,7 @@ object LiveTraceProjector {
             traceId = traceIdFor(executionId),
             modelTurns = modelTurns,
         ) ?: return null
-        val finished = ordered.any { it.kind in TERMINAL }
+        val finished = ordered.any { it.kind.isExecutionTerminal }
         return mapped.copy(messageId = null, inProgress = !finished)
     }
 }
@@ -67,7 +61,10 @@ class LiveTraceBridge(
 ) {
     fun start(scope: CoroutineScope): Job = scope.launch {
         kotlinx.coroutines.flow.combine(events, turnTicks) { list, _ -> list }
-            .collect { list -> runCatching { handle(list) } }
+            .collect { list ->
+                runCatching { handle(list) }
+                    .onFailure { LoggingService.warn("AIRI_TRACE", "Live trace projection failed cause=${it.javaClass.simpleName}") }
+            }
     }
 
     internal fun handle(list: List<ExecutionTraceEvent>) {
@@ -76,13 +73,18 @@ class LiveTraceBridge(
         list.filter { it.executionId.isNotBlank() }
             .groupBy { it.executionId }
             .forEach { (executionId, scopedEvents) ->
-                val (goal, session) = goalFor(executionId) ?: ("" to scopedEvents.first().sessionId)
-                val trace = LiveTraceProjector.project(scopedEvents, goal, session, turnsFor(executionId)) ?: return@forEach
-                // Model turns alone do not make an agent run: a plain reply must stay out of the log.
-                if (trace.steps.none { it.type != AgentStepType.MODEL_TURN }) {
-                    manager.removeLiveTrace(trace.id)
-                } else {
-                    manager.publishLive(trace)
+                // One failing execution must not stop the others from being projected.
+                runCatching {
+                    val (goal, session) = goalFor(executionId) ?: ("" to scopedEvents.first().sessionId)
+                    val trace = LiveTraceProjector.project(scopedEvents, goal, session, turnsFor(executionId)) ?: return@runCatching
+                    // Model turns alone do not make an agent run: a plain reply must stay out of the log.
+                    if (trace.steps.none { it.type != AgentStepType.MODEL_TURN }) {
+                        manager.removeLiveTrace(trace.id)
+                    } else {
+                        manager.publishLive(trace)
+                    }
+                }.onFailure {
+                    LoggingService.warn("AIRI_TRACE", "Live trace projection failed for one execution cause=${it.javaClass.simpleName}")
                 }
             }
     }

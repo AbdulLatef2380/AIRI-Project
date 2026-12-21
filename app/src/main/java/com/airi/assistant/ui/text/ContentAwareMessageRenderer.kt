@@ -80,7 +80,14 @@ fun ContentAwareMessageRenderer(
     // re-planned or re-parsed per token. Only the tail is re-rendered while streaming. The final
     // message is rendered normally once isStreaming becomes false.
     if (isStreaming) {
-        val split = remember(text) { StreamingTextSplitter.split(text) }
+        // An airi-ui block that is still being written is a half-finished JSON document. Showing it
+        // as a code card exposes raw payload to the person; it is withheld until the fence closes,
+        // and the finished message then renders it as a validated surface.
+        val split = remember(text) {
+            StreamingTextSplitter.split(
+                if (GenerativeUiCompiler.hasOpenFence(text)) GenerativeUiCompiler.withoutGenerativeUi(text) else text,
+            )
+        }
         Column(modifier = modifier.fillMaxWidth()) {
             if (split.stable.isNotEmpty() || toolOutputs.isNotEmpty()) {
                 ContentAwareMessageRenderer(

@@ -2,8 +2,9 @@ package com.airi.assistant.attachments
 
 import com.airi.assistant.workspace.ArtifactManager
 import com.airi.assistant.workspace.ArtifactProvenance
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import org.json.JSONTokener
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
@@ -15,6 +16,9 @@ class GeneratedArtifactService(private val artifactManager: ArtifactManager) {
         val artifactId: String, val fileName: String, val mimeType: String,
         val size: Long, val sha256: String, val link: String, val downloadUri: String?,
         val provenance: String, val runId: String? = null, val traceId: String? = null,
+        /** True only when the bytes on disk passed both the integrity check and [ArtifactFormatVerifier]. */
+        val verified: Boolean = false,
+        val verification: String = "",
     ) {
         fun markdown(): String = "[$fileName]($link)"
         fun structured(): String = JSONObject().apply {
@@ -22,7 +26,9 @@ class GeneratedArtifactService(private val artifactManager: ArtifactManager) {
             put("size", size); put("sha256", sha256); put("provenance", provenance)
             put("runId", runId ?: JSONObject.NULL); put("traceId", traceId ?: JSONObject.NULL)
             put("preview", link); put("download", downloadUri ?: JSONObject.NULL)
-            put("shareState", if (downloadUri == null) "unavailable" else "available"); put("verified", true)
+            // The download URI is a local FileProvider grant, never a public link.
+            put("shareState", if (downloadUri == null) "unavailable" else "local_share_available")
+            put("verified", verified); put("verification", verification)
         }.toString()
     }
 
@@ -30,9 +36,8 @@ class GeneratedArtifactService(private val artifactManager: ArtifactManager) {
         generate(sessionId, fileName, content, description, agentId, runId, traceId)
     suspend fun generatePresentation(sessionId: String, fileName: String, content: String, runId: String? = null, traceId: String? = null): GeneratedArtifactLink {
         require(content.isNotBlank()) { "Presentation content must not be blank" }
-        val slides = content.split(Regex("(?m)^\\s*---+\\s*$")).count { it.isNotBlank() }
-        require(slides in 1..100) { "Presentation must contain between 1 and 100 slides" }
-        return generate(sessionId, ensureExtension(fileName, "odp"), content, "Generated presentation", "presentation_generator", runId, traceId)
+        // Slide count (including continuation slides for long bodies) is validated by the writer itself.
+        return generate(sessionId, presentationFileName(fileName), content, "Generated presentation", "presentation_generator", runId, traceId)
     }
 
     /** Creates a verified UTF-8 artifact for CSV, JSON, Markdown, HTML and plain text. */
@@ -90,9 +95,12 @@ class GeneratedArtifactService(private val artifactManager: ArtifactManager) {
             "odt" -> ArtifactManager.ArtifactType.ODT; "ods" -> ArtifactManager.ArtifactType.ODS
             "odp" -> ArtifactManager.ArtifactType.ODP; "epub" -> ArtifactManager.ArtifactType.EPUB
             "docx" -> ArtifactManager.ArtifactType.DOCX; "xlsx" -> ArtifactManager.ArtifactType.XLSX
+            "pptx" -> ArtifactManager.ArtifactType.PPTX
             "pdf" -> ArtifactManager.ArtifactType.PDF
             else -> return generateText(sessionId, generated.fileName, content, runId, traceId)
         }
+        // Reject a malformed package before anything is written; the stored bytes are verified again afterwards.
+        ArtifactFormatVerifier.verify(generated.fileName, generated.mimeType, generated.bytes).requireValid()
         return store(sessionId, generated.fileName, generated.mimeType, type, generated.bytes, description, agentId, runId, traceId)
     }
 
@@ -101,59 +109,30 @@ class GeneratedArtifactService(private val artifactManager: ArtifactManager) {
         val extension = generated.fileName.substringAfterLast('.', "").lowercase()
         require(DocumentFormatRegistry.generatable(extension)) { "Unsupported text artifact extension: .$extension" }
         require(content.isNotBlank()) { "Artifact content must not be blank" }
-        when (extension) {
-            "json" -> validateJson(content)
-            "csv", "tsv" -> validateDelimited(content, if (extension == "tsv") '\t' else ',')
-            "html", "htm" -> require(Regex("(?is)<(?:!doctype\\s+html|html\\b|head\\b|body\\b|main\\b|section\\b|article\\b|h[1-6]\\b|p\\b|div\\b|span\\b|table\\b|ul\\b|ol\\b)").containsMatchIn(content)) {
-                "HTML content must contain a document or content element"
-            }
-        }
+        // Content problems (invalid JSON, ragged CSV, ...) are reported to the caller before anything is stored.
+        ArtifactFormatVerifier.verify(generated.fileName, generated.mimeType, generated.bytes).requireValid()
         val type = when (extension) {
             "md" -> ArtifactManager.ArtifactType.MARKDOWN
             "json" -> ArtifactManager.ArtifactType.JSON
             "html", "htm" -> ArtifactManager.ArtifactType.CODE_HTML
             else -> ArtifactManager.ArtifactType.TEXT
         }
-        return storeText(sessionId, generated.fileName, generated.mimeType, type, content, "Generated text artifact", "text_artifact_generator", extension, runId, traceId)
-    }
-
-    private fun validateJson(content: String) {
-        val parser = JSONTokener(content)
-        runCatching { parser.nextValue() }
-            .getOrElse { throw IllegalArgumentException("Content is not valid JSON", it) }
-        require(parser.nextClean() == 0.toChar()) { "JSON artifact contains trailing content" }
-    }
-
-    /** Validates balanced quotes and a stable column count for every non-empty row. */
-    private fun validateDelimited(content: String, delimiter: Char) {
-        val rows = content.lineSequence().filter { it.isNotBlank() }.toList()
-        require(rows.isNotEmpty()) { "CSV/TSV content must not be empty" }
-        val widths = rows.map { line ->
-            var quoted = false
-            var cells = 1
-            var index = 0
-            while (index < line.length) {
-                when {
-                    line[index] == '"' && index + 1 < line.length && line[index + 1] == '"' -> index++
-                    line[index] == '"' -> quoted = !quoted
-                    line[index] == delimiter && !quoted -> cells++
-                }
-                index++
-            }
-            require(!quoted) { "Delimited artifact contains an unterminated quoted field" }
-            cells
+        // JSON/CSV/TSV are redacted value by value so redaction can never leave an invalid file behind.
+        val redacted = StructuredRedaction.redact(extension, content) {
+            com.airi.assistant.execution.privacy.PrivacyGuard.redactForStorage(it, STRUCTURED_VALUE_LIMIT)
         }
-        require(widths.distinct().size == 1) { "Delimited artifact rows have inconsistent column counts" }
+        return storeText(sessionId, generated.fileName, generated.mimeType, type, redacted, "Generated text artifact", "text_artifact_generator", extension, runId, traceId)
     }
 
     suspend fun compressFiles(sessionId: String, artifactIds: List<String>, fileName: String = "airi-artifacts.zip", runId: String? = null, traceId: String? = null): GeneratedArtifactLink {
         require(artifactIds.isNotEmpty()) { "At least one artifact is required" }
         val bytes = ByteArrayOutputStream().use { output ->
             ZipOutputStream(output).use { zip ->
+                val usedNames = HashSet<String>()
                 artifactIds.distinct().forEach { id ->
                     val artifact = artifactManager.getArtifactForProject(id, sessionId) ?: throw IllegalArgumentException("Artifact is not available in this project: $id")
                     val file = File(artifact.filePath); require(file.isFile) { "Artifact file is missing: $id" }
-                    zip.putNextEntry(ZipEntry(artifact.name)); file.inputStream().use { it.copyTo(zip) }; zip.closeEntry()
+                    zip.putNextEntry(ZipEntry(uniqueEntryName(artifact.name, usedNames))); file.inputStream().use { it.copyTo(zip) }; zip.closeEntry()
                 }
             }
             output.toByteArray()
@@ -167,28 +146,84 @@ class GeneratedArtifactService(private val artifactManager: ArtifactManager) {
         // and kept in the bounded summary until a task step is available.
         val provenance = ArtifactProvenance(projectId = sessionId, toolId = agentId, summary = "AgentLoop artifact generation; run=${runId?.take(40) ?: "none"}; trace=${traceId?.take(40) ?: "none"}")
         val artifact = artifactManager.createBinaryArtifact(sessionId, fileName, type, bytes, mimeType, description, agentId, provenance)
-        check(artifactManager.verifyArtifact(artifact.id)) { "Artifact was not verified on disk" }
-        return GeneratedArtifactLink(artifact.id, artifact.name, mimeType, artifact.sizeBytes, artifact.contentHash, artifactManager.internalLink(artifact.id), artifactManager.downloadUri(artifact.id)?.toString(), artifact.provenanceSummary, runId, traceId)
+        return verifiedLink(artifact, fileName, mimeType, runId, traceId)
     }
 
     private suspend fun storeText(sessionId: String, fileName: String, mimeType: String, type: ArtifactManager.ArtifactType, content: String, description: String, agentId: String, physicalExtension: String, runId: String?, traceId: String?): GeneratedArtifactLink {
         val provenance = ArtifactProvenance(projectId = sessionId, toolId = agentId, summary = "AgentLoop text artifact; run=${runId?.take(40) ?: "none"}; trace=${traceId?.take(40) ?: "none"}")
         val artifact = artifactManager.createArtifact(sessionId, fileName, type, content, physicalExtension, description, agentId, provenance)
-        check(artifactManager.verifyArtifact(artifact.id)) { "Text artifact was not verified on disk" }
-        return GeneratedArtifactLink(artifact.id, artifact.name, mimeType, artifact.sizeBytes, artifact.contentHash, artifactManager.internalLink(artifact.id), artifactManager.downloadUri(artifact.id)?.toString(), artifact.provenanceSummary, runId, traceId)
+        return verifiedLink(artifact, fileName, mimeType, runId, traceId)
+    }
+
+    /**
+     * Success is reported only after (1) the file on disk matches its recorded size and SHA-256 and
+     * (2) the stored bytes — after any privacy redaction — pass [ArtifactFormatVerifier]. A file that fails
+     * either check is removed again so no unverified artifact stays registered.
+     */
+    private suspend fun verifiedLink(artifact: ArtifactManager.Artifact, fileName: String, mimeType: String, runId: String?, traceId: String?): GeneratedArtifactLink {
+        if (!artifactManager.verifyArtifact(artifact.id)) {
+            artifactManager.deleteArtifact(artifact.id)
+            throw IllegalStateException("Artifact was not verified on disk")
+        }
+        val stored = withContext(Dispatchers.IO) { runCatching { File(artifact.filePath).readBytes() }.getOrNull() }
+        if (stored == null) {
+            artifactManager.deleteArtifact(artifact.id)
+            throw IllegalStateException("Artifact could not be read back for format verification")
+        }
+        val format = ArtifactFormatVerifier.verify(fileName, mimeType, stored)
+        if (!format.ok) {
+            artifactManager.deleteArtifact(artifact.id)
+            throw IllegalStateException(format.summary())
+        }
+        return GeneratedArtifactLink(
+            artifact.id, artifact.name, mimeType, artifact.sizeBytes, artifact.contentHash,
+            artifactManager.internalLink(artifact.id), artifactManager.downloadUri(artifact.id)?.toString(),
+            artifact.provenanceSummary, runId, traceId, verified = true, verification = format.summary(),
+        )
     }
 
     suspend fun updateDocument(artifactId: String, content: String): GeneratedArtifactLink {
         val existing = artifactManager.getArtifact(artifactId) ?: throw IllegalArgumentException("Artifact not found: $artifactId")
-        require(existing.type in setOf(ArtifactManager.ArtifactType.DOCX, ArtifactManager.ArtifactType.XLSX, ArtifactManager.ArtifactType.ODT, ArtifactManager.ArtifactType.ODS, ArtifactManager.ArtifactType.ODP, ArtifactManager.ArtifactType.EPUB, ArtifactManager.ArtifactType.PDF))
+        require(existing.type in setOf(ArtifactManager.ArtifactType.DOCX, ArtifactManager.ArtifactType.XLSX, ArtifactManager.ArtifactType.PPTX, ArtifactManager.ArtifactType.ODT, ArtifactManager.ArtifactType.ODS, ArtifactManager.ArtifactType.ODP, ArtifactManager.ArtifactType.EPUB, ArtifactManager.ArtifactType.PDF))
         val generated = DocumentGenerator.generate(existing.name, content)
+        ArtifactFormatVerifier.verify(generated.fileName, generated.mimeType, generated.bytes).requireValid()
         val updated = artifactManager.updateBinaryArtifact(existing.id, generated.bytes) ?: throw IllegalStateException("Artifact could not be updated")
-        check(artifactManager.verifyArtifact(updated.id)) { "Updated artifact was not verified on disk" }
-        return GeneratedArtifactLink(updated.id, updated.name, generated.mimeType, updated.sizeBytes, updated.contentHash, artifactManager.internalLink(updated.id), artifactManager.downloadUri(updated.id)?.toString(), updated.provenanceSummary)
+        return verifiedLink(updated, generated.fileName, generated.mimeType, null, null)
     }
 
-    private fun ensureExtension(name: String, extension: String): String {
-        val clean = name.trim().substringAfterLast('/').substringAfterLast('\\')
-        return if (clean.substringAfterLast('.', "").equals(extension, true)) clean else "$clean.$extension"
+    private fun uniqueEntryName(name: String, used: MutableSet<String>): String {
+        if (used.add(name)) return name
+        val stem = name.substringBeforeLast('.', name)
+        val extension = name.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
+        var counter = 2
+        while (true) {
+            val candidate = "$stem-$counter$extension"
+            if (used.add(candidate)) return candidate
+            counter++
+        }
+    }
+
+    companion object {
+        const val DEFAULT_PRESENTATION_FILE = "airi-presentation.pptx"
+        private const val STRUCTURED_VALUE_LIMIT = 1_000_000
+        /** Keeps a matching extension, swaps another known document extension, and otherwise appends one. */
+        private fun ensureExtension(name: String, extension: String): String {
+            val clean = name.trim().substringAfterLast('/').substringAfterLast('\\')
+            val current = clean.substringAfterLast('.', "").lowercase()
+            return when {
+                current == extension -> clean
+                current.isNotEmpty() && (DocumentFormatRegistry.generatable(current) || current in LEGACY_DOCUMENT_EXTENSIONS) && clean.substringBeforeLast('.').isNotBlank() ->
+                    clean.substringBeforeLast('.') + "." + extension
+                else -> "$clean.$extension"
+            }
+        }
+
+        /** Presentations are PPTX by default; an explicit `.odp` request is honoured and never becomes `deck.pptx.odp`. */
+        internal fun presentationFileName(name: String): String {
+            val clean = name.trim().substringAfterLast('/').substringAfterLast('\\').ifBlank { DEFAULT_PRESENTATION_FILE }
+            return if (clean.substringAfterLast('.', "").lowercase() == "odp") clean else ensureExtension(clean, "pptx")
+        }
+
+        private val LEGACY_DOCUMENT_EXTENSIONS = setOf("doc", "xls", "ppt", "pps", "ppsx", "key", "rtf", "pages", "numbers")
     }
 }

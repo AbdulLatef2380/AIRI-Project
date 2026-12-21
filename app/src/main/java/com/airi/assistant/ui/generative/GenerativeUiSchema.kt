@@ -237,7 +237,11 @@ enum class GenerativeUiRejectReason {
 
 sealed interface GenerativeUiCompileResult {
     data class Accepted(val value: CompiledGenerativeUi) : GenerativeUiCompileResult
-    data class Rejected(val reason: GenerativeUiRejectReason) : GenerativeUiCompileResult
+    /**
+     * [detail] is a short, bounded, model-safe description of the first violation (for example
+     * "table row width differs from headers"); it exists so a repair attempt can name what to fix.
+     */
+    data class Rejected(val reason: GenerativeUiRejectReason, val detail: String? = null) : GenerativeUiCompileResult
 }
 
 /**
@@ -521,7 +525,26 @@ object GenerativeUiCompiler {
         if (start < 0) return null
         var payloadStart = start + FENCE_OPEN.length
         while (payloadStart < text.length && text[payloadStart].isWhitespace()) payloadStart++
-        return Fence(start, payloadStart, text.indexOf(FENCE_CLOSE, payloadStart))
+        return Fence(start, payloadStart, findFenceClose(text, payloadStart))
+    }
+
+    /**
+     * Closing fence of the payload. The first "```" is normally it, but a JSON string value may
+     * legitimately contain backticks (a table cell holding code). A real closer follows the
+     * document's final `}`, so prefer the first "```" whose previous non-blank character is `}`;
+     * fall back to the first "```" for malformed payloads so behaviour there is unchanged.
+     */
+    private fun findFenceClose(text: String, payloadStart: Int): Int {
+        val first = text.indexOf(FENCE_CLOSE, payloadStart)
+        if (first < 0) return -1
+        var candidate = first
+        while (candidate >= 0) {
+            var back = candidate - 1
+            while (back >= payloadStart && text[back].isWhitespace()) back--
+            if (back >= payloadStart && text[back] == '}') return candidate
+            candidate = text.indexOf(FENCE_CLOSE, candidate + FENCE_CLOSE.length)
+        }
+        return first
     }
 
     private fun compileUncached(text: String): GenerativeUiCompileResult {
@@ -535,7 +558,7 @@ object GenerativeUiCompiler {
             validateDepth(json, 0)
             parse(json)
         } catch (error: Exception) {
-            return GenerativeUiCompileResult.Rejected(reasonFor(error))
+            return GenerativeUiCompileResult.Rejected(reasonFor(error), detailFor(error))
         }
         // The contract allows one block. Any further fence is dropped from the visible text
         // so a raw JSON payload is never shown next to the rendered surface.
@@ -571,7 +594,7 @@ object GenerativeUiCompiler {
                     return requested.copy(id = option.id, fields = mapOf("prompt" to option.prompt))
                 }
                 is GenerativeUiBlock.Cards -> block.items.firstOrNull { it.actionId == requested.id }?.let { item ->
-                    return requested.copy(id = requested.id, fields = mapOf("prompt" to item.body))
+                    return requested.copy(id = requested.id, fields = mapOf("prompt" to "${item.title}: ${item.body}"))
                 }
                 is GenerativeUiBlock.Rating -> if (block.actionId == requested.id) {
                     if (requested.fields.keys != setOf("value")) return null
@@ -1061,6 +1084,15 @@ object GenerativeUiCompiler {
         ensure(Math.abs(value) <= GenerativeUiLimits.MAX_SLIDER_MAGNITUDE, GenerativeUiRejectReason.LIMIT_EXCEEDED) { "$key is out of range" }
         return value.toFloat()
     }
+
+    private const val MAX_DETAIL_CHARS = 200
+
+    private fun detailFor(error: Throwable): String? =
+        (error as? SchemaViolation)?.message
+            ?.replace(Regex("[\\r\\n]+"), " ")
+            ?.trim()
+            ?.take(MAX_DETAIL_CHARS)
+            ?.takeIf { it.isNotEmpty() }
 
     private fun reasonFor(error: Throwable): GenerativeUiRejectReason = when (error) {
         is SchemaViolation -> error.reason

@@ -2,6 +2,8 @@ package com.airi.assistant.ai.agent.trace
 
 import com.airi.assistant.core.ExecutionTraceEvent
 import com.airi.assistant.core.ExecutionTraceKind
+import com.airi.assistant.core.ExecutionTraceStatus
+import com.airi.assistant.core.isExecutionTerminal
 import com.airi.assistant.execution.privacy.PrivacyGuard
 
 /**
@@ -47,20 +49,16 @@ object ChatExecutionTraceMapper {
                 machineTag = event.machineTag?.let(::safeIdentifier),
                 summary = "${event.kind.name} event",
                 detail = null,
-                inputParams = event.inputParams.mapValues { "[OMITTED]" },
+                inputParams = TraceContentPolicy.redactParams(event.inputParams),
                 outputSummary = event.outputSummary?.let { "Output omitted (${it.length} chars)" },
-                errorCode = event.errorCode?.takeIf { it.matches(Regex("[A-Za-z0-9_.:-]{1,80}")) },
+                errorCode = event.errorCode?.takeIf { it.matches(SAFE_ID) },
             )
         }
         val timelineTruncated = ordered.map { it.sequence }.let { sequence ->
             sequence.firstOrNull() != 1L || sequence.zipWithNext().any { (a, b) -> b != a + 1L }
         }
-        val terminal = ordered.lastOrNull {
-                it.kind == ExecutionTraceKind.COMPLETED ||
-                it.kind == ExecutionTraceKind.FAILED ||
-                it.kind == ExecutionTraceKind.TIMED_OUT ||
-                it.kind == ExecutionTraceKind.CANCELLED
-        }
+        // One shared definition of "the execution ended" (includes approval cancel/timeout).
+        val terminal = ordered.lastOrNull { it.kind.isExecutionTerminal }
         // A trace without a terminal event is incomplete, never successful.
         // Success must be proven by an explicit COMPLETED event.
         // Every failed tool/step must also have a later recovery success. This
@@ -84,8 +82,17 @@ object ChatExecutionTraceMapper {
         rawSteps.forEach { step ->
             val key = step.actionId?.let { "action:$it" } ?: "event:${step.eventId}"
             val previous = folded[key]
+            // A late success-looking phase (RESULT_RETURNED, TOOL_OUTPUT, ...) must never turn an action
+            // that already failed, was cancelled or has an unknown outcome into a green step: the worst
+            // terminal state wins and the failure evidence is kept.
+            val previousFailed = previous != null && previous.isFailureLike()
+            val keepsFailure = previousFailed && step.traceStatus == ExecutionTraceStatus.COMPLETED
+            val recoveringAfterFailure = previousFailed && step.traceStatus == ExecutionTraceStatus.RECOVERING
             folded[key] = if (previous == null) step else step.copy(
                 stepIndex = previous.stepIndex,
+                success = if (keepsFailure || recoveringAfterFailure) false else step.success,
+                traceStatus = if (keepsFailure) previous.failureStatus() else step.traceStatus,
+                errorCode = if (keepsFailure) previous.errorCode else step.errorCode ?: previous.errorCode,
                 lifecycleKinds = (previous.lifecycleKinds + step.lifecycleKinds).distinct(),
                 inputParams = if (step.inputParams.isNotEmpty()) step.inputParams else previous.inputParams,
                 // Terminal lifecycle events normally carry only a generic summary. Preserve
@@ -96,9 +103,11 @@ object ChatExecutionTraceMapper {
                     step.outputSummary.isNotBlank() -> step.outputSummary
                     else -> previous.outputSummary
                 },
-                error = if (step.traceStatus == com.airi.assistant.core.ExecutionTraceStatus.COMPLETED) {
-                    null
-                } else step.error ?: previous.error,
+                error = when {
+                    keepsFailure -> previous.error
+                    step.traceStatus == ExecutionTraceStatus.COMPLETED -> null
+                    else -> step.error ?: previous.error
+                },
                 parentId = step.parentId ?: previous.parentId,
                 orphanedParent = previous.orphanedParent || step.orphanedParent,
             )
@@ -125,25 +134,29 @@ object ChatExecutionTraceMapper {
             .take(ModelTurnSteps.MAX_TURNS)
             .map { turn ->
                 ModelTurnSteps.toStep(turn.copy(
-                    providerId = safeIdentifier(turn.providerId),
-                    modelId = safeIdentifier(turn.modelId),
-                    requestedProviderId = safeIdentifier(turn.requestedProviderId),
-                    requestedModelId = safeIdentifier(turn.requestedModelId),
+                    providerId = safeModelIdentifier(turn.providerId),
+                    modelId = safeModelIdentifier(turn.modelId),
+                    requestedProviderId = safeModelIdentifier(turn.requestedProviderId),
+                    requestedModelId = safeModelIdentifier(turn.requestedModelId),
                     fallbackReason = null,
                 ))
             }
         // Model turns do not carry execution sequence; retain their timestamp interleaving with
         // work steps while the execution-only path above remains sequence/eventId ordered.
-        val merged = if (turnSteps.isEmpty()) kept else (kept + turnSteps).sortedWith(
-            compareBy<AgentStep> { it.timestampMs }.thenBy { it.eventId }
-        )
-        val steps = merged.mapIndexed { index, step -> step.copy(
-            stepIndex = index,
-            name = safeIdentifier(step.name),
-            inputParams = step.inputParams.mapValues { "[OMITTED]" },
-            outputSummary = if (step.outputSummary.isBlank()) "" else "Output omitted (${step.outputSummary.length} chars)",
-            error = step.error?.let { "Error omitted" },
-        ) }
+        val merged = mergeTurnSteps(kept, turnSteps)
+        val steps = merged.mapIndexed { index, step ->
+            if (step.type == AgentStepType.MODEL_TURN) {
+                // A model turn carries only bounded identifiers, counters and cost state (no prompt,
+                // reply or tool payload). Blanking its parameters would erase provider/model/tokens.
+                step.copy(stepIndex = index, inputParams = ModelTurnSteps.redactedParams(step))
+            } else step.copy(
+                stepIndex = index,
+                name = safeIdentifier(step.name),
+                inputParams = TraceContentPolicy.redactParams(step.inputParams),
+                outputSummary = if (step.outputSummary.isBlank()) "" else "Output omitted (${step.outputSummary.length} chars)",
+                error = step.error?.let { omittedError(step.errorCode) },
+            )
+        }
         // The gap marker belongs right after the first work step, wherever turns landed around it.
         val gapIndex = if (allSteps.size > kept.size) {
             kept.getOrNull(1)?.let { second -> merged.indexOfFirst { it === second } }?.takeIf { it >= 0 } ?: 1
@@ -163,12 +176,12 @@ object ChatExecutionTraceMapper {
             agentId = safeIdentifier(agentId).takeIf { it != "unknown" } ?: AgentTrace.DEFAULT_AGENT_ID,
             agentVersion = safeIdentifier(agentVersion).takeIf { it != "unknown" } ?: AgentTrace.DEFAULT_AGENT_VERSION,
             source = AgentTrace.SOURCE_CHAT,
-            model = model?.let(::safeIdentifier),
-            provider = provider?.let(::safeIdentifier),
-            requestedModel = requestedModel?.let(::safeIdentifier),
-            requestedProvider = requestedProvider?.let(::safeIdentifier),
-            resolvedModel = resolvedModel?.let(::safeIdentifier),
-            resolvedProvider = resolvedProvider?.let(::safeIdentifier),
+            model = model?.let(::safeModelIdentifier),
+            provider = provider?.let(::safeModelIdentifier),
+            requestedModel = requestedModel?.let(::safeModelIdentifier),
+            requestedProvider = requestedProvider?.let(::safeModelIdentifier),
+            resolvedModel = resolvedModel?.let(::safeModelIdentifier),
+            resolvedProvider = resolvedProvider?.let(::safeModelIdentifier),
             fallbackReason = fallbackReason?.let { "Fallback details omitted" },
             estimatedOutputTokens = estimatedOutputTokens,
             firstVisibleTokenLatencyMs = firstVisibleTokenLatencyMs,
@@ -177,8 +190,48 @@ object ChatExecutionTraceMapper {
             droppedAtIndex = gapIndex,
             timeline = timeline,
             timelineTruncated = timelineTruncated,
+            terminalKind = terminal?.kind?.name,
         )
     }
+
+    /**
+     * Inserts model turns between work steps by timestamp while leaving the work steps in their
+     * source (sequence) order. Sorting everything by wall clock made a device clock change reorder
+     * real events, and turns (sequence 0) used to jump in front of the whole run.
+     */
+    private fun mergeTurnSteps(work: List<AgentStep>, turns: List<AgentStep>): List<AgentStep> {
+        if (turns.isEmpty()) return work
+        val ordered = turns.sortedWith(compareBy<AgentStep> { it.timestampMs }.thenBy { it.eventId })
+        val out = ArrayList<AgentStep>(work.size + ordered.size)
+        var next = 0
+        work.forEach { step ->
+            while (next < ordered.size && ordered[next].timestampMs < step.timestampMs) {
+                out += ordered[next++]
+            }
+            out += step
+        }
+        while (next < ordered.size) out += ordered[next++]
+        return out
+    }
+
+    private fun omittedError(errorCode: String?): String =
+        errorCode?.takeIf { it.isNotBlank() }?.let { "Error omitted (code=$it)" } ?: "Error omitted"
+
+    private val FAILURE_STATES = setOf(ExecutionTraceStatus.FAILED, ExecutionTraceStatus.CANCELLED)
+    private val FAILURE_LIFECYCLE = setOf(
+        ExecutionTraceKind.TOOL_FAILED,
+        ExecutionTraceKind.TOOL_UNKNOWN,
+        ExecutionTraceKind.TOOL_CANCELLED,
+    )
+
+    private fun AgentStep.isFailureLike(): Boolean =
+        traceStatus in FAILURE_STATES || lifecycleKinds.any { it in FAILURE_LIFECYCLE }
+
+    /** The status a sticky failure keeps: its own failure state, or FAILED for an unknown outcome. */
+    private fun AgentStep.failureStatus(): ExecutionTraceStatus =
+        if (traceStatus in FAILURE_STATES) traceStatus
+        else if (lifecycleKinds.contains(ExecutionTraceKind.TOOL_CANCELLED)) ExecutionTraceStatus.CANCELLED
+        else ExecutionTraceStatus.FAILED
 
     /**
      * True only when every failure up to the terminal event was followed by an explicit
@@ -190,31 +243,30 @@ object ChatExecutionTraceMapper {
         events: List<ExecutionTraceEvent>,
         terminalSequence: Long,
     ): Boolean {
-        var pendingFailures = 0
-        var recoveryStarted = false
+        // A failure is "pending" until a RECOVERING marker follows it, and "covered" until a completed
+        // tool/step (or the terminal COMPLETED) follows that marker. One RECOVERING covers every failure
+        // before it, so two failures handled by one recovery cycle no longer leave one of them hanging.
+        var pending = 0
+        var covered = 0
         events.filter { it.sequence <= terminalSequence }.forEach { event ->
             when (event.kind) {
                 ExecutionTraceKind.TOOL_FAILED,
+                ExecutionTraceKind.TOOL_UNKNOWN,
                 ExecutionTraceKind.TOOL_CANCELLED,
                 ExecutionTraceKind.APPROVAL_CANCELLED,
                 ExecutionTraceKind.APPROVAL_TIMEOUT,
-                ExecutionTraceKind.TIMED_OUT -> {
-                    pendingFailures++
-                    recoveryStarted = false
+                ExecutionTraceKind.TIMED_OUT -> pending++
+                ExecutionTraceKind.RECOVERING -> {
+                    covered += pending
+                    pending = 0
                 }
-                ExecutionTraceKind.RECOVERING -> recoveryStarted = true
                 ExecutionTraceKind.TOOL_COMPLETED,
-                ExecutionTraceKind.STEP_COMPLETED -> {
-                    if (pendingFailures > 0 && recoveryStarted) pendingFailures--
-                    recoveryStarted = false
-                }
-                ExecutionTraceKind.COMPLETED -> {
-                    if (pendingFailures > 0 && recoveryStarted) pendingFailures--
-                }
+                ExecutionTraceKind.STEP_COMPLETED,
+                ExecutionTraceKind.COMPLETED -> covered = 0
                 else -> Unit
             }
         }
-        return pendingFailures == 0
+        return pending == 0 && covered == 0
     }
 
     /** Every lifecycle event is retained; action phases are folded later by actionId. */
@@ -248,9 +300,12 @@ object ChatExecutionTraceMapper {
             ExecutionTraceKind.TOOL_FAILED -> AgentStepType.TOOL to false
             ExecutionTraceKind.TOOL_UNKNOWN -> AgentStepType.TOOL to false
             ExecutionTraceKind.TOOL_CANCELLED -> AgentStepType.TOOL to false
+            // Policy and approval evidence is a decision, not a failure: "allow" and "waiting" must not
+            // show up as errors. Only an explicit FAILED/CANCELLED status is a failed step.
             ExecutionTraceKind.POLICY_DECISION,
             ExecutionTraceKind.APPROVAL_REQUESTED,
-            ExecutionTraceKind.APPROVAL_WAITING -> AgentStepType.TASK_STEP to false
+            ExecutionTraceKind.APPROVAL_WAITING ->
+                AgentStepType.TASK_STEP to (event.status != ExecutionTraceStatus.FAILED && event.status != ExecutionTraceStatus.CANCELLED)
             ExecutionTraceKind.APPROVAL_APPROVED,
             ExecutionTraceKind.APPROVAL_EXECUTED -> AgentStepType.TASK_STEP to true
             ExecutionTraceKind.APPROVAL_REJECTED,
@@ -259,10 +314,11 @@ object ChatExecutionTraceMapper {
             ExecutionTraceKind.APPROVAL_CANCELLED -> AgentStepType.TASK_STEP to false
             ExecutionTraceKind.APPROVAL_TIMEOUT -> AgentStepType.TASK_STEP to false
             ExecutionTraceKind.TIMED_OUT -> AgentStepType.TASK_STEP to false
-            ExecutionTraceKind.WAITING_FOR_APPROVAL,
-            ExecutionTraceKind.RECOVERING,
             ExecutionTraceKind.CANCELLED,
             ExecutionTraceKind.FAILED -> AgentStepType.TASK_STEP to false
+            ExecutionTraceKind.WAITING_FOR_APPROVAL,
+            ExecutionTraceKind.RECOVERING ->
+                AgentStepType.TASK_STEP to (event.status != ExecutionTraceStatus.FAILED && event.status != ExecutionTraceStatus.CANCELLED)
             ExecutionTraceKind.REFLECTING,
             ExecutionTraceKind.VERIFICATION_STARTED,
             ExecutionTraceKind.VERIFICATION_PASSED -> AgentStepType.VERIFY to (event.status == com.airi.assistant.core.ExecutionTraceStatus.COMPLETED)
@@ -311,11 +367,19 @@ object ChatExecutionTraceMapper {
             traceStatus = event.status,
             lifecycleKinds = listOf(event.kind),
             sequence = event.sequence,
+            errorCode = event.errorCode?.takeIf { it.matches(SAFE_ID) },
         )
     }
 
+    private val SAFE_ID = Regex("[A-Za-z0-9_.:-]{1,80}")
+    private val SAFE_MODEL_ID = Regex("[A-Za-z0-9_.:/-]{1,80}")
+
     private fun safeIdentifier(value: String): String = value.trim().take(80)
-        .takeIf { it.matches(Regex("[A-Za-z0-9_.:-]{1,80}")) } ?: "unknown"
+        .takeIf { SAFE_ID.matches(it) } ?: "unknown"
+
+    /** Provider and model ids may be "vendor/model"; they are the only identifiers allowed a slash. */
+    internal fun safeModelIdentifier(value: String): String = value.trim().take(80)
+        .takeIf { SAFE_MODEL_ID.matches(it) && !it.contains("..") } ?: "unknown"
 
     /** Tool name from a tool lifecycle summary such as "Tool completed: write_file", or null. */
     internal fun toolNameFrom(summary: String): String? =

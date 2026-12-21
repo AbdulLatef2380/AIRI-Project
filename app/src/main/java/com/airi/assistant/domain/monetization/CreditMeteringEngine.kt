@@ -8,6 +8,7 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 /**
  * CreditMeteringEngine — full consumption metering loop for all agent actions.
@@ -40,6 +41,8 @@ class CreditMeteringEngine(
         private const val PREFS_NAME = "airi_credit_meter"
         private const val KEY_DATA   = "meter_v2"
         private const val DATE_FMT   = "yyyy-MM-dd"
+        private const val KEY_REFUNDED = "refunded_receipts_v1"
+        private const val MAX_REMEMBERED_REFUNDS = 64
 
         // ── Per-action credit weights ──────────────────────────────────────────
         // Free / Premium weights. Premium weights are 50% of free to reward upgrades.
@@ -128,8 +131,50 @@ class CreditMeteringEngine(
             creditsUsed = weight,
             dailyTotal  = updated.dailyTotal,
             budget      = budget,
-                        remaining     = CreditBudgetPolicy.remaining(updated.dailyTotal, budget)
+            remaining   = CreditBudgetPolicy.remaining(updated.dailyTotal, budget),
+            receiptId   = UUID.randomUUID().toString(),
+            meterDate   = updated.date,
         )
+    }
+
+    /**
+     * Returns the credits of an [ConsumeResult.Allowed] whose request never delivered a reply (rejected before
+     * the model ran, model not ready, timeout, failure, empty response). Idempotent per receipt, and only valid
+     * on the day the credits were spent: yesterday's meter no longer exists, so there is nothing to give back.
+     *
+     * @return true when credits were returned, false when the receipt was already refunded, belongs to another
+     *         day, or is a dry-run/zero-credit receipt.
+     */
+    @Synchronized
+    fun refund(receipt: ConsumeResult.Allowed): Boolean {
+        if (receipt.receiptId.isBlank() || receipt.creditsUsed <= 0) return false
+        val refunded = loadRefundedReceipts()
+        if (receipt.receiptId in refunded) return false
+        val meter = loadMeter()
+        if (receipt.meterDate != meter.date) return false
+        val result = CreditBudgetPolicy.refund(
+            dailyTotal = meter.dailyTotal,
+            lifetimeTotal = meter.lifetimeTotal,
+            perActionDay = meter.perActionDay,
+            action = receipt.action.name,
+            credits = receipt.creditsUsed,
+        )
+        saveMeter(meter.copy(dailyTotal = result.dailyTotal, lifetimeTotal = result.lifetimeTotal, perActionDay = result.perActionDay))
+        saveRefundedReceipts((refunded + receipt.receiptId).takeLast(MAX_REMEMBERED_REFUNDS))
+        Log.i(TAG, "Credit refunded action=${receipt.action.name} credits=${receipt.creditsUsed}")
+        return true
+    }
+
+    private fun loadRefundedReceipts(): List<String> {
+        val raw = prefs.getString(KEY_REFUNDED, null) ?: return emptyList()
+        return runCatching {
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).map { array.getString(it) }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveRefundedReceipts(ids: List<String>) {
+        prefs.edit().putString(KEY_REFUNDED, org.json.JSONArray(ids).toString()).apply()
     }
 
     /** Peek at the current state without consuming any credits. */
@@ -233,7 +278,11 @@ sealed class ConsumeResult {
         val creditsUsed: Int,
         val dailyTotal:  Int,
         val budget:      Int,
-        val remaining:   Int
+        val remaining:   Int,
+        /** Unique per successful consume; the only handle that [CreditMeteringEngine.refund] accepts. */
+        val receiptId:   String = "",
+        /** Meter day the credits were charged to (yyyy-MM-dd). */
+        val meterDate:   String = ""
     ) : ConsumeResult()
 
     data class Denied(

@@ -3,6 +3,7 @@ package com.airi.assistant.ui.trace
 import com.airi.assistant.core.AgentEvent
 import com.airi.assistant.core.ExecutionTraceEvent
 import com.airi.assistant.core.TraceEventContract
+import com.airi.assistant.core.defaultStatus
 
 /**
  * Compatibility projection for the old UI projector. AgentEvent remains the only write contract;
@@ -15,11 +16,12 @@ internal object AgentEventTraceAdapter {
             .distinctBy { it.eventId }
             .sortedWith(compareBy<AgentEvent> { it.timestampMs }.thenBy { it.sequence }.thenBy { it.eventId })
             .map { event ->
+                val kind = event.traceKind ?: TraceEventContract.traceKindFor(event.type, event.errorCode)
                 ExecutionTraceEvent(
                     executionId = event.executionId,
                     sequence = event.sequence,
                     timestampMs = event.timestampMs,
-                    kind = event.traceKind ?: TraceEventContract.traceKindFor(event.type, event.errorCode),
+                    kind = kind,
                     summary = event.title,
                     detail = event.detail,
                     actionId = event.actionId,
@@ -35,6 +37,10 @@ internal object AgentEventTraceAdapter {
                     inputParams = event.inputParams,
                     outputSummary = event.outputSummary,
                     provenance = event.provenance,
+                    toolName = event.toolName,
+                    // Explicit states (a rejected validation is FAILED) used to be re-derived from the kind
+                    // and silently turned back into RUNNING.
+                    status = event.status ?: kind.defaultStatus(),
                 )
             }
 

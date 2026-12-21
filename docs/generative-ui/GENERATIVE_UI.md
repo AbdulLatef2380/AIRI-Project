@@ -47,7 +47,7 @@ A UI action is **not** dispatched automatically. The real flow is:
 
 The rendered control shows a bounded lifecycle (`staged`, `running`, `succeeded`, or `failed`) keyed by source message and action id. The execution sets `running` when the staged prompt is claimed and sets the terminal phase from the persisted execution outcome; rejected or stale actions become `failed`. The same result is emitted as a typed `UI_PROJECTION_COMPLETED` event with the source and parent execution ids, without copying form values or prompts.
 
-Models may also call the read-only `render_ui` tool with a JSON document. The tool validates it through the same compiler as the `airi-ui` fence fallback and returns a canonical fence; it never executes UI callbacks. A rejected document returns a typed invalid-argument result so the AgentLoop can repair or fall back to plain text.
+Models that can call tools are offered the read-only `render_ui` tool (`ChatViewModel` adds it when the request shows GenUI intent; the on-device model keeps the fenced route). Its `document` parameter description carries the compact schema from `GenerativeUiPromptContract`, the same source as the system-prompt contract. The tool validates through the same compiler as the `airi-ui` fence and returns a canonical fence; it never executes UI callbacks. A rejected document returns an invalid-argument result that names the reason, the fix and the first concrete violation, so the model can correct it once. `render_ui` is optional: its absence never fails a request. Provider-level structured output is not combined with the tool; a raw JSON reply is still normalised, and a truncated one is repaired through `GenerativeUiRepairPolicy`.
 
 ## Repair retry
 

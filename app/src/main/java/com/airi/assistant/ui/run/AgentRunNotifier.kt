@@ -88,12 +88,15 @@ object AgentRunNotifier {
     const val CHANNEL_ID = "agent_runs"
     const val APPROVAL_CHANNEL_ID = "agent_approvals"
 
-    /** Separate from the completion id space so finishing a run never replaces a live approval. */
+    /**
+     * Separate from the completion id space so finishing a run never replaces a live approval. Ids use
+     * 31 bits (not 16, which collided after a few hundred runs and let one run replace another's notification).
+     */
     internal fun approvalNotificationId(executionId: String): Int =
-        0x4150_0000 or (executionId.hashCode() and 0xFFFF)
+        ("approval:" + executionId).hashCode() and 0x7FFF_FFFF
 
     /** Stable per run, so a re-recorded run replaces its notification instead of stacking. */
-    internal fun notificationId(runId: String): Int = 0x4152_0000 or (runId.hashCode() and 0xFFFF)
+    internal fun notificationId(runId: String): Int = ("run:" + runId).hashCode() and 0x7FFF_FFFF
 
     private fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return

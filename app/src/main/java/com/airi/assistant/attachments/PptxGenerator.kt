@@ -5,88 +5,559 @@ import java.nio.charset.StandardCharsets
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-/** Minimal dependency-free PPTX writer for text slides. */
+/**
+ * Dependency-free PPTX writer for text slides.
+ *
+ * The package follows the parts PowerPoint requires: a master that owns a
+ * theme, a layout with title/content placeholders, `presProps`/`viewProps`/
+ * `tableStyles`, document properties and explicit relationships for each of
+ * them. Slides are never truncated silently: long bodies continue on a
+ * numbered follow-up slide and more than [MAX_SLIDES] slides is rejected.
+ */
 object PptxGenerator {
     data class Generated(val fileName: String, val mimeType: String, val bytes: ByteArray, val slideCount: Int)
 
-    private const val MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-    private const val MAIN_CT = "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"
-    private const val SLIDE_CT = "application/vnd.openxmlformats-officedocument.presentationml.slide+xml"
-    private const val MASTER_CT = "application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"
-    private const val LAYOUT_CT = "application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"
+    const val MAX_SLIDES = 100
+    const val MAX_CONTENT_CHARS = 2_000_000
+    private const val MAX_BODY_LINES_PER_SLIDE = 14
+
+    const val MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    private const val CT = "application/vnd.openxmlformats-officedocument.presentationml"
     private const val PML = "http://schemas.openxmlformats.org/presentationml/2006/main"
     private const val DML = "http://schemas.openxmlformats.org/drawingml/2006/main"
     private const val REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    private const val PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
+    private const val DECL = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+    private const val GROUP_PROPS = "<p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>" +
+        "<p:grpSpPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"0\" cy=\"0\"/></a:xfrm></p:grpSpPr>"
+    private val SLIDE_SEPARATOR = Regex("(?m)^\\s*---+\\s*$")
+    private val LEADING_MARKER = Regex("^\\s*(?:[-*\u2022]\\s+|#{1,6}\\s+)")
+    private val LEADING_HASHES = Regex("^\\s*#{1,6}\\s*")
+
+    /** One slide's worth of text; shared with the ODP writer so both formats split content identically. */
+    internal class SlideModel(val title: String, val lines: List<String>)
+
+    /** Splits `---`-separated content into slides, continuing long bodies on numbered slides. */
+    internal fun splitSlides(content: String): List<SlideModel> {
+        require(content.length <= MAX_CONTENT_CHARS) { "Presentation content is too large" }
+        val slides = content.split(SLIDE_SEPARATOR)
+            .filter { it.isNotBlank() }
+            .flatMap(::toSlides)
+        require(slides.isNotEmpty()) { "Presentation must contain at least one slide" }
+        require(slides.size <= MAX_SLIDES) {
+            "Presentation expands to ${slides.size} slides; the limit is $MAX_SLIDES. Shorten it or split it into several files."
+        }
+        return slides
+    }
 
     fun generate(fileName: String, content: String): Generated {
         val safeName = fileName.trim().substringAfterLast('/').substringAfterLast('\\')
         require(safeName.isNotBlank()) { "A file name is required" }
-        val slides = content.split(Regex("(?m)^\\s*---+\\s*$"))
-            .filter { it.isNotBlank() }
-            .take(100)
-        require(slides.isNotEmpty()) { "Presentation must contain at least one slide" }
+        val slides = splitSlides(content)
+        val modified = XmlText.nowW3c()
         val bytes = zipBytes { zip ->
             entry(zip, "[Content_Types].xml", contentTypes(slides.size))
             entry(zip, "_rels/.rels", packageRelationships())
-            entry(zip, "docProps/core.xml", coreProperties(safeName))
+            entry(zip, "docProps/core.xml", coreProperties(safeName, modified))
+            entry(zip, "docProps/app.xml", appProperties(slides.size))
             entry(zip, "ppt/presentation.xml", presentation(slides.size))
             entry(zip, "ppt/_rels/presentation.xml.rels", presentationRelationships(slides.size))
-            entry(zip, "ppt/slideMasters/slideMaster1.xml", slideMaster())
+            entry(zip, "ppt/slideMasters/slideMaster1.xml", SLIDE_MASTER_XML)
             entry(zip, "ppt/slideMasters/_rels/slideMaster1.xml.rels", slideMasterRelationships())
-            entry(zip, "ppt/slideLayouts/slideLayout1.xml", slideLayout())
-            entry(zip, "ppt/slideLayouts/_rels/slideLayout1.xml.rels", slideLayoutRelationships())
-            entry(zip, "ppt/theme/theme1.xml", theme())
-            entry(zip, "ppt/presProps.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><p:presentationPr xmlns:p=\"$PML\"/>")
-            entry(zip, "ppt/viewProps.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><p:viewPr xmlns:p=\"$PML\"/>")
-            entry(zip, "ppt/tableStyles.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><a:tblStyleLst xmlns:a=\"$DML\"/>")
-            slides.forEachIndexed { index, text ->
+            entry(zip, "ppt/slideLayouts/slideLayout1.xml", SLIDE_LAYOUT_XML)
+            entry(zip, "ppt/slideLayouts/_rels/slideLayout1.xml.rels", relationships(listOf(Triple("rId1", "$REL/slideMaster", "../slideMasters/slideMaster1.xml"))))
+            entry(zip, "ppt/theme/theme1.xml", THEME_XML)
+            entry(zip, "ppt/presProps.xml", "$DECL<p:presentationPr xmlns:a=\"$DML\" xmlns:r=\"$REL\" xmlns:p=\"$PML\"/>")
+            entry(zip, "ppt/viewProps.xml", viewProps())
+            entry(zip, "ppt/tableStyles.xml", "$DECL<a:tblStyleLst xmlns:a=\"$DML\" def=\"{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}\"/>")
+            slides.forEachIndexed { index, model ->
                 val number = index + 1
-                entry(zip, "ppt/slides/slide$number.xml", slide(text, number))
-                entry(zip, "ppt/slides/_rels/slide$number.xml.rels", slideRelationships())
+                entry(zip, "ppt/slides/slide$number.xml", slide(model, number))
+                entry(zip, "ppt/slides/_rels/slide$number.xml.rels", relationships(listOf(Triple("rId1", "$REL/slideLayout", "../slideLayouts/slideLayout1.xml"))))
             }
         }
         return Generated(safeName, MIME, bytes, slides.size)
     }
 
+    /** Splits one `---` section into one or more slides (title = first non-blank line). */
+    private fun toSlides(section: String): List<SlideModel> {
+        val lines = section.trim().lines()
+        val title = lines.first { it.isNotBlank() }.replace(LEADING_HASHES, "").trim().ifBlank { "Slide" }
+        val body = lines.dropWhile { it.isBlank() }.drop(1)
+            .map { it.replace(LEADING_MARKER, "").trimEnd() }
+            .filter { it.isNotBlank() }
+        if (body.size <= MAX_BODY_LINES_PER_SLIDE) return listOf(SlideModel(title, body))
+        val chunks = body.chunked(MAX_BODY_LINES_PER_SLIDE)
+        return chunks.mapIndexed { index, chunk -> SlideModel("$title (${index + 1}/${chunks.size})", chunk) }
+    }
+
     private fun contentTypes(count: Int): String = buildString {
-        append("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">")
-        append("<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/>")
-        append("<Override PartName=\"/ppt/presentation.xml\" ContentType=\"$MAIN_CT\"/><Override PartName=\"/ppt/slideMasters/slideMaster1.xml\" ContentType=\"$MASTER_CT\"/><Override PartName=\"/ppt/slideLayouts/slideLayout1.xml\" ContentType=\"$LAYOUT_CT\"/><Override PartName=\"/ppt/theme/theme1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.theme+xml\"/><Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/>")
-        repeat(count) { append("<Override PartName=\"/ppt/slides/slide${it + 1}.xml\" ContentType=\"$SLIDE_CT\"/>") }
+        append(DECL)
+        append("<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">")
+        append("<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>")
+        append("<Default Extension=\"xml\" ContentType=\"application/xml\"/>")
+        append(overrideEntry("/ppt/presentation.xml", "$CT.presentation.main+xml"))
+        append(overrideEntry("/ppt/slideMasters/slideMaster1.xml", "$CT.slideMaster+xml"))
+        append(overrideEntry("/ppt/slideLayouts/slideLayout1.xml", "$CT.slideLayout+xml"))
+        append(overrideEntry("/ppt/theme/theme1.xml", "application/vnd.openxmlformats-officedocument.theme+xml"))
+        append(overrideEntry("/ppt/presProps.xml", "$CT.presProps+xml"))
+        append(overrideEntry("/ppt/viewProps.xml", "$CT.viewProps+xml"))
+        append(overrideEntry("/ppt/tableStyles.xml", "$CT.tableStyles+xml"))
+        append(overrideEntry("/docProps/core.xml", "application/vnd.openxmlformats-package.core-properties+xml"))
+        append(overrideEntry("/docProps/app.xml", "application/vnd.openxmlformats-officedocument.extended-properties+xml"))
+        repeat(count) { append(overrideEntry("/ppt/slides/slide${it + 1}.xml", "$CT.slide+xml")) }
         append("</Types>")
     }
 
-    private fun packageRelationships() = relationships("http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument", "ppt/presentation.xml", "rId1")
+    private fun overrideEntry(part: String, contentType: String) = "<Override PartName=\"$part\" ContentType=\"$contentType\"/>"
+
+    private fun packageRelationships() = relationships(
+        listOf(
+            Triple("rId1", "$REL/officeDocument", "ppt/presentation.xml"),
+            Triple("rId2", "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties", "docProps/core.xml"),
+            Triple("rId3", "$REL/extended-properties", "docProps/app.xml"),
+        ),
+    )
 
     private fun presentation(count: Int): String = buildString {
-        append("<?xml version=\"1.0\" encoding=\"UTF-8\"?><p:presentation xmlns:a=\"$DML\" xmlns:r=\"$REL\" xmlns:p=\"$PML\" saveSubsetFonts=\"1\"><p:sldMasterIdLst><p:sldMasterId id=\"2147483648\" r:id=\"rId1\"/></p:sldMasterIdLst><p:sldIdLst>")
+        append(DECL)
+        append("<p:presentation xmlns:a=\"$DML\" xmlns:r=\"$REL\" xmlns:p=\"$PML\" saveSubsetFonts=\"1\">")
+        append("<p:sldMasterIdLst><p:sldMasterId id=\"2147483648\" r:id=\"rId1\"/></p:sldMasterIdLst><p:sldIdLst>")
         repeat(count) { append("<p:sldId id=\"${256 + it}\" r:id=\"rId${it + 2}\"/>") }
-        append("</p:sldIdLst><p:sldSz cx=\"12192000\" cy=\"6858000\" type=\"screen16x9\"/><p:notesSz cx=\"6858000\" cy=\"9144000\"/></p:presentation>")
+        append("</p:sldIdLst><p:sldSz cx=\"12192000\" cy=\"6858000\"/><p:notesSz cx=\"6858000\" cy=\"9144000\"/>")
+        append("<p:defaultTextStyle><a:defPPr><a:defRPr lang=\"en-US\"/></a:defPPr>")
+        append("<a:lvl1pPr marL=\"0\" algn=\"l\" defTabSz=\"914400\" rtl=\"0\" eaLnBrk=\"1\" latinLnBrk=\"0\" hangingPunct=\"1\">")
+        append("<a:defRPr sz=\"1800\" kern=\"1200\"><a:solidFill><a:schemeClr val=\"tx1\"/></a:solidFill>")
+        append("<a:latin typeface=\"+mn-lt\"/><a:ea typeface=\"+mn-ea\"/><a:cs typeface=\"+mn-cs\"/></a:defRPr></a:lvl1pPr></p:defaultTextStyle>")
+        append("</p:presentation>")
     }
 
-    private fun presentationRelationships(count: Int): String = buildString {
-        append("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">")
-        append("<Relationship Id=\"rId1\" Type=\"$REL/slideMaster\" Target=\"slideMasters/slideMaster1.xml\"/>")
-        repeat(count) { append("<Relationship Id=\"rId${it + 2}\" Type=\"$REL/slide\" Target=\"slides/slide${it + 1}.xml\"/>") }
+    private fun presentationRelationships(count: Int): String {
+        val items = mutableListOf(Triple("rId1", "$REL/slideMaster", "slideMasters/slideMaster1.xml"))
+        repeat(count) { items += Triple("rId${it + 2}", "$REL/slide", "slides/slide${it + 1}.xml") }
+        items += Triple("rId${count + 2}", "$REL/presProps", "presProps.xml")
+        items += Triple("rId${count + 3}", "$REL/viewProps", "viewProps.xml")
+        items += Triple("rId${count + 4}", "$REL/theme", "theme/theme1.xml")
+        items += Triple("rId${count + 5}", "$REL/tableStyles", "tableStyles.xml")
+        return relationships(items)
+    }
+
+    private fun slideMasterRelationships() = relationships(
+        listOf(
+            Triple("rId1", "$REL/slideLayout", "../slideLayouts/slideLayout1.xml"),
+            Triple("rId2", "$REL/theme", "../theme/theme1.xml"),
+        ),
+    )
+
+    private fun viewProps() = "$DECL<p:viewPr xmlns:a=\"$DML\" xmlns:r=\"$REL\" xmlns:p=\"$PML\"><p:normalViewPr>" +
+        "<p:restoredLeft sz=\"15620\"/><p:restoredTop sz=\"94660\"/></p:normalViewPr><p:gridSpacing cx=\"76200\" cy=\"76200\"/></p:viewPr>"
+
+    private fun slide(model: SlideModel, number: Int): String {
+        val count = model.lines.size
+        val bodySize = when {
+            count <= 6 -> 2800
+            count <= 10 -> 2400
+            count <= 14 -> 2000
+            else -> 1600
+        }
+        val title = placeholder(2, "Title $number", "type=\"title\"", paragraph(model.title, 4000))
+        val bodyParagraphs = if (model.lines.isEmpty()) "<a:p><a:endParaRPr lang=\"en-US\"/></a:p>"
+        else model.lines.joinToString("") { paragraph(it, bodySize) }
+        val body = placeholder(3, "Content $number", "idx=\"1\"", bodyParagraphs)
+        return "$DECL<p:sld xmlns:a=\"$DML\" xmlns:r=\"$REL\" xmlns:p=\"$PML\"><p:cSld><p:spTree>$GROUP_PROPS$title$body</p:spTree></p:cSld>" +
+            "<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"
+    }
+
+    private fun placeholder(id: Int, name: String, ph: String, paragraphs: String) =
+        "<p:sp><p:nvSpPr><p:cNvPr id=\"$id\" name=\"${XmlText.escape(name)}\"/><p:cNvSpPr><a:spLocks noGrp=\"1\"/></p:cNvSpPr><p:nvPr><p:ph $ph/></p:nvPr></p:nvSpPr><p:spPr/>" +
+            "<p:txBody><a:bodyPr><a:normAutofit/></a:bodyPr><a:lstStyle/>$paragraphs</p:txBody></p:sp>"
+
+    /** One paragraph; right-to-left text gets explicit direction, alignment and language. */
+    private fun paragraph(text: String, size: Int): String {
+        val rtl = XmlText.isRtl(text)
+        val properties = if (rtl) "<a:pPr algn=\"r\" rtl=\"1\"/>" else ""
+        val language = if (rtl) " lang=\"${XmlText.rtlLanguage(text)}\"" else ""
+        return "<a:p>$properties<a:r><a:rPr$language sz=\"$size\" dirty=\"0\"/><a:t>${XmlText.escape(text)}</a:t></a:r></a:p>"
+    }
+
+    private fun coreProperties(fileName: String, modified: String) = "$DECL<cp:coreProperties " +
+        "xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" " +
+        "xmlns:dcterms=\"http://purl.org/dc/terms/\" xmlns:dcmitype=\"http://purl.org/dc/dcmitype/\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">" +
+        "<dc:title>${XmlText.escape(fileName)}</dc:title><dc:creator>AIRI</dc:creator>" +
+        "<dcterms:created xsi:type=\"dcterms:W3CDTF\">$modified</dcterms:created><dcterms:modified xsi:type=\"dcterms:W3CDTF\">$modified</dcterms:modified></cp:coreProperties>"
+
+    private fun appProperties(slides: Int) = "$DECL<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\">" +
+        "<Application>AIRI</Application><Slides>$slides</Slides></Properties>"
+
+    private fun relationships(items: List<Triple<String, String, String>>): String = buildString {
+        append(DECL)
+        append("<Relationships xmlns=\"$PKG_REL\">")
+        items.forEach { (id, type, target) -> append("<Relationship Id=\"$id\" Type=\"$type\" Target=\"$target\"/>") }
         append("</Relationships>")
     }
 
-    private fun slide(text: String, number: Int): String {
-        val lines = text.trim().lineSequence().toList()
-        val title = lines.firstOrNull().orEmpty().take(240)
-        val body = lines.drop(1).joinToString("\n").take(8_000)
-        return """<?xml version="1.0" encoding="UTF-8"?><p:sld xmlns:a="$DML" xmlns:r="$REL" xmlns:p="$PML"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="2" name="Title $number"/><p:cNvSpPr/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US"/><a:t>${xml(title)}</a:t></a:r><a:endParaRPr lang="en-US"/></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id="3" name="Body $number"/><p:cNvSpPr/><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>${body.lineSequence().joinToString("") { "<a:p><a:r><a:rPr lang=\"en-US\"/><a:t>${xml(it)}</a:t></a:r></a:p>" }}</p:txBody></p:sp></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"""
+    private fun zipBytes(write: (ZipOutputStream) -> Unit): ByteArray =
+        ByteArrayOutputStream().use { output -> ZipOutputStream(output).use(write); output.toByteArray() }
+
+    private fun entry(zip: ZipOutputStream, name: String, content: String) {
+        zip.putNextEntry(ZipEntry(name))
+        zip.write(content.toByteArray(StandardCharsets.UTF_8))
+        zip.closeEntry()
     }
 
-    private fun slideMaster() = """<?xml version="1.0" encoding="UTF-8"?><p:sldMaster xmlns:a="$DML" xmlns:r="$REL" xmlns:p="$PML"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld><p:sldLayoutIdLst><p:sldLayoutId id="1" r:id="rId1"/></p:sldLayoutIdLst><p:txStyles/><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/></p:sldMaster>"""
-    private fun slideLayout() = """<?xml version="1.0" encoding="UTF-8"?><p:sldLayout xmlns:a="$DML" xmlns:r="$REL" xmlns:p="$PML" type="titleAndContent"><p:cSld name="Title and Content"><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>"""
-    private fun slideMasterRelationships() = relationships("$REL/slideLayout", "../slideLayouts/slideLayout1.xml", "rId1")
-    private fun slideLayoutRelationships() = relationships("$REL/slideMaster", "../slideMasters/slideMaster1.xml", "rId1")
-    private fun slideRelationships() = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"$REL/slideLayout\" Target=\"../slideLayouts/slideLayout1.xml\"/></Relationships>"
-    private fun relationships(type: String, target: String, id: String) = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"$id\" Type=\"$type\" Target=\"$target\"/></Relationships>"
-    private fun theme() = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><a:theme xmlns:a=\"$DML\" name=\"AIRI\"><a:themeElements><a:clrScheme name=\"AIRI\"><a:dk1><a:sysClr val=\"windowText\" lastClr=\"000000\"/></a:dk1><a:lt1><a:sysClr val=\"window\" lastClr=\"FFFFFF\"/></a:lt1><a:dk2><a:srgbClr val=\"1F2937\"/></a:dk2><a:lt2><a:srgbClr val=\"F9FAFB\"/></a:lt2><a:accent1><a:srgbClr val=\"4F46E5\"/></a:accent1></a:clrScheme><a:fontScheme name=\"AIRI\"><a:majorFont><a:latin typeface=\"Arial\"/></a:majorFont><a:minorFont><a:latin typeface=\"Arial\"/></a:minorFont></a:fontScheme><a:fmtScheme name=\"AIRI\"><a:fillStyleLst/><a:lnStyleLst/><a:effectStyleLst/><a:bgFillStyleLst/></a:fmtScheme></a:themeElements></a:theme>"
-    private fun coreProperties(fileName: String) = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\"><dc:title xmlns:dc=\"http://purl.org/dc/elements/1.1/\">${xml(fileName)}</dc:title></cp:coreProperties>"
-    private fun xml(value: String) = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;")
-    private fun zipBytes(write: (ZipOutputStream) -> Unit): ByteArray = ByteArrayOutputStream().use { output -> ZipOutputStream(output).use(write); output.toByteArray() }
-    private fun entry(zip: ZipOutputStream, name: String, content: String) { zip.putNextEntry(ZipEntry(name)); zip.write(content.toByteArray(StandardCharsets.UTF_8)); zip.closeEntry() }
+    // ── Static OOXML parts (validated with python-pptx and LibreOffice) ─────────────
+    private val THEME_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="AIRI">
+<a:themeElements>
+<a:clrScheme name="AIRI">
+<a:dk1>
+<a:sysClr val="windowText" lastClr="000000"/>
+</a:dk1>
+<a:lt1>
+<a:sysClr val="window" lastClr="FFFFFF"/>
+</a:lt1>
+<a:dk2>
+<a:srgbClr val="1F2937"/>
+</a:dk2>
+<a:lt2>
+<a:srgbClr val="F9FAFB"/>
+</a:lt2>
+<a:accent1>
+<a:srgbClr val="4F46E5"/>
+</a:accent1>
+<a:accent2>
+<a:srgbClr val="0EA5E9"/>
+</a:accent2>
+<a:accent3>
+<a:srgbClr val="10B981"/>
+</a:accent3>
+<a:accent4>
+<a:srgbClr val="F59E0B"/>
+</a:accent4>
+<a:accent5>
+<a:srgbClr val="EF4444"/>
+</a:accent5>
+<a:accent6>
+<a:srgbClr val="8B5CF6"/>
+</a:accent6>
+<a:hlink>
+<a:srgbClr val="2563EB"/>
+</a:hlink>
+<a:folHlink>
+<a:srgbClr val="7C3AED"/>
+</a:folHlink>
+</a:clrScheme>
+<a:fontScheme name="AIRI">
+<a:majorFont>
+<a:latin typeface="Arial"/>
+<a:ea typeface=""/>
+<a:cs typeface="Arial"/>
+</a:majorFont>
+<a:minorFont>
+<a:latin typeface="Arial"/>
+<a:ea typeface=""/>
+<a:cs typeface="Arial"/>
+</a:minorFont>
+</a:fontScheme>
+<a:fmtScheme name="AIRI">
+<a:fillStyleLst>
+<a:solidFill>
+<a:schemeClr val="phClr"/>
+</a:solidFill>
+<a:solidFill>
+<a:schemeClr val="phClr"/>
+</a:solidFill>
+<a:solidFill>
+<a:schemeClr val="phClr"/>
+</a:solidFill>
+</a:fillStyleLst>
+<a:lnStyleLst>
+<a:ln w="6350" cap="flat" cmpd="sng" algn="ctr">
+<a:solidFill>
+<a:schemeClr val="phClr"/>
+</a:solidFill>
+<a:prstDash val="solid"/>
+</a:ln>
+<a:ln w="12700" cap="flat" cmpd="sng" algn="ctr">
+<a:solidFill>
+<a:schemeClr val="phClr"/>
+</a:solidFill>
+<a:prstDash val="solid"/>
+</a:ln>
+<a:ln w="19050" cap="flat" cmpd="sng" algn="ctr">
+<a:solidFill>
+<a:schemeClr val="phClr"/>
+</a:solidFill>
+<a:prstDash val="solid"/>
+</a:ln>
+</a:lnStyleLst>
+<a:effectStyleLst>
+<a:effectStyle>
+<a:effectLst/>
+</a:effectStyle>
+<a:effectStyle>
+<a:effectLst/>
+</a:effectStyle>
+<a:effectStyle>
+<a:effectLst/>
+</a:effectStyle>
+</a:effectStyleLst>
+<a:bgFillStyleLst>
+<a:solidFill>
+<a:schemeClr val="phClr"/>
+</a:solidFill>
+<a:solidFill>
+<a:schemeClr val="phClr"/>
+</a:solidFill>
+<a:solidFill>
+<a:schemeClr val="phClr"/>
+</a:solidFill>
+</a:bgFillStyleLst>
+</a:fmtScheme>
+</a:themeElements>
+<a:objectDefaults/>
+<a:extraClrSchemeLst/>
+</a:theme>"""
+    private val SLIDE_MASTER_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+<p:cSld>
+<p:bg>
+<p:bgRef idx="1001">
+<a:schemeClr val="bg1"/>
+</p:bgRef>
+</p:bg>
+<p:spTree>
+<p:nvGrpSpPr>
+<p:cNvPr id="1" name=""/>
+<p:cNvGrpSpPr/>
+<p:nvPr/>
+</p:nvGrpSpPr>
+<p:grpSpPr>
+<a:xfrm>
+<a:off x="0" y="0"/>
+<a:ext cx="0" cy="0"/>
+<a:chOff x="0" y="0"/>
+<a:chExt cx="0" cy="0"/>
+</a:xfrm>
+</p:grpSpPr>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="2" name="Title Placeholder 1"/>
+<p:cNvSpPr>
+<a:spLocks noGrp="1"/>
+</p:cNvSpPr>
+<p:nvPr>
+<p:ph type="title"/>
+</p:nvPr>
+</p:nvSpPr>
+<p:spPr>
+<a:xfrm>
+<a:off x="609600" y="274638"/>
+<a:ext cx="10972800" cy="1143000"/>
+</a:xfrm>
+<a:prstGeom prst="rect">
+<a:avLst/>
+</a:prstGeom>
+</p:spPr>
+<p:txBody>
+<a:bodyPr vert="horz" lIns="91440" tIns="45720" rIns="91440" bIns="45720" rtlCol="0" anchor="ctr">
+<a:normAutofit/>
+</a:bodyPr>
+<a:lstStyle/>
+<a:p>
+<a:r>
+<a:rPr lang="en-US"/>
+<a:t>Title</a:t>
+</a:r>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="3" name="Text Placeholder 2"/>
+<p:cNvSpPr>
+<a:spLocks noGrp="1"/>
+</p:cNvSpPr>
+<p:nvPr>
+<p:ph type="body" idx="1"/>
+</p:nvPr>
+</p:nvSpPr>
+<p:spPr>
+<a:xfrm>
+<a:off x="609600" y="1600200"/>
+<a:ext cx="10972800" cy="4525963"/>
+</a:xfrm>
+<a:prstGeom prst="rect">
+<a:avLst/>
+</a:prstGeom>
+</p:spPr>
+<p:txBody>
+<a:bodyPr vert="horz" lIns="91440" tIns="45720" rIns="91440" bIns="45720" rtlCol="0">
+<a:normAutofit/>
+</a:bodyPr>
+<a:lstStyle/>
+<a:p>
+<a:pPr lvl="0"/>
+<a:r>
+<a:rPr lang="en-US"/>
+<a:t>Text</a:t>
+</a:r>
+</a:p>
+</p:txBody>
+</p:sp>
+</p:spTree>
+</p:cSld>
+<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>
+<p:sldLayoutIdLst>
+<p:sldLayoutId id="2147483649" r:id="rId1"/>
+</p:sldLayoutIdLst>
+<p:txStyles>
+<p:titleStyle>
+<a:lvl1pPr algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:spcBef>
+<a:spcPct val="0"/>
+</a:spcBef>
+<a:buNone/>
+<a:defRPr sz="4000" b="1" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx2"/>
+</a:solidFill>
+<a:latin typeface="+mj-lt"/>
+<a:ea typeface="+mj-ea"/>
+<a:cs typeface="+mj-cs"/>
+</a:defRPr>
+</a:lvl1pPr>
+</p:titleStyle>
+<p:bodyStyle>
+<a:lvl1pPr marL="342900" indent="-342900" algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:spcBef>
+<a:spcPct val="20000"/>
+</a:spcBef>
+<a:buFont typeface="Arial"/>
+<a:buChar char="&#8226;"/>
+<a:defRPr sz="2800" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+<a:latin typeface="+mn-lt"/>
+<a:ea typeface="+mn-ea"/>
+<a:cs typeface="+mn-cs"/>
+</a:defRPr>
+</a:lvl1pPr>
+<a:lvl2pPr marL="742950" indent="-285750" algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:spcBef>
+<a:spcPct val="20000"/>
+</a:spcBef>
+<a:buFont typeface="Arial"/>
+<a:buChar char="&#8226;"/>
+<a:defRPr sz="2400" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+<a:latin typeface="+mn-lt"/>
+<a:ea typeface="+mn-ea"/>
+<a:cs typeface="+mn-cs"/>
+</a:defRPr>
+</a:lvl2pPr>
+<a:lvl3pPr marL="1143000" indent="-228600" algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:spcBef>
+<a:spcPct val="20000"/>
+</a:spcBef>
+<a:buFont typeface="Arial"/>
+<a:buChar char="&#8226;"/>
+<a:defRPr sz="2000" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+<a:latin typeface="+mn-lt"/>
+<a:ea typeface="+mn-ea"/>
+<a:cs typeface="+mn-cs"/>
+</a:defRPr>
+</a:lvl3pPr>
+</p:bodyStyle>
+<p:otherStyle>
+<a:defPPr>
+<a:defRPr lang="en-US"/>
+</a:defPPr>
+<a:lvl1pPr marL="0" algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:defRPr sz="1800" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+<a:latin typeface="+mn-lt"/>
+<a:ea typeface="+mn-ea"/>
+<a:cs typeface="+mn-cs"/>
+</a:defRPr>
+</a:lvl1pPr>
+</p:otherStyle>
+</p:txStyles>
+</p:sldMaster>"""
+    private val SLIDE_LAYOUT_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" type="obj" preserve="1">
+<p:cSld name="Title and Content">
+<p:spTree>
+<p:nvGrpSpPr>
+<p:cNvPr id="1" name=""/>
+<p:cNvGrpSpPr/>
+<p:nvPr/>
+</p:nvGrpSpPr>
+<p:grpSpPr>
+<a:xfrm>
+<a:off x="0" y="0"/>
+<a:ext cx="0" cy="0"/>
+<a:chOff x="0" y="0"/>
+<a:chExt cx="0" cy="0"/>
+</a:xfrm>
+</p:grpSpPr>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="2" name="Title 1"/>
+<p:cNvSpPr>
+<a:spLocks noGrp="1"/>
+</p:cNvSpPr>
+<p:nvPr>
+<p:ph type="title"/>
+</p:nvPr>
+</p:nvSpPr>
+<p:spPr/>
+<p:txBody>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:p>
+<a:r>
+<a:rPr lang="en-US"/>
+<a:t>Title</a:t>
+</a:r>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="3" name="Content Placeholder 2"/>
+<p:cNvSpPr>
+<a:spLocks noGrp="1"/>
+</p:cNvSpPr>
+<p:nvPr>
+<p:ph idx="1"/>
+</p:nvPr>
+</p:nvSpPr>
+<p:spPr/>
+<p:txBody>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:p>
+<a:pPr lvl="0"/>
+<a:r>
+<a:rPr lang="en-US"/>
+<a:t>Text</a:t>
+</a:r>
+</a:p>
+</p:txBody>
+</p:sp>
+</p:spTree>
+</p:cSld>
+<p:clrMapOvr>
+<a:masterClrMapping/>
+</p:clrMapOvr>
+</p:sldLayout>"""
 }

@@ -310,8 +310,7 @@ class DataDeletionCoordinator(
         //   c) Active multimodal projection model symlink / copy.
         runStep(Step.FILESYSTEM_WIPE, failures, completed) {
             withContext(Dispatchers.IO) {
-                AgentTraceManager.instance.clearAllTraces()
-                ExecutionTraceArchive.clear()
+                wipeTraceStores()
                 artifactManager.deleteAll()
                 projectFileManager.deleteAll()
                 projectKnowledgeManager.deleteAll()
@@ -398,8 +397,7 @@ class DataDeletionCoordinator(
         runStep(Step.ROOM_DATA_WIPE, failures, completed) { storageRepository.deleteAllData() }
         runStep(Step.FILESYSTEM_WIPE, failures, completed) {
             withContext(Dispatchers.IO) {
-                AgentTraceManager.instance.clearAllTraces()
-                ExecutionTraceArchive.clear()
+                wipeTraceStores()
                 artifactManager.deleteAll()
                 projectFileManager.deleteAll()
                 projectKnowledgeManager.deleteAll()
@@ -438,6 +436,21 @@ class DataDeletionCoordinator(
     }
 
     // ── Private helpers ───────────────────────────────────────────────────────
+
+    /**
+     * Explicit, awaited wipe of every agent-trace store. The Room run store used to be cleared only through
+     * a fire-and-forget callback whose failure was swallowed, so the coordinator could report success while
+     * run history survived. Every failure here propagates and marks FILESYSTEM_WIPE as failed.
+     */
+    private suspend fun wipeTraceStores() {
+        AgentTraceManager.instance.clearAllTraces()
+        ExecutionTraceArchive.clear()
+        // Derived Room read model (airi_agent_runs.db): awaited, not left to the removal callback.
+        com.airi.assistant.data.run.AgentRunStore.clearIfReady()
+        if (!com.airi.assistant.core.ExecutionAuditLog.wipeForAccountDeletion()) {
+            throw java.io.IOException("Execution audit log could not be removed")
+        }
+    }
 
     /**
      * Bridge [AuthService.deleteAccount] (callback-based API) to a suspend

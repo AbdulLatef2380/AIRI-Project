@@ -338,14 +338,23 @@ the tool returns an actual error.
         val explicitRequestToolNames = if (explicitMemorySaveRequested) {
             setOf(ToolSchema.MEMORY_SAVE_TOOL_NAME)
         } else emptySet()
+        // A bare confirmation ("yes", "نعم") continues the previous GenUI request, so the recent
+        // user turns are part of the intent decision.
+        val priorUserInputsForGenUi = priorConversation
+            .filter { it.role.equals("user", ignoreCase = true) }
+            .takeLast(4)
+            .map { it.content }
         val generativeUiRequested = com.airi.assistant.agent.request.RequestExecutionPolicy.generativeUiEnabled(
             requestMode,
-            com.airi.assistant.product.GenerativeUiIntent.suggestsStructuredOutput(input),
+            com.airi.assistant.product.GenerativeUiIntent.suggestsStructuredOutput(input, priorUserInputsForGenUi),
         )
+        // render_ui is an optional presentation tool: it is kept visible under the prompt budget
+        // when it is on offer, but its absence must never fail an otherwise answerable request.
+        val genUiToolOffered = generativeUiRequested && tools.any { it.name == "render_ui" }
         val canonicalCodeTask = !promptReviewOnly &&
             (requestPlan?.kind == RequestPlan.Kind.CODE_TASK || effectiveRequireToolOnFirstStep)
         val effectiveRequiredTools = if (promptReviewOnly) emptySet() else (canonicalRequiredTools.orEmpty() +
-            (if (generativeUiRequested) setOf("render_ui") else emptySet()) +
+            (if (genUiToolOffered) setOf("render_ui") else emptySet()) +
             (if (canonicalCodeTask) setOf("write_file") else emptySet()))
             .takeIf { it.isNotEmpty() }
         val toolExposure = com.airi.assistant.agent.loop.tool.ToolExposurePipeline.resolve(
@@ -379,7 +388,7 @@ the tool returns an actual error.
             )
         }
         val requiredTools = buildSet {
-            addAll(effectiveRequiredTools.orEmpty())
+            addAll(effectiveRequiredTools.orEmpty() - "render_ui")
             if (canonicalCodeTask && tools.any { it.name == "write_file" }) add("write_file")
         }
         val missingRequiredTools = requiredTools.filterNot { required ->
@@ -951,7 +960,7 @@ the tool returns an actual error.
                 )
 
                 if (!promptReviewOnly && queuedToolCall == null &&
-                    com.airi.assistant.product.GenerativeUiIntent.suggestsStructuredOutput(input)
+                    com.airi.assistant.product.GenerativeUiIntent.suggestsStructuredOutput(input, priorUserInputsForGenUi)
                 ) {
                     com.airi.assistant.ui.generative.GenerativeUiNormalization.normalize(rawResponse).let { result ->
                         if (result is com.airi.assistant.ui.generative.GenerativeUiNormalization.Result.Accepted) {
@@ -2847,7 +2856,12 @@ the tool returns an actual error.
                         completionTokens = metadata?.completionTokens?.takeIf { metadata?.usageSource == CompletionMetadata.USAGE_EXACT_PROVIDER }
                             ?: ((reply.length + 3) / 4).takeIf { metadata?.usageSource == CompletionMetadata.USAGE_ESTIMATED_LOCAL },
                         usageSource = metadata?.usageSource ?: CompletionMetadata.USAGE_UNAVAILABLE,
-                        rate = null,
+                        rate = com.airi.assistant.ai.agent.trace.ModelCostRateRegistry.lookup(
+                            metadata?.resolvedProviderId?.takeIf { it.isNotBlank() }
+                                ?: metadata?.providerId?.takeIf { it.isNotBlank() }
+                                ?: requestedProviderId,
+                            metadata?.resolvedModelId?.takeIf { it.isNotBlank() } ?: requestedModelId,
+                        ),
                     ),
                     modelTurnId = "$executionId:$turn",
                     taskId = taskId,
@@ -2911,11 +2925,12 @@ the tool returns an actual error.
             }
         }
         val currentPromptText = (history.lastOrNull() as? ConversationTurn.User)?.content
-        val nativeGenerativeUi = currentPromptText?.let {
-            com.airi.assistant.product.GenerativeUiIntent.suggestsStructuredOutput(it)
-        } == true &&
-            com.airi.assistant.ui.generative.GenerativeUiStructuredOutput.supportsModel(providerId, modelId) &&
-            tools.any { it.name == "render_ui" }
+        // GenUI travels through the render_ui tool call (or the fenced airi-ui block). Provider-level
+        // structured output is not combined with it: a strict response schema forces *every* reply
+        // that matches the broad intent into a document (no plain-text answer possible), and
+        // providers reject a response schema together with function declarations. A raw JSON
+        // reply from a model that chose that route is still normalised by GenerativeUiNormalization.
+        val nativeGenerativeUi = false
         val requestProjection = ConversationRequestPolicy.project(requestTurns, currentPromptText)
         val localTurns = history.drop(localHistoryStartIndex.coerceIn(0, history.size))
         val localPrompt = if (localTurns.isEmpty()) prompt else buildString {

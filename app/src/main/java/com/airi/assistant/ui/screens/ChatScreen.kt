@@ -3069,6 +3069,9 @@ fun UserBubble(
             val expansionDescription = stringResource(
                 if (isExpanded) R.string.show_less else R.string.show_more
             )
+            // The bubble and its attachments are stacked by one Column. They used to be siblings of a
+            // Box, so attachments were drawn over the bubble instead of below it.
+            Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = ChatPresentationPolicy.userBubbleArrangement()
@@ -3293,6 +3296,7 @@ fun UserBubble(
                         },
                     )
                 }
+            }
             }
         }
         previewAttachment?.let { attachment ->

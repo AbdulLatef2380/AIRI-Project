@@ -45,6 +45,8 @@ data class AgentStep(
     val orphanedParent: Boolean = false,
     /** Original execution sequence; zero is retained for legacy traces. */
     val sequence: Long = 0L,
+    /** Normalized machine code of the failure (never free text); null when the step did not fail. */
+    val errorCode: String? = null,
 ) {
     val displayName: String get() = name.replace("_", " ")
         .split(" ").joinToString(" ") { it.replaceFirstChar(Char::titlecase) }

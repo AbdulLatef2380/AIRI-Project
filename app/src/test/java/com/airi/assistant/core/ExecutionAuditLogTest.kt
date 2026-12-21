@@ -31,6 +31,20 @@ class ExecutionAuditLogTest {
         assertTrue(!verified.tailHash.isNullOrBlank())
     }
 
+    @Test fun wipeForAccountDeletionRemovesChainAndHeadMarker() {
+        val file = temp.newFile("execution_audit.jsonl")
+        ExecutionAuditLog.attach(file)
+        assertEquals(ExecutionAuditLog.AppendResult.STORED, ExecutionAuditLog.append(event(1, "Plan")))
+        val head = java.io.File(file.parentFile, "${file.name}.head")
+        assertTrue(head.exists())
+
+        assertTrue(ExecutionAuditLog.wipeForAccountDeletion())
+
+        assertFalse(file.exists())
+        assertFalse(head.exists())
+        assertTrue(ExecutionAuditLog.verify().valid)
+    }
+
     @Test fun detectsModificationOfAnEarlierRecord() {
         val file = temp.newFile("execution_audit.jsonl")
         ExecutionAuditLog.attach(file)

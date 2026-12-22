@@ -38,10 +38,16 @@ class DurableConnectorApprovalGate(
                 retryable = false,
             )
         }
+        val description = ConnectorApprovalDescription.build(connectorId, action, input)
+            ?: return ConnectorOutput.Failure(
+                "approval_payload_too_large",
+                "This action is too large to review safely and was not queued.",
+                retryable = false,
+            )
         val approval = manager.requestApproval(
             taskId = execution.taskId,
             action = "${connectorId}_${action.id}",
-            description = ConnectorApprovalDescription.build(connectorId, action, input),
+            description = description,
             riskLevel = if (action.permission == ConnectorPermissionLevel.DESTRUCTIVE ||
                 action.permission == ConnectorPermissionLevel.ADMIN) "HIGH" else "MEDIUM",
             runId = execution.runId,
@@ -84,7 +90,7 @@ class DurableConnectorApprovalGate(
             runId = execution.runId,
             stepId = execution.stepId,
             expiresAtMs = approval.expiresAtMs,
-            message = ConnectorApprovalDescription.build(connectorId, action, input),
+            message = description,
         )
     }
 
@@ -106,21 +112,41 @@ class DurableConnectorApprovalGate(
     }
 }
 
-/** Human-readable card text built from the REAL frozen parameters (bounded; no hidden values). */
+/** Human-readable card text built from every REAL frozen parameter; control characters are escaped. */
 internal object ConnectorApprovalDescription {
-    private const val MAX_VALUE = 160
-    private const val MAX_PARAMS = 8
+    fun build(connectorId: String, action: ConnectorAgentAction, input: ConnectorInput): String? {
+        val maxChars = com.airi.assistant.agent.durable.TaskApproval.MAX_DESCRIPTION_CHARS
+        val output = StringBuilder(minOf(maxChars, 128))
+        fun appendWithinLimit(value: String): Boolean {
+            if (value.length > maxChars - output.length) return false
+            output.append(value)
+            return true
+        }
+        if (!appendWithinLimit(connectorId) || !appendWithinLimit(" · ") || !appendWithinLimit(action.id)) return null
 
-    fun build(connectorId: String, action: ConnectorAgentAction, input: ConnectorInput): String {
-        val shown = (input.params.filterKeys { it != "tool" }.toSortedMap().entries.take(MAX_PARAMS)
-            .map { (k, v) -> "$k=${clip(v)}" } +
-            listOfNotNull(input.text.takeIf { it.isNotBlank() }?.let { "text=${clip(it)}" }))
-            .joinToString("; ")
-        return "$connectorId · ${action.id}" + if (shown.isNotEmpty()) " — $shown" else ""
+        fun appendField(key: String, value: String): Boolean =
+            appendWithinLimit("\n") && appendWithinLimit(key) && appendWithinLimit("=") && appendValue(value, ::appendWithinLimit)
+
+        input.params.forEach { (key, value) ->
+            if (key != "tool" && !appendField(key, value)) return null
+        }
+        if (input.text.isNotBlank() && input.text != input.params["text"] && !appendField("text", input.text)) return null
+        return output.toString()
     }
 
-    private fun clip(value: String): String {
-        val oneLine = value.replace('\n', ' ').trim()
-        return if (oneLine.length <= MAX_VALUE) oneLine else oneLine.take(MAX_VALUE) + "…"
+    private fun appendValue(value: String, appendWithinLimit: (String) -> Boolean): Boolean {
+        if (!appendWithinLimit("\"")) return false
+        value.forEach { char ->
+            val escaped = when (char) {
+                '\\' -> "\\\\"
+                '"' -> "\\\""
+                '\n' -> "\\n"
+                '\r' -> "\\r"
+                '\t' -> "\\t"
+                else -> if (char.isISOControl()) "\\u${char.code.toString(16).padStart(4, '0')}" else char.toString()
+            }
+            if (!appendWithinLimit(escaped)) return false
+        }
+        return appendWithinLimit("\"")
     }
 }

@@ -442,6 +442,7 @@ the tool returns an actual error.
             )
         }
         val toolsInvoked = mutableListOf<String>()
+        val toolsSucceeded = mutableListOf<String>()
         val toolFailures = mutableListOf<ToolFailureDetails>()
         var partialResponseDelivered = false
         // Code tasks only: verifies that a file was saved and passed the syntax check before a
@@ -1097,6 +1098,7 @@ the tool returns an actual error.
                             parentStepId = "step_$stepsUsed",
                         )
                     }
+                    val verifiedBatchToolCallIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
                     val batchStepId = "step_$stepsUsed"
                     if (!isPlanPublished) {
                         ExecutionStatusBus.onGraphStarted(
@@ -1228,6 +1230,9 @@ the tool returns an actual error.
                             result,
                         )
                         val verificationPassed = verification.passed
+                        if (verificationPassed && result is ToolDispatcher.ToolResult.Success) {
+                            verifiedBatchToolCallIds.add(request.id)
+                        }
                         ExecutionStatusBus.onVerificationCompleted(
                             executionId = executionId,
                             actionId = actionId,
@@ -1279,6 +1284,9 @@ the tool returns an actual error.
                             is ToolDispatcher.ToolResult.Error -> "Error [${result.code}]: ${result.message}"
                         }
                         toolsInvoked += outcome.request.toolName
+                        if (outcome.request.id in verifiedBatchToolCallIds) {
+                            toolsSucceeded += outcome.request.toolName
+                        }
                         batchFingerprints[outcome.request.id]?.let { fingerprint ->
                             if (result is ToolDispatcher.ToolResult.Success) {
                                 toolLedger.markCompleted(fingerprint)
@@ -1554,14 +1562,40 @@ the tool returns an actual error.
                                 )
                         }
                     }
-                    if (actionGuard != null && stepsUsed < maxDecisionCycles) {
-                        val verdict = actionGuard.onFinalText(toolsInvoked)
-                        if (verdict is com.airi.assistant.agent.loop.verification.ActionCompletionGuard.Verdict.Correct) {
+                    if (actionGuard != null) {
+                        val verdict = actionGuard.onFinalText(toolsSucceeded)
+                        if (verdict is com.airi.assistant.agent.loop.verification.ActionCompletionGuard.Verdict.Correct &&
+                            stepsUsed < maxDecisionCycles
+                        ) {
                             history.add(ConversationTurn.Assistant(rawResponse))
                             history.add(ConversationTurn.User(verdict.prompt))
                             runtimeTrace?.continuation(executionId, sessionId, continued = true, terminalState = "ACTION_NOT_PERFORMED")
                             LoggingService.info(TAG, "AIRI ACTION_GUARD_CORRECTION step=$stepsUsed missing=${verdict.missing.joinToString(",")}")
                             continue
+                        }
+                        val uncompleted = when (verdict) {
+                            is com.airi.assistant.agent.loop.verification.ActionCompletionGuard.Verdict.Correct -> verdict.missing
+                            is com.airi.assistant.agent.loop.verification.ActionCompletionGuard.Verdict.Incomplete -> verdict.missing
+                            com.airi.assistant.agent.loop.verification.ActionCompletionGuard.Verdict.Accept -> emptyList()
+                        }
+                        if (uncompleted.isNotEmpty()) {
+                            val notice = if (com.airi.assistant.agent.loop.verification.CodeTaskGate.looksArabic(input + rawResponse)) {
+                                "لم أتمكن من التحقق من تنفيذ الإجراء المطلوب؛ لذلك لا أستطيع تأكيد اكتماله."
+                            } else {
+                                "I could not verify that the requested action completed, so I cannot mark it as complete."
+                            }
+                            runtimeTrace?.continuation(executionId, sessionId, continued = false, terminalState = "ACTION_NOT_COMPLETED")
+                            terminal.publish(TerminalStatus.FAILURE, "ACTION_NOT_COMPLETED")
+                            return@withTimeout LoopResult(
+                                finalAnswer = notice,
+                                stepsUsed = stepsUsed,
+                                toolsInvoked = toolsInvoked,
+                                terminalState = TerminalState.FAILURE,
+                                failureMessage = notice,
+                                failureCode = "action_not_completed",
+                                completionMetadata = completionMetadata,
+                                toolFailures = toolFailures.toList(),
+                            )
                         }
                     }
                     val finalText = if (gateNotice != null) "$gateNotice\n\n$rawResponse" else rawResponse
@@ -2300,6 +2334,9 @@ the tool returns an actual error.
                     )
                     passed
                 } else false
+                if (verificationPassed && toolResult is ToolDispatcher.ToolResult.Success) {
+                    toolsSucceeded += toolName
+                }
 
                 // Normalize the final dispatcher result once, after semantic
                 // verification. UI/trace consumers no longer need to infer

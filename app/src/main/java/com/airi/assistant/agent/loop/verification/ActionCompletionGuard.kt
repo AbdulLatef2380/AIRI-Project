@@ -8,8 +8,8 @@ import com.airi.assistant.ai.CapabilityIntentDetector.Capability
  *
  * This guard is asked before such a reply is accepted. It asks for ONE correction turn: call the
  * tool now, or say plainly why it cannot be done. It never forces a tool (the model may have a
- * good reason, such as a missing detail), and after the single correction the next reply is
- * accepted as it is, so it cannot loop. Code tasks keep their own stricter [CodeTaskGate].
+ * good reason, such as a missing detail); if no verified success follows, the caller must finish
+ * as incomplete rather than reporting success. Code tasks keep their own stricter [CodeTaskGate].
  *
  * Pure Kotlin, unit-testable on the JVM.
  */
@@ -20,26 +20,27 @@ class ActionCompletionGuard(
     sealed class Verdict {
         object Accept : Verdict()
         data class Correct(val missing: List<Capability>, val prompt: String) : Verdict()
+        data class Incomplete(val missing: List<Capability>) : Verdict()
     }
 
     private var corrected = false
 
-    /** [toolsInvoked] is every tool name run so far in this loop. */
-    fun onFinalText(toolsInvoked: Collection<String>): Verdict {
-        if (corrected) return Verdict.Accept
+    /** [successfulTools] contains only calls whose results passed semantic verification. */
+    fun onFinalText(successfulTools: Collection<String>): Verdict {
         val missing = required.filter { capability ->
             val tools = TOOLS_FOR[capability].orEmpty()
             val offered = tools.filter { it in exposedTools }
             // Only demand what the model could actually do: at least one matching tool was exposed.
-            offered.isNotEmpty() && toolsInvoked.none { it in tools || it == "ask_confirmation" }
+            offered.isNotEmpty() && successfulTools.none { it in tools }
         }
         if (missing.isEmpty()) return Verdict.Accept
+        if (corrected) return Verdict.Incomplete(missing)
         corrected = true
         val names = missing.flatMap { TOOLS_FOR[it].orEmpty() }.filter { it in exposedTools }.distinct()
-        val prompt = "[SYSTEM] The user's request asks for an action, but you answered with text only and no tool " +
-            "ran. If the action can be done, call the matching tool now (${names.joinToString(", ")}). " +
-            "If it cannot be done, or you need a detail first, say so plainly in one or two sentences. " +
-            "Do not claim the action was done unless a tool result shows it."
+        val prompt = "[SYSTEM] The user's request asks for an action, but no matching tool has returned a " +
+            "verified successful result. If the action can be done, call the matching tool now " +
+            "(${names.joinToString(", ")}). If it cannot be done, or you need a detail first, say so plainly " +
+            "in one or two sentences. Do not claim the action was done unless a verified tool result proves it."
         return Verdict.Correct(missing, prompt)
     }
 

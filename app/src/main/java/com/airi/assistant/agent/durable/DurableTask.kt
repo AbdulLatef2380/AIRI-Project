@@ -1272,7 +1272,12 @@ data class TaskApproval(
     val actionId: String = "",
     /** Aggregate version captured when this approval was requested. */
     val stateVersion: Long = -1L
-)
+) {
+    companion object {
+        /** Complete review text is bounded independently from the shorter audit timeline summary. */
+        const val MAX_DESCRIPTION_CHARS = 32_768
+    }
+}
 
 enum class TaskTimelineEventType {
     TASK_REGISTERED,

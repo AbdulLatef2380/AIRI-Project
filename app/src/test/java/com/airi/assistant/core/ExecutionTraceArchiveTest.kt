@@ -1,12 +1,16 @@
 package com.airi.assistant.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.json.JSONArray
 import org.junit.Test
 import java.io.File
 
 class ExecutionTraceArchiveTest {
+
+    private fun put(messageId: Long, events: List<ExecutionTraceEvent>, epoch: Long = ExecutionTraceArchive.captureWriteEpoch()) =
+        ExecutionTraceArchive.put(messageId, events, epoch)
 
     @Test
     fun eventJson_roundTripsEveryField() {
@@ -54,7 +58,7 @@ class ExecutionTraceArchiveTest {
         )
 
         ExecutionTraceArchive.attach(file)
-        ExecutionTraceArchive.put(9L, listOf(duplicate, first, duplicate))
+        put(9L, listOf(duplicate, first, duplicate))
         assertEquals(listOf(0L, 1L), ExecutionTraceArchive.getAll(listOf(9L)).getValue(9L).map { it.sequence })
 
         // Reattach only after the asynchronous atomic write is observably complete.
@@ -83,7 +87,7 @@ class ExecutionTraceArchiveTest {
             val file = File(dir, "execution_trace_archive.json")
             val event = ExecutionTraceEvent("exec-clear", 1, 1L, ExecutionTraceKind.PLANNING, summary = "plan", sessionId = "s")
             ExecutionTraceArchive.attach(file)
-            ExecutionTraceArchive.put(1L, listOf(event))
+            put(1L, listOf(event))
             val firstWriteDeadline = System.currentTimeMillis() + 5_000L
             var firstWriteCompleted = false
             while (!firstWriteCompleted && System.currentTimeMillis() < firstWriteDeadline) {
@@ -92,7 +96,7 @@ class ExecutionTraceArchiveTest {
             }
             assertTrue("first archive generation should be persisted before the next write", firstWriteCompleted)
 
-            ExecutionTraceArchive.put(2L, listOf(event.copy(executionId = "exec-clear-2")))
+            put(2L, listOf(event.copy(executionId = "exec-clear-2")))
             val deadline = System.currentTimeMillis() + 5_000L
             // Wait for the second generation too, so its backup is guaranteed to contain the first.
             var secondWriteCompleted = false
@@ -109,6 +113,49 @@ class ExecutionTraceArchiveTest {
             assertTrue(!file.exists())
             assertTrue(!File(dir, "execution_trace_archive.json.bak").exists())
             assertTrue(!File(dir, "execution_trace_archive.json.tmp").exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun lateProducerFromBeforeAccountWipeCannotRestoreDeletedTrace() {
+        val dir = java.nio.file.Files.createTempDirectory("trace-archive-wipe-epoch").toFile()
+        try {
+            val file = File(dir, "execution_trace_archive.json")
+            ExecutionTraceArchive.attach(file)
+            val staleEpoch = ExecutionTraceArchive.captureWriteEpoch()
+            ExecutionTraceArchive.clear()
+
+            val freshEvent = ExecutionTraceEvent("exec-new", 1, 2L, ExecutionTraceKind.COMPLETED, summary = "new session")
+            put(2L, listOf(freshEvent))
+            val deadline = System.currentTimeMillis() + 5_000L
+            while (!file.exists() && System.currentTimeMillis() < deadline) Thread.sleep(10L)
+            assertTrue("new-session trace should still be writable after the wipe", file.exists())
+
+            val staleEvent = ExecutionTraceEvent("exec-deleted", 1, 1L, ExecutionTraceKind.COMPLETED, summary = "deleted account")
+            put(1L, listOf(staleEvent), staleEpoch)
+
+            assertEquals(mapOf(2L to listOf(freshEvent)), ExecutionTraceArchive.getAll(listOf(1L, 2L)))
+            assertTrue("stale producer must not append deleted trace content", !file.readText().contains("exec-deleted"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun clearWinsAgainstWriteQueuedBeforeTheWipe() {
+        val dir = java.nio.file.Files.createTempDirectory("trace-archive-queued-clear").toFile()
+        try {
+            val file = File(dir, "execution_trace_archive.json")
+            ExecutionTraceArchive.attach(file)
+            val event = ExecutionTraceEvent("exec-queued", 1, 1L, ExecutionTraceKind.COMPLETED, summary = "pre-wipe")
+            put(1L, listOf(event))
+
+            ExecutionTraceArchive.clear()
+
+            assertFalse("a previously submitted write must not recreate the cleared archive", file.exists())
+            assertEquals(emptyMap<Long, List<ExecutionTraceEvent>>(), ExecutionTraceArchive.getAll(listOf(1L)))
         } finally {
             dir.deleteRecursively()
         }
@@ -133,7 +180,7 @@ class ExecutionTraceArchiveTest {
         )
 
         ExecutionTraceArchive.attach(file)
-        ExecutionTraceArchive.put(42L, listOf(event))
+        put(42L, listOf(event))
 
         val deadline = System.currentTimeMillis() + 5_000L
         while (file.length() == 0L && System.currentTimeMillis() < deadline) Thread.sleep(10L)
@@ -192,9 +239,9 @@ class ExecutionTraceArchiveTest {
         val third = ExecutionTraceEvent("exec-3", 1, 3L, ExecutionTraceKind.COMPLETED, summary = "three", sessionId = "session-a")
 
         ExecutionTraceArchive.attach(file)
-        ExecutionTraceArchive.put(1L, listOf(first))
-        ExecutionTraceArchive.put(2L, listOf(second))
-        ExecutionTraceArchive.put(3L, listOf(third))
+        put(1L, listOf(first))
+        put(2L, listOf(second))
+        put(3L, listOf(third))
         ExecutionTraceArchive.deleteMessage(2L)
         ExecutionTraceArchive.deleteSession("session-a")
 
@@ -208,9 +255,9 @@ class ExecutionTraceArchiveTest {
         try {
             ExecutionTraceArchive.maxMessages = 2
             ExecutionTraceArchive.attach(file)
-            ExecutionTraceArchive.put(1L, listOf(ExecutionTraceEvent("e1", 1, 1L, ExecutionTraceKind.COMPLETED, summary = "one", sessionId = "a")))
-            ExecutionTraceArchive.put(2L, listOf(ExecutionTraceEvent("e2", 1, 2L, ExecutionTraceKind.COMPLETED, summary = "two", sessionId = "b")))
-            ExecutionTraceArchive.put(3L, listOf(ExecutionTraceEvent("e3", 1, 3L, ExecutionTraceKind.COMPLETED, summary = "three", sessionId = "c")))
+            put(1L, listOf(ExecutionTraceEvent("e1", 1, 1L, ExecutionTraceKind.COMPLETED, summary = "one", sessionId = "a")))
+            put(2L, listOf(ExecutionTraceEvent("e2", 1, 2L, ExecutionTraceKind.COMPLETED, summary = "two", sessionId = "b")))
+            put(3L, listOf(ExecutionTraceEvent("e3", 1, 3L, ExecutionTraceKind.COMPLETED, summary = "three", sessionId = "c")))
 
             val retained = ExecutionTraceArchive.getAll(listOf(1L, 2L, 3L))
             assertEquals(setOf(2L, 3L), retained.keys)
@@ -232,10 +279,10 @@ class ExecutionTraceArchiveTest {
             ExecutionTraceArchive.attach(file)
             fun trace(id: Long, session: String) =
                 listOf(ExecutionTraceEvent("e$id", 1, id, ExecutionTraceKind.COMPLETED, summary = "event-$id", sessionId = session))
-            ExecutionTraceArchive.put(1L, trace(1L, "busy"))
-            ExecutionTraceArchive.put(2L, trace(2L, "quiet"))
-            ExecutionTraceArchive.put(3L, trace(3L, "busy"))
-            ExecutionTraceArchive.put(4L, trace(4L, "busy"))
+            put(1L, trace(1L, "busy"))
+            put(2L, trace(2L, "quiet"))
+            put(3L, trace(3L, "busy"))
+            put(4L, trace(4L, "busy"))
 
             val retained = ExecutionTraceArchive.getAll(listOf(1L, 2L, 3L, 4L))
             assertEquals(setOf(2L, 3L, 4L), retained.keys)

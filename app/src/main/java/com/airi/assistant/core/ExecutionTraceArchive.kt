@@ -30,27 +30,38 @@ object ExecutionTraceArchive {
     @Volatile var maxMessagesPerSession = 100
 
     private val lock = Any()
+    /** Serializes file replacement/deletion with writers that have already passed their generation check. */
+    private val ioLock = Any()
     private var file: File? = null
     private var loaded = false
     private var writeGeneration = 0L
+    /** Invalidates producers that began before an account wipe or storage reattachment. */
+    private var archiveEpoch = 0L
     private val entries = LinkedHashMap<Long, List<ExecutionTraceEvent>>()
     private val writer by lazy {
         Executors.newSingleThreadExecutor { r -> Thread(r, "execution-trace-archive").apply { isDaemon = true } }
     }
 
-    fun attach(target: File) = synchronized(lock) {
-        file = target
-        loaded = false
-        writeGeneration += 1
-        entries.clear()
+    fun attach(target: File) = synchronized(ioLock) {
+        synchronized(lock) {
+            file = target
+            loaded = false
+            archiveEpoch += 1
+            writeGeneration += 1
+            entries.clear()
+        }
     }
 
-    /** Stores the trace for a message; no-op for an empty trace or before [attach]. */
-    fun put(messageId: Long, events: List<ExecutionTraceEvent>) {
+    /** Capture at execution start so deletion can reject a trace produced by an older request. */
+    fun captureWriteEpoch(): Long = synchronized(lock) { archiveEpoch }
+
+    /** Stores the trace only if its producer still belongs to the current archive epoch. */
+    fun put(messageId: Long, events: List<ExecutionTraceEvent>, expectedArchiveEpoch: Long) {
         if (events.isEmpty()) return
         val canonicalEvents = canonicalize(events)
         if (canonicalEvents.isEmpty()) return
         val snapshot = synchronized(lock) {
+            if (expectedArchiveEpoch != archiveEpoch) return
             val target = file ?: return
             if (!ensureLoaded(target)) return
             entries.remove(messageId)
@@ -90,11 +101,15 @@ object ExecutionTraceArchive {
     }
 
     /** Removes all archived traces as part of account deletion. */
-    fun clear() = synchronized(lock) {
-        entries.clear()
-        loaded = true
-        writeGeneration += 1
-        file?.let { target ->
+    fun clear() = synchronized(ioLock) {
+        val target = synchronized(lock) {
+            entries.clear()
+            loaded = true
+            archiveEpoch += 1
+            writeGeneration += 1
+            file
+        }
+        target?.let { target ->
             // The previous-generation backup and any interrupted temp file hold
             // copies of traces the user deleted, so they must go with the main file.
             listOf(target, backupFile(target), tempFile(target)).forEach { candidate ->
@@ -157,52 +172,54 @@ object ExecutionTraceArchive {
     }
 
     private fun write(snapshot: Map<Long, List<ExecutionTraceEvent>>, generation: Long, purgeBackup: Boolean = false) {
-        val target = synchronized(lock) {
-            if (generation != writeGeneration) return
-            file
-        } ?: return
-        runCatching {
-            val bounded = LinkedHashMap(snapshot)
-            var array = encodeEntries(bounded)
-            var droppedForBudget = 0
-            while (array.toString().toByteArray(StandardCharsets.UTF_8).size > MAX_ARCHIVE_BYTES && bounded.isNotEmpty()) {
-                bounded.remove(bounded.keys.first())
-                droppedForBudget++
-                array = encodeEntries(bounded)
-            }
-            if (droppedForBudget > 0) {
-                // Never silent: the oldest message traces leave the archive when the size budget is reached.
-                LoggingService.warn("AIRI_TRACE", "Execution trace archive budget dropped $droppedForBudget oldest message trace(s)")
-            }
-            target.parentFile?.mkdirs()
-            val tmp = tempFile(target)
-            val backup = backupFile(target)
-            tmp.writeText(array.toString(), StandardCharsets.UTF_8)
-            check(readEntries(tmp) != null) { "archive snapshot validation failed" }
-            if (purgeBackup) {
-                // Data was deliberately deleted: never keep the previous generation.
-                backup.delete()
-            } else if (target.exists() && target.length() > 0L) {
-                Files.copy(target.toPath(), backup.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            }
-            try {
-                Files.move(
-                    tmp.toPath(),
-                    target.toPath(),
-                    StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING,
-                )
-            } catch (atomicFailure: Exception) {
-                runCatching {
-                    Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-                }.onFailure {
-                    throw it
+        synchronized(ioLock) {
+            val target = synchronized(lock) {
+                if (generation != writeGeneration) return
+                file
+            } ?: return
+            runCatching {
+                val bounded = LinkedHashMap(snapshot)
+                var array = encodeEntries(bounded)
+                var droppedForBudget = 0
+                while (array.toString().toByteArray(StandardCharsets.UTF_8).size > MAX_ARCHIVE_BYTES && bounded.isNotEmpty()) {
+                    bounded.remove(bounded.keys.first())
+                    droppedForBudget++
+                    array = encodeEntries(bounded)
                 }
+                if (droppedForBudget > 0) {
+                    // Never silent: the oldest message traces leave the archive when the size budget is reached.
+                    LoggingService.warn("AIRI_TRACE", "Execution trace archive budget dropped $droppedForBudget oldest message trace(s)")
+                }
+                target.parentFile?.mkdirs()
+                val tmp = tempFile(target)
+                val backup = backupFile(target)
+                tmp.writeText(array.toString(), StandardCharsets.UTF_8)
+                check(readEntries(tmp) != null) { "archive snapshot validation failed" }
+                if (purgeBackup) {
+                    // Data was deliberately deleted: never keep the previous generation.
+                    backup.delete()
+                } else if (target.exists() && target.length() > 0L) {
+                    Files.copy(target.toPath(), backup.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                }
+                try {
+                    Files.move(
+                        tmp.toPath(),
+                        target.toPath(),
+                        StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING,
+                    )
+                } catch (atomicFailure: Exception) {
+                    runCatching {
+                        Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    }.onFailure {
+                        throw it
+                    }
+                }
+                tmp.delete()
+            }.onFailure { error ->
+                LoggingService.error("AIRI_TRACE", "Execution trace archive write failed", error)
+                tempFile(target).delete()
             }
-            tmp.delete()
-        }.onFailure { error ->
-            LoggingService.error("AIRI_TRACE", "Execution trace archive write failed", error)
-            tempFile(target).delete()
         }
     }
 

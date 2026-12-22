@@ -13,15 +13,23 @@ class ActionCompletionGuardTest {
         val first = g.onFinalText(emptyList())
         assertTrue(first is ActionCompletionGuard.Verdict.Correct)
         assertTrue((first as ActionCompletionGuard.Verdict.Correct).prompt.contains("terminal_execute"))
-        assertEquals(ActionCompletionGuard.Verdict.Accept, g.onFinalText(emptyList()))
+        assertEquals(ActionCompletionGuard.Verdict.Incomplete(listOf(Capability.TERMINAL_EXECUTE)), g.onFinalText(emptyList()))
     }
 
-    @Test fun matchingToolRunMeansAccept() {
+    @Test fun matchingVerifiedToolResultMeansAccept() {
         assertEquals(ActionCompletionGuard.Verdict.Accept, guard().onFinalText(listOf("terminal_execute")))
     }
 
-    @Test fun confirmationRequestCountsAsHandled() {
-        assertEquals(ActionCompletionGuard.Verdict.Accept, guard().onFinalText(listOf("ask_confirmation")))
+    @Test fun failedAttemptDoesNotCountAsActionCompletion() {
+        val g = guard()
+        assertTrue(g.onFinalText(emptyList()) is ActionCompletionGuard.Verdict.Correct)
+        assertTrue(g.onFinalText(emptyList()) is ActionCompletionGuard.Verdict.Incomplete)
+    }
+
+    @Test fun unrelatedSuccessfulToolDoesNotCountAsActionCompletion() {
+        val g = guard()
+        assertTrue(g.onFinalText(listOf("web_search")) is ActionCompletionGuard.Verdict.Correct)
+        assertTrue(g.onFinalText(listOf("web_search")) is ActionCompletionGuard.Verdict.Incomplete)
     }
 
     @Test fun toolNotExposedIsNeverDemanded() {

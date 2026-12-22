@@ -2348,6 +2348,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         messageId: Long,
         sessionId: String,
         executionId: String,
+        archiveWriteEpoch: Long,
         userInput: String,
         answer: String,
         model: String?,
@@ -2405,7 +2406,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 else event.copy(messageId = messageId)
             }
             if (events.isEmpty()) return
-            if (messageId > 0L) ExecutionTraceArchive.put(messageId, events)
+            if (messageId > 0L) ExecutionTraceArchive.put(messageId, events, archiveWriteEpoch)
             ChatExecutionTraceMapper.toAgentTrace(
                 executionId = executionId,
                 sessionId = sessionId,
@@ -3388,6 +3389,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             return false
         }
         val traceExecutionId = java.util.UUID.randomUUID().toString()
+        val traceArchiveWriteEpoch = ExecutionTraceArchive.captureWriteEpoch()
         val cloudConfigured = RemoteModelRegistry.getActive() != null ||
             com.airi.assistant.execution.cloud.EmbeddedProviderConfig
                 .getActiveProvider(appContext) != null
@@ -4178,6 +4180,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         messageId = saved.id,
                         sessionId = sessionId,
                         executionId = traceExecutionId,
+                        archiveWriteEpoch = traceArchiveWriteEpoch,
                         userInput = trimmedInput,
                         answer = safeContent,
                         // Attribute the answer to the backend that actually produced it; after a fallback this is not the chosen model.
@@ -4215,6 +4218,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     messageId = lastPersistedAssistantMessageId ?: userMessage.id,
                     sessionId = sessionId,
                     executionId = traceExecutionId,
+                    archiveWriteEpoch = traceArchiveWriteEpoch,
                     userInput = trimmedInput,
                     answer = answer,
                     // Attribute the answer to the backend that actually produced it; after a fallback this is not the chosen model.
@@ -4493,7 +4497,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     _generationPhase.value = GenerationPhase.CANCELLED
                     return@launch
                 }
-                val streamedAnswer = (streamAccumulator.toString() + reasoningParser.finish()).trim()
+                val streamedAnswer = if (loopResult.failureCode == "action_not_completed") {
+                    loopResult.finalAnswer
+                } else {
+                    (streamAccumulator.toString() + reasoningParser.finish()).trim()
+                }
                 val responseStatus = GenerationResponsePolicy.classify(loopResult.terminalState, streamedAnswer, loopResult.completionMetadata)
                 val initialAnswer = if (responseStatus == GenerationResponseStatus.SUCCESS) {
                     ReasoningStreamParser.extractAnswer(loopResult.finalAnswer).ifBlank { streamedAnswer }
@@ -4723,6 +4731,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         messageId = assistantMsg.id,
                         sessionId = sessionId,
                         executionId = traceExecutionId,
+                        archiveWriteEpoch = traceArchiveWriteEpoch,
                         userInput = trimmedInput,
                         answer = normalizedAnswer,
                         model = loopResult.completionMetadata.resolvedModelId.takeIf { it.isNotBlank() }

@@ -844,6 +844,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
         runId: String? = null,
         stepId: String? = null
     ): TaskApproval? {
+        if (description.length > TaskApproval.MAX_DESCRIPTION_CHARS) return null
         val task = getTask(taskId) ?: return null
         val resolvedRunId = runId ?: task.currentRunId
         val resolvedStepId = stepId ?: task.currentStepId
@@ -858,7 +859,9 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
         val approval = TaskApproval(
             id = java.util.UUID.randomUUID().toString().take(12),
             action = safeTimelineText(action),
-            description = safeTimelineText(description),
+            // Keep the complete, bounded review payload on the approval card. The separate
+            // timeline detail below remains redacted and capped by safeTimelineText.
+            description = description,
             riskLevel = riskLevel,
             requestedAtMs = now,
             expiresAtMs = now + expiresInMs.coerceIn(MIN_APPROVAL_EXPIRY_MS, MAX_APPROVAL_EXPIRY_MS),
@@ -875,7 +878,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
                 TaskTimelineEvent(
                     type = TaskTimelineEventType.APPROVAL_REQUESTED,
                     summary = "Approval required: ${approval.action}",
-                    detail = approval.description,
+                    detail = safeTimelineText(approval.description),
                     runId = approval.runId,
                     stepId = approval.stepId,
                     recordedAtMs = now

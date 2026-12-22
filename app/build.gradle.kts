@@ -338,6 +338,9 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation("androidx.room:room-testing:${libs.versions.room.get()}")
     androidTestImplementation(platform(libs.androidx.compose.bom))
+    // Keep the core Compose semantics matcher API explicit for instrumented tests.
+    // ui-test-junit4 supplies the JUnit rule, while ui-test owns onAllNodes and matchers.
+    androidTestImplementation("androidx.compose.ui:ui-test")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     // Audit 5.11: debug-only frame-jank logging (see src/debug/.../JankMonitor.kt)

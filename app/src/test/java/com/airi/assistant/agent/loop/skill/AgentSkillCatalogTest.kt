@@ -82,7 +82,7 @@ class AgentSkillCatalogTest {
     @Test
     fun skillMdFilesInTheRepositoryMatchTheCatalogExactly() {
         AgentSkillCatalog.skills.filter { it.source == AgentSkillDocSource.REPOSITORY }.forEach { skill ->
-            val file = skillFiles().firstOrNull { it.parentFile.name == skill.name }
+            val file = skillFiles().firstOrNull { it.parentFile?.name == skill.name }
             assertNotNull("skills/*/${skill.name}/SKILL.md is missing", file)
             val expected = "---\nname: ${skill.name}\ndescription: ${skill.description}\n---\n\n${skill.body}"
             assertEquals("SKILL.md for ${skill.name} drifted from AgentSkillCatalog", expected, file!!.readText())
@@ -101,7 +101,7 @@ class AgentSkillCatalogTest {
             .walkTopDown().filter { it.isFile && it.extension == "kt" }
             .joinToString("\n") { it.readText() }
         val unbacked = skillFiles()
-            .map { it.parentFile.name }
+            .mapNotNull { it.parentFile?.name }
             .filter { id -> !sources.contains("\"$id\"") && id !in AgentSkillCatalog.names }
         assertTrue("SKILL.md folders without an implementation: $unbacked", unbacked.isEmpty())
     }

@@ -19,8 +19,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertDoesNotExist
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -400,7 +398,7 @@ class UnifiedAttachmentLayoutTest {
         host(360, rtl = false, fontScale = 1f) {
             ComposerStrip(listOf(document("d", context = AttachmentPresentationContext.COMPOSER)), removable = false)
         }
-        composeRule.onNodeWithTag(AttachmentTestTags.remove("d"), useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onAllNodesWithTag(AttachmentTestTags.remove("d"), useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test
@@ -408,7 +406,7 @@ class UnifiedAttachmentLayoutTest {
         val item = document("d", context = AttachmentPresentationContext.COMPOSER, capabilities = AttachmentPresentationCapabilities(), state = AttachmentPresentationState.PROCESSING)
         host(360, rtl = false, fontScale = 1f) { ComposerStrip(listOf(item), removable = true) }
         assertTrue(composeRule.onAllNodes(progressMatcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
-        composeRule.onNodeWithTag(AttachmentTestTags.remove("d"), useUnmergedTree = true).assertExists()
+        composeRule.onAllNodesWithTag(AttachmentTestTags.remove("d"), useUnmergedTree = true).assertCountEquals(1)
     }
 
     // ------------------------------------------- assistant output: real actions only
@@ -508,8 +506,8 @@ class UnifiedAttachmentLayoutTest {
                 UnifiedAttachmentItemCard(item = image("msg", 160, 90), plainImage = true, context = AttachmentPresentationContext.MESSAGE)
             }
         }
-        composeRule.onNodeWithTag(AttachmentTestTags.fileStem("art"), useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithTag(AttachmentTestTags.fileStem("msg"), useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onAllNodesWithTag(AttachmentTestTags.fileStem("art"), useUnmergedTree = true).assertCountEquals(1)
+        composeRule.onAllNodesWithTag(AttachmentTestTags.fileStem("msg"), useUnmergedTree = true).assertCountEquals(0)
     }
 
     // ------------------------------------------------------------------- trace

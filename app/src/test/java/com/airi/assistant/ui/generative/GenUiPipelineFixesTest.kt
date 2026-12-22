@@ -2,7 +2,7 @@ package com.airi.assistant.ui.generative
 
 import com.airi.assistant.agent.loop.GenerativeUiRepairPolicy
 import com.airi.assistant.agent.loop.tool.RenderUiTool
-import com.airi.assistant.agent.loop.tool.ToolSchema
+import com.airi.assistant.agent.loop.tool.BuiltinTools
 import com.airi.assistant.product.GenerativeUiIntent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,7 +16,7 @@ class GenUiPipelineFixesTest {
     private val stat = """{"version":1,"blocks":[{"type":"stat","id":"total","value":"7"}]}"""
 
     @Test fun renderUiToolDescribesTheSchemaToTheModel() {
-        val description = ToolSchema.RENDER_UI.parameters.getValue("document").description
+        val description = BuiltinTools.RENDER_UI.parameters.getValue("document").description
         listOf("stat", "bar_chart", "table", "form", "actions", "checklist", "diagram").forEach {
             assertTrue("schema must name $it", description.contains(it))
         }

@@ -25,12 +25,12 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpRect
@@ -152,6 +152,17 @@ class UnifiedAttachmentLayoutTest {
     private val horizontalScrollMatcher = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
     private val progressMatcher = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
 
+    private fun countSemanticsNodes(matcher: SemanticsMatcher): Int {
+        fun count(node: androidx.compose.ui.semantics.SemanticsNode): Int =
+            (if (matcher.matches(node)) 1 else 0) + node.children.sumOf(::count)
+
+        return count(composeRule.onRoot(useUnmergedTree = true).fetchSemanticsNode())
+    }
+
+    private fun assertSemanticsNodeCount(matcher: SemanticsMatcher, expected: Int) {
+        assertEquals(expected, countSemanticsNodes(matcher))
+    }
+
     // ---------------------------------------------------- message: single items
 
     private fun singleDocumentStaysInsideBubble(rtl: Boolean) {
@@ -177,7 +188,7 @@ class UnifiedAttachmentLayoutTest {
     @Test
     fun messageSingleAttachment_hasNoScrollContainer() {
         host(360, rtl = false, fontScale = 1f) { MessageRow(360, listOf(document("doc"))) }
-        composeRule.onAllNodes(horizontalScrollMatcher, useUnmergedTree = true).assertCountEquals(0)
+        assertSemanticsNodeCount(horizontalScrollMatcher, 0)
     }
 
     @Test
@@ -185,7 +196,7 @@ class UnifiedAttachmentLayoutTest {
         host(360, rtl = false, fontScale = 1f) {
             MessageRow(360, listOf(document("a"), document("b"), document("c")))
         }
-        composeRule.onAllNodes(horizontalScrollMatcher, useUnmergedTree = true).assertCountEquals(0)
+        assertSemanticsNodeCount(horizontalScrollMatcher, 0)
         val tiles = listOf("a", "b", "c").map { bounds(AttachmentTestTags.item(it)) }
         assertTrue("equal widths", tiles.all { abs(it.w - tiles[0].w) <= tolerance })
         assertTrue("same left edge", tiles.all { abs(it.left.value - tiles[0].left.value) <= tolerance })
@@ -355,7 +366,7 @@ class UnifiedAttachmentLayoutTest {
                 removable = false,
             )
         }
-        composeRule.onAllNodes(horizontalScrollMatcher, useUnmergedTree = true).assertCountEquals(1)
+        assertSemanticsNodeCount(horizontalScrollMatcher, 1)
     }
 
     @Test
@@ -363,7 +374,7 @@ class UnifiedAttachmentLayoutTest {
         host(360, rtl = false, fontScale = 1f) {
             ComposerStrip(listOf(document("only", context = AttachmentPresentationContext.COMPOSER)), removable = false)
         }
-        composeRule.onAllNodes(horizontalScrollMatcher, useUnmergedTree = true).assertCountEquals(0)
+        assertSemanticsNodeCount(horizontalScrollMatcher, 0)
     }
 
     @Test
@@ -405,7 +416,7 @@ class UnifiedAttachmentLayoutTest {
     fun composerPendingState_showsProgressAndKeepsTheRemoveControlWhenAllowed() {
         val item = document("d", context = AttachmentPresentationContext.COMPOSER, capabilities = AttachmentPresentationCapabilities(), state = AttachmentPresentationState.PROCESSING)
         host(360, rtl = false, fontScale = 1f) { ComposerStrip(listOf(item), removable = true) }
-        assertTrue(composeRule.onAllNodes(progressMatcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(countSemanticsNodes(progressMatcher) > 0)
         composeRule.onAllNodesWithTag(AttachmentTestTags.remove("d"), useUnmergedTree = true).assertCountEquals(1)
     }
 

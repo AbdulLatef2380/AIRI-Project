@@ -136,7 +136,7 @@ class GenerativeUiCompilerTest {
         val rebuilt = GenerativeUiCompiler.rebuildAction(source, requested)
 
         assertNotNull(rebuilt)
-        assertEquals("[AIRI_UI_ACTION:details] prompt=Explain the listed details", rebuilt?.prompt)
+        assertEquals("[AIRI_UI_ACTION:details] prompt=Details: Explain the listed details", rebuilt?.prompt)
         assertNull(GenerativeUiCompiler.rebuildAction(source, GenerativeUiAction("unknown")))
     }
 

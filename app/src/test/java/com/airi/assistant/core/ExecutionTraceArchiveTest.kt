@@ -84,12 +84,24 @@ class ExecutionTraceArchiveTest {
             val event = ExecutionTraceEvent("exec-clear", 1, 1L, ExecutionTraceKind.PLANNING, summary = "plan", sessionId = "s")
             ExecutionTraceArchive.attach(file)
             ExecutionTraceArchive.put(1L, listOf(event))
+            val firstWriteDeadline = System.currentTimeMillis() + 5_000L
+            var firstWriteCompleted = false
+            while (!firstWriteCompleted && System.currentTimeMillis() < firstWriteDeadline) {
+                firstWriteCompleted = runCatching { file.readText().contains("exec-clear") }.getOrDefault(false)
+                if (!firstWriteCompleted) Thread.sleep(10L)
+            }
+            assertTrue("first archive generation should be persisted before the next write", firstWriteCompleted)
+
             ExecutionTraceArchive.put(2L, listOf(event.copy(executionId = "exec-clear-2")))
             val deadline = System.currentTimeMillis() + 5_000L
-            // Wait until the second (last) write has fully landed, so no writer is still running during clear().
-            while (!(file.exists() && runCatching { file.readText().contains("exec-clear-2") }.getOrDefault(false)) &&
-                System.currentTimeMillis() < deadline) Thread.sleep(10L)
-            assertTrue(File(dir, "execution_trace_archive.json.bak").exists())
+            // Wait for the second generation too, so its backup is guaranteed to contain the first.
+            var secondWriteCompleted = false
+            while (!secondWriteCompleted && System.currentTimeMillis() < deadline) {
+                secondWriteCompleted = runCatching { file.readText().contains("exec-clear-2") }.getOrDefault(false)
+                if (!secondWriteCompleted) Thread.sleep(10L)
+            }
+            assertTrue("second archive generation should be persisted before clear()", secondWriteCompleted)
+            assertTrue("second write should preserve the prior generation as a backup", File(dir, "execution_trace_archive.json.bak").exists())
             File(dir, "execution_trace_archive.json.tmp").writeText("interrupted")
 
             ExecutionTraceArchive.clear()

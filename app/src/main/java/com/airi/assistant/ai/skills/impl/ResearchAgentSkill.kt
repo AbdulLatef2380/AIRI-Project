@@ -10,6 +10,8 @@ import com.airi.assistant.ai.skills.SkillToolDefinition
 import com.airi.assistant.ai.skills.SkillParamDef
 import com.airi.assistant.agent.subagent.impl.ResearchEvidenceRegistry
 import com.airi.assistant.agent.subagent.impl.ResearchCitationVerifier
+import com.airi.assistant.agent.subagent.impl.ResearchReportBuilder
+import com.airi.assistant.ai.skills.SkillRuntimeCapability
 import com.airi.assistant.tools.execution.SearchTool
 import kotlinx.coroutines.CancellationException
 
@@ -239,6 +241,24 @@ Write a well-structured response with:
                     synthesis,
                     evidenceIds.toSet(),
                 )
+                val reportArtifact = try {
+                    val bridge = skillCtx?.runtimeBridge
+                    if (bridge != null && bridge.supportsAll(setOf(SkillRuntimeCapability.ARTIFACT_WRITE))) {
+                        bridge.writeArtifact(
+                            name = "research-report-${System.currentTimeMillis()}",
+                            content = ResearchReportBuilder.build(
+                                query = query,
+                                answer = synthesis,
+                                evidenceIds = evidenceIds,
+                                citationIntegrity = citationCheck.status.name.lowercase(),
+                                evidenceBlock = rawSources.toString(),
+                            ),
+                            type = com.airi.assistant.workspace.ArtifactManager.ArtifactType.REPORT,
+                        )
+                    } else null
+                } catch (_: Exception) {
+                    null
+                }
                 SkillResult(
                     success     = true,
                     data        = synthesis,
@@ -251,6 +271,7 @@ Write a well-structured response with:
                         "evidence_ids" to evidenceIds.joinToString(","),
                         "citation_integrity" to citationCheck.status.name.lowercase(),
                         "unknown_citation_ids" to citationCheck.unknownIds.joinToString(","),
+                        "report_artifact_id" to (reportArtifact?.id ?: ""),
                         "depth" to "$depth",
                     )
                 )

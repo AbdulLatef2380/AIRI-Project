@@ -31,6 +31,13 @@ object ArtifactToolRegistry {
     val ALL: Set<String> = DOCUMENT_TOOLS + PRESENTATION_TOOLS + SOURCE_PROJECT_TOOLS + ARCHIVE_TOOLS +
         PROMPT_MEDIA_TOOLS + PROCESS_MEDIA_TOOLS
 
+    /** Skill-bridge names of the official skills that write an artifact (both bridge naming forms). */
+    val SKILL_ARTIFACT_TOOLS: Set<String> = setOf(
+        "skill_document_generator_generate_document", "skill_generate_document",
+        "skill_media_processor_process_image", "skill_process_image",
+        "skill_media_processor_process_audio", "skill_process_audio",
+    )
+
     /** Built-ins the catalog treats as "generation" tools for exposure filtering. */
     val GENERATION_BUILTINS: Set<String> = PROMPT_MEDIA_TOOLS + PRESENTATION_TOOLS + DOCUMENT_TOOLS + SOURCE_PROJECT_TOOLS
 }

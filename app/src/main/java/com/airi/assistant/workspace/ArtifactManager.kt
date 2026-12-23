@@ -349,6 +349,37 @@ class ArtifactManager(
             sha256(bytes) == artifact.contentHash
     }
 
+    /**
+     * Binds a freshly generated, session-owned artifact to the running durable step that produced it.
+     * The task link is committed first: a crash before the metadata update leaves a valid
+     * session-owned artifact, while the opposite order would hide it on the next restore.
+     */
+    suspend fun bindExecution(
+        artifactId: String,
+        taskId: String,
+        taskRunId: String,
+        stepId: String,
+        sourceExecutionId: String? = null,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val artifact = artifacts[artifactId] ?: return@withContext false
+        val manager = durableTaskManager ?: return@withContext false
+        val source = sourceExecutionId?.takeIf { it.isNotBlank() }
+        val provenance = ArtifactProvenance(
+            projectId = artifact.projectId, ownerUserId = artifact.ownerUserId,
+            taskId = taskId, runId = taskRunId, stepId = stepId, sourceExecutionId = source,
+        )
+        if (artifact.taskId != null || !provenance.isWellFormed()) return@withContext false
+        if (!manager.linkArtifact(taskId, artifactId, taskRunId, stepId)) return@withContext false
+        val bound = artifact.copy(
+            taskId = taskId, runId = taskRunId, taskRunId = taskRunId, stepId = stepId,
+            sourceExecutionId = source,
+        )
+        artifactDao?.update(bound.toEntity())
+        artifacts[artifactId] = bound
+        publishAll()
+        true
+    }
+
     fun forSession(sessionId: String): List<Artifact> =
         artifacts.values.filter { it.sessionId == sessionId }.sortedByDescending { it.updatedAtMs }
 
@@ -519,6 +550,8 @@ class ArtifactManager(
     suspend fun loadPersistedArtifacts() = withContext(Dispatchers.IO) {
         val dao = artifactDao ?: return@withContext
         runCatching {
+            // Task-owned rows are checked against durable tasks, which load asynchronously.
+            durableTaskManager?.awaitPersistenceReady()
             val artifactsRoot = File(context.filesDir, "workspace/artifacts").canonicalFile
             dao.getAll().forEach { entity ->
                 val provenance = ArtifactProvenance(
@@ -591,10 +624,12 @@ class ArtifactManager(
     ): Boolean {
         if (provenance.taskId == null) return provenance.isOwnedBy(sessionId)
         val task = durableTaskManager?.getTask(provenance.taskId) ?: return false
-        if (task.projectId != provenance.projectId || artifactId !in task.artifactIds) return false
+        // The artifact workspace is scoped by chat session, while a task may belong to a user project
+        // (or none). Ownership is proven by the task's own link plus the exact run and step.
+        if (artifactId !in task.artifactIds) return false
         return task.runs.any { run ->
             run.id == provenance.runId && run.taskId == task.id &&
-                run.projectId == provenance.projectId &&
+                run.projectId == task.projectId &&
                 run.missionId == (task.missionId ?: task.id) &&
                 provenance.isOwnedBy(sessionId, task.id, run.id, provenance.stepId) &&
                 task.plan.any { step -> step.id == provenance.stepId && step.runId == run.id }
@@ -615,7 +650,12 @@ class ArtifactManager(
                 bytes.copyOfRange(0, minOf(bytes.size, 8)).contentEquals(byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) ||
                     (bytes.size >= 3 && bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte() && bytes[2] == 0xff.toByte())
                 )
-            ArtifactType.AUDIO -> mime.startsWith("audio/") && (bytes.startsWithAscii("ID3") || bytes.startsWithAscii("RIFF") || bytes.startsWithAscii("OggS"))
+            ArtifactType.AUDIO -> mime.startsWith("audio/") && (
+                bytes.startsWithAscii("ID3") || bytes.startsWithAscii("RIFF") || bytes.startsWithAscii("OggS") ||
+                    // MPEG-4 audio (what processAudio writes) and MP3 streams without an ID3 tag.
+                    (mime == "audio/mp4" && bytes.size >= 8 && bytes.copyOfRange(4, 8).toString(Charsets.US_ASCII) == "ftyp") ||
+                    (mime == "audio/mpeg" && bytes.size >= 2 && bytes[0] == 0xff.toByte() && (bytes[1].toInt() and 0xe0) == 0xe0)
+                )
             ArtifactType.VIDEO -> mime.startsWith("video/") && bytes.size >= 8 && bytes.copyOfRange(4, 8).toString(Charsets.US_ASCII) == "ftyp"
             ArtifactType.ODT, ArtifactType.ODS, ArtifactType.ODP, ArtifactType.EPUB, ArtifactType.DOCX, ArtifactType.XLSX, ArtifactType.PPTX, ArtifactType.ARCHIVE ->
                 (mime == "application/zip" || mime.endsWith("+zip") || mime.startsWith("application/vnd.openxmlformats-officedocument.") || mime.startsWith("application/vnd.oasis.opendocument.") || type == ArtifactType.ARCHIVE) &&

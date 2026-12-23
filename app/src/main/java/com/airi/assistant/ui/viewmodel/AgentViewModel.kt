@@ -46,7 +46,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
      * The one list the run list, the deep link and the detail selection read: live and recent runs from
      * the trace store, plus older runs only Room kept. Never longer than the person's retention level.
      */
-    val traces: StateFlow<List<AgentTrace>> = combine(traceManager.traces, roomOnly) { memory, restored ->
+    val traces: StateFlow<List<AgentTrace>> = combine(com.airi.assistant.data.run.RunReadModel.traces, roomOnly) { memory, restored ->
         mergeRunSources(memory, restored.values, traceManager.maxTraces)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, traceManager.traces.value)
 
@@ -60,10 +60,12 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
+            var seen = emptyMap<String, com.airi.assistant.data.run.AgentRunEntity>()
             AgentRunStore.observeRunsOrEmpty().collect { rows ->
                 val known = roomOnly.value
                 val wanted = rows.map { it.id }.toSet()
-                val added = rows.filter { it.id !in known }.mapNotNull { row ->
+                // Reload rows whose stored state changed, not only new ones, or a run stays "running".
+                val added = rows.filter { it.id !in known || seen[it.id] != it }.mapNotNull { row ->
                     val trace = try {
                         withContext(Dispatchers.IO) { AgentRunStore.loadTraceHeader(row.id) }
                     } catch (e: kotlinx.coroutines.CancellationException) {
@@ -73,6 +75,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     trace?.let { row.id to it }
                 }.toMap()
+                seen = rows.associateBy { it.id }
                 roomOnly.value = known.filterKeys { it in wanted } + added
             }
         }
@@ -173,7 +176,12 @@ internal fun mergeRunSources(
 ): List<AgentTrace> {
     if (fromRoom.isEmpty()) return memory
     val known = HashSet<String>(memory.size * 2).apply { memory.forEach { add(it.id); add(it.traceId) } }
-    val extra = fromRoom.filter { it.id !in known && it.traceId !in known }
+    // The canonical row of a run already in memory has its own id but the same execution.
+    val executions = memory.mapNotNullTo(HashSet()) { it.executionId.takeIf(String::isNotBlank) }
+    val extra = fromRoom.filter {
+        it.id !in known && it.traceId !in known &&
+            !(it.id.startsWith("canonical:") && it.executionId in executions)
+    }
     if (extra.isEmpty()) return memory
     val live = memory.filter { it.inProgress }
     val settled = (memory.filterNot { it.inProgress } + extra).sortedByDescending { it.timestamp }

@@ -14,6 +14,8 @@ data class ArtifactGenerationRequest(
     val traceId: String? = null,
     val taskId: String? = null,
     val stepId: String? = null,
+    /** Durable task run that owns [stepId]. Distinct from [runId], the AgentLoop execution id. */
+    val taskRunId: String? = null,
 )
 
 /** Durable ownership identity; incomplete triples are deliberately not persisted. */
@@ -44,6 +46,8 @@ data class ArtifactGenerationOutput(
     val verification: String = "",
     /** Provider/processing notice for media artifacts. */
     val notice: String? = null,
+    /** Set only after the artifact was linked to exactly this task/run/step. */
+    val owner: ArtifactExecutionContext? = null,
 ) {
     enum class DeliveryState { OPENABLE_ONLY, OPEN_AND_SHAREABLE }
 
@@ -57,6 +61,9 @@ data class ArtifactGenerationOutput(
         put("download", downloadUri ?: JSONObject.NULL)
         put("provenance", provenance)
         put("runId", runId ?: JSONObject.NULL)
+        put("taskId", owner?.taskId ?: JSONObject.NULL)
+        put("taskRunId", owner?.runId ?: JSONObject.NULL)
+        put("stepId", owner?.stepId ?: JSONObject.NULL)
         put("traceId", traceId ?: JSONObject.NULL)
         put("verified", verified)
         put("deliveryState", deliveryState.name.lowercase())
@@ -88,7 +95,7 @@ class DefaultArtifactGenerationRuntime(
         val run = request.runId
         val trace = request.traceId
         val executionContext = request.taskId?.takeIf { it.isNotBlank() }?.let { task ->
-            val runId = request.runId
+            val runId = request.taskRunId
             val stepId = request.stepId
             if (!runId.isNullOrBlank() && !stepId.isNullOrBlank()) ArtifactExecutionContext(task, runId, stepId) else null
         }
@@ -129,7 +136,9 @@ class DefaultArtifactGenerationRuntime(
                 traceId = trace,
             )
             "generate_image_from_prompt" -> MediaArtifactService(context, artifactManager).generateImageFromPrompt(
-                request.sessionId, args.getValue("prompt"), outputName = filename ?: "airi-generated-image.jpg", runId = run, traceId = trace,
+                request.sessionId, args.getValue("prompt"),
+                width = args["width"]?.toIntOrNull() ?: 1024, height = args["height"]?.toIntOrNull() ?: 1024,
+                outputName = filename ?: "airi-generated-image.jpg", runId = run, traceId = trace,
             )
             "generate_music_from_prompt" -> MediaArtifactService(context, artifactManager).generateMusicFromPrompt(
                 request.sessionId, args.getValue("prompt"), filename ?: "airi-generated-music.mp3", run, trace,
@@ -187,9 +196,26 @@ provenance = result.notice?.takeIf { it.isNotBlank() } ?: "generated_media",
             else -> error("Unsupported artifact result")
         }
         check(output.artifactId.isNotBlank() && output.previewUri.isNotBlank()) { "Artifact result is missing its canonical identity" }
-        val physicallyVerified = artifactManager.verifyArtifact(output.artifactId)
-        check(physicallyVerified) { "Artifact was not verified on disk" }
-        // `verified` is never a constant: it is the generator's format verdict combined with the disk check just made.
-        return output.copy(verified = output.verified && physicallyVerified)
+        // A file that cannot be verified or linked is removed: success is never reported for an orphan.
+        var accepted = false
+        try {
+            val physicallyVerified = artifactManager.verifyArtifact(output.artifactId)
+            check(physicallyVerified) { "Artifact was not verified on disk" }
+            if (executionContext != null) {
+                val linked = artifactManager.bindExecution(
+                    artifactId = output.artifactId,
+                    taskId = executionContext.taskId,
+                    taskRunId = executionContext.runId,
+                    stepId = executionContext.stepId,
+                    sourceExecutionId = run,
+                )
+                check(linked) { "Artifact could not be linked to its task step" }
+            }
+            accepted = true
+            // `verified` is never a constant: it is the generator's format verdict combined with the disk check just made.
+            return output.copy(verified = output.verified && physicallyVerified, owner = executionContext)
+        } finally {
+            if (!accepted) artifactManager.deleteArtifact(output.artifactId)
+        }
     }
 }

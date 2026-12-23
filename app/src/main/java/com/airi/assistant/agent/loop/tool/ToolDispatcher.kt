@@ -803,6 +803,9 @@ class ToolDispatcher(
                 val manager = artifactManager ?: return ToolResult.Error("Artifact workspace is not available", code = ToolErrorCodes.NOT_CONNECTED)
                 val ownerSession = sessionId?.takeIf { it.isNotBlank() } ?: args["session_id"]?.takeIf { it.isNotBlank() }
                     ?: return ToolResult.Error("Missing artifact session scope", code = ToolErrorCodes.PERMISSION_DENIED)
+                if (durableExecutionContext != null && durableExecutionContext.sourceSessionId != ownerSession) {
+                    return ToolResult.Error("Artifact task belongs to another session", code = ToolErrorCodes.PERMISSION_DENIED)
+                }
                 val run = executionId ?: durableExecutionContext?.runId
                 val trace = traceId
                 // One generation path: DefaultArtifactGenerationRuntime owns tool routing, the disk check and the
@@ -817,6 +820,7 @@ class ToolDispatcher(
                             traceId = trace,
                             taskId = durableExecutionContext?.taskId,
                             stepId = durableExecutionContext?.stepId,
+                            taskRunId = durableExecutionContext?.runId,
                         ),
                     )
                 } catch (cancelled: CancellationException) {
@@ -1006,14 +1010,31 @@ class ToolDispatcher(
                 val bridge = skillToolBridge
                 if (bridge != null && bridge.handles(toolName)) {
                     LoggingService.info(TAG, "AIRI SKILL_TOOL_DISPATCH tool=$toolName")
+                    val artifactOwner = durableExecutionContext
+                        ?.takeIf { toolName in com.airi.assistant.attachments.ArtifactToolRegistry.SKILL_ARTIFACT_TOOLS }
+                    // The workspace session is a runtime fact, never a model-supplied argument.
+                    val skillArgs = if (artifactOwner != null) args + ("sessionId" to artifactOwner.sourceSessionId) else args
                     val result = bridge.invoke(
                         toolName,
-                        args,
+                        skillArgs,
                         executionId = executionId,
                         runtimeBridge = skillRuntimeBridge,
                     )
+                    val artifactId = result.metadata["artifactId"]?.toString()
+                    val unlinked = result.success && artifactOwner != null && artifactId != null &&
+                        artifactManager?.bindExecution(
+                            artifactId, artifactOwner.taskId, artifactOwner.runId, artifactOwner.stepId, executionId,
+                        ) != true
+                    if (unlinked && artifactId != null) artifactManager?.deleteArtifact(artifactId)
                     val output = com.airi.assistant.ai.skills.SkillToolResultFormatter.format(result)
-                    if (result.success) {
+                    if (unlinked) {
+                        // The file was removed above, so the skill's own success must not be reported.
+                        ToolResult.Error(
+                            "Artifact could not be linked to its task step",
+                            code = ToolErrorCodes.FILE_GENERATION_FAILED,
+                            provenance = ToolProvenance.SKILL,
+                        )
+                    } else if (result.success) {
                         ToolResult.Success(output, provenance = ToolProvenance.SKILL, evidence = ToolResult.Evidence(kind = ToolResult.Evidence.Kind.SKILL, provenance = ToolProvenance.SKILL, semanticVerified = result.success && output.isNotBlank(), semanticReference = toolName.take(128)))
                     } else {
                         val code = ToolErrorCodes.fromSkillFailure(result.metadata, result.error)

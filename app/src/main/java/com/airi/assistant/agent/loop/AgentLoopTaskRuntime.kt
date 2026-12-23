@@ -135,7 +135,7 @@ class AgentLoopTaskRuntime(
             CALENDAR_CREATE, TERMINAL_EXECUTE, WRITE_FILE,
             "open_app", "prepare_message", "tap", "type_text", "scroll_down", "go_back", "flashlight",
             "set_alarm", "create_note",
-        ) + ARTIFACT_TOOLS
+        ) + ARTIFACT_TOOLS + com.airi.assistant.attachments.ArtifactToolRegistry.SKILL_ARTIFACT_TOOLS
         private val SAFE_IDENTIFIER = Regex("^[A-Za-z0-9._-]{1,128}$")
     }
 }

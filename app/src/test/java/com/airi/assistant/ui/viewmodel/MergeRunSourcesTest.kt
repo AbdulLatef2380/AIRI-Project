@@ -29,4 +29,10 @@ class MergeRunSourcesTest {
         val merged = mergeRunSources(memory, listOf(run("old1", 10), run("old2", 9)), limit = 3)
         assertEquals(listOf("live", "m", "old1"), merged.map { it.id })
     }
+
+    @Test fun canonicalRowOfARunAlreadyInMemoryIsNotListedTwice() {
+        val memory = listOf(run("trace-e", 2).copy(executionId = "e"))
+        val stored = run("canonical:t:r", 2).copy(executionId = "e")
+        assertSame(memory, mergeRunSources(memory, listOf(stored), 50))
+    }
 }

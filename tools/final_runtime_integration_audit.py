@@ -95,7 +95,7 @@ check("hybrid local/cloud routing keeps tool context and failover", [
     ("router exposes all backends", "val allBackends: List<RuntimeBackend>" in router),
 ])
 check("skills, connectors, and builtins converge on ToolDispatcher", [
-    ("skill bridge dispatch", "bridge = skillToolBridge" in dispatcher_compact and re.search(r"bridge\.invoke\(\s*toolName,\s*args,\s*executionId\s*=\s*executionId,\s*runtimeBridge\s*=\s*skillRuntimeBridge", dispatcher_compact) is not None),
+    ("skill bridge dispatch", "bridge = skillToolBridge" in dispatcher_compact and re.search(r"bridge\.invoke\(\s*toolName,\s*(?:args|skillArgs),\s*executionId\s*=\s*executionId,\s*runtimeBridge\s*=\s*skillRuntimeBridge", dispatcher_compact) is not None),
     ("connector bridge dispatch", "connectorToolBridge" in dispatcher_compact and "connectorToolBridge.invoke( toolName, args, executionId = executionId" in dispatcher_compact),
     ("connector unavailable result is normalized", "ToolErrorCodes.fromConnector" in dispatcher),
     ("memory builtin exists", '\"memory_recall\"' in builtins and '\"current_time\"' in builtins),

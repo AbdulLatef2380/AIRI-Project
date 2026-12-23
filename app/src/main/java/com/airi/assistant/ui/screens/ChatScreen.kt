@@ -3503,7 +3503,7 @@ fun AiBubble(
 ) {
     val context   = LocalContext.current
     val haptic    = LocalHapticFeedback.current
-    val allTraces by com.airi.assistant.ai.agent.trace.AgentTraceManager.instance.traces.collectAsStateWithLifecycle()
+    val allTraces by com.airi.assistant.data.run.RunReadModel.traces.collectAsStateWithLifecycle()
     val trace = remember(traceId, allTraces) {
         if (traceId != null) allTraces.find { it.id == traceId } else null
     }

@@ -660,7 +660,10 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
      * Links an artifact produced by the currently running exact step. A caller
      * cannot attach an output to a stale run or a different step after recovery.
      */
+    @Synchronized
     fun linkArtifact(taskId: String, artifactId: String, runId: String, stepId: String): Boolean {
+        // Canonical events may have advanced the stored stateVersion past the cached one.
+        reconcileCanonicalTaskState(taskId)
         val task = getTask(taskId) ?: return false
         if (
             task.currentRunId != runId ||
@@ -669,8 +672,9 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
                 step.id == stepId && step.runId == runId && step.status == TaskStepStatus.RUNNING
             }
         ) return false
-        updateTask(taskId) {
-            linkArtifact(artifactId).appendTimeline(
+        // Report the real commit result: a rejected write must not look like a successful link.
+        return putTask(
+            task.linkArtifact(artifactId).appendTimeline(
                 TaskTimelineEvent(
                     type = TaskTimelineEventType.ARTIFACT_CREATED,
                     summary = "Artifact linked to execution step",
@@ -678,8 +682,36 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
                     stepId = stepId
                 )
             )
+        )
+    }
+
+    /**
+     * Closes the single-tool tasks the AgentLoop opened for artifact generation in one chat turn.
+     * Without this they stay RUNNING and startup recovery later reports them as interrupted.
+     * They are settled at the end of the turn, not per call, because one turn reuses its context.
+     */
+    fun settleArtifactToolTasks(sourceMessageId: Long) {
+        taskCache.values.filter { it.sourceMessageId == sourceMessageId }
+            .map { it.id }
+            .forEach(::settleArtifactToolTask)
+    }
+
+    /** No-op unless [taskId] is a still-running single artifact tool task. */
+    fun settleArtifactToolTask(taskId: String) {
+        reconcileCanonicalTaskState(taskId)
+        val task = getTask(taskId) ?: return
+        val stepId = task.plan.singleOrNull()?.id ?: return
+        val registry = com.airi.assistant.attachments.ArtifactToolRegistry
+        if (task.agentId != com.airi.assistant.agent.loop.AgentLoopExecutionContext.AGENT_LOOP_PRINCIPAL ||
+            task.status != DurableTaskStatus.RUNNING ||
+            (stepId !in registry.ALL && stepId !in registry.SKILL_ARTIFACT_TOOLS)
+        ) return
+        if (task.artifactIds.isEmpty()) {
+            markFailed(taskId, "Artifact tool ended without a linked artifact")
+        } else {
+            markStepCompleted(taskId, stepId)
+            markCompleted(taskId, "Artifact created and linked")
         }
-        return true
     }
 
     /** Marks an individual plan step as complete while keeping the task running. */

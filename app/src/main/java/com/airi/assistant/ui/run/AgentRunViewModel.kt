@@ -3,7 +3,6 @@ package com.airi.assistant.ui.run
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.airi.assistant.ai.agent.trace.AgentTrace
-import com.airi.assistant.ai.agent.trace.AgentTraceManager
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,7 +20,7 @@ import kotlinx.coroutines.flow.sample
  * It never writes events; only the agent loop does.
  */
 class AgentRunViewModel(
-    private val traces: Flow<List<AgentTrace>> = AgentTraceManager.instance.traces,
+    private val traces: Flow<List<AgentTrace>> = com.airi.assistant.data.run.RunReadModel.traces,
     private val onlineProvider: () -> Boolean = { true },
     /** Reads a run the in-memory store no longer holds (Room). Never throws; null when unknown. */
     private val restore: suspend (String) -> AgentTrace? = { id ->

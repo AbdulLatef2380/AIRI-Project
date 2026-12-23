@@ -40,6 +40,9 @@ object ExecutionStatusBus {
     /** Timeline entries kept per execution; set through [TraceRetention]. */
     @Volatile internal var maxTraceEntries = ExecutionTraceBuffer.DEFAULT_MAX_ENTRIES
 
+    /** Request/response phases, fed by accepted trace events plus the model-request and output signals. */
+    val responseLifecycle = ResponseLifecycle()
+
     private val _status = MutableStateFlow(AgentState())
     private val _trace = MutableStateFlow<List<ExecutionTraceEvent>>(emptyList())
     private val traceLock = Any()
@@ -1093,6 +1096,7 @@ object ExecutionStatusBus {
             toolTraceLifecycles.clear()
             toolTraceContexts.clear()
             modelTurnStore.clear()
+            responseLifecycle.clear()
             terminalExecutions.clear()
             approvalOwners.clear()
             approvalActionOwners.clear()
@@ -1239,6 +1243,11 @@ object ExecutionStatusBus {
             appended
         }
         if (event.governance == null) ExecutionAuditLog.enqueue(event)
+        val phase = responseLifecycle.onTrace(executionId, kind)
+        if (phase?.terminal == true && kind.isExecutionTerminal) {
+            val path = responseLifecycle.history(executionId).joinToString(">") { it.phase.name }
+            safeLog { Log.i(TAG, "RESPONSE_LIFECYCLE execution=${executionId.take(8)} path=$path") }
+        }
         AgentEventBus.emit(AgentEvent.fromTrace(event))
         safeLog { Log.d(TAG, "TRACE kind=${event.kind} seq=${event.sequence} execution=${event.executionId.take(8)}") }
         return true

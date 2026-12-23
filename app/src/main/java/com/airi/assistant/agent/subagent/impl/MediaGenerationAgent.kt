@@ -6,7 +6,9 @@ import com.airi.assistant.agent.subagent.AgentEvent
 import com.airi.assistant.agent.subagent.SubAgent
 import com.airi.assistant.agent.subagent.SubAgentCapability
 import com.airi.assistant.agent.subagent.SubAgentContext
-import com.airi.assistant.attachments.MediaArtifactService
+import com.airi.assistant.attachments.ArtifactGenerationRequest
+import com.airi.assistant.attachments.DefaultArtifactGenerationRuntime
+import kotlin.coroutines.cancellation.CancellationException
 import com.airi.assistant.core.ServiceLocator
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -94,18 +96,38 @@ class MediaGenerationAgent(
             reasoning = "Generate AI image from prompt using Pollinations.AI"
         ))
 
+        // Same path as the built-in tool: a durable single-step task owns the generated file.
+        val tasks = ServiceLocator.durableTaskManager
+        val parent = context.parentTaskId.takeIf { it.isNotBlank() }?.let { tasks.getTask(it) }
+        val execution = com.airi.assistant.agent.loop.AgentLoopTaskRuntime(
+            durableTaskManager = tasks,
+            projectId = context.projectId,
+            sourceSessionId = context.sessionId,
+            parentTaskId = parent?.id,
+            parentRunId = context.parentTaskRunId.takeIf { parent != null && it.isNotBlank() },
+        ).createFor(TOOL_NAME)
         val artifact = try {
-            MediaArtifactService(this@MediaGenerationAgent.context, ServiceLocator.artifactManager).generateImageFromPrompt(
-                sessionId = context.sessionId,
-                prompt = prompt,
-                width = width,
-                height = height,
-                runId = context.executionId.takeIf { it.isNotBlank() },
-                traceId = context.parentId,
-            )
+            execution?.let { owner ->
+                DefaultArtifactGenerationRuntime(this@MediaGenerationAgent.context, ServiceLocator.artifactManager).generate(
+                    ArtifactGenerationRequest(
+                        toolName = TOOL_NAME,
+                        sessionId = context.sessionId,
+                        args = mapOf("prompt" to prompt, "width" to width.toString(), "height" to height.toString()),
+                        runId = context.executionId.takeIf { it.isNotBlank() },
+                        traceId = context.parentId,
+                        taskId = owner.taskId,
+                        stepId = owner.stepId,
+                        taskRunId = owner.runId,
+                    ),
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "MEDIA_GENERATION_FAILURE causeType=${e::class.simpleName}")
             null
+        } finally {
+            execution?.let { tasks.settleArtifactToolTask(it.taskId) }
         }
 
         val durationMs = System.currentTimeMillis() - start
@@ -142,6 +164,8 @@ class MediaGenerationAgent(
             .replace(Regex("\\s{2,}"), " ")
             .trim()
             .ifBlank { input }
+
+    private val TOOL_NAME = "generate_image_from_prompt"
 
     private val MEDIA_SIGNALS = listOf(
         "generate image", "create image", "draw ", "paint ", "illustrate",

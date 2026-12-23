@@ -803,7 +803,7 @@ fun AiriApp() {
                         val runId = entry.arguments?.getString("runId").orEmpty()
                         val runViewModel: com.airi.assistant.ui.run.AgentRunViewModel = viewModel()
                         val runAgentState by chatViewModel.agentState.collectAsStateWithLifecycle()
-                        val runTraces by com.airi.assistant.ai.agent.trace.AgentTraceManager.instance.traces.collectAsStateWithLifecycle()
+                        val runTraces by com.airi.assistant.data.run.RunReadModel.traces.collectAsStateWithLifecycle()
                         val chatMessages by chatViewModel.messages.collectAsStateWithLifecycle()
                         val runGenerating by chatViewModel.isGenerating.collectAsStateWithLifecycle()
                         val runDebugMode by agentViewModel.debugMode.collectAsStateWithLifecycle()

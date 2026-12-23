@@ -158,7 +158,6 @@ class AgentLoop(
         /** Absolute ceiling for one request, however much progress it makes. */
         private const val HARD_CAP_MS      = 15 * 60_000L
         private const val MAX_PLATFORM_SNAPSHOT_CHARS = 12_000
-        private const val MAX_TOOL_RESULT_CONTEXT_CHARS = 4_000
         /**
          * : Stable principal registered in [ScopedPermissionRegistry] for the
          * agent loop's tool-dispatch sandbox context. All tool calls on behalf of
@@ -582,6 +581,10 @@ the tool returns an actual error.
         val pendingToolCalls = ArrayDeque<com.airi.assistant.ai.intent.ToolCall>()
         var toolResultAwaitingModelRequest = false
 
+        // Cloud only: the local prompt keeps 500 chars per result, so a page could not be read there.
+        val resultReaderOffered = !promptReviewOnly && effectiveTools.isNotEmpty() &&
+            providerId.isNotBlank() && providerId != "local"
+
         // ChatViewModel supplies the broad registry snapshot, but this loop is
         // the final authority for request permission, runtime admission, and
         // context-budget exposure. Always append that final decision so direct
@@ -592,7 +595,8 @@ the tool returns an actual error.
             .turnExposureBlock(
                 candidateToolNames = tools.map { it.name },
                 permittedToolNames = permissionFilteredTools.map { it.name },
-                exposedToolNames = effectiveTools.map { it.name },
+                exposedToolNames = effectiveTools.map { it.name } +
+                    listOfNotNull(ToolResultPaging.TOOL_NAME.takeIf { resultReaderOffered }),
                 omittedToolNames = toolSelection.omittedToolNames,
             )
         val platformBlock = listOf(
@@ -606,7 +610,10 @@ the tool returns an actual error.
         }
         val promptWithPlatformSnapshot = if (turnExposureBlock.isBlank()) systemPrompt else
             systemPrompt + "\n\n" + platformPromptAddition
-        val fullSystemPrompt = promptWithPlatformSnapshot + "\n\n" + toolSelection.promptBlock + TOOL_CALL_INSTRUCTION
+        // Fixed for the whole run, so the cached prompt prefix does not change mid-task.
+        val modelTools = if (resultReaderOffered) effectiveTools + ToolResultPaging.SCHEMA else effectiveTools
+        val fullSystemPrompt = promptWithPlatformSnapshot + "\n\n" + toolSelection.promptBlock +
+            (if (resultReaderOffered) ToolResultPaging.PROMPT_LINE else "") + TOOL_CALL_INSTRUCTION
         history.add(ConversationTurn.User(input))
         val capabilityIntent = com.airi.assistant.ai.CapabilityIntentDetector.detect(input)
         // Report أ-2: non-code requests that ask for an action must not end on a text-only reply.
@@ -928,6 +935,11 @@ the tool returns an actual error.
                     ExecutionStatusBus.onNextModelRequest(executionId, actionId = null)
                     runtimeTrace?.nextModelRequest(executionId, sessionId, runId = traceId, stepId = "step_${stepsUsed - 1}")
                     toolResultAwaitingModelRequest = false
+                    (history.lastOrNull() as? ConversationTurn.ToolResult)?.let { last ->
+                        history[history.lastIndex] = last.copy(
+                            note = TaskRecitation.append("", input, toolsInvoked, toolsSucceeded),
+                        )
+                    }
                 }
                 var rawResponse = queuedToolCall?.let {
                     com.airi.assistant.agent.loop.tool.TextToolCallProtocol.encode(it)
@@ -935,7 +947,7 @@ the tool returns an actual error.
                     prompt       = "", // history carries the full context
                     systemPrompt = fullSystemPrompt,
                     history      = history,
-                    tools        = effectiveTools,
+                    tools        = modelTools,
                     toolChoice   = turnToolChoice,
                     queryType    = queryType,
                     modelId = modelId,
@@ -1438,7 +1450,7 @@ the tool returns an actual error.
                             prompt       = "",
                             systemPrompt = fullSystemPrompt,
                             history      = retryHistory,
-                            tools        = effectiveTools,
+                            tools        = modelTools,
                             queryType      = queryType,
                             modelId = modelId,
                             providerId = providerId,
@@ -1611,6 +1623,31 @@ the tool returns an actual error.
                         completionMetadata = completionMetadata,
                         toolFailures = toolFailures.toList(),
                     )
+                }
+
+                // Reading back this run's own output is not an external action: no dispatch,
+                // approval or ledger entry. It still costs one decision cycle.
+                if (resultReaderOffered && toolCall.toolName == ToolResultPaging.TOOL_NAME) {
+                    val results = history.filterIsInstance<ConversationTurn.ToolResult>()
+                    val repeated = !loopGuard.observeCall(
+                        "${toolCall.toolName}:${toolCall.params["ref"]}:${toolCall.params["offset"]}",
+                    )
+                    val page = if (repeated) null else ToolResultPaging.page(
+                        results.map { it.result }, toolCall.params["ref"], toolCall.params["offset"],
+                    )
+                    // A slice loses the original wrapper, so external content is wrapped again.
+                    val pageText = when {
+                        repeated -> "Error: this page was already read several times."
+                        page == null -> "Error: unknown ref. Use the ref shown in the truncation marker."
+                        else -> untrustedAwareToolText(results[page.sourceIndex].toolName, page.text, true)
+                    }
+                    val callId = nativeToolCallId(rawResponse)
+                    history.add(ConversationTurn.Assistant(rawResponse, callId))
+                    history.add(ConversationTurn.ToolResult(ToolResultPaging.TOOL_NAME, pageText, callId))
+                    LoggingService.info(TAG, "AIRI TOOL_RESULT_PAGE step=$stepsUsed found=${page != null}")
+                    toolResultAwaitingModelRequest = true
+                    progressMs.set(executionClock.nowMs())
+                    continue
                 }
 
                 // Execute the tool
@@ -2944,6 +2981,8 @@ the tool returns an actual error.
     ): String {
         cancellationToken.throwIfCancelled()
         budgetTracker.beforeDecision()?.let { throw BudgetPauseException(it) }
+        val readerOffered = tools.any { it.name == ToolResultPaging.TOOL_NAME }
+        var toolResultIndex = 0
         val requestTurns = history.map { turn ->
             when (turn) {
                 is ConversationTurn.User -> ExecutionRequest.ConversationTurn("user", turn.content)
@@ -2954,7 +2993,10 @@ the tool returns an actual error.
                 )
                 is ConversationTurn.ToolResult -> ExecutionRequest.ConversationTurn(
                     role = "tool",
-                    content = boundedToolResultForContext(turn.result),
+                    content = ToolResultPaging.bounded(
+                        turn.result,
+                        ToolResultPaging.refFor(toolResultIndex++).takeIf { readerOffered },
+                    ) + turn.note,
                     kind = "tool_result",
                     toolName = turn.toolName,
                     toolCallId = turn.toolCallId,
@@ -2975,7 +3017,7 @@ the tool returns an actual error.
                 when (turn) {
                     is ConversationTurn.User -> append("User: ${turn.content}\n")
                     is ConversationTurn.Assistant -> append("Assistant: ${turn.content}\n")
-                    is ConversationTurn.ToolResult -> append("[Tool ${turn.toolName} returned: ${turn.result.take(500)}]\n")
+                    is ConversationTurn.ToolResult -> append("[Tool ${turn.toolName} returned: ${(turn.result + turn.note).take(500)}]\n")
                 }
             }
             append("Assistant:")
@@ -3111,16 +3153,6 @@ the tool returns an actual error.
         return finalText
     }
 
-    /** Preserve an explicit omission marker instead of silently dropping tool output. */
-    private fun boundedToolResultForContext(result: String): String {
-        if (result.length <= MAX_TOOL_RESULT_CONTEXT_CHARS) return result
-        val marker = "\n[… tool_result_truncated omitted=${result.length - MAX_TOOL_RESULT_CONTEXT_CHARS} chars …]\n"
-        val available = MAX_TOOL_RESULT_CONTEXT_CHARS - marker.length
-        val head = (available * 2 / 3).coerceAtLeast(1)
-        val tail = (available - head).coerceAtLeast(1)
-        return result.take(head) + marker + result.takeLast(tail)
-    }
-
     /**
      * Runs [block] and cancels it when [progress] has not moved for too long.
      * Before the first token the allowance is doubled (on-device prefill);
@@ -3216,7 +3248,13 @@ the tool returns an actual error.
     sealed class ConversationTurn {
         data class User(val content: String) : ConversationTurn()
         data class Assistant(val content: String, val toolCallId: String = "") : ConversationTurn()
-        data class ToolResult(val toolName: String, val result: String, val toolCallId: String = "") : ConversationTurn()
+        data class ToolResult(
+            val toolName: String,
+            val result: String,
+            val toolCallId: String = "",
+            /** Added after [result] is bounded, so it never pushes real output into the omitted part. */
+            val note: String = "",
+        ) : ConversationTurn()
     }
 
     /**

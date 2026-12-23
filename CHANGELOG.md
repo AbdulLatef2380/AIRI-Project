@@ -1,5 +1,15 @@
 # AIRI — Changelog
 
+## Unreleased — artifact/task linking
+
+- Generated artifacts are linked to their exact task/run/step, or removed.
+- Fixed task-owned artifact restore, false link success, and artifact tool tasks left RUNNING.
+- Skill and media sub-agent artifacts use the same task ownership.
+- Screens read one run list; stored outcomes override stale live state.
+- Added derived response phases; fixed M4A/raw MP3 rejection.
+- Long tool loops restate the user request and verified/failed calls before the next model turn.
+- Not build/device verified. See ARTIFACT_TASK_LINKING_REPORT_AR.md.
+
 ## [Unreleased] - Audit plan, phase P4 (redaction after verification) and phase 6 spot checks
 Same caveat: nothing compiled or run; new tests not executed.
 

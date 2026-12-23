@@ -4240,6 +4240,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             try {
+                ExecutionStatusBus.responseLifecycle.onModelRequest(traceExecutionId)
                 val loopResult = runChatAgentLoop(
                     input = trimmedInput,
                     systemPrompt = fullSystemPrompt,
@@ -4918,6 +4919,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         answer = streamAccumulator.toString().take(MAX_TOOL_OUTPUT_TRACE_CHARS),
                     )
                 }
+                // Also runs for a superseded turn: its artifact tool tasks must not stay open.
+                runCatching { ServiceLocator.durableTaskManager.settleArtifactToolTasks(userMessage.id) }
+                    .onFailure { Log.e("AIRI_DURABLE_CHAT", "Could not settle artifact tool tasks", it) }
                 if (!isCurrentGeneration(generationId)) return@launch
                 activeDurableTaskId?.let { taskId ->
                     val terminalKind = ExecutionStatusBus.traceSnapshot(traceExecutionId)
@@ -5104,6 +5108,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val visibleToken = reasoningParser.consume(token)
             if (visibleToken.isBlank()) return@token
             onTokenCount(visibleToken.length)
+            ExecutionStatusBus.responseLifecycle.onVisibleOutput(requestedExecutionId)
             if (isFirstToken()) {
                 onFirstToken()
                 val latencyMs = System.currentTimeMillis() - requestStart

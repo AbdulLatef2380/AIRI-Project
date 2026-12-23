@@ -146,7 +146,7 @@ class ArtifactManager(
         val contentBytes = safeContent.toByteArray(Charsets.UTF_8)
         require(contentBytes.size <= MAX_BINARY_ARTIFACT_BYTES) { "Artifact exceeds the 25MB safety limit" }
         val id      = UUID.randomUUID().toString().take(8)
-        val dir     = File(context.filesDir, "workspace/artifacts/$sessionId").also { it.mkdirs() }
+        val dir     = sessionDirectory(sessionId).also { it.mkdirs() }
         val safeName = safeArtifactName(name)
         val safeExtension = physicalExtension.trim().lowercase().removePrefix(".")
         require(safeExtension.matches(Regex("[a-z0-9]{1,10}"))) { "Invalid artifact extension" }
@@ -217,7 +217,7 @@ class ArtifactManager(
         if (type in FORMAT_VERIFIED_TYPES) verifyDocumentFormat(safeArtifactName(name), type, mimeType, bytes)
         val validatedProvenance = validateProvenance(sessionId, provenance)
         val id = UUID.randomUUID().toString().take(8)
-        val dir = File(context.filesDir, "workspace/artifacts/$sessionId").also { it.mkdirs() }
+        val dir = sessionDirectory(sessionId).also { it.mkdirs() }
         val safeName = safeArtifactName(name)
         val file = File(dir, "$id-$safeName")
         file.writeBytes(bytes)
@@ -339,7 +339,7 @@ class ArtifactManager(
         if (java.nio.file.Files.isSymbolicLink(originalFile.toPath())) return@withContext false
         val file = runCatching { originalFile.canonicalFile }.getOrNull() ?: return@withContext false
         val root = File(context.filesDir, "workspace/artifacts").canonicalFile
-        val sessionRoot = runCatching { File(root, artifact.sessionId).canonicalFile }.getOrNull()
+        val sessionRoot = runCatching { sessionDirectory(artifact.sessionId).canonicalFile }.getOrNull()
             ?: return@withContext false
         if (!file.isFile || file.parentFile?.canonicalFile != sessionRoot ||
             !file.path.startsWith(root.path + File.separator) || file.length() != artifact.sizeBytes
@@ -407,11 +407,11 @@ class ArtifactManager(
         if (artifact.type in BINARY_ARTIFACT_TYPES || artifact.sizeBytes !in 0..maxBytes.toLong() ||
             artifact.contentHash.isBlank() || artifact.taskId != null && (artifact.runId.isNullOrBlank() || artifact.stepId.isNullOrBlank())
         ) return@withContext null
-        val root = File(context.filesDir, "workspace/artifacts").canonicalFile
         val originalFile = File(artifact.filePath)
         if (java.nio.file.Files.isSymbolicLink(originalFile.toPath())) return@withContext null
         val file = runCatching { originalFile.canonicalFile }.getOrNull() ?: return@withContext null
-        val expectedSessionRoot = runCatching { File(root, artifact.sessionId).canonicalFile }.getOrNull()
+        val root = File(context.filesDir, "workspace/artifacts").canonicalFile
+        val expectedSessionRoot = runCatching { sessionDirectory(artifact.sessionId).canonicalFile }.getOrNull()
             ?: return@withContext null
         if (!file.isFile || file.parentFile?.canonicalFile != expectedSessionRoot ||
             !file.path.startsWith(root.path + File.separator) || file.length() != artifact.sizeBytes
@@ -538,7 +538,7 @@ class ArtifactManager(
     fun deleteSession(sessionId: String) {
         val keys = artifacts.values.filter { it.sessionId == sessionId }.map { it.id }
         keys.forEach { deleteArtifact(it) }
-        File(context.filesDir, "workspace/artifacts/$sessionId").deleteRecursively()
+        runCatching { sessionDirectory(sessionId).deleteRecursively() }
         ioScope.launch { artifactDao?.deleteForSession(sessionId) }
     }
 
@@ -569,9 +569,12 @@ class ArtifactManager(
                     redactionStatus = entity.redactionStatus,
                     storageLocation = entity.storageLocation,
                 )
-                if (!isPersistedProvenanceOwned(entity.id, entity.sessionId, provenance)) return@forEach
+                if (!isSafeStorageId(entity.sessionId) || !isPersistedProvenanceOwned(entity.id, entity.sessionId, provenance)) return@forEach
                 val file = runCatching { File(entity.filePath).canonicalFile }.getOrNull() ?: return@forEach
-                if (!file.isFile || !file.canonicalPath.startsWith(artifactsRoot.canonicalPath + File.separator)) return@forEach
+                val sessionRoot = runCatching { sessionDirectory(entity.sessionId).canonicalFile }.getOrNull()
+                    ?: return@forEach
+                if (!file.isFile || file.parentFile?.canonicalFile != sessionRoot ||
+                    !file.canonicalPath.startsWith(artifactsRoot.canonicalPath + File.separator)) return@forEach
                 val actualSize = file.length()
                 if (actualSize > MAX_BINARY_ARTIFACT_BYTES) return@forEach
                 val actualHash = sha256(file.readBytes())
@@ -598,7 +601,7 @@ class ArtifactManager(
      * session/project identity is identical.
      */
     private fun validateProvenance(sessionId: String, provenance: ArtifactProvenance): ArtifactProvenance {
-        require(provenance.isWellFormed() && provenance.projectId == sessionId) {
+        require(isSafeStorageId(sessionId) && provenance.isWellFormed() && provenance.projectId == sessionId) {
             "Artifact provenance is malformed, sensitive, or outside its active workspace session"
         }
         val taskId = provenance.taskId ?: return provenance
@@ -614,6 +617,18 @@ class ArtifactManager(
             }
         ) { "Artifact step does not match an active task step" }
         return provenance
+    }
+
+    /** A session id becomes a directory name; separators, dot segments, and unicode are rejected. */
+    private fun isSafeStorageId(value: String): Boolean =
+        value.length in 1..128 && STORAGE_ID.matches(value) && value != "." && value != ".."
+
+    private fun sessionDirectory(sessionId: String): File {
+        require(isSafeStorageId(sessionId)) { "Invalid artifact session id" }
+        val root = File(context.filesDir, "workspace/artifacts").canonicalFile
+        val directory = File(root, sessionId).canonicalFile
+        require(directory.parentFile == root) { "Artifact session escapes storage root" }
+        return directory
     }
 
     /** Re-check durable coordinates and the task's artifact link when restoring Room metadata. */
@@ -786,6 +801,7 @@ class ArtifactManager(
         const val MAX_HISTORY_VERSIONS = 10
         const val MAX_HISTORY_BYTES = 50L * 1024L * 1024L
         const val MAX_GENUI_TEXT_PREVIEW_BYTES = 256 * 1024
+        private val STORAGE_ID = Regex("[A-Za-z0-9_-]{1,128}")
         private val BINARY_ARTIFACT_TYPES = setOf(
             ArtifactType.ODT, ArtifactType.ODS, ArtifactType.ODP, ArtifactType.EPUB,
             ArtifactType.DOCX, ArtifactType.XLSX, ArtifactType.PPTX, ArtifactType.PDF, ArtifactType.IMAGE,

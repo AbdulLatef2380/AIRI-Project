@@ -10,6 +10,7 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.IOException
+import java.io.ByteArrayOutputStream
 
 /**
  * Imports a chat JSON file (in the same shape produced by [ChatExporter]) into a list of
@@ -24,6 +25,8 @@ import java.io.IOException
  */
 object ChatImporter {
     private const val TAG = "AIRI_STORAGE"
+    private const val MAX_IMPORT_BYTES = 10 * 1024 * 1024
+    private const val MAX_IMPORTED_MESSAGES = 10_000
 
     data class ImportedMessage(
         val role: String,
@@ -43,20 +46,20 @@ object ChatImporter {
 
     fun importFromUri(context: Context, uri: Uri): List<ImportedMessage> {
         return try {
-            val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
-                stream.bufferedReader(Charsets.UTF_8).readText()
-            } ?: throw IOException("Cannot open import URI for reading")
+            val raw = context.contentResolver.openInputStream(uri)?.use(::readUtf8Bounded)
+                ?: throw IOException("Cannot open import URI for reading")
 
             val parsed = parse(raw)
-            Log.i(TAG, "IMPORT_SUCCESS uri=$uri count=${parsed.size}")
+            val source = "scheme=${uri.scheme.orEmpty().take(32)} authority=${uri.authority.orEmpty().take(80)}"
+            Log.i(TAG, "IMPORT_SUCCESS $source count=${parsed.size}")
             com.airi.assistant.domain.verification.VerificationTracker.recordCheck(
-                "IMPORT", true, "uri=$uri count=${parsed.size}"
+                "IMPORT", true, "source=$source count=${parsed.size}"
             )
             parsed
         } catch (e: Exception) {
-            Log.e(TAG, "IMPORT_FAILED reason=${e.message}", e)
+            Log.e(TAG, "IMPORT_FAILED type=${e.javaClass.simpleName}")
             com.airi.assistant.domain.verification.VerificationTracker.recordCheck(
-                "IMPORT", false, e.message ?: "unknown"
+                "IMPORT", false, e.javaClass.simpleName.take(80)
             )
             emptyList()
         }
@@ -83,6 +86,7 @@ object ChatImporter {
             }
             else -> throw IOException("Unrecognised JSON shape (must start with [ or {)")
         }
+        require(elements.size <= MAX_IMPORTED_MESSAGES) { "Import contains too many messages" }
 
         val out = mutableListOf<ImportedMessage>()
         for (element in elements) {
@@ -120,4 +124,18 @@ object ChatImporter {
     private fun JsonObject.stringValue(name: String): String = get(name)
         ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
         ?.asString.orEmpty()
+
+    private fun readUtf8Bounded(stream: java.io.InputStream): String {
+        val output = ByteArrayOutputStream(minOf(MAX_IMPORT_BYTES, 64 * 1024))
+        val buffer = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val count = stream.read(buffer)
+            if (count < 0) break
+            total += count
+            if (total > MAX_IMPORT_BYTES) throw IOException("Import file exceeds ${MAX_IMPORT_BYTES / (1024 * 1024)}MB")
+            output.write(buffer, 0, count)
+        }
+        return output.toString(Charsets.UTF_8.name())
+    }
 }

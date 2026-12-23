@@ -136,6 +136,20 @@ service cloud.firestore {
         && request.resource.data.lastSyncMs is int;
     }
 
+    function validDeviceSyncMeta() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['lastSyncMs', 'appVersion', 'logicalOperationId'])
+        && d.keys().hasAll(['lastSyncMs', 'appVersion', 'logicalOperationId'])
+        && d.lastSyncMs is int
+        && d.lastSyncMs > 0
+        && d.appVersion is string
+        && d.appVersion.size() > 0
+        && d.appVersion.size() <= 32
+        && d.logicalOperationId is string
+        && d.logicalOperationId.size() > 0
+        && d.logicalOperationId.size() <= 128;
+    }
+
     // P1/P2: deletion requests. A signed-in user may FILE a request for their OWN data and read
     // their own requests; only the processAccountDeletionRequest Cloud Function (Admin SDK) can
     // change `status`, so a "completed" verdict cannot be forged from the device.
@@ -205,7 +219,7 @@ service cloud.firestore {
       allow read: if activeUser(userId);
       allow create, update: if activeUser(userId)
         && (metaId == 'memory' && validMemoryCursor()
-            || metaId == 'device');
+            || metaId == 'device' && validDeviceSyncMeta());
       allow delete: if false;
     }
 

@@ -1,6 +1,7 @@
 package com.airi.assistant.agent.execution
 
 import android.util.Log
+import com.airi.assistant.execution.privacy.PrivacyGuard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,7 +21,7 @@ object ExecutionLogger {
      * تسجيل بداية تنفيذ خطة جديدة
      */
     fun logStart(goal: String, plan: String) {
-        Log.i(TAG, "Starting execution for goal: $goal")
+        Log.i(TAG, "Starting execution goalChars=${goal.length} planChars=${plan.length}")
         // يمكننا تخزين الحالة "قيد التنفيذ" هنا إذا لزم الأمر
     }
 
@@ -29,10 +30,10 @@ object ExecutionLogger {
      */
     fun logEnd(goal: String, plan: String, steps: String, result: Any?, score: Float) {
         val record = ExecutionRecord(
-            goal = goal,
-            plan = plan,
-            steps = steps,
-            result = result?.toString() ?: "",
+            goal = safe(goal, 1_000),
+            plan = safe(plan, 4_000),
+            steps = safe(steps, 4_000),
+            result = safe(result?.toString().orEmpty(), 2_000),
             score = score
         )
         
@@ -40,10 +41,13 @@ object ExecutionLogger {
             try {
                 // سيتم حفظ السجل في قاعدة البيانات عبر ExperienceStore لاحقاً
                 ExperienceStore.saveRecord(record)
-                Log.d(TAG, "Execution record saved for goal: $goal (Score: $score)")
+                Log.d(TAG, "Execution record saved score=$score goalChars=${goal.length}")
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to save execution record: ${e.message}")
+                Log.e(TAG, "Failed to save execution record type=${e.javaClass.simpleName}")
             }
         }
     }
+
+    private fun safe(value: String, maxChars: Int): String =
+        PrivacyGuard.redactForStorage(value, maxChars)
 }

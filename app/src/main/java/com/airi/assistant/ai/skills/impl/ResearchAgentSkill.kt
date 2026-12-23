@@ -8,6 +8,7 @@ import com.airi.assistant.ai.skills.SkillModelAccess
 import com.airi.assistant.ai.skills.SkillResult
 import com.airi.assistant.ai.skills.SkillToolDefinition
 import com.airi.assistant.ai.skills.SkillParamDef
+import com.airi.assistant.agent.subagent.impl.ResearchEvidenceRegistry
 import com.airi.assistant.tools.execution.SearchTool
 import kotlinx.coroutines.CancellationException
 
@@ -55,6 +56,7 @@ class ResearchAgentSkill(private val context: Context) : AiriSkill {
     private data class BraveResearchBundle(
         val rawSources: String,
         val toolOutputs: List<SkillResult.ToolOutput>,
+        val evidenceIds: List<String>,
     )
 
     override val skillId    = "research_agent"
@@ -131,8 +133,18 @@ class ResearchAgentSkill(private val context: Context) : AiriSkill {
                 // searchBrave(enrich=true) and this loop.
                 val brave = braveTool.searchBrave(query, count = depth, enrich = false)
                 if (brave.success) {
-                    val sources = StringBuilder().append("=== Search Results ===\n${brave.toAgentString()}\n\n")
+                    val registry = ResearchEvidenceRegistry()
                     val outputs = mutableListOf(SkillResult.ToolOutput("web_search", brave.toAgentString()))
+
+                    brave.results.forEach { result ->
+                        registry.register(
+                            provider = "brave",
+                            title = result.title,
+                            sourceUrl = result.url,
+                            content = result.description,
+                            status = "search_snippet",
+                        )
+                    }
 
                     // Step 2: Fetch top pages for deeper content
                     val urlsToFetch = brave.results
@@ -145,11 +157,23 @@ class ResearchAgentSkill(private val context: Context) : AiriSkill {
                     urlsToFetch.forEachIndexed { idx, url ->
                         val page = braveTool.fetchViaJina(url, maxChars = 2000)
                         if (page.success && page.content.isNotBlank()) {
-                            sources.append("=== Source ${idx + 1}: $url ===\n${page.content}\n\n")
+                            val title = brave.results.firstOrNull { it.url.trim().equals(url, ignoreCase = true) }?.title
+                                ?: "Source ${idx + 1}"
+                            registry.register(
+                                provider = "jina",
+                                title = title,
+                                sourceUrl = url,
+                                content = page.content,
+                                status = "page_fetched",
+                            )
                             outputs.add(SkillResult.ToolOutput("fetch_url", page.content))
                         }
                     }
-                    BraveResearchBundle(sources.toString(), outputs)
+                    BraveResearchBundle(
+                        rawSources = registry.formatForSynthesis(),
+                        toolOutputs = outputs,
+                        evidenceIds = registry.records().map { it.citationId },
+                    )
                 } else null
             }
         } catch (cancelled: CancellationException) {
@@ -204,7 +228,12 @@ Write a well-structured response with:
                     skillName   = skillId,
                     executionMs = System.currentTimeMillis() - start,
                     toolOutputs = toolOutputs,
-                    metadata    = mapOf("query" to query, "sources" to "${toolOutputs.size}", "depth" to "$depth")
+                    metadata    = mapOf(
+                        "query" to query,
+                        "sources" to "${toolOutputs.size}",
+                        "evidence_ids" to braveBundle?.evidenceIds?.joinToString(",").orEmpty(),
+                        "depth" to "$depth",
+                    )
                 )
             } catch (e: Exception) {
                 SkillResult(

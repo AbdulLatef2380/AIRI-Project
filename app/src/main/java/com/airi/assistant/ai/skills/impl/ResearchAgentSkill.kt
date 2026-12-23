@@ -9,6 +9,7 @@ import com.airi.assistant.ai.skills.SkillResult
 import com.airi.assistant.ai.skills.SkillToolDefinition
 import com.airi.assistant.ai.skills.SkillParamDef
 import com.airi.assistant.agent.subagent.impl.ResearchEvidenceRegistry
+import com.airi.assistant.agent.subagent.impl.ResearchCitationVerifier
 import com.airi.assistant.tools.execution.SearchTool
 import kotlinx.coroutines.CancellationException
 
@@ -121,6 +122,7 @@ class ResearchAgentSkill(private val context: Context) : AiriSkill {
         val tool  = SearchTool(context)
         val rawSources = StringBuilder()
         val toolOutputs = mutableListOf<SkillResult.ToolOutput>()
+        var evidenceIds = emptyList<String>()
 
         // Step 1: Search
         val braveUse = try {
@@ -188,12 +190,22 @@ class ResearchAgentSkill(private val context: Context) : AiriSkill {
         if (braveBundle != null) {
             rawSources.append(braveBundle.rawSources)
             toolOutputs.addAll(braveBundle.toolOutputs)
+            evidenceIds = braveBundle.evidenceIds
         }
 
         if (braveBundle == null) {
             val ddg = tool.searchDuckDuckGo(query)
             if (ddg.success) {
-                rawSources.append("=== Search Results ===\n${ddg.summary}\n\n")
+                val registry = ResearchEvidenceRegistry()
+                registry.register(
+                    provider = "duckduckgo",
+                    title = "DuckDuckGo Instant Answer",
+                    sourceUrl = ddg.sourceUrl,
+                    content = ddg.summary,
+                    status = "instant_answer",
+                )
+                rawSources.append(registry.formatForSynthesis())
+                evidenceIds = registry.records().map { it.citationId }
                 toolOutputs.add(SkillResult.ToolOutput("web_search", ddg.summary))
             }
         }
@@ -216,12 +228,17 @@ Write a well-structured response with:
 1. A clear summary answer
 2. Key findings from the sources
 3. Important details and context
-4. Source references where relevant"""
+4. Source references where relevant
+5. Cite every factual claim using only the exact ids supplied above, in the form [source-N]. Do not invent citation ids."""
 
             val systemPrompt = "You are a research analyst. Synthesize the provided sources into a comprehensive, factual response. Be thorough but concise."
 
             return try {
                 val synthesis = modelBridge.complete(synthesisPrompt, systemPrompt, maxTokens = 2048)
+                val citationCheck = ResearchCitationVerifier.verify(
+                    synthesis,
+                    evidenceIds.toSet(),
+                )
                 SkillResult(
                     success     = true,
                     data        = synthesis,
@@ -231,7 +248,9 @@ Write a well-structured response with:
                     metadata    = mapOf(
                         "query" to query,
                         "sources" to "${toolOutputs.size}",
-                        "evidence_ids" to braveBundle?.evidenceIds?.joinToString(",").orEmpty(),
+                        "evidence_ids" to evidenceIds.joinToString(","),
+                        "citation_integrity" to citationCheck.status.name.lowercase(),
+                        "unknown_citation_ids" to citationCheck.unknownIds.joinToString(","),
                         "depth" to "$depth",
                     )
                 )

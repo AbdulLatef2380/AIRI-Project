@@ -485,12 +485,12 @@ class ToolDispatcher(
                     return ToolResult.Success(ddg.summary)
                 }
 
-                // Last resort: open browser (no content returned, but user can see it)
+                // Last resort: report that a user-controlled browser hand-off is needed.
+                // This path must never claim that a browser was opened automatically.
                 LoggingService.warn(TAG, "WEB_SEARCH_FALLBACK from=duckduckgo to=browser queryChars=${query.length}")
-                searchTool.searchViaIntent(query)
+                val handoff = searchTool.searchViaIntent(query)
                 ToolResult.Error(
-                    "Search opened in browser for: $query. No result was returned to AIRI. " +
-                        "Configure Brave Search in Settings to enable in-agent results.",
+                    "${handoff.summary} Configure Brave Search in Settings to enable in-agent results.",
                     code = ToolErrorCodes.NETWORK_UNAVAILABLE,
                     retryable = false,
                 )

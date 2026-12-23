@@ -98,13 +98,17 @@ class WebSearchSkill(private val context: Context) : AiriSkill {
                     metadata    = mapOf("source" to "duckduckgo")
                 )
             } else {
-                tool.searchViaIntent(query)
+                val handoff = tool.searchViaIntent(query)
                 SkillResult(
-                    success     = true,
-                    data        = "Search opened in browser for: $query\n\nFor Brave results, configure BRAVE_API_KEY for the web_search skill in Secret Manager.",
+                    success     = false,
+                    data        = handoff.summary,
                     skillName   = skillId,
                     executionMs = System.currentTimeMillis() - start,
-                    metadata    = mapOf("source" to "browser_intent")
+                    metadata    = mapOf(
+                        "source" to handoff.source,
+                        "user_action_required" to handoff.userActionRequired.toString(),
+                        "fallback_hint" to "Configure BRAVE_API_KEY or open a web search from the user-controlled UI."
+                    )
                 )
             }
         } catch (cancelled: CancellationException) {

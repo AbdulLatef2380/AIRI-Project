@@ -87,13 +87,15 @@ class ResearchAgentSkill(private val context: Context) : AiriSkill {
     private val researchKeywords = listOf(
         "research", "investigate", "deep dive", "find out", "comprehensive",
         "analysis", "analyze", "study", "explore", "in depth", "thorough",
-        "detailed report", "write a report", "summarize topic"
+        "detailed report", "write a report", "summarize topic",
+        "بحث", "ابحث", "تحقيق", "بحث عميق", "تحليل شامل", "دراسة", "قارن", "مقارنة",
+        "تقرير مفصل", "لخص الموضوع", "استقصاء"
     )
 
     override fun score(input: String, context: SkillContext): Int {
         val lower = input.lowercase()
         var score = 0
-        if (lower.contains("research")) score += 40
+        if (lower.contains("research") || lower.contains("بحث")) score += 40
         researchKeywords.forEach { kw -> if (lower.contains(kw)) score += 12 }
         if (lower.length > 50) score += 10
         if (context.lastUsedSkill == skillId) score += 10
@@ -125,13 +127,21 @@ class ResearchAgentSkill(private val context: Context) : AiriSkill {
                 operation = "deep_research_search",
             ) { apiKey ->
                 val braveTool = SearchTool(context, braveApiKey = apiKey)
-                val brave = braveTool.searchBrave(query, count = depth, enrich = true)
+                // Fetch pages below once, so the top result is not fetched by both
+                // searchBrave(enrich=true) and this loop.
+                val brave = braveTool.searchBrave(query, count = depth, enrich = false)
                 if (brave.success) {
                     val sources = StringBuilder().append("=== Search Results ===\n${brave.toAgentString()}\n\n")
                     val outputs = mutableListOf(SkillResult.ToolOutput("web_search", brave.toAgentString()))
 
                     // Step 2: Fetch top pages for deeper content
-                    val urlsToFetch = brave.results.take(minOf(depth, 3)).mapNotNull { it.url }
+                    val urlsToFetch = brave.results
+                        .asSequence()
+                        .map { it.url.trim() }
+                        .filter { it.isNotBlank() }
+                        .distinctBy { it.lowercase() }
+                        .take(depth)
+                        .toList()
                     urlsToFetch.forEachIndexed { idx, url ->
                         val page = braveTool.fetchViaJina(url, maxChars = 2000)
                         if (page.success && page.content.isNotBlank()) {

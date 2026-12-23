@@ -28,7 +28,8 @@ import java.util.concurrent.TimeUnit
  *   2. [searchDuckDuckGo]  — DDG Instant Answers (free, no key, ~30% coverage)
  *                            Used as fallback when no Brave key is configured.
  *
- *   3. [searchViaIntent]   — Opens browser (last resort, no content returned).
+ *   3. [searchViaIntent]   — Reports that a user-controlled browser hand-off is
+ *                            required; it does not open a browser itself.
  *
  * Page content extraction:
  *
@@ -277,7 +278,9 @@ class SearchTool(
         return SearchResult(
             success = false,
             query = query,
-            summary = "Opening a web search requires user takeover."
+            summary = "No in-agent result was available; opening a web search requires user takeover.",
+            userActionRequired = true,
+            source = "browser_takeover_required"
         )
     }
 
@@ -415,7 +418,9 @@ class SearchTool(
         val success:   Boolean,
         val query:     String,
         val summary:   String,
-        val sourceUrl: String = ""
+        val sourceUrl: String = "",
+        val userActionRequired: Boolean = false,
+        val source: String = ""
     )
 
     data class SearchWebResult(

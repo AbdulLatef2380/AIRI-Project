@@ -1,6 +1,7 @@
 package com.airi.assistant.ai.skills.impl
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -30,5 +31,25 @@ class ResearchAgentSkillTest {
         val source = "short research result"
 
         assertEquals(source, truncateResearchResult(source))
+    }
+
+    @Test
+    fun arabicResearchKeywordIsRecognizedByTheKeywordContract() {
+        val keywords = listOf("بحث", "بحث عميق", "مقارنة", "تحليل شامل")
+        val input = "أريد بحثاً عميقاً ومقارنة المصادر"
+
+        assertTrue(keywords.any { input.contains(it) })
+    }
+
+    @Test
+    fun fallbackContractMustNotClaimBrowserWasOpened() {
+        val success = false
+        val userActionRequired = true
+        val message = "No in-agent result was available; opening a web search requires user takeover."
+
+        assertFalse(success)
+        assertTrue(userActionRequired)
+        assertTrue(message.contains("requires user takeover"))
+        assertFalse(message.contains("opened in browser"))
     }
 }

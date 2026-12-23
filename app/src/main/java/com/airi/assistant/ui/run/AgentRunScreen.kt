@@ -38,6 +38,8 @@ import androidx.compose.material.icons.outlined.Error
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Block
@@ -69,7 +71,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -92,10 +93,14 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airi.assistant.R
 import com.airi.assistant.agent.loop.tool.AgentFileCards
+import com.airi.assistant.agent.loop.tool.AgentFileHistory
 import com.airi.assistant.agent.loop.tool.AgentFileWriter
 import com.airi.assistant.ai.agent.trace.AgentStep
 import com.airi.assistant.ai.agent.trace.AgentTrace
+import com.airi.assistant.ai.agent.trace.TraceContentPolicy
 import com.airi.assistant.ui.components.AgentFileCards as AgentFileCardsRow
+import com.airi.assistant.ui.generative.CompiledGenerativeUi
+import com.airi.assistant.ui.generative.GenerativeUiRenderer
 import com.airi.assistant.ui.screens.formatTraceDate
 import com.airi.assistant.ui.screens.toClipboardText
 import com.airi.assistant.ui.theme.AIRIShapes
@@ -105,7 +110,10 @@ import com.airi.assistant.ui.trace.traceFailureColor
 import com.airi.assistant.ui.trace.traceSuccessColor
 import com.airi.assistant.ui.trace.traceWarningColor
 import com.airi.assistant.ui.util.MarkdownText
+import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun okColor(): Color = traceSuccessColor()
@@ -225,7 +233,21 @@ private fun RunContent(
     val modelItems = remember(trace) { buildModelItems(trace) }
     val feed = remember(rows, modelItems) { buildFeed(rows, modelItems) }
     val footer = remember(trace, actions.continuity) { buildFooter(trace).copy(continuity = actions.continuity) }
-    val workspace = remember(rows) { buildWorkspaceSheet(rows) }
+    val context = LocalContext.current
+    // Written file names come from the recorded snapshots: trace parameters are withheld for privacy.
+    val writtenFiles by produceState(emptyList<String>(), trace.executionId, trace.steps.size) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                AgentFileHistory.load(File(context.filesDir, AgentFileHistory.DIRECTORY_NAME), trace.executionId)
+                    .map { it.fileName }.distinct()
+            }.getOrDefault(emptyList())
+        }
+    }
+    val workspace = remember(rows, writtenFiles) { buildWorkspaceSheet(rows).withWrittenFiles(writtenFiles) }
+    var replay by remember(trace.id) { mutableStateOf<RunReplayState?>(null) }
+    var showReport by remember(trace.id) { mutableStateOf(false) }
+    val replaying = replay != null && feed.isNotEmpty()
+    val shownFeed = replay?.let { feed.take(RunReplay.clamp(it, feed.size).position + 1) } ?: feed
     var showWorkspace by remember { mutableStateOf(false) }
     val approval = actions.approval
     val listState = rememberLazyListState()
@@ -234,19 +256,30 @@ private fun RunContent(
     val running = trace.inProgress
 
     // Following means "pinned to the newest row". It is recomputed only when a user scroll ends.
+    // Only a finished user scroll decides this: before the first scroll the list is not yet measured
+    // or sits at the top, which used to switch following off as soon as a live run was opened.
+    var scrolled by remember(trace.id) { mutableStateOf(false) }
     LaunchedEffect(listState.isScrollInProgress) {
-        if (!listState.isScrollInProgress) follow = !listState.canScrollForward
+        if (listState.isScrollInProgress) scrolled = true
+        else if (scrolled) follow = !listState.canScrollForward
     }
     val showResult = trace.finalResult.isNotBlank() || !running
     val showBanner = waitingApproval || cancelled
     val itemCount = (if (showBanner) 1 else 0) + (if (plan != null) 1 else 0) + modelItems.size + rows.size +
         (if (approval != null) 1 else 0) + (if (decisions.isNotEmpty()) 1 else 0) +
-        (if (showResult) 1 else 0) + (if (footer.canRerun || footer.followUps.isNotEmpty() || footer.continuity?.canContinue == true || actions.onNewMission != null || actions.onPause != null) 1 else 0) + 1
+        (if (showResult) 1 else 0) + (if (feed.isNotEmpty()) 1 else 0) + (if (showReport) 1 else 0) + (if (footer.canRerun || footer.followUps.isNotEmpty() || footer.continuity?.canContinue == true || actions.onNewMission != null || actions.onPause != null) 1 else 0) + 1
     // A pending approval stops the timeline: it scrolls into view and the list stays there.
     LaunchedEffect(feed.size, running, follow, approval != null) {
-        if (running && (follow || approval != null)) listState.animateScrollToItem((itemCount - 1).coerceAtLeast(0))
+        if (running && !replaying && (follow || approval != null)) listState.animateScrollToItem((itemCount - 1).coerceAtLeast(0))
     }
-    val showJump by remember { derivedStateOf { running && !follow } }
+    // Replay keeps the newest revealed row in view.
+    LaunchedEffect(replay?.position) {
+        if (replaying) {
+            val lead = (if (showBanner) 1 else 0) + (if (plan != null) 1 else 0) + 1 // + tools row
+            listState.animateScrollToItem((lead + shownFeed.size - 1).coerceAtLeast(0))
+        }
+    }
+    val showJump = running && !follow && !replaying
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -261,6 +294,12 @@ private fun RunContent(
                 onOpenWorkspace = if (workspace.isEmpty) null else ({ showWorkspace = true }),
                 onStop = if (running) actions.onStop else null,
             )
+        },
+        bottomBar = {
+            val active = replay
+            if (active != null && feed.isNotEmpty()) {
+                RunReplayBar(active, feed, trace.timestamp, onChange = { replay = it }, onClose = { replay = null })
+            }
         },
         floatingActionButton = {
             AnimatedVisibility(visible = showJump) {
@@ -282,20 +321,42 @@ private fun RunContent(
                 StatusBanner(waitingApproval, canRerun = footer.canRerun, onRerun = { actions.onRerun(trace) })
             }
             if (plan != null) item(key = "plan") { PlanStrip(plan) }
-            items(feed.size, key = { feed[it].key }) { index ->
-                when (val entry = feed[index]) {
+            if (feed.isNotEmpty()) item(key = "tools") {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = showReport,
+                        onClick = { replay = null; showReport = !showReport },
+                        label = { Text(stringResource(R.string.run_report_open_cd), fontSize = 12.sp) },
+                        leadingIcon = { Icon(Icons.Outlined.Insights, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    )
+                    if (feed.size > 1) FilterChip(
+                        selected = replaying,
+                        onClick = { showReport = false; replay = if (replaying) null else RunReplayState() },
+                        label = { Text(stringResource(R.string.run_replay_open_cd), fontSize = 12.sp) },
+                        leadingIcon = { Icon(Icons.Outlined.PlayCircle, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    )
+                }
+            }
+            if (showReport && !replaying) item(key = "report") { RunReportSection(trace, rows) }
+            items(shownFeed.size, key = { shownFeed[it].key }) { index ->
+                val current = replaying && index == shownFeed.lastIndex
+                when (val entry = shownFeed[index]) {
                     is FeedItem.Model -> ModelItemView(entry.item)
-                    is FeedItem.Step -> StepRowView(entry.row, trace, actions)
+                    is FeedItem.Step -> StepRowView(entry.row, trace, actions, forceExpanded = current)
                 }
             }
             if (approval != null) item(key = "approval") {
                 ApprovalCardView(approval, actions.onApproval, actions.onApprovalDecision)
             }
-            if (decisions.isNotEmpty()) item(key = "decisions") { DecisionsGroup(decisions) }
-            if (showResult) item(key = "result") {
-                ResultSection(trace, onOpenMessage)
+            // While replaying, the outcome is not shown before the replay reaches it.
+            if (!replaying && decisions.isNotEmpty()) item(key = "decisions") { DecisionsGroup(decisions) }
+            if (!replaying && showResult) item(key = "result") {
+                ResultSection(trace, writtenFiles, onOpenMessage)
             }
-            if (footer.canRerun || footer.followUps.isNotEmpty() || footer.continuity?.canContinue == true || actions.onNewMission != null || actions.onPause != null) item(key = "footer") {
+            if (!replaying && (footer.canRerun || footer.followUps.isNotEmpty() || footer.continuity?.canContinue == true || actions.onNewMission != null || actions.onPause != null)) item(key = "footer") {
                 FooterSection(trace, footer, actions)
             }
             item(key = "end") { Spacer(Modifier.height(72.dp)) }
@@ -534,20 +595,29 @@ private fun categoryIcon(category: String): ImageVector = when (category) {
     else -> Icons.Outlined.Settings
 }
 
-@Composable
-private fun StepRowView(row: StepRow, trace: AgentTrace, actions: RunScreenActions) {
-    var expanded by remember(row.id) { mutableStateOf(row.status == StepStatus.FAILED) }
-    val title = when {
-        row.category == "FILE" && row.subject != null -> stringResource(R.string.run_title_file, row.subject)
-        row.category == "COMMAND" && row.subject != null -> stringResource(R.string.run_title_command, row.subject)
-        row.category == "SEARCH" && row.subject != null -> stringResource(R.string.run_title_search, row.subject)
-        else -> row.name.replace('_', ' ').replaceFirstChar(Char::titlecase)
+/** Localized title of a row; the raw tool name is only used when nothing better exists. */
+private fun stepTitleOf(context: Context, row: StepRow): String {
+    val stepNumber = planStepNumber(row.name)
+    val tool = row.name.replace('_', ' ')
+    return when {
+        stepNumber != null -> context.getString(R.string.run_title_step, stepNumber)
+        row.category == "FILE" -> context.getString(R.string.run_title_file, row.subject ?: tool)
+        row.category == "COMMAND" -> context.getString(R.string.run_title_command, row.subject ?: tool)
+        row.category == "SEARCH" -> context.getString(R.string.run_title_search, row.subject ?: tool)
+        else -> context.getString(R.string.run_title_tool, tool)
     }
+}
+
+@Composable
+private fun StepRowView(row: StepRow, trace: AgentTrace, actions: RunScreenActions, forceExpanded: Boolean = false) {
+    var userExpanded by remember(row.id) { mutableStateOf(row.status == StepStatus.FAILED) }
+    val expanded = userExpanded || forceExpanded
+    val title = stepTitleOf(LocalContext.current, row)
     val tint = if (row.status == StepStatus.FAILED) errColor() else AiriTheme.onSurfaceVariant
     SectionCard(modifier = Modifier.padding(start = if (row.depth > 0) 20.dp else 0.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
-                Modifier.fillMaxWidth().clickable { expanded = !expanded },
+                Modifier.fillMaxWidth().clickable { userExpanded = !userExpanded },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(categoryIcon(row.category), null, tint = tint, modifier = Modifier.size(18.dp))
@@ -571,7 +641,8 @@ private fun StepRowView(row: StepRow, trace: AgentTrace, actions: RunScreenActio
                 }
             }
             if (expanded) {
-                row.inputPreview.forEach { (k, v) ->
+                // Withheld parameters carry no information, so they are not listed one by one.
+                row.inputPreview.filter { it.second != TraceContentPolicy.OMITTED }.forEach { (k, v) ->
                     Text("$k: $v", color = AiriTheme.onSurfaceVariant, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 }
                 if (row.outputPreview.isNotBlank() && row.status != StepStatus.FAILED) {
@@ -604,22 +675,23 @@ private fun StepRowView(row: StepRow, trace: AgentTrace, actions: RunScreenActio
                         ) { Text(label, fontSize = 13.sp) }
                     }
                 }
-                if (row.status == StepStatus.DONE && row.name == AgentFileWriter.TOOL_NAME) {
-                    StepFileCard(trace, row)
-                }
             }
         }
     }
 }
 
+/**
+ * Cards for the files the run wrote, by the names in its recorded snapshots. A per-step card cannot
+ * be built: the file name parameter is withheld from the trace.
+ */
 @Composable
-private fun StepFileCard(trace: AgentTrace, row: StepRow) {
+private fun WrittenFileCards(fileNames: List<String>) {
     val context = LocalContext.current
-    val filename = row.inputPreview.firstOrNull { it.first == "filename" }?.second ?: return
-    val card = remember(filename) {
-        AgentFileCards.fromExistingFile(filename, java.io.File(context.filesDir, AgentFileWriter.DIRECTORY_NAME))
-    } ?: return
-    AgentFileCardsRow(cards = listOf(card))
+    val cards = remember(fileNames) {
+        val directory = File(context.filesDir, AgentFileWriter.DIRECTORY_NAME)
+        fileNames.mapNotNull { AgentFileCards.fromExistingFile(it, directory) }
+    }
+    if (cards.isNotEmpty()) AgentFileCardsRow(cards = cards)
 }
 
 @Composable
@@ -646,14 +718,20 @@ private fun DecisionsGroup(decisions: List<AgentStep>) {
 }
 
 @Composable
-private fun ResultSection(trace: AgentTrace, onOpenMessage: (String, Long) -> Unit) {
+private fun ResultSection(trace: AgentTrace, writtenFiles: List<String>, onOpenMessage: (String, Long) -> Unit) {
     val canOpen = !trace.inProgress && trace.sessionId.isNotBlank() && (trace.messageId ?: 0L) > 0L
     SectionCard {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.run_result_title), color = CosmicAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            if (trace.finalResult.isNotBlank()) {
-                MarkdownText(rawText = trace.finalResult, baseFontSp = 13f, lineHeightSp = 19f)
+            val answer = remember(trace.finalResult) { runAnswer(trace.finalResult) }
+            if (answer.prose.isNotBlank()) {
+                MarkdownText(rawText = answer.prose, baseFontSp = 13f, lineHeightSp = 19f)
             }
+            answer.ui?.let { GenerativeUiRenderer(compiled = it.copy(surroundingText = "")) }
+            if (answer.uiOnlyInChat) {
+                Text(stringResource(R.string.run_result_ui_in_chat), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
+            }
+            WrittenFileCards(writtenFiles)
             Text(
                 formatTraceDate(trace.timestamp, withSeconds = true),
                 color = AiriTheme.outline, fontSize = 11.sp,
@@ -670,6 +748,50 @@ private fun ResultSection(trace: AgentTrace, onOpenMessage: (String, Long) -> Un
             }
         }
     }
+}
+
+/** The run summarized with the same native components the assistant uses for generative UI. */
+@Composable
+private fun RunReportSection(trace: AgentTrace, rows: List<StepRow>) {
+    val context = LocalContext.current
+    val labels = RunReportLabels(
+        title = stringResource(R.string.run_report_title),
+        summary = stringResource(R.string.run_report_summary),
+        duration = stringResource(R.string.run_report_duration),
+        steps = stringResource(R.string.run_report_steps),
+        failedSteps = stringResource(R.string.run_report_failed_steps),
+        tokens = stringResource(R.string.run_report_tokens),
+        cost = stringResource(R.string.run_report_cost),
+        costEstimated = stringResource(R.string.run_report_cost_estimated),
+        costPartial = stringResource(R.string.run_report_cost_partial),
+        slowest = stringResource(R.string.run_report_slowest),
+        secondsUnit = stringResource(R.string.run_report_seconds_unit),
+        byKind = stringResource(R.string.run_report_by_kind),
+        modelCalls = stringResource(R.string.run_report_model_calls),
+        columnTurn = stringResource(R.string.run_report_col_turn),
+        columnModel = stringResource(R.string.run_model_title),
+        columnInput = stringResource(R.string.run_report_col_input),
+        columnOutput = stringResource(R.string.run_report_col_output),
+        path = stringResource(R.string.run_report_path),
+        problems = stringResource(R.string.run_report_problems),
+        statusDone = stringResource(R.string.run_status_completed),
+        statusFailed = stringResource(R.string.run_status_failed),
+        statusRunning = stringResource(R.string.run_status_running),
+        categoryName = { category ->
+            context.getString(
+                when (category) {
+                    "FILE" -> R.string.run_report_kind_file
+                    "COMMAND" -> R.string.run_report_kind_command
+                    "SEARCH" -> R.string.run_report_kind_search
+                    "TASK" -> R.string.run_report_kind_step
+                    else -> R.string.run_report_kind_tool
+                }
+            )
+        },
+        stepTitle = { stepTitleOf(context, it) },
+    )
+    val document = remember(trace, rows, labels.title) { buildRunReport(trace, rows, labels) } ?: return
+    GenerativeUiRenderer(compiled = CompiledGenerativeUi(document, ""))
 }
 
 @Composable

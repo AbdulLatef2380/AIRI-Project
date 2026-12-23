@@ -3,6 +3,7 @@ package com.airi.assistant.ui.run
 import com.airi.assistant.ai.agent.trace.AgentStep
 import com.airi.assistant.ai.agent.trace.AgentStepType
 import com.airi.assistant.ai.agent.trace.AgentTrace
+import com.airi.assistant.ai.agent.trace.TraceContentPolicy
 import com.airi.assistant.data.run.AgentRunMapper
 
 /** Part 5 §3: pure presentation model of the run screen; the composables hold no logic. */
@@ -42,10 +43,30 @@ private val ISSUE_SPLIT = Regex("[\\r\\n]+|\\s*[;•]\\s*")
 private val BULLET = Regex("^\\s*(?:[-*•]|\\d+[.)])\\s*")
 private val RATIO = Regex("(\\d+)\\s*/\\s*(\\d+)")
 
+/**
+ * Parameter values are withheld at the source for privacy, so a withheld value is "no subject":
+ * showing the placeholder as if it were a file name or a query is worse than showing nothing.
+ */
 internal fun subjectOf(step: AgentStep): String? =
     SUBJECT_KEYS.firstNotNullOfOrNull { key ->
         step.inputParams.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value
-    }?.trim()?.takeIf { it.isNotEmpty() }?.substringAfterLast('/')?.take(80)
+            ?.trim()?.takeIf { it.isNotEmpty() && it != TraceContentPolicy.OMITTED }
+    }?.substringAfterLast('/')?.take(80)
+
+private val SEARCH_HINTS = listOf("search", "grep", "find_", "lookup")
+private val PLAN_STEP_ID = Regex("step_(\\d{1,4})")
+
+/** Number of a plan/loop step row ("step_3"), or null for a row that is a real tool or skill. */
+fun planStepNumber(name: String): Int? = PLAN_STEP_ID.matchEntire(name)?.groupValues?.get(1)?.toIntOrNull()
+
+private const val ORPHAN_PREFIX = "orphaned_parent:"
+private const val MAX_DEPTH = 3
+
+private fun categoryOf(step: AgentStep): String {
+    val category = AgentRunMapper.category(step)
+    val name = step.name.lowercase()
+    return if (category == "TOOL" && SEARCH_HINTS.any(name::contains)) "SEARCH" else category
+}
 
 /**
  * Requirements come from the PLAN step. Progress is read from the VERIFY step's "n/m" report when
@@ -94,15 +115,33 @@ fun buildTimeline(trace: AgentTrace): List<StepRow> {
                         it == com.airi.assistant.core.ExecutionTraceKind.STEP_COMPLETED
                 })
     }
-    val names = rows.map { it.value.name }.toSet()
+    // Nesting follows the stable ids (a parent id names an action or event, not a tool).
+    val byId = HashMap<String, AgentStep>()
+    rows.forEach { (_, step) ->
+        step.actionId?.takeIf { it.isNotBlank() }?.let { byId[it] = step }
+        step.eventId.takeIf { it.isNotBlank() }?.let { byId[it] = step }
+    }
+    fun depthOf(step: AgentStep): Int {
+        var depth = 0
+        var current = step
+        val seen = mutableListOf(step)
+        while (depth < MAX_DEPTH) {
+            val parent = current.parentId?.let(byId::get) ?: break
+            if (seen.any { it === parent }) break
+            seen += parent
+            current = parent
+            depth++
+        }
+        return depth
+    }
     // "Still running" is the newest work row; model turns may follow it in the step list.
     val lastRowIndex = rows.lastOrNull()?.index
     return rows.map { (index, step) ->
         val failed = !step.success || step.error != null
         StepRow(
             id = "${trace.id}:${step.stepIndex}:$index",
-            category = AgentRunMapper.category(step),
-            name = step.name,
+            category = categoryOf(step),
+            name = step.name.removePrefix(ORPHAN_PREFIX),
             subject = subjectOf(step),
             status = when {
                 failed -> StepStatus.FAILED
@@ -110,7 +149,7 @@ fun buildTimeline(trace: AgentTrace): List<StepRow> {
                 else -> StepStatus.DONE
             },
             durationMs = step.durationMs.takeIf { it > 0 },
-            depth = if (step.parentId != null && step.parentId in names && step.parentId != step.name) 1 else 0,
+            depth = depthOf(step),
             inputPreview = step.inputParams.entries.map { it.key to it.value.take(200) },
             outputPreview = step.outputSummary.take(600),
             errorMessage = step.error?.take(600),

@@ -281,9 +281,10 @@ fun buildWorkspaceSheet(rows: List<StepRow>): WorkspaceSheetModel {
     val files = LinkedHashMap<String, WorkspaceFile>()
     val terminal = mutableListOf<TerminalEntry>()
     for (row in rows) {
-        val subject = row.subject ?: continue
         when (row.category) {
             "FILE" -> {
+                // A withheld file name cannot be listed; the recorded snapshots name written files.
+                val subject = row.subject ?: continue
                 val failed = row.status == StepStatus.FAILED
                 val isWrite = WRITE_HINTS.any { row.name.lowercase().contains(it) }
                 val previous = files[subject]
@@ -296,7 +297,8 @@ fun buildWorkspaceSheet(rows: List<StepRow>): WorkspaceSheetModel {
             }
             "COMMAND" -> terminal += TerminalEntry(
                 rowId = row.id,
-                command = subject,
+                // The command text may be withheld for privacy; the call itself is still listed.
+                command = row.subject ?: row.name,
                 output = (row.errorMessage ?: row.outputPreview),
                 failed = row.status == StepStatus.FAILED,
                 durationMs = row.durationMs,
@@ -304,4 +306,19 @@ fun buildWorkspaceSheet(rows: List<StepRow>): WorkspaceSheetModel {
         }
     }
     return WorkspaceSheetModel(files.values.toList(), terminal)
+}
+
+/**
+ * Adds the files the run is known to have written from its recorded snapshots. Trace parameters
+ * are withheld for privacy, so this is the reliable source of file names for the Files tab.
+ */
+fun WorkspaceSheetModel.withWrittenFiles(fileNames: List<String>): WorkspaceSheetModel {
+    if (fileNames.isEmpty()) return this
+    val byName = LinkedHashMap<String, WorkspaceFile>()
+    files.forEach { byName[it.name] = it }
+    fileNames.distinct().forEach { name ->
+        byName[name] = byName[name]?.copy(written = true, failed = false)
+            ?: WorkspaceFile(rowId = "snapshot:$name", name = name, written = true, failed = false)
+    }
+    return copy(files = byName.values.toList())
 }

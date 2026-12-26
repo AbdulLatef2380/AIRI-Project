@@ -10,7 +10,7 @@ import org.junit.Test
 class CanonicalRunOverlayTest {
     private val live = AgentTrace(
         id = "trace-e", originalInput = "x", executionId = "e", inProgress = true,
-        timeline = listOf(ExecutionTraceEvent(eventId = "1", executionId = "e", sequence = 1, timestampMs = 1,
+        timeline = listOf(ExecutionTraceEvent(executionId = "e", sequence = 1, timestampMs = 1,
             kind = ExecutionTraceKind.EXECUTION_STARTED, summary = "s", taskId = "t")),
     )
     private fun row(status: String, task: String = "t") = AgentRunEntity(

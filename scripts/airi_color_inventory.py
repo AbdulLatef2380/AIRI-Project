@@ -24,9 +24,9 @@ TOKEN_REF = re.compile(r"\b(Cosmic[A-Za-z0-9_]*|Semantic[A-Za-z0-9_]*)\b")
 # Foreground/background contracts represented directly by production token names.
 # SYSTEM has both OS branches; validating DARK and LIGHT covers both branches.
 CONTRAST_CONTRACTS = {
-    "DARK": [("Color.White", "CosmicBlack"), ("Color.White", "SurfaceBase"), ("CosmicAccent", "Color(0xFF071329)"), ("SemanticError", "CosmicBlack")],
-    "LIGHT": [("LightOnBackground", "LightBackground"), ("LightOnSurface", "LightSurface"), ("Color.White", "LightPrimary"), ("Color.White", "Color(0xFFB3261E)")],
-    "SYSTEM": [("Color.White", "CosmicBlack"), ("LightOnBackground", "LightBackground")],
+    "DARK": [("Color.White", "Color(0xFF151515)"), ("Color.White", "Color(0xFF1C1C1C)"), ("Color.White", "Color(0xFF071329)"), ("Color(0xFFFF453A)", "Color(0xFF151515)")],
+    "LIGHT": [("Color(0xFF171717)", "Color(0xFFFFFFFF)"), ("Color(0xFF171717)", "Color(0xFFF7F7F6)"), ("Color.White", "Color(0xFF171717)"), ("Color.White", "Color(0xFFB3261E)")],
+    "SYSTEM": [("Color.White", "Color(0xFF151515)"), ("Color(0xFF171717)", "Color(0xFFFFFFFF)")],
     "AMOLED": [("Color.White", "Color.Black"), ("Color.White", "Color(0xFF0A0A0A)"), ("CosmicAccent", "Color(0xFF071329)"), ("SemanticError", "Color.Black")],
 }
 
@@ -61,9 +61,19 @@ def _parse_colors(root: Path = ROOT) -> dict[str, tuple[int, int, int]]:
     values: dict[str, tuple[int, int, int]] = {"Color.White": (255, 255, 255), "Color.Black": (0, 0, 0)}
     pattern = re.compile(r"(?:val|private\s+val)\s+(\w+)\s*=\s*Color\(\s*0x([0-9A-Fa-f]{6,8})\s*\)")
     for path in [root / "app/src/main/java/com/airi/assistant/ui/theme/Color.kt", root / "app/src/main/java/com/airi/assistant/ui/theme/Theme.kt"]:
-        for name, raw in pattern.findall(path.read_text(encoding="utf-8")):
+        text = path.read_text(encoding="utf-8")
+        for name, raw in pattern.findall(text):
             raw = raw[-6:]
             values[name] = tuple(int(raw[i:i + 2], 16) for i in (0, 2, 4))
+        # Getter-based palette tokens use pick(dark, amoled, light). Keep
+        # inventory consumers compatible with the runtime palette shape.
+        pick_pattern = re.compile(
+            r"(?:val|private\s+val)\s+(\w+)\s*:\s*Color\s*get\(\)\s*=\s*pick\(\s*"
+            r"0x([0-9A-Fa-f]{6,8})\s*,\s*0x([0-9A-Fa-f]{6,8})\s*,\s*0x([0-9A-Fa-f]{6,8})\s*\)"
+        )
+        for name, dark, _amoled, _light in pick_pattern.findall(text):
+            dark = dark[-6:]
+            values[name] = tuple(int(dark[i:i + 2], 16) for i in (0, 2, 4))
     return values
 
 

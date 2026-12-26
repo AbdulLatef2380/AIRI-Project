@@ -5,6 +5,8 @@ import com.airi.assistant.accessibility.security.AccessibilityActionGateway
 import com.airi.assistant.accessibility.service.AiriAccessibilityService
 import com.airi.assistant.agent.execution.command.AccessibilityAutomationRuntime
 import com.airi.assistant.agent.execution.node.NodeScanner
+import com.airi.assistant.core.DistributionProfile
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -150,6 +152,11 @@ class AccessibilityExecutionEngine {
             return@flow
         }
 
+        if (!DistributionProfile.accessibilityAutomationEnabled) {
+            emit(ExecutionEvent.Complete(success = false, summary = DistributionProfile.accessibilityDisabledMessage()))
+            return@flow
+        }
+
         val service = AiriAccessibilityService.instance
         if (service == null) {
             emit(ExecutionEvent.Complete(
@@ -189,7 +196,11 @@ class AccessibilityExecutionEngine {
                 emit(ExecutionEvent.PlanReady(listOf(action)))
 
                 // Done / Observe-only signals
-                if (action is ExecutionAction.Done) {
+                // Without a planner the task is a single step: stop once it has succeeded instead
+                // of repeating the same action until maxActions.
+                if (action is ExecutionAction.Done ||
+                    (llmPlanner == null && actionHistory.lastOrNull()?.startsWith("OK:") == true)
+                ) {
                     succeeded = true
                     break
                 }
@@ -203,6 +214,7 @@ class AccessibilityExecutionEngine {
                 emit(ExecutionEvent.PhaseChanged(ExecutionPhase.EXECUTE, "Executing: ${action.description}"))
                 var retries = 0
                 var actionSucceeded = false
+                var dispatched = false
 
                 while (retries <= maxRetries && actionCount < maxActions && !killed.get()) {
                     if (retries > 0) {
@@ -240,18 +252,25 @@ class AccessibilityExecutionEngine {
                     emit(ExecutionEvent.ActionExecuted(action.description, result.message, result.success))
 
                     if (result.success) {
+                        dispatched = true
                         // ── VERIFY ─────────────────────────────────────────
                         emit(ExecutionEvent.PhaseChanged(ExecutionPhase.VERIFY, "Verifying…"))
                         delay(350L)
                         val verified = verifyAction(service, action, screenCtx)
                         log(ExecutionPhase.VERIFY, "passed=${verified.passed}: ${verified.details}")
                         emit(ExecutionEvent.StepVerified(verified.passed, verified.details))
-                        if (verified.passed) { actionSucceeded = true; break }
+                        // The action was dispatched. Never repeat it just because the screen did
+                        // not visibly change: a second tap can send or toggle something twice.
+                        actionSucceeded = verified.passed
+                        break
                     }
                     retries++
                 }
 
-                if (!actionSucceeded && !killed.get()) {
+                if (dispatched && !actionSucceeded && !killed.get()) {
+                    // Unverified is not failed: pressing back here would undo an unknown effect.
+                    actionHistory.add("UNVERIFIED: ${action.description}")
+                } else if (!actionSucceeded && !killed.get()) {
                     log(ExecutionPhase.RECOVER, "Action failed: ${action.description}", false)
                     emit(ExecutionEvent.PhaseChanged(ExecutionPhase.RECOVER, "Recovery: pressing back"))
                     AccessibilityAutomationRuntime.performBack()
@@ -261,8 +280,6 @@ class AccessibilityExecutionEngine {
                     actionHistory.add("OK: ${action.description}")
                 }
             }
-
-            succeeded = succeeded || (!killed.get() && actionCount > 0)
 
         } catch (e: CancellationException) {
             emit(ExecutionEvent.Cancelled(e.message ?: "Cancelled"))
@@ -348,10 +365,12 @@ No explanation. No markdown. Just the JSON.
 
         return try {
             val response = planner(prompt)
-            parseActionJson(response.trim()) ?: heuristicNextAction(task, screen)
+            parseActionJson(response.trim()) ?: ExecutionAction.Observe("The planner reply was not a valid action.")
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.w(TAG, "LLM planner failed: ${e.message} — using heuristic")
-            heuristicNextAction(task, screen)
+            Log.w(TAG, "LLM planner failed: ${e.javaClass.simpleName}")
+            ExecutionAction.Observe("The planner is unavailable.")
         }
     }
 
@@ -402,10 +421,8 @@ No explanation. No markdown. Just the JSON.
         if ("scroll up"   in lower || "swipe up"   in lower) return ExecutionAction.ScrollUp
         if ("go back"     in lower || "press back"  in lower) return ExecutionAction.Back
         if ("go home"     in lower || "home screen" in lower) return ExecutionAction.Home
-        // Fallback: observe the first visible element
-        val firstText = screen.textSummary.split(" | ").firstOrNull()?.trim()
-        return if (!firstText.isNullOrBlank()) ExecutionAction.Click(firstText)
-               else ExecutionAction.Observe("Cannot determine action for: $task")
+        // Never guess: clicking "whatever is first on screen" is an arbitrary side effect.
+        return ExecutionAction.Observe("Cannot determine action for: $task")
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -483,6 +500,9 @@ No explanation. No markdown. Just the JSON.
                     }
                 }
             }
+        } catch (e: TimeoutCancellationException) {
+            // A per-action deadline is an action failure, not a cancellation of the task.
+            ActionResult(false, "Action timed out")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

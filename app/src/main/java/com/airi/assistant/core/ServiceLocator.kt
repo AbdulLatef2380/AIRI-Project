@@ -80,8 +80,6 @@ import com.airi.assistant.device.adapter.native.CalendarAdapter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.flow.MutableSharedFlow
 
 object ServiceLocator {
 
@@ -299,6 +297,7 @@ object ServiceLocator {
     val deviceActionRuntime: DeviceActionRuntime by lazy {
         DeviceActionRuntime(sharedExecutionGovernance) { deviceActionRuntimeEnabled }.also { runtime ->
             runtime.register(OpenAppAdapter(requireContext()))
+            runtime.register(com.airi.assistant.device.adapter.native.OpenUrlAdapter(requireContext()))
             runtime.register(MessageDraftAdapter(requireContext()))
             runtime.register(CalendarAdapter(requireContext()))
         }
@@ -556,13 +555,6 @@ object ServiceLocator {
     val agentRouter: AgentRouter by lazy {
         AgentRouter(connectorRegistry, connectorAccessProfileStore, connectorRuntimeManager)
     }
-
-    // ── Voice transcript bus ──────────────────────────────────────────────────
-
-    val voiceTranscriptBus: MutableSharedFlow<String> = MutableSharedFlow(
-        extraBufferCapacity = 4,
-        onBufferOverflow    = BufferOverflow.DROP_OLDEST
-    )
 
     // ── AIRI Ascension: Sub-Agent Layer ───────────────────────────────────────
 
@@ -1014,21 +1006,6 @@ object ServiceLocator {
             com.airi.assistant.agent.adaptation.PersistentLearningStore(requireContext())
         )
     }
-
-    /** Routes voice transcripts to agents. The active voice session owns audio I/O. */
-    val voiceAgentRouter: com.airi.assistant.voice.VoiceAgentRouter by lazy {
-        com.airi.assistant.voice.VoiceAgentRouter(
-            appContext = requireContext(),
-            orchestrator = productionOrchestrator,
-            confirmationGateProvider = { voiceConfirmationGate }
-        )
-    }
-
-    /**
-     * V2: UI confirmation gate used by the voice path before data-changing sub-agent work.
-     * Set by ChatViewModel (same gate as AndroidAgent); null when no UI is attached.
-     */
-    @Volatile var voiceConfirmationGate: (suspend (title: String, description: String) -> Boolean)? = null
 
     /** Set by [initSubAgentSystem]; consumed by ChatViewModel to inject the real confirmation gate. */
     @Volatile var _androidAgent: AndroidAgent? = null

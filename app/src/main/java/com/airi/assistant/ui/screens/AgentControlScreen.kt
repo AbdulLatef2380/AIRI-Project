@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import com.airi.assistant.ui.theme.*
 
 import androidx.compose.foundation.background
@@ -9,7 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -47,7 +47,7 @@ fun AgentControlScreen(
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
                     }
                 },
                 title = {
@@ -110,14 +110,14 @@ fun AgentControlScreen(
                                 Surface(
                                     shape = AIRIShapes.sm,
                                     color = if (info.isConnected)
-                                                Color(0xFF00C853).copy(alpha = 0.15f)
-                                            else Color(0xFFFF5252).copy(alpha = 0.12f)
+                                                SemanticSuccess.copy(alpha = 0.15f)
+                                            else SemanticError.copy(alpha = 0.12f)
                                 ) {
                                     Text(
                                         text = if (info.isConnected) "Connected" else "Not Connected",
                                         fontSize = 9.sp,
-                                        color = if (info.isConnected) Color(0xFF00C853)
-                                                else Color(0xFFFF5252),
+                                        color = if (info.isConnected) SemanticSuccess
+                                                else SemanticError,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                     )
                                 }

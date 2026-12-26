@@ -14,6 +14,7 @@ internal class SensitiveLocalFileCleaner(private val filesDir: File) {
             "attachments",
             "profile",
             "agent_traces.json",
+            "task_history.json",
             "execution_trace_archive.json",
             // GenUI documents are task-linked user data stored outside Room.
             "workspace/genui",
@@ -45,6 +46,7 @@ internal class SensitiveLocalFileCleaner(private val filesDir: File) {
     private companion object {
         val TRACE_FILE_BASES = listOf(
             "agent_traces.json",
+            "task_history.json",
             "execution_trace_archive.json",
             "execution_audit_log.jsonl",
             "agent_file_history",

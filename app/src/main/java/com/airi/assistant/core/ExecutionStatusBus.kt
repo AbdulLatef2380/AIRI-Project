@@ -421,6 +421,7 @@ object ExecutionStatusBus {
         inputParams: Map<String, String> = emptyMap(),
         parentId: String? = null,
     ) {
+        com.airi.assistant.ui.activity.TaskHistory.noteTarget(executionId, actionId, toolName, inputParams)
         synchronized(traceLock) {
             if (!isOpenExecution(executionId) ||
                 (_status.value.executionId == executionId && _status.value.cancellationRequested)
@@ -451,6 +452,10 @@ object ExecutionStatusBus {
                 return
             }
             val redactedParams = inputParams.mapValues { "[OMITTED]" }
+            LiveStepStore.putInputs(
+                executionId, actionId,
+                inputParams.mapValues { PrivacyGuard.redactTraceField(it.key, it.value) },
+            )
             toolTraceContexts[executionId]?.set(
                 actionId,
                 ToolTraceContext(toolName, redactedParams, parentId?.takeIf { it.isNotBlank() })
@@ -477,6 +482,7 @@ object ExecutionStatusBus {
         inputParams: Map<String, String> = emptyMap(),
         parentId: String? = null,
     ) {
+        com.airi.assistant.ui.activity.TaskHistory.noteTarget(executionId, actionId, toolName, inputParams)
         synchronized(traceLock) {
             if (!isOpenExecution(executionId) ||
                 toolTraceLifecycles[executionId]?.admitRequest(executionId, actionId, toolName) != true
@@ -543,6 +549,10 @@ object ExecutionStatusBus {
             if (!isOpenExecution(executionId) ||
                 toolLifecycle?.admitOutput(executionId, actionId, toolName) != true
             ) return
+            LiveStepStore.putOutput(
+                executionId, actionId,
+                PrivacyGuard.redactForStorage(outputSummary, LiveStepStore.MAX_OUTPUT_CHARS),
+            )
             appendTrace(
                 executionId = executionId,
                 kind = ExecutionTraceKind.TOOL_OUTPUT,
@@ -1102,6 +1112,7 @@ object ExecutionStatusBus {
             approvalActionOwners.clear()
         }
         _trace.update { emptyList() }
+        LiveStepStore.clear()
         AgentEventBus.clear()
     }
 

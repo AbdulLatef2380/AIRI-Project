@@ -1,5 +1,13 @@
 package com.airi.assistant.ui.screens
 
+import com.airi.assistant.ui.components.rememberConfirmAction
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.OpenInBrowser
+import androidx.compose.material.icons.outlined.LinkOff
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -67,7 +75,7 @@ fun ZapierIftttScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.zapier_ifttt_title), fontWeight = FontWeight.SemiBold) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") }
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AiriTheme.background)
             )
@@ -117,6 +125,7 @@ private fun ZapierTab(
     context:   android.content.Context,
     scope:     kotlinx.coroutines.CoroutineScope
 ) {
+    val askConfirm = rememberConfirmAction()
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isConnecting  by remember { mutableStateOf(false) }
 
@@ -175,24 +184,24 @@ private fun ZapierTab(
                                 colors  = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF4A00))
                             ) {
                                 if (isConnecting) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                                else Icon(Icons.Default.OpenInBrowser, null, Modifier.size(16.dp))
+                                else Icon(Icons.Outlined.OpenInBrowser, null, Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(stringResource(R.string.zapier_connect_button))
                             }
                         } else {
                             OutlinedButton(
                                 onClick = {
-                                    scope.launch {
+                                    askConfirm(R.string.confirm_disconnect_title, R.string.confirm_disconnect_body) { scope.launch {
                                         val disconnected = ServiceLocator.connectorAuthorizationManager.disconnect("zapier")
                                         statusMessage = if (disconnected) {
                                             context.getString(R.string.zapier_disconnected)
                                         } else {
                                             context.getString(R.string.zapier_oauth_not_configured)
                                         }
-                                    }
+                                    } }
                                 }
                             ) {
-                                Icon(Icons.Default.LinkOff, null, Modifier.size(16.dp))
+                                Icon(Icons.Outlined.LinkOff, null, Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(stringResource(R.string.disconnect))
                             }
@@ -301,7 +310,7 @@ private fun IftttTab(
                         trailingIcon  = {
                             IconButton(onClick = { keyVisible = !keyVisible }) {
                                 Icon(
-                                    if (keyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    if (keyVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                                     if (keyVisible) "Hide" else "Show"
                                 )
                             }
@@ -318,7 +327,7 @@ private fun IftttTab(
                         enabled = webhookKey.isNotBlank(),
                         colors  = ButtonDefaults.buttonColors(containerColor = Color(0xFF00C3E3))
                     ) {
-                        Icon(Icons.Default.Save, null, Modifier.size(16.dp))
+                        Icon(Icons.Outlined.Save, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(stringResource(R.string.ifttt_save_key))
                     }
@@ -375,7 +384,7 @@ private fun IftttTab(
                         colors  = ButtonDefaults.buttonColors(containerColor = Color(0xFF00C3E3))
                     ) {
                         if (isTesting) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = AiriTheme.onSurface)
-                        else Icon(Icons.Default.PlayArrow, null, Modifier.size(16.dp))
+                        else Icon(Icons.Outlined.PlayArrow, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(stringResource(R.string.ifttt_trigger_applet))
                     }

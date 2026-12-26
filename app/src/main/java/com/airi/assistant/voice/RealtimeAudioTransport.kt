@@ -5,6 +5,10 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.media.audiofx.AcousticEchoCanceler
+import android.os.Build
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
@@ -19,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -46,11 +51,14 @@ class RealtimeAudioTransport(
     interface Listener {
         fun onStarted() = Unit
         fun onInputFrame(samples: Int) = Unit
+        /** Microphone loudness in 0..1, for the voice indicator. */
+        fun onInputLevel(level: Float) = Unit
         fun onOutputFrame(samples: Int) = Unit
         fun onTranscript(text: String) = Unit
         fun onResponseText(text: String) = Unit
         fun onError(reason: String) = Unit
         fun onStopped() = Unit
+        fun onTurnEvent(event: RealtimeVoiceProvider.TurnEvent) = Unit
 
         companion object {
             val NONE = object : Listener {}
@@ -69,6 +77,15 @@ class RealtimeAudioTransport(
     @Volatile private var responseTextJob: Job? = null
     @Volatile private var audioRecord: AudioRecord? = null
     @Volatile private var audioTrack: AudioTrack? = null
+    @Volatile private var turnJob: Job? = null
+    @Volatile private var watchdogJob: Job? = null
+    @Volatile private var playbackGeneration = 0
+    private var echoCanceler: AcousticEchoCanceler? = null
+    private val audioManager get() = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private var previousAudioMode: Int? = null
+
+    /** While muted, silence is sent so server turn detection can still close the turn. */
+    @Volatile var muted = false
 
     val isRunning: Boolean get() = state == State.RUNNING && !stopped.get()
     val isReady: Boolean get() = provider.supportsBidirectionalStreaming &&
@@ -100,6 +117,12 @@ class RealtimeAudioTransport(
             return result
         }
 
+        // stop() may have run while the socket was connecting; never open the mic then.
+        if (stopped.get()) {
+            runCatching { provider.disconnect() }
+            return RealtimeVoiceProvider.ConnectResult.Failure("cancelled")
+        }
+
         val record = createAudioRecord(provider.inputSampleRateHz)
             ?: return fail("audio_record_create_failed")
         val track = createAudioTrack(provider.outputSampleRateHz)
@@ -114,6 +137,10 @@ class RealtimeAudioTransport(
             state = State.RUNNING
         }
         try {
+            routeForConversation()
+            if (AcousticEchoCanceler.isAvailable()) {
+                echoCanceler = AcousticEchoCanceler.create(record.audioSessionId)?.apply { enabled = true }
+            }
             record.startRecording()
             track.play()
         } catch (t: Throwable) {
@@ -124,6 +151,8 @@ class RealtimeAudioTransport(
         startOutputCollector()
         startInputCollector()
         startMetadataCollectors()
+        startTurnCollector()
+        startWatchdog()
         listener.onStarted()
         Log.i(TAG, "AIRI REALTIME_DUPLEX_STARTED provider=${provider.name} in=${provider.inputSampleRateHz} out=${provider.outputSampleRateHz}")
         return result
@@ -137,6 +166,10 @@ class RealtimeAudioTransport(
         outputJob?.cancel()
         transcriptJob?.cancel()
         responseTextJob?.cancel()
+        turnJob?.cancel()
+        watchdogJob?.cancel()
+        turnJob = null
+        watchdogJob = null
         inputJob = null
         outputJob = null
         transcriptJob = null
@@ -164,6 +197,8 @@ class RealtimeAudioTransport(
                     val count = record.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
                     if (count <= 0) continue
                     val captured = if (count == buffer.size) buffer.copyOf() else buffer.copyOf(count)
+                    if (muted) captured.fill(0)
+                    listener.onInputLevel(AudioLevel.of(captured))
                     provider.sendAudioChunk(
                         Pcm16Resampler.resample(captured, CAPTURE_SAMPLE_RATE_HZ, provider.inputSampleRateHz)
                     )
@@ -184,7 +219,8 @@ class RealtimeAudioTransport(
                     if (stopped.get() || pcm.isEmpty()) return@collect
                     val track = audioTrack ?: return@collect
                     var offset = 0
-                    while (offset < pcm.size && isActive && !stopped.get()) {
+                    val generation = playbackGeneration
+                    while (offset < pcm.size && isActive && !stopped.get() && generation == playbackGeneration) {
                         val written = track.write(pcm, offset, pcm.size - offset)
                         if (written <= 0) break
                         offset += written
@@ -197,6 +233,65 @@ class RealtimeAudioTransport(
                 if (!stopped.get()) failAsync("audio_output_failed:${t.javaClass.simpleName}")
             }
         }
+    }
+
+    private fun startTurnCollector() {
+        turnJob = transportScope.launch {
+            provider.turnEvents.collect { event ->
+                if (stopped.get()) return@collect
+                if (event == RealtimeVoiceProvider.TurnEvent.INTERRUPTED) flushPlayback()
+                listener.onTurnEvent(event)
+            }
+        }
+    }
+
+    /** Ends the session if the provider cannot reconnect, instead of listening into a dead socket. */
+    private fun startWatchdog() {
+        watchdogJob = transportScope.launch {
+            var downMs = 0L
+            while (isActive && !stopped.get()) {
+                delay(WATCHDOG_STEP_MS)
+                downMs = if (provider.isConnected) 0L else downMs + WATCHDOG_STEP_MS
+                if (downMs >= MAX_DISCONNECTED_MS) failAsync("connection_lost")
+            }
+        }
+    }
+
+    private fun flushPlayback() {
+        playbackGeneration++
+        val track = audioTrack ?: return
+        runCatching {
+            track.pause()
+            track.flush()
+            track.play()
+        }
+    }
+
+    /** Communication mode gives the echo canceller a reference; use the speaker unless a headset is present. */
+    @Suppress("DEPRECATION")
+    private fun routeForConversation() {
+        val manager = audioManager
+        previousAudioMode = manager.mode
+        manager.mode = AudioManager.MODE_IN_COMMUNICATION
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val devices = manager.availableCommunicationDevices
+            val target = devices.firstOrNull { it.type in HEADSETS }
+                ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+            target?.let { manager.setCommunicationDevice(it) }
+        } else {
+            manager.isSpeakerphoneOn =
+                manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).none { it.type in HEADSETS }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun restoreRoute() {
+        val mode = previousAudioMode ?: return
+        previousAudioMode = null
+        val manager = audioManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) manager.clearCommunicationDevice()
+        else manager.isSpeakerphoneOn = false
+        manager.mode = mode
     }
 
     private fun startMetadataCollectors() {
@@ -246,7 +341,7 @@ class RealtimeAudioTransport(
             AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build()
                 )
@@ -268,6 +363,9 @@ class RealtimeAudioTransport(
     }
 
     private fun releaseAudioDevices() {
+        runCatching { echoCanceler?.release() }
+        echoCanceler = null
+        runCatching { restoreRoute() }
         val record = audioRecord
         audioRecord = null
         runCatching {
@@ -312,5 +410,14 @@ class RealtimeAudioTransport(
     private companion object {
         const val TAG = "AIRI_REALTIME_AUDIO"
         const val CAPTURE_SAMPLE_RATE_HZ = 16_000
+        const val WATCHDOG_STEP_MS = 2_000L
+        const val MAX_DISCONNECTED_MS = 40_000L
+        val HEADSETS = setOf(
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            AudioDeviceInfo.TYPE_BLE_HEADSET
+        )
     }
 }

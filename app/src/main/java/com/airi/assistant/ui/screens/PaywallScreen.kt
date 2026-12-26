@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import com.airi.assistant.ui.theme.*
 
 import com.airi.assistant.ui.theme.AiriTheme
@@ -15,7 +16,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -101,7 +101,7 @@ fun PaywallScreen(
     }
 
     val accentColor = CosmicAccent
-    val goldColor   = Color(0xFFFFB300)
+    val goldColor   = SemanticWarn
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -111,7 +111,7 @@ fun PaywallScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AiriTheme.background.copy(alpha = 0.8f)),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
                     }
                 },
                 title = {
@@ -365,7 +365,7 @@ fun PaywallScreen(
                             modifier    = Modifier.size(20.dp)
                         )
                     } else {
-                        Icon(Icons.Outlined.Star, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Outlined.Star, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text       = ctaText,

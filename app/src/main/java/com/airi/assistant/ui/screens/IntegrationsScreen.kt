@@ -1,5 +1,8 @@
 package com.airi.assistant.ui.screens
 
+import com.airi.assistant.ui.components.rememberConfirmAction
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import android.app.Activity
 import com.airi.assistant.ui.theme.*
 
@@ -8,11 +11,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -35,9 +33,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -70,7 +65,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
@@ -94,6 +88,12 @@ import com.airi.assistant.connector.app.github.GithubAuthorizationFailureCode
 import com.airi.assistant.connector.app.github.GithubAuthorizationState
 import com.airi.assistant.ui.components.ConnectorAccessProfileDialog
 import com.airi.assistant.ui.components.OnResumeEffect
+import com.airi.assistant.ui.components.BrandIcon
+import com.airi.assistant.ui.components.brandIconRes
+import android.content.Intent
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import com.airi.assistant.ui.viewmodel.IntegrationsViewModel
 import com.airi.assistant.ui.viewmodel.IntegrationReadiness
 import com.airi.assistant.ui.viewmodel.IntegrationReadinessPolicy
@@ -106,7 +106,7 @@ private val providerTokenConnectorIds = setOf("gitlab", "linear", "slack", "disc
 private fun integrationIcon(id: String) = when {
     id.contains("github") -> Icons.Outlined.Code
     id.contains("google") || id.contains("calendar") -> Icons.Outlined.Link
-    id.contains("telegram") -> Icons.Outlined.Send
+    id.contains("telegram") -> Icons.AutoMirrored.Outlined.Send
     id.contains("microsoft") || id.contains("gmail") -> Icons.Outlined.Email
     id.contains("drive") || id.contains("dropbox") || id.contains("box") -> Icons.Outlined.FolderOpen
     id.contains("notion") || id.contains("mcp") || id.contains("n8n") -> Icons.Outlined.Extension
@@ -119,7 +119,10 @@ private fun integrationIcon(id: String) = when {
 fun IntegrationsScreen(
     onBack: () -> Unit,
     initialConnectorId: String? = null,
+    onOpenConnectors: () -> Unit = {},
+    onOpenRepositories: () -> Unit = {},
 ) {
+    val askConfirm = rememberConfirmAction()
     val context = LocalContext.current
     val vm: IntegrationsViewModel = viewModel()
     val items by vm.items.collectAsState()
@@ -174,7 +177,9 @@ fun IntegrationsScreen(
                     )
                 }
                 is IntegrationsViewModel.GoogleAuthorizationEffect.LaunchBrowser -> {
-                    context.startActivity(effect.intent)
+                    if (!context.tryStartActivity(effect.intent)) {
+                        snackbarHostState.showSnackbar(context.getString(R.string.integration_no_browser))
+                    }
                 }
             }
         }
@@ -204,7 +209,7 @@ fun IntegrationsScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            Icons.Default.ArrowBack,
+                            Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = stringResource(R.string.back),
                             tint = AiriTheme.onBackground
                         )
@@ -216,8 +221,8 @@ fun IntegrationsScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(padding),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (initialConnectorId == null) item {
@@ -253,19 +258,34 @@ fun IntegrationsScreen(
                                 "google" -> vm.beginConnectorAuthorization("google", context)
                             }
                         },
-                        onDisconnect = { vm.disconnect(item.id) },
+                        onDisconnect = { askConfirm(R.string.confirm_disconnect_title, R.string.confirm_disconnect_body) { vm.disconnect(item.id) } },
+                        // GitHub is project-scoped: its panel below owns connect/disconnect.
+                        showActions = item.id != "github",
                     )
                     if (item.id == "github") {
                         GithubProjectAuthorizationPanel(
                             state = githubProjectAuthorization,
                             repositories = githubProjectRepositories,
                             onConnect = vm::connectGithubProject,
-                            onDisconnect = vm::disconnectGithubProject,
+                            onDisconnect = { askConfirm(R.string.confirm_disconnect_title, R.string.confirm_disconnect_body) { vm.disconnectGithubProject() } },
                             onRefreshRepositories = vm::refreshGithubRepositories,
                             onRepositorySelected = vm::setGithubRepositorySelected,
                             onSaveRepositories = vm::saveGithubRepositorySelection,
                         )
+                        if (item.isReady) {
+                            OutlinedButton(onClick = onOpenRepositories, modifier = Modifier.fillMaxWidth(), shape = AIRIShapes.md) {
+                                Text(stringResource(R.string.integration_browse_repositories), color = AiriTheme.onSurface)
+                            }
+                        }
                     }
+                }
+            }
+
+            if (initialConnectorId == null) item(key = "all_connectors") {
+                OutlinedButton(onClick = onOpenConnectors, modifier = Modifier.fillMaxWidth(), shape = AIRIShapes.md) {
+                    Icon(Icons.Outlined.Hub, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.integration_all_connectors), color = AiriTheme.onSurface)
                 }
             }
 
@@ -316,7 +336,8 @@ fun IntegrationsScreen(
                                 if (focusedItem.id == "github") vm.connectGithubProject()
                                 else vm.beginConnectorAuthorization(focusedItem.id, context)
                             },
-                            onDisconnect = { vm.disconnect(focusedItem.id) },
+                            onDisconnect = { askConfirm(R.string.confirm_disconnect_title, R.string.confirm_disconnect_body) { vm.disconnect(focusedItem.id) } },
+                            showActions = focusedItem.id != "github",
                         )
                     }
                     if (focusedItem.id == "github") item(key = "github_project_authorization") {
@@ -324,7 +345,7 @@ fun IntegrationsScreen(
                             state = githubProjectAuthorization,
                             repositories = githubProjectRepositories,
                             onConnect = vm::connectGithubProject,
-                            onDisconnect = vm::disconnectGithubProject,
+                            onDisconnect = { askConfirm(R.string.confirm_disconnect_title, R.string.confirm_disconnect_body) { vm.disconnectGithubProject() } },
                             onRefreshRepositories = vm::refreshGithubRepositories,
                             onRepositorySelected = vm::setGithubRepositorySelected,
                             onSaveRepositories = vm::saveGithubRepositorySelection,
@@ -340,7 +361,7 @@ fun IntegrationsScreen(
         val state = dialog as IntegrationsViewModel.DialogState.Telegram
         TokenDialog(
             title = stringResource(R.string.integration_telegram_dialog_title),
-            emoji = "",
+            integrationBrand = brandIconRes("telegram"),
             steps = stringArrayResource(R.array.integration_telegram_steps).toList(),
             inputLabel = stringResource(R.string.integration_telegram_token_label),
             inputHint = "123456789:AAxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
@@ -356,14 +377,8 @@ fun IntegrationsScreen(
         val state = dialog as IntegrationsViewModel.DialogState.Notion
         TokenDialog(
             title = stringResource(R.string.connect_notion),
-            emoji = "",
-            steps = listOf(
-                "Create an internal integration in the official Notion settings",
-                "Copy the integration token without sharing it",
-                "Share the target pages with the integration",
-                "AIRI will verify the Notion identity before enabling tools"
-            ),
-            inputLabel = "Notion integration token",
+            steps = stringArrayResource(R.array.integration_notion_steps).toList(),
+            inputLabel = stringResource(R.string.integration_notion_token_label),
             inputHint = "secret_xxxxxxxxxxxxxxxxxxxx",
             token = state.token,
             loading = state.loading,
@@ -377,15 +392,10 @@ fun IntegrationsScreen(
         val state = dialog as IntegrationsViewModel.DialogState.ProviderToken
         TokenDialog(
             title = stringResource(R.string.connect_provider, state.provider),
-            emoji = "",
-            steps = listOf(
-                "Create the provider credential in the official ${state.provider} settings",
-                "Grant read-only access where the provider supports granular scopes",
-                "Paste the credential only into this encrypted AIRI form",
-                "AIRI will verify the provider identity before enabling read tools",
-            ),
+            steps = stringArrayResource(R.array.integration_provider_steps)
+                .map { it.replace("{provider}", state.provider) },
             inputLabel = state.credentialLabel,
-            inputHint = "Paste credential",
+            inputHint = stringResource(R.string.integration_credential_hint),
             token = state.token,
             loading = state.loading,
             error = state.error,
@@ -417,6 +427,7 @@ private fun IntegrationCard(
     onDisconnect: () -> Unit,
     connectLabelRes: Int? = null,
     connectedAsLabelRes: Int? = null,
+    showActions: Boolean = true,
 ) {
     val ready = item.isReady
     val borderColor = if (ready) SemanticSuccess.copy(alpha = 0.35f)
@@ -433,17 +444,13 @@ private fun IntegrationCard(
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(AiriTheme.outline)
-                        .border(0.5.dp, AiriTheme.onSurface.copy(alpha = 0.12f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(integrationIcon(item.id), contentDescription = item.name, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
+                val brand = brandIconRes(item.id)
+                if (brand != null) {
+                    BrandIcon(brand, contentDescription = null, size = 52.dp)
+                } else {
+                    Icon(integrationIcon(item.id), contentDescription = null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(28.dp))
                 }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         item.name,
@@ -453,17 +460,17 @@ private fun IntegrationCard(
                         overflow = TextOverflow.Ellipsis,
                         lineHeight = 20.sp
                     )
-                    Text(
-                        item.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AiriTheme.onBackground.copy(alpha = 0.60f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Spacer(Modifier.height(6.dp))
+                    StatusBadge(item.readiness)
                 }
-                Spacer(Modifier.width(10.dp))
-                StatusBadge(item.readiness)
             }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                item.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = AiriTheme.onSurfaceVariant,
+                lineHeight = 18.sp
+            )
             AnimatedVisibility(
                 visible = item.readiness != IntegrationReadiness.DISCONNECTED && item.connectedAs.isNotBlank(),
                 enter = fadeIn(),
@@ -481,7 +488,7 @@ private fun IntegrationCard(
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            Icons.Default.CheckCircle,
+                            Icons.Outlined.CheckCircle,
                             contentDescription = null,
                             tint = SemanticSuccess,
                             modifier = Modifier.size(14.dp)
@@ -516,13 +523,15 @@ private fun IntegrationCard(
             // Use a full-width button (instead of Arrangement.End) so the
             // "Connect" / "Disconnect" affordance is reliably tappable even on
             // small screens and in RTL layouts.
-            Spacer(Modifier.height(14.dp))
-            if (ready) {
+            if (showActions) Spacer(Modifier.height(14.dp))
+            if (!showActions) {
+                // Actions are provided by a dedicated panel.
+            } else if (ready) {
                 OutlinedButton(
                     onClick  = onDisconnect,
                     modifier = Modifier.fillMaxWidth(),
                     colors   = ButtonDefaults.outlinedButtonColors(
-                        contentColor = Color(0xFFFF6B6B)
+                        contentColor = SemanticError
                     ),
                     shape = AIRIShapes.md
                 ) {
@@ -539,6 +548,12 @@ private fun IntegrationCard(
                     shape = AIRIShapes.md
                 ) {
                     Text(stringResource(connectLabelRes ?: R.string.integration_connect), color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold)
+                }
+                // A signed-in identity without data access must still be removable.
+                if (item.readiness == IntegrationReadiness.AUTHORIZATION_REQUIRED) {
+                    TextButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.integration_disconnect), color = SemanticError)
+                    }
                 }
             }
         }
@@ -818,13 +833,6 @@ private fun StatusBadge(readiness: IntegrationReadiness) {
     }
     val bgColor = if (ready || authorizationRequired) accent.copy(alpha = 0.15f) else AiriTheme.outline
     val textColor = if (ready || authorizationRequired) accent else AiriTheme.onSurface.copy(alpha = 0.45f)
-    val transition = rememberInfiniteTransition(label = "integration_status")
-    val pulse = transition.animateFloat(
-        initialValue = 1f,
-        targetValue = if (ready) 1.5f else 1f,
-        animationSpec = infiniteRepeatable(animation = tween(1200), repeatMode = RepeatMode.Reverse),
-        label = "status_pulse"
-    ).value
     val label = when (readiness) {
         IntegrationReadiness.READY -> stringResource(R.string.integration_status_connected)
         IntegrationReadiness.AUTHORIZATION_REQUIRED -> stringResource(R.string.integration_status_authorization_required)
@@ -839,23 +847,12 @@ private fun StatusBadge(readiness: IntegrationReadiness) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            if (ready) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .scale(pulse)
-                        .clip(CircleShape)
-                        .background(accent.copy(alpha = 0.22f))
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(accent)
-            )
-        }
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(accent)
+        )
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
@@ -867,8 +864,8 @@ private fun StatusBadge(readiness: IntegrationReadiness) {
 @Composable
 private fun TokenDialog(
     title: String,
-    emoji: String,
     steps: List<String>,
+    integrationBrand: Int? = null,
     inputLabel: String,
     inputHint: String,
     token: String,
@@ -879,13 +876,17 @@ private fun TokenDialog(
     onDismiss: () -> Unit
 ) {
     AlertDialog(
+        // Keeps pasted credentials out of screenshots and screen recordings.
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         onDismissRequest = { if (!loading) onDismiss() },
         containerColor = AiriTheme.surface,
         shape = AIRIShapes.xl,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(emoji, fontSize = 22.sp)
-                Spacer(Modifier.width(10.dp))
+                integrationBrand?.let {
+                    BrandIcon(it, contentDescription = null, size = 32.dp)
+                    Spacer(Modifier.width(10.dp))
+                }
                 Text(
                     title,
                     fontWeight = FontWeight.Bold,
@@ -965,7 +966,7 @@ private fun TokenDialog(
                             unfocusedTextColor = AiriTheme.onSurface,
                             focusedBorderColor = AiriTheme.onSurfaceVariant,
                             unfocusedBorderColor = AiriTheme.onSurface.copy(alpha = 0.25f),
-                            errorBorderColor = Color(0xFFFF6B6B),
+                            errorBorderColor = SemanticError,
                             cursorColor = AiriTheme.onSurfaceVariant
                         )
                     )
@@ -978,16 +979,16 @@ private fun TokenDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            Icons.Default.Warning,
+                            Icons.Outlined.Warning,
                             contentDescription = null,
-                            tint = Color(0xFFFF6B6B),
+                            tint = SemanticError,
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
                             error ?: "",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFFF6B6B)
+                            color = SemanticError
                         )
                     }
                 }
@@ -1041,3 +1042,6 @@ private fun TokenDialog(
 }
 private fun formatTime(timestamp: Long): String =
     SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(timestamp))
+
+private fun android.content.Context.tryStartActivity(intent: Intent): Boolean =
+    runCatching { startActivity(intent) }.isSuccess

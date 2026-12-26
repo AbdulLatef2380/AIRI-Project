@@ -32,13 +32,25 @@ class DurableUiActionStateTest {
         executionRunId = if (phase == DurableUiActionPhase.STAGED) null else "run-2",
     )
 
-    @Test fun stageRejectsWrongTaskRunSchemaAndDuplicateIdentity() {
+    @Test fun stageRejectsWrongSourceAndAllowsRestagingAnUnsentAction() {
         val task = runningTask()
         assertNull(DurableUiActionStateGate.stage(task, state().copy(sourceTaskId = "other")))
         assertNull(DurableUiActionStateGate.stage(task, state().copy(sourceRunId = "old-run")))
         assertNull(DurableUiActionStateGate.stage(task, state().copy(schemaVersion = 2)))
         val staged = DurableUiActionStateGate.stage(task, state())!!
-        assertNull(DurableUiActionStateGate.stage(staged, state()))
+        assertEquals(1, DurableUiActionStateGate.stage(staged, state())!!.generativeUiActions.size)
+        assertNull(DurableUiActionStateGate.stage(staged, state().copy(sourceExecutionId = "other")))
+    }
+
+    @Test fun failedActionMayBeRetriedButInFlightMayNot() {
+        val staged = DurableUiActionStateGate.stage(runningTask(), state())!!
+        val claimed = DurableUiActionStateGate.transition(staged, state(DurableUiActionPhase.CLAIMED))!!
+        assertNull(DurableUiActionStateGate.stage(claimed, state()))
+        val failed = DurableUiActionStateGate.transition(claimed, state(DurableUiActionPhase.FAILED))!!
+        assertEquals(DurableUiActionPhase.STAGED, DurableUiActionStateGate.stage(failed, state())!!.generativeUiActions.single().phase)
+        val settled = DurableUiActionStateGate.settleInterrupted(claimed) { DurableTaskStatus.RUNNING }!!
+        assertEquals(DurableUiActionPhase.FAILED, settled.generativeUiActions.single().phase)
+        assertNull(DurableUiActionStateGate.settleInterrupted(claimed) { DurableTaskStatus.WAITING_EXTERNAL })
     }
 
     @Test fun actionMustFollowStagedClaimedTerminalAndCannotReplay() {

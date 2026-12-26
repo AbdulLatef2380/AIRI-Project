@@ -40,8 +40,16 @@ internal object PromptMediaGenerationProviders {
         .build()
     private const val GOOGLE_BASE = "https://generativelanguage.googleapis.com/v1beta"
     private const val OPENROUTER_BASE = "https://openrouter.ai/api/v1"
+    private const val OPENAI_BASE = "https://api.openai.com/v1"
+    /** Providers whose chat key can also create images. Others report it as unsupported. */
+    private val IMAGE_MODELS = mapOf(
+        CloudProvider.GEMINI to "gemini-nano-banana-3",
+        CloudProvider.OPENAI to "gpt-image-2.6-flare",
+        CloudProvider.OPENROUTER to "openai/gpt-image-2.5-flare",
+    )
 
     fun supports(provider: CloudProvider, requirement: GenerationRequirement): Boolean = when {
+        requirement == GenerationRequirement.IMAGE -> provider in IMAGE_MODELS
         provider == CloudProvider.GEMINI && requirement in setOf(GenerationRequirement.MUSIC, GenerationRequirement.VIDEO) -> true
         provider == CloudProvider.OPENROUTER && requirement == GenerationRequirement.VIDEO -> true
         else -> false
@@ -51,6 +59,74 @@ internal object PromptMediaGenerationProviders {
         provider == CloudProvider.GEMINI && requirement == GenerationRequirement.MUSIC -> GoogleMediaProvider(apiKey, requirement)
         provider == CloudProvider.GEMINI && requirement == GenerationRequirement.VIDEO -> GoogleMediaProvider(apiKey, requirement)
         provider == CloudProvider.OPENROUTER && requirement == GenerationRequirement.VIDEO -> OpenRouterVideoProvider(apiKey)
+        else -> null
+    }
+
+    fun createImage(provider: CloudProvider, apiKey: String): ImageGenerationProvider? =
+        IMAGE_MODELS[provider]?.let { ChatProviderImage(provider, apiKey, it) }
+
+    private class ChatProviderImage(
+        private val provider: CloudProvider,
+        private val apiKey: String,
+        override val modelId: String,
+    ) : ImageGenerationProvider {
+        override val providerId = provider.name.lowercase()
+
+        override suspend fun generate(prompt: String, width: Int, height: Int): GeneratedImagePayload {
+            val text = ImagePromptEnhancer.enhance(prompt)
+            val ratio = imageAspectRatio(width, height)
+            val body = JSONObject().put("model", modelId)
+            val response = when (provider) {
+                CloudProvider.GEMINI -> JSONObject(googleRequest(
+                    "$GOOGLE_BASE/interactions",
+                    body.put("input", text)
+                        .put("response_format", JSONObject().put("type", "image").put("aspect_ratio", ratio))
+                        .toString(),
+                    apiKey,
+                ))
+                CloudProvider.OPENAI -> JSONObject(authorizedRequest(
+                    "$OPENAI_BASE/images/generations",
+                    apiKey,
+                    body.put("prompt", text).put("size", openAiImageSize(width, height)).toString(),
+                ))
+                else -> JSONObject(authorizedRequest(
+                    "$OPENROUTER_BASE/images",
+                    apiKey,
+                    body.put("prompt", text).put("aspect_ratio", ratio).toString(),
+                ))
+            }
+            val encoded = if (provider == CloudProvider.GEMINI) {
+                findMediaOutput(response, "image")?.optString("data")
+            } else {
+                response.optJSONArray("data")?.optJSONObject(0)?.optString("b64_json")
+            }
+            if (encoded.isNullOrBlank()) throw IOException("The provider returned no image.")
+            val bytes = decodeBase64Bounded(encoded)
+            val mime = imageMimeType(bytes) ?: throw IOException("The provider returned an unsupported image format.")
+            return GeneratedImagePayload(bytes, mime)
+        }
+    }
+
+    fun imageAspectRatio(width: Int, height: Int): String {
+        val shape = width.toDouble() / height
+        return when {
+            shape > 1.2 -> "16:9"
+            shape < 0.83 -> "9:16"
+            else -> "1:1"
+        }
+    }
+
+    fun openAiImageSize(width: Int, height: Int): String = when (imageAspectRatio(width, height)) {
+        "16:9" -> "1536x1024"
+        "9:16" -> "1024x1536"
+        else -> "1024x1024"
+    }
+
+    fun imageMimeType(bytes: ByteArray): String? = when {
+        bytes.size < 12 -> null
+        bytes[0] == 0x89.toByte() && String(bytes, 1, 3, Charsets.US_ASCII) == "PNG" -> "image/png"
+        bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() -> "image/jpeg"
+        String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" && String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP" -> "image/webp"
         else -> null
     }
 

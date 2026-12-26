@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Extension
@@ -28,7 +29,6 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Email
-import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -93,7 +93,7 @@ fun SkillDetailsScreen(
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AiriTheme.background),
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, stringResource(R.string.back), tint = AiriTheme.onBackground) } },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back), tint = AiriTheme.onBackground) } },
                 title = { Text(stringResource(R.string.skill_details_category_label, presentation.category, manifest.version), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp) }
             )
         }
@@ -121,7 +121,7 @@ fun SkillDetailsScreen(
                     Text(stringResource(R.string.skill_capabilities), color = AiriTheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     manifest.tools.take(4).forEach { tool ->
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Icon(Icons.Outlined.CheckCircle, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
+                            Icon(Icons.Outlined.CheckCircle, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                             Text(tool.name, color = AiriTheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1)
                         }
                     }
@@ -153,6 +153,6 @@ private fun skillIconFor(id: String) = when {
     id.contains("file") || id.contains("drive") -> Icons.Outlined.FolderOpen
     id.contains("media") || id.contains("ocr") -> Icons.Outlined.Image
     id.contains("gmail") -> Icons.Outlined.Email
-    id.contains("telegram") -> Icons.Outlined.Send
+    id.contains("telegram") -> Icons.AutoMirrored.Outlined.Send
     else -> Icons.Outlined.Extension
 }

@@ -169,6 +169,7 @@ object ChatExecutionTraceMapper {
             steps = steps,
             finalResult = PrivacyGuard.redactForTrace(answerText, AgentTraceManager.RESULT_CHARS),
             success = success,
+            answered = terminal?.kind == ExecutionTraceKind.COMPLETED,
             timestamp = ordered.first().timestampMs,
             executionId = safeIdentifier(executionId),
             messageId = messageId,
@@ -347,7 +348,10 @@ object ChatExecutionTraceMapper {
         return AgentStep(
             stepIndex = 0,
             type = decisionType ?: type,
-            name = toolName ?: event.actionId ?: event.machineTag ?: event.kind.name.lowercase(),
+            // Later phases (RESULT_RETURNED) replace earlier ones when folded, so every tool phase
+            // carries the registered name; otherwise a finished action was labelled by its opaque id.
+            name = event.toolName?.takeIf { (decisionType ?: type) == AgentStepType.TOOL }
+                ?: toolName ?: event.actionId ?: event.machineTag ?: event.kind.name.lowercase(),
             outputSummary = PrivacyGuard.redactForTrace(shownOutput, AgentTraceManager.STEP_OUTPUT_CHARS),
             success = ok,
             error = if (event.status == com.airi.assistant.core.ExecutionTraceStatus.FAILED ||

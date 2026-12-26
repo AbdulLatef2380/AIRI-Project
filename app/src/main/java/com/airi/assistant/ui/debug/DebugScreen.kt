@@ -1,5 +1,14 @@
 package com.airi.assistant.ui.debug
 
+import com.airi.assistant.ui.theme.SemanticSuccess
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Error
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.BugReport
+import com.airi.assistant.ui.theme.CosmicAccentAlt
+import com.airi.assistant.ui.theme.AiriTextMuted
+import com.airi.assistant.ui.theme.AiriSurfaceColor
+import com.airi.assistant.ui.theme.AiriBg
 import com.airi.assistant.ui.theme.AiriTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -7,10 +16,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,12 +34,12 @@ import com.airi.assistant.domain.verification.VerificationTracker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val BG       = Color(0xFF080B18)
-private val CARD     = Color(0xFF0F1224)
-private val LABEL    = Color(0xFF6B70A0)
-private val GREEN    = Color(0xFF4CAF50)
+private val BG: Color get() = AiriBg
+private val CARD: Color get() = AiriSurfaceColor
+private val LABEL: Color get() = AiriTextMuted
+private val GREEN: Color get() = SemanticSuccess
 private val RED      = Color(0xFFFF4444)
-private val BLUE     = Color(0xFF42A5F5)
+private val BLUE: Color get() = CosmicAccentAlt
 private val MONO     = FontFamily.Monospace
 
 @Composable
@@ -57,7 +62,7 @@ fun DebugScreen(onBack: () -> Unit) {
             modifier = Modifier.fillMaxWidth()
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.Default.BugReport, contentDescription = stringResource(R.string.debug_icon), tint = AiriTheme.onSurfaceVariant)
+                Icon(Icons.Outlined.BugReport, contentDescription = stringResource(R.string.debug_icon), tint = AiriTheme.onSurfaceVariant)
             }
             Text(
                 stringResource(R.string.debug_verification_layer),
@@ -75,7 +80,7 @@ fun DebugScreen(onBack: () -> Unit) {
                 if (isRunning) {
                     CircularProgressIndicator(color = GREEN, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 } else {
-                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.debug_rerun), tint = AiriTheme.onSurfaceVariant)
+                    Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.debug_rerun), tint = AiriTheme.onSurfaceVariant)
                 }
             }
         }
@@ -98,7 +103,7 @@ fun DebugScreen(onBack: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    if (diagnosticsPassing) Icons.Default.CheckCircle else Icons.Default.Error,
+                    if (diagnosticsPassing) Icons.Outlined.CheckCircle else Icons.Outlined.Error,
                     contentDescription = null,
                     tint = AiriTheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)

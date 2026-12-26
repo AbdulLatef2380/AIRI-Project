@@ -1,5 +1,13 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Undo
+import androidx.compose.material.icons.outlined.Stars
+import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Cancel
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Autorenew
+import androidx.compose.material.icons.outlined.AttachMoney
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -55,7 +63,7 @@ fun BillingHistoryScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.billing_history_title), fontWeight = FontWeight.SemiBold) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") }
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AiriTheme.background)
             )
@@ -72,14 +80,14 @@ fun BillingHistoryScreen(
                     SummaryCard(
                         label  = stringResource(R.string.credits_total_spent),
                         value  = "$${totalSpent / 100}.${"%02d".format(totalSpent % 100)}",
-                        icon   = Icons.Default.AttachMoney,
+                        icon   = Icons.Outlined.AttachMoney,
                         color  = CosmicAccent,
                         modifier = Modifier.weight(1f)
                     )
                     SummaryCard(
                         label  = stringResource(R.string.credits_bought),
                         value  = "%,d".format(totalCredits),
-                        icon   = Icons.Default.Bolt,
+                        icon   = Icons.Outlined.Bolt,
                         color  = SemanticSuccess,
                         modifier = Modifier.weight(1f)
                     )
@@ -107,7 +115,7 @@ fun BillingHistoryScreen(
                 item {
                     Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Default.ReceiptLong, null, Modifier.size(48.dp), tint = AiriTheme.onSurfaceVariant)
+                            Icon(Icons.Outlined.ReceiptLong, null, Modifier.size(48.dp), tint = AiriTheme.onSurfaceVariant)
                             Text(stringResource(R.string.billing_no_records), color = AiriTheme.onSurfaceVariant)
                         }
                     }
@@ -129,7 +137,7 @@ private fun SummaryCard(label: String, value: String, icon: ImageVector, color: 
         modifier = modifier
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Icon(icon, null, Modifier.size(20.dp), tint = AiriTheme.onSurfaceVariant)
+            Icon(icon, null, Modifier.size(18.dp), tint = AiriTheme.onSurfaceVariant)
             Text(value, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = AiriTheme.onBackground)
             Text(label, fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
         }
@@ -151,7 +159,7 @@ private fun BillingRecordRow(record: BillingRecord, dateFormat: SimpleDateFormat
                 Modifier.size(40.dp).background(recordColor(record.type).copy(0.15f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(recordIcon(record.type), null, Modifier.size(20.dp), tint = AiriTheme.onSurfaceVariant)
+                Icon(recordIcon(record.type), null, Modifier.size(18.dp), tint = AiriTheme.onSurfaceVariant)
             }
             Column(Modifier.weight(1f)) {
                 Text(record.description, fontWeight = FontWeight.Medium, color = AiriTheme.onBackground, fontSize = 14.sp)
@@ -189,7 +197,7 @@ private fun statusColor(status: BillingRecord.Status) = when (status) {
     BillingRecord.Status.SUCCEEDED -> SemanticSuccess
     BillingRecord.Status.PENDING   -> SemanticWarn
     BillingRecord.Status.FAILED    -> SemanticError
-    BillingRecord.Status.REFUNDED  -> Color(0xFF64B5F6)
+    BillingRecord.Status.REFUNDED  -> CosmicAccentAlt
 }
 
 private fun recordColor(type: BillingRecord.RecordType) = when (type) {
@@ -197,13 +205,13 @@ private fun recordColor(type: BillingRecord.RecordType) = when (type) {
     BillingRecord.RecordType.SUBSCRIPTION_START    -> SemanticSuccess
     BillingRecord.RecordType.SUBSCRIPTION_RENEWAL  -> SemanticSuccess
     BillingRecord.RecordType.SUBSCRIPTION_CANCEL   -> SemanticError
-    BillingRecord.RecordType.REFUND                -> Color(0xFF64B5F6)
+    BillingRecord.RecordType.REFUND                -> CosmicAccentAlt
 }
 
 private fun recordIcon(type: BillingRecord.RecordType) = when (type) {
-    BillingRecord.RecordType.CREDIT_PURCHASE       -> Icons.Default.Bolt
-    BillingRecord.RecordType.SUBSCRIPTION_START    -> Icons.Default.Stars
-    BillingRecord.RecordType.SUBSCRIPTION_RENEWAL  -> Icons.Default.Autorenew
-    BillingRecord.RecordType.SUBSCRIPTION_CANCEL   -> Icons.Default.Cancel
-    BillingRecord.RecordType.REFUND                -> Icons.Default.Undo
+    BillingRecord.RecordType.CREDIT_PURCHASE       -> Icons.Outlined.Bolt
+    BillingRecord.RecordType.SUBSCRIPTION_START    -> Icons.Outlined.Stars
+    BillingRecord.RecordType.SUBSCRIPTION_RENEWAL  -> Icons.Outlined.Autorenew
+    BillingRecord.RecordType.SUBSCRIPTION_CANCEL   -> Icons.Outlined.Cancel
+    BillingRecord.RecordType.REFUND                -> Icons.Outlined.Undo
 }

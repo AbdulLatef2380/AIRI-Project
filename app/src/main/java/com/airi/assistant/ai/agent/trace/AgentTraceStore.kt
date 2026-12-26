@@ -182,6 +182,7 @@ class AgentTraceStore(private val file: File) {
             put("originalInput", trace.originalInput)
             put("finalResult", trace.finalResult)
             put("success", trace.success)
+            put("answered", trace.answered)
             put("timestamp", trace.timestamp)
             put("executionId", trace.executionId)
             trace.messageId?.let { put("messageId", it) }
@@ -221,6 +222,7 @@ class AgentTraceStore(private val file: File) {
                 steps = (0 until stepsJson.length()).map { stepFromJson(stepsJson.getJSONObject(it)) },
                 finalResult = json.optString("finalResult"),
                 success = !interrupted && json.optBoolean("success", false),
+                answered = !interrupted && json.optBoolean("answered", false),
                 timestamp = json.optLong("timestamp", System.currentTimeMillis()),
                 executionId = json.optString("executionId"),
                 messageId = if (json.has("messageId")) json.getLong("messageId") else null,

@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import com.airi.assistant.ui.theme.*
 
 import android.app.Activity
@@ -10,7 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -35,7 +35,7 @@ import com.airi.assistant.ui.theme.AiriTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GeneralSettingsScreen(onBack: () -> Unit) {
+fun GeneralSettingsScreen(onBack: () -> Unit, onOpenCustomization: () -> Unit = {}) {
     val context         = LocalContext.current
     val activity        = context.findActivity()
     val currentLanguage = remember { mutableStateOf(LanguageManager.getCurrentLanguage(context)) }
@@ -59,7 +59,7 @@ fun GeneralSettingsScreen(onBack: () -> Unit) {
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
                     }
                 },
                 title = {
@@ -74,19 +74,12 @@ fun GeneralSettingsScreen(onBack: () -> Unit) {
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
-            SettingsSurface {
-                SettingsCategoryHeader(
-                    icon  = Icons.Outlined.Language,
-                    title = stringResource(R.string.language)
-                )
-                Spacer(Modifier.height(8.dp))
-                SettingsInfoRow(
-                    stringResource(R.string.ui_language),
-                    LanguageManager.getLanguageOption(currentLanguage.value).displayName
-                )
-                Spacer(Modifier.height(8.dp))
+            SettingsSection(
+                title = stringResource(R.string.language_app_title),
+                hint = stringResource(R.string.language_app_hint),
+            ) {
                 LanguageSelector(
                     selectedLanguage   = currentLanguage.value,
                     onLanguageSelected = { language ->
@@ -98,17 +91,15 @@ fun GeneralSettingsScreen(onBack: () -> Unit) {
                         }
                     }
                 )
-                Spacer(Modifier.height(8.dp))
-                SettingsInfoRow(
-                    stringResource(R.string.model_language),
-                    stringResource(R.string.model_language_prompt_controlled)
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    stringResource(R.string.recommended_english),
-                    fontSize = 11.sp,
-                    color    = CosmicAccent.copy(alpha = 0.65f)
-                )
+            }
+
+            SettingsSection(
+                title = stringResource(R.string.language_reply_title),
+                hint = stringResource(R.string.language_reply_hint),
+            ) {
+                SettingsNavigationRow(label = stringResource(R.string.custom_instructions)) {
+                    onOpenCustomization()
+                }
             }
 
             DefaultAssistantSection(activity = activity)
@@ -119,28 +110,16 @@ fun GeneralSettingsScreen(onBack: () -> Unit) {
             var showResetConfirm by remember { mutableStateOf(false) }
             val scope = rememberCoroutineScope()
 
-            SettingsSurface {
-                SettingsCategoryHeader(
-                    icon  = Icons.Outlined.RestartAlt,
-                    title = stringResource(R.string.settings_reset_section_title)
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    stringResource(R.string.settings_reset_section_body),
-                    fontSize = 12.sp,
-                    color    = AiriTheme.onSurfaceVariant.copy(0.7f),
-                    lineHeight = 17.sp
-                )
-                Spacer(Modifier.height(10.dp))
-                Button(
+            SettingsSection(
+                title = stringResource(R.string.settings_reset_section_title),
+                hint = stringResource(R.string.settings_reset_section_body),
+            ) {
+                OutlinedButton(
                     onClick = { showResetConfirm = true },
-                    colors  = ButtonDefaults.buttonColors(
-                        containerColor = com.airi.assistant.ui.theme.SemanticWarn.copy(0.18f),
-                        contentColor   = com.airi.assistant.ui.theme.SemanticWarn
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = AIRIShapes.md,
                 ) {
-                    Text(stringResource(R.string.settings_reset_all), fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.settings_reset_all), color = SemanticWarn, fontWeight = FontWeight.SemiBold)
                 }
             }
 

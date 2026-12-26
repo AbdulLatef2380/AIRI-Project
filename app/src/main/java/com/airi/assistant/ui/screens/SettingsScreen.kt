@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import com.airi.assistant.ui.theme.*
 
 import android.app.Activity
@@ -21,8 +23,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -95,7 +95,7 @@ fun SettingsScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AiriTheme.background.copy(alpha = 0.92f)),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
                     }
                 },
                 title = {
@@ -173,7 +173,7 @@ fun SettingsScreen(
                         )
                     }
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
                         contentDescription = stringResource(R.string.open_settings),
                         tint = AiriTheme.onSurfaceVariant
                     )
@@ -250,7 +250,7 @@ fun SettingsScreen(
                 SettingsNavItem(
                     icon     = Icons.Outlined.History,
                     iconTint = CosmicAccent,
-                    label    = stringResource(R.string.settings_agent_tasks),
+                    label    = stringResource(R.string.agent_tasks),
                     onClick  = { onNavigate(AiriRoute.AGENT_TASKS) }
                 )
                 SettingsDivider()
@@ -264,7 +264,7 @@ fun SettingsScreen(
                 SettingsNavItem(
                     icon     = Icons.Outlined.Settings,
                     iconTint = AiriTheme.onSurfaceVariant,
-                    label    = stringResource(R.string.settings_data_controls),
+                    label    = stringResource(R.string.privacy_data_title),
                     onClick  = { onNavigate(AiriRoute.SETTINGS_PRIVACY) }
                 )
                 SettingsDivider()
@@ -276,11 +276,25 @@ fun SettingsScreen(
                 )
                 SettingsDivider()
                 SettingsNavItem(
+                    icon     = Icons.Outlined.Visibility,
+                    iconTint = CosmicAccent,
+                    label    = stringResource(R.string.computer_use_title),
+                    onClick  = { onNavigate(AiriRoute.COMPUTER_USE) }
+                )
+                SettingsDivider()
+                SettingsNavItem(
                     icon     = Icons.Outlined.Memory,
                     iconTint = CosmicAccent,
                     label    = stringResource(R.string.resource_customization_title),
                     trailing = stringResource(R.string.resource_summary),
                     onClick  = { onNavigate(AiriRoute.SETTINGS_RESOURCES) }
+                )
+                SettingsDivider()
+                SettingsNavItem(
+                    icon     = Icons.Outlined.Token,
+                    iconTint = AiriTheme.onSurfaceVariant,
+                    label    = stringResource(R.string.credits_usage_title),
+                    onClick  = { onNavigate(AiriRoute.CREDITS) }
                 )
                 SettingsDivider()
                 SettingsNavItem(
@@ -298,13 +312,6 @@ fun SettingsScreen(
                 )
                 SettingsDivider()
                 SettingsNavItem(
-                    icon     = Icons.Outlined.Insights,
-                    iconTint = CosmicAccent,
-                    label    = stringResource(R.string.settings_capabilities),
-                    onClick  = { onNavigate(AiriRoute.SETTINGS_CAPABILITIES) }
-                )
-                SettingsDivider()
-                SettingsNavItem(
                     icon     = Icons.Outlined.Extension,
                     iconTint = AiriTheme.onSurfaceVariant,
                     label    = stringResource(R.string.integrations),
@@ -315,7 +322,7 @@ fun SettingsScreen(
                 SettingsNavItem(
                     icon     = Icons.Outlined.Language,
                     iconTint = AiriTheme.onSurfaceVariant,
-                    label    = stringResource(R.string.language),
+                    label    = stringResource(R.string.settings_general),
                     trailing = LanguageManager.getLanguageOption(LanguageManager.getCurrentLanguage(context)).displayName,
                     onClick  = { onNavigate(AiriRoute.SETTINGS_GENERAL) }
                 )
@@ -323,7 +330,7 @@ fun SettingsScreen(
                 SettingsNavItem(
                     icon     = Icons.Outlined.Palette,
                     iconTint = AiriTheme.onSurfaceVariant,
-                    label    = stringResource(R.string.appearance),
+                    label    = stringResource(R.string.appearance_personalization_title),
                     onClick  = { onNavigate(AiriRoute.SETTINGS_CUSTOMIZATION) }
                 )
                 SettingsDivider()
@@ -341,7 +348,7 @@ fun SettingsScreen(
                 SettingsNavItem(
                     icon     = Icons.Outlined.Psychology,
                     iconTint = CosmicAccent,
-                    label    = stringResource(R.string.settings_ai_execution),
+                    label    = stringResource(R.string.settings_group_ai_models),
                     trailing = stringResource(R.string.settings_ai_execution_summary),
                     onClick  = { onNavigate(AiriRoute.SETTINGS_AI_MODELS) }
                 )
@@ -656,56 +663,10 @@ fun SettingsNavItem(
 
         // Auto-mirrored forward arrow stays at the left edge in Arabic RTL.
         Icon(
-            Icons.AutoMirrored.Filled.ArrowForward,
+            Icons.AutoMirrored.Outlined.ArrowForward,
             contentDescription = null,
             tint = AiriTheme.onSurfaceVariant.copy(alpha = 0.72f),
             modifier = Modifier.size(18.dp)
-        )
-    }
-}
-
-@Composable
-fun SettingsToggleItem(
-    icon: ImageVector,
-    iconTint: Color = AiriTheme.onSurface.copy(alpha = 0.65f),
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(AiriTheme.onSurface.copy(alpha = 0.06f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(icon, contentDescription = null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-        }
-
-        Text(
-            text = label,
-            color = AiriTheme.onBackground,
-            fontSize = 15.sp,
-            modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-            textAlign = TextAlign.Start
-        )
-
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor   = AiriTheme.onSurface,
-                checkedTrackColor   = CosmicAccent,
-                uncheckedThumbColor = AiriTheme.onSurface.copy(alpha = 0.6f),
-                uncheckedTrackColor = AiriTheme.onSurface.copy(alpha = 0.15f)
-            )
         )
     }
 }

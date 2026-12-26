@@ -41,6 +41,11 @@ object LanguageManager {
     fun applyLanguage(activity: Activity, languageCode: String) {
         saveLanguage(activity, languageCode)
         applyLocale(activity, languageCode)
+        val appResources = activity.applicationContext.resources
+        val configuration = Configuration(appResources.configuration)
+        configuration.setLocale(Locale(getCurrentLanguage(activity)))
+        @Suppress("DEPRECATION")
+        appResources.updateConfiguration(configuration, appResources.displayMetrics)
         activity.recreate()
     }
 
@@ -93,5 +98,5 @@ data class LanguageOption(
     val flag: String
 ) {
     val displayName: String
-        get() = "$flag $nativeName"
+        get() = "$flag $nativeName".trim()
 }

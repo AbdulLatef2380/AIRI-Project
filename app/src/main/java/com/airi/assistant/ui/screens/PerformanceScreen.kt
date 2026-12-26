@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.screens
 
+import com.airi.assistant.ui.components.rememberConfirmAction
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import com.airi.assistant.ui.theme.*
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
@@ -18,7 +20,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -102,7 +103,7 @@ fun PerformanceScreen(
                 title = { Text(stringResource(R.string.performance_device), fontWeight = FontWeight.Bold, color = AiriTheme.onBackground) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AiriTheme.background.copy(alpha = 0.65f))
@@ -396,6 +397,7 @@ private fun Long.toMemString(): String {
 // the UI.
 @Composable
 private fun SpecDecodingCard() {
+    val askConfirm = rememberConfirmAction()
     val context = LocalContext.current
     val mgr = remember { SpeculativeManager(context) }
 
@@ -522,7 +524,7 @@ private fun SpecDecodingCard() {
         Spacer(Modifier.height(6.dp))
 
         OutlinedButton(
-            onClick = { mgr.resetStats(); stats = mgr.stats() },
+            onClick = { askConfirm(R.string.confirm_reset_stats_title, R.string.confirm_reset_stats_body) { mgr.resetStats(); stats = mgr.stats() } },
             modifier = Modifier.fillMaxWidth()
         ) { Text(stringResource(R.string.spec_reset_stats), fontSize = 12.sp) }
 

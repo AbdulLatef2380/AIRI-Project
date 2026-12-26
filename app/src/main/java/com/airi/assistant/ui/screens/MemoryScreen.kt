@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -269,7 +270,7 @@ fun MemoryScreen(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = AiriTheme.background),
                     navigationIcon = {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.Outlined.ArrowBack, null, tint = AiriTheme.onBackground)
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, tint = AiriTheme.onBackground)
                         }
                     },
                     title = {
@@ -286,7 +287,7 @@ fun MemoryScreen(
                     },
                     actions = {
                         IconButton(onClick = { showKnowledgeDialog = true }) {
-                            Icon(Icons.Outlined.MenuBook, "Knowledge", tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Outlined.MenuBook, "Knowledge", tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                         }
                         IconButton(onClick = { showSearch = !showSearch; if (!showSearch) searchQuery = "" }) {
                             Icon(
@@ -298,7 +299,7 @@ fun MemoryScreen(
                         }
                         if (memoryCount > 0) {
                             IconButton(onClick = { showConfirm = true }) {
-                                Icon(Icons.Outlined.DeleteSweep, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Outlined.DeleteSweep, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -367,7 +368,7 @@ fun MemoryScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Outlined.Psychology, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.Psychology, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                             Text(
                                 stringResource(R.string.memory_admission_summary),
                                 fontSize = 12.sp,
@@ -538,7 +539,7 @@ private fun SearchBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(Icons.Outlined.Search, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+            Icon(Icons.Outlined.Search, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
             androidx.compose.foundation.text.BasicTextField(
                 value         = query,
                 onValueChange = onChange,
@@ -584,7 +585,7 @@ private fun KnowledgeProfilesDialog(
         Surface(Modifier.fillMaxSize(), color = AiriTheme.background) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDismiss) { Icon(Icons.Outlined.ArrowBack, "رجوع", tint = AiriTheme.onBackground) }
+                    IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "رجوع", tint = AiriTheme.onBackground) }
                     Text(stringResource(R.string.knowledge_title), fontSize = 21.sp, fontWeight = FontWeight.Bold, color = AiriTheme.onBackground, modifier = Modifier.weight(1f))
                     IconButton(onClick = { creating = true }) { Icon(Icons.Outlined.Add, "إضافة معرفة", tint = AiriTheme.onSurfaceVariant) }
                 }
@@ -689,7 +690,7 @@ private fun KnowledgeProposalDialog(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Outlined.Schedule, null, tint = AiriTheme.onSurfaceVariant)
                                 Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.knowledge_waiting_acceptance), color = Color(0xFFFFC857), fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.knowledge_waiting_acceptance), color = SemanticWarn, fontWeight = FontWeight.Bold)
                             }
                             Text(stringResource(R.string.knowledge_rag_note), color = AiriTheme.onSurfaceVariant, fontSize = 13.sp)
                         }
@@ -733,7 +734,7 @@ private fun KnowledgeProfileDetailDialog(
         Surface(Modifier.fillMaxSize(), color = AiriTheme.background) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDismiss) { Icon(Icons.Outlined.ArrowBack, "رجوع", tint = AiriTheme.onBackground) }
+                    IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "رجوع", tint = AiriTheme.onBackground) }
                     Text(profile.name, color = AiriTheme.onBackground, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Box {
                         IconButton(onClick = { menuOpen = true }) { Icon(Icons.Outlined.MoreVert, "المزيد", tint = AiriTheme.onBackground) }
@@ -758,7 +759,7 @@ private fun KnowledgeProfileDetailDialog(
                     KnowledgeDetailBlock("المحتوى", profile.content)
                 }
                 Spacer(Modifier.weight(1f))
-                Button(onClick = { onToggle(profile.id, !profile.active) }, modifier = Modifier.fillMaxWidth().padding(20.dp), colors = ButtonDefaults.buttonColors(containerColor = if (profile.active) AiriTheme.surfaceVariant else CosmicAccent, contentColor = if (profile.active) SemanticError else Color.White), shape = AIRIShapes.lg) { Text(if (profile.active) "تعطيل المعرفة" else "تفعيل المعرفة", fontWeight = FontWeight.Bold) }
+                Button(onClick = { onToggle(profile.id, !profile.active) }, modifier = Modifier.fillMaxWidth().padding(20.dp), colors = ButtonDefaults.buttonColors(containerColor = if (profile.active) AiriTheme.surfaceVariant else CosmicAccent, contentColor = if (profile.active) SemanticError else CosmicOnAccent), shape = AIRIShapes.lg) { Text(if (profile.active) "تعطيل المعرفة" else "تفعيل المعرفة", fontWeight = FontWeight.Bold) }
             }
         }
     }

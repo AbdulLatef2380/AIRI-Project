@@ -8,6 +8,7 @@ import com.airi.assistant.ai.skills.SkillModelAccess
 import com.airi.assistant.ai.skills.SkillResult
 import com.airi.assistant.ai.skills.SkillToolDefinition
 import com.airi.assistant.ai.skills.SkillParamDef
+import com.airi.assistant.tools.execution.ProviderWebSearch
 import com.airi.assistant.tools.execution.SearchTool
 import kotlinx.coroutines.CancellationException
 import com.airi.assistant.security.UntrustedContentEnvelope
@@ -88,6 +89,16 @@ class WebSearchSkill(private val context: Context) : AiriSkill {
                 return braveUse.value
             }
 
+            ProviderWebSearch.search(context, query)?.let { found ->
+                return SkillResult(
+                    success     = true,
+                    data        = UntrustedContentEnvelope.wrap("web-search", found),
+                    skillName   = skillId,
+                    executionMs = System.currentTimeMillis() - start,
+                    metadata    = mapOf("source" to "chat_model")
+                )
+            }
+
             val ddg = tool.searchDuckDuckGo(query)
             if (ddg.success && ddg.summary.isNotBlank()) {
                 SkillResult(
@@ -107,7 +118,7 @@ class WebSearchSkill(private val context: Context) : AiriSkill {
                     metadata    = mapOf(
                         "source" to handoff.source,
                         "user_action_required" to handoff.userActionRequired.toString(),
-                        "fallback_hint" to "Configure BRAVE_API_KEY or open a web search from the user-controlled UI."
+                        "fallback_hint" to "Open a web search from the user-controlled UI."
                     )
                 )
             }

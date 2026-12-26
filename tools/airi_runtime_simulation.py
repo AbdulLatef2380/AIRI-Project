@@ -188,7 +188,7 @@ def test_ui_contract() -> dict[str, int]:
     contract_source = source + "\n" + policy
     check("fun chatTextDirection" in contract_source, "per-message direction helper missing")
     check("CompositionLocalProvider(LocalLayoutDirection provides chatTextDirection" in source, "message direction is not applied")
-    check("private fun AiriThinkingDots" in source, "thinking indicator missing")
+    check("ThinkingAnimation(" in source, "thinking indicator missing")
     check("BidiAwareMarkdownRenderer" in source, "Markdown/code renderer missing")
     user_at = source.index("fun UserBubble")
     ai_at = source.index("fun AiBubble")
@@ -200,7 +200,7 @@ def test_ui_contract() -> dict[str, int]:
         "BidiAwareMarkdownRenderer" in ai_block or "ContentAwareMessageRenderer" in ai_block,
         "assistant response lost readable renderer",
     )
-    check(".background(AiriTheme.surfaceVariant)" in source[user_at:ai_at], "theme-aware user bubble surface is missing")
+    check(".background(AiriUserBubble)" in source[user_at:ai_at], "theme-aware user bubble surface is missing")
     user_block = source[user_at:ai_at]
     policy_block = policy
     check(
@@ -255,7 +255,7 @@ def test_ui_contract() -> dict[str, int]:
         "cloud attachment support is not based on reviewed fail-closed model profiles",
     )
     stream_at = source.index("fun AiStreamingBubble")
-    stream_block = source[stream_at:source.index("private fun AiriThinkingDots", stream_at)]
+    stream_block = source[stream_at:source.index("ThinkingAnimation(", stream_at)]
     check("AIRIShapes.aiBubble" not in stream_block and "AiriTheme.surfaceVariant" not in stream_block, "streaming response still has a bubble")
     check("Icons.Outlined.MoreHoriz" in ai_block, "response more-actions control is missing")
     return {

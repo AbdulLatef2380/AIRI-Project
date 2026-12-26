@@ -1,745 +1,774 @@
 package com.airi.assistant.ui.activity
 
+import com.airi.assistant.computer.capture.ScreenCaptureService
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
+import android.graphics.Bitmap
 import android.text.format.DateUtils
-import com.airi.assistant.ui.theme.AIRIShapes
-import com.airi.assistant.ui.theme.AiriTheme
-import com.airi.assistant.ui.trace.isGenerativeUiTag
-import com.airi.assistant.ui.trace.traceCardSurface
-import com.airi.assistant.ui.trace.traceFailureColor
-import com.airi.assistant.ui.trace.traceRunningColor
-import com.airi.assistant.ui.trace.traceSuccessColor
-
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.airi.assistant.ui.run.CodeDiffViewer
+import com.airi.assistant.ui.run.HighlightedCode
+import com.airi.assistant.ui.run.code.LineDiff
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material3.Slider
+import androidx.compose.runtime.key
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlin.math.roundToInt
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.PriorityHigh
+import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.HourglassEmpty
-import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.TaskAlt
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airi.assistant.R
-import com.airi.assistant.ui.trace.UnifiedExecutionTraceGroup
-import com.airi.assistant.ui.trace.UnifiedExecutionTraceEvent
+import com.airi.assistant.core.LiveStepDetail
+import com.airi.assistant.core.LiveStepStore
+import com.airi.assistant.core.subject
+import com.airi.assistant.ui.theme.AIRIShapes
+import com.airi.assistant.ui.theme.AiriTheme
 import com.airi.assistant.ui.trace.UnifiedExecutionTraceProjection
-import com.airi.assistant.ui.trace.UnifiedExecutionTraceTaskNode
-import com.airi.assistant.ui.trace.UnifiedTraceCategory
-import com.airi.assistant.execution.privacy.PrivacyGuard
+import com.airi.assistant.ui.trace.traceFailureColor
+import com.airi.assistant.ui.trace.traceSuccessColor
+import com.airi.assistant.ui.trace.traceWarningColor
+import kotlinx.coroutines.delay
 
-/** Compact, borderless activity surface embedded in the assistant turn. */
+/**
+ * The agent's work inside the assistant turn: how long it has worked, one line per real action,
+ * and a live line saying what is happening now. Tapping an action opens the AIRI Computer sheet.
+ */
 @Composable
 fun AgentLifecycleTrackerPanel(
     projection: UnifiedExecutionTraceProjection,
     isWorking: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val listState = rememberLazyListState()
-    // Keep the live surface compact by default. Details are user-invoked so the
-    // execution trace supports the answer instead of competing with it.
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    val executionId = projection.events.firstOrNull()?.executionId.orEmpty()
-    var expandedGroups by rememberSaveable(executionId) { mutableStateOf<List<String>>(emptyList()) }
-    var expandedEvents by rememberSaveable(executionId) { mutableStateOf<List<String>>(emptyList()) }
-    val panelDescription = stringResource(R.string.agent_trace_panel_description)
-    val lastEventKey = projection.events.lastOrNull()?.let { it.eventId to it.status }
-    val latestStatus = projection.lastActivity?.status ?: projection.events.lastOrNull()?.status
-    val isWaiting = latestStatus == TaskStatus.WAITING
-    val isTerminal = latestStatus == TaskStatus.COMPLETED || latestStatus == TaskStatus.FAILED || latestStatus == TaskStatus.CANCELLED
-
-    LaunchedEffect(lastEventKey, expanded, projection.executionRoot != null, projection.taskTree.size) {
-        if (expanded && (projection.groups.isNotEmpty() || projection.executionRoot != null || projection.taskTree.isNotEmpty()) &&
-            listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 >= listState.layoutInfo.totalItemsCount - 2) {
-            listState.animateScrollToItem((listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
-        }
-    }
-
     if (projection.events.isEmpty() && !isWorking) return
-    // Same surface and corner family as the Generative UI card, with a quiet status outline:
-    // failures and live work are visible at a glance, finished runs stay borderless.
-    val failureColor = traceFailureColor()
-    val runningColor = traceRunningColor()
-    val outlineColor = when {
-        latestStatus == TaskStatus.FAILED -> failureColor.copy(alpha = 0.38f)
-        isWorking && !isTerminal && !isWaiting -> runningColor.copy(alpha = 0.28f)
-        else -> null
+    val timeline = remember(projection, isWorking) { buildActivityTimeline(projection, isWorking) }
+    val executionId = projection.events.firstOrNull()?.executionId.orEmpty()
+    // Open while the work is live, folded once done; an explicit tap wins over both.
+    var userChoice by rememberSaveable(executionId) { mutableStateOf<Boolean?>(null) }
+    val sharedHost = LocalComputerSheetHost.current
+    val host = sharedHost ?: remember { ComputerSheetHost() }
+    SideEffect { host.publish(executionId, timeline) }
+    val canExpand = timeline.steps.isNotEmpty()
+    val introducedFlow = remember(executionId, timeline.steps) {
+        LiveStepStore.revision.map { introducedSteps(executionId, timeline.steps) }.distinctUntilChanged()
     }
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(traceCardSurface().copy(alpha = 0.55f), AIRIShapes.md)
-            .then(if (outlineColor != null) Modifier.border(1.dp, outlineColor, AIRIShapes.md) else Modifier)
-            .semantics {
-                contentDescription = panelDescription
-            },
-        verticalArrangement = Arrangement.spacedBy(1.dp),
-    ) {
-        ActivitySummaryRow(
-            summary = projection,
-            expanded = expanded,
-            onToggle = { expanded = !expanded },
-            isWorking = isWorking,
-            isWaiting = isWaiting,
-            isTerminal = isTerminal,
-        )
+    val initialIntroduced = remember(executionId, timeline.steps) { introducedSteps(executionId, timeline.steps) }
+    val introduced by introducedFlow.collectAsStateWithLifecycle(initialValue = initialIntroduced)
+    val groups = remember(timeline.steps, introduced) { groupSteps(timeline.steps, introduced) }
+    var folded by rememberSaveable(executionId) { mutableStateOf(emptyList<String>()) }
+    val rowCount = groups.sumOf { 1 + if (it.id in folded) 0 else it.steps.size }
+    val expanded = canExpand && (userChoice ?: isWorking)
+    val listState = rememberLazyListState()
+
+    // Follow live work until the reader scrolls away from the end. Decided when a scroll settles, so
+    // several steps arriving at once do not break it.
+    var follow by remember(executionId) { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }
+            .collect { scrolling -> if (!scrolling) follow = !listState.canScrollForward }
+    }
+    LaunchedEffect(timeline.steps.size, expanded) {
+        if (expanded && isWorking && follow && rowCount > 0) listState.scrollToItem(rowCount - 1)
+    }
+
+    val panelDescription = stringResource(R.string.agent_trace_panel_description)
+    Column(modifier.fillMaxWidth().semantics { contentDescription = panelDescription }) {
+        Header(timeline, expanded, canExpand) { userChoice = !expanded }
         AnimatedVisibility(visible = expanded) {
-            if (projection.executionRoot != null) {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("agent-trace-list")
-                        .heightIn(max = 320.dp),
-                    verticalArrangement = Arrangement.spacedBy(1.dp),
-                ) {
-                    traceNodeItems(
-                        node = projection.executionRoot,
-                        depth = 0,
-                        expandedEvents = expandedEvents,
-                        onToggleEvent = { event ->
-                            val canExpand = !event.detailLog.isNullOrBlank() ||
-                                event.inputParams.isNotEmpty() || event.outputSummary != null ||
-                                event.provenance != null || event.durationMs != null || event.errorCode != null
-                            if (canExpand) {
-                                expandedEvents = if (event.eventId in expandedEvents) {
-                                    expandedEvents - event.eventId
-                                } else {
-                                    expandedEvents + event.eventId
-                                }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxWidth().testTag("agent-trace-list").heightIn(max = 320.dp),
+            ) {
+                groups.forEach { group ->
+                    val open = group.id !in folded
+                    item(key = "group:${group.id}") {
+                        Column {
+                            // The words that introduce a group stay readable when it is folded.
+                            val first = group.steps.first()
+                            rememberStepDetail(executionId, first.actionId)?.narration?.let { Narration(it) }
+                            GroupHeader(group, open) {
+                                folded = if (open) folded + group.id else folded - group.id
                             }
-                        },
-                    )
-                }
-            } else if (projection.groups.isNotEmpty()) {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("agent-trace-list")
-                        .heightIn(max = 320.dp),
-                    verticalArrangement = Arrangement.spacedBy(1.dp),
-                ) {
-                    projection.groups.forEach { group ->
-                        item(key = "group-${group.id}") {
-                            ActivityGroupHeader(
-                                group = group,
-                                expanded = group.id in expandedGroups,
-                                onToggle = {
-                                    expandedGroups = if (group.id in expandedGroups) {
-                                        expandedGroups - group.id
-                                    } else {
-                                        expandedGroups + group.id
-                                    }
-                                },
-                            )
                         }
-                        if (group.id in expandedGroups) {
-                            items(group.events, key = { "event-${it.eventId}" }) { event ->
-                                ActivityEventRow(
-                                    event = event,
-                                    depth = 0,
-                                    expanded = event.eventId in expandedEvents,
-                                    onToggle = {
-                                        if (!event.detailLog.isNullOrBlank() || event.outputSummary != null || event.provenance != null ||
-                                            event.inputParams.isNotEmpty() || event.durationMs != null || event.errorCode != null) {
-                                            expandedEvents = if (event.eventId in expandedEvents) {
-                                                expandedEvents - event.eventId
-                                            } else {
-                                                expandedEvents + event.eventId
-                                            }
-                                        }
-                                    },
-                                )
+                    }
+                    if (open) {
+                        items(group.steps, key = { it.id }) { step ->
+                            val detail = rememberStepDetail(executionId, step.actionId)
+                            StepRow(step, detail?.subject(), latest = step.id == timeline.steps.last().id) {
+                                host.open(executionId, timeline, step.id)
                             }
                         }
                     }
                 }
-            } else if (projection.taskTree.isNotEmpty()) {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("agent-trace-list")
-                        .heightIn(max = 320.dp),
-                    verticalArrangement = Arrangement.spacedBy(1.dp),
-                ) {
-                    projection.taskTree.forEach { node ->
-                        traceNodeItems(
-                            node = node,
-                            depth = 0,
-                            expandedEvents = expandedEvents,
-                            onToggleEvent = { event ->
-                                val canExpand = !event.detailLog.isNullOrBlank() ||
-                                    event.inputParams.isNotEmpty() || event.outputSummary != null ||
-                                    event.provenance != null || event.durationMs != null ||
-                                    event.errorCode != null
-                                if (canExpand) {
-                                    expandedEvents = if (event.eventId in expandedEvents) {
-                                        expandedEvents - event.eventId
-                                    } else {
-                                        expandedEvents + event.eventId
-                                    }
-                                }
-                            },
-                        )
-                    }
-                }
-            } else if (isWorking) {
-                Text(
-                    text = stringResource(R.string.agent_lifecycle_working),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AiriTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp),
-                )
             }
         }
+        // Open, the framed row already says what is running; the chat shows its own thinking row.
+        val current = timeline.current
+        if (timeline.outcome == RunOutcome.WORKING && !expanded && current != null) {
+            LiveLine(stepLabel(current))
+        }
     }
+
+    if (sharedHost == null) ComputerSheetOutlet(host)
 }
 
-private fun LazyListScope.traceNodeItems(
-    node: UnifiedExecutionTraceTaskNode,
-    depth: Int,
-    expandedEvents: List<String>,
-    onToggleEvent: (UnifiedExecutionTraceEvent) -> Unit,
-) {
-    item(key = "tree-event-${node.event.eventId}") {
-        ActivityEventRow(
-            event = node.event,
-            depth = depth,
-            expanded = node.event.eventId in expandedEvents,
-            onToggle = { onToggleEvent(node.event) },
-        )
+/** Which step the AIRI Computer is showing. Held above the list so scrolling or streaming keeps it open. */
+@Stable
+class ComputerSheetHost {
+    private var executionId by mutableStateOf("")
+    private var stepId by mutableStateOf<String?>(null)
+    private var timeline by mutableStateOf<ActivityTimeline?>(null)
+
+    fun open(executionId: String, timeline: ActivityTimeline, stepId: String) {
+        this.executionId = executionId
+        this.timeline = timeline
+        this.stepId = stepId
     }
-    node.children.forEach { child ->
-        traceNodeItems(child, depth + 1, expandedEvents, onToggleEvent)
+
+    /** Refreshes the open sheet; ignored for any other execution. */
+    fun publish(executionId: String, timeline: ActivityTimeline) {
+        if (stepId != null && executionId == this.executionId) this.timeline = timeline
     }
+
+    internal fun content(): Triple<String, ActivityTimeline, String>? {
+        val step = stepId ?: return null
+        val shown = timeline ?: return null
+        return Triple(executionId, shown, step)
+    }
+
+    internal fun select(id: String) { stepId = id }
+    internal fun close() { stepId = null; timeline = null }
+}
+
+val LocalComputerSheetHost = staticCompositionLocalOf<ComputerSheetHost?> { null }
+
+@Composable
+fun ComputerSheetOutlet(host: ComputerSheetHost) {
+    val (executionId, timeline, stepId) = host.content() ?: return
+    AiriComputerSheet(executionId, timeline, stepId, onSelect = host::select, onDismiss = host::close)
 }
 
 @Composable
-private fun ActivitySummaryRow(
-    summary: UnifiedExecutionTraceProjection,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    isWorking: Boolean,
-    isWaiting: Boolean,
-    isTerminal: Boolean,
-) {
-    val latestStatus = summary.lastActivity?.status ?: summary.events.lastOrNull()?.status
-    val items = buildList {
-        summary.summary.filesRead.takeIf { it > 0 }?.let {
-            add(stringResource(if (isTerminal) R.string.agent_trace_summary_files_completed else R.string.agent_trace_summary_files, it))
+private fun Header(timeline: ActivityTimeline, expanded: Boolean, canExpand: Boolean, onToggle: () -> Unit) {
+    val working = timeline.outcome == RunOutcome.WORKING
+    val now by produceState(System.currentTimeMillis(), working) {
+        while (working) {
+            value = System.currentTimeMillis()
+            delay(1_000)
         }
-        summary.summary.filesEdited.takeIf { it > 0 }?.let {
-            add(stringResource(if (isTerminal) R.string.agent_trace_summary_files_edited_completed else R.string.agent_trace_summary_files_edited, it))
-        }
-        summary.summary.commandsExecuted.takeIf { it > 0 }?.let { add(stringResource(R.string.agent_trace_summary_commands, it)) }
-        summary.summary.toolsUsed.takeIf { it > 0 }?.let { add(stringResource(R.string.agent_trace_summary_tools, it)) }
-        summary.summary.searches.takeIf { it > 0 }?.let { add(stringResource(R.string.agent_trace_summary_searches, it)) }
-        summary.summary.memoryOperations.takeIf { it > 0 }?.let { add(stringResource(R.string.agent_trace_summary_memory, it)) }
-        summary.summary.tasks.takeIf { it > 0 }?.let { add(stringResource(R.string.agent_trace_summary_tasks, it)) }
     }
-    val lastActivity = summary.lastActivity ?: summary.events.lastOrNull()
-    val progressMessage = when {
-        !summary.admitted -> null
-        isWaiting -> R.string.agent_lifecycle_waiting_approval
-        lastActivity != null && lastActivity.machineTag == "execution_completed" &&
-            lastActivity.status == TaskStatus.COMPLETED -> R.string.agent_lifecycle_response_ready
-        lastActivity != null && lastActivity.category == UnifiedTraceCategory.FILE &&
-            lastActivity.status == TaskStatus.RUNNING -> R.string.agent_lifecycle_reading_attachments
-        lastActivity != null && lastActivity.category == UnifiedTraceCategory.FILE &&
-            lastActivity.status == TaskStatus.COMPLETED -> R.string.agent_lifecycle_files_read
-        lastActivity != null &&
-            (lastActivity.category == UnifiedTraceCategory.TOOL || lastActivity.category == UnifiedTraceCategory.CONNECTOR) &&
-            lastActivity.status == TaskStatus.FAILED -> R.string.agent_lifecycle_tool_failed
-        isWorking -> R.string.agent_lifecycle_understood
-        else -> null
+    val end = if (working) now else timeline.endedAtMs
+    val elapsed = if (timeline.startedAtMs > 0L) (end - timeline.startedAtMs).coerceAtLeast(0L) / 1_000L else 0L
+    val duration = DateUtils.formatElapsedTime(elapsed)
+    val title = when (timeline.outcome) {
+        RunOutcome.WORKING -> stringResource(R.string.activity_working_for, duration)
+        RunOutcome.WAITING -> stringResource(R.string.agent_lifecycle_waiting_approval)
+        RunOutcome.DONE ->
+            if (elapsed > 0L) stringResource(R.string.activity_worked_for, duration)
+            else stringResource(R.string.agent_lifecycle_response_ready)
+        RunOutcome.DONE_WITH_ISSUES -> stringResource(R.string.activity_done_with_issues)
+        RunOutcome.FAILED -> stringResource(R.string.activity_run_failed)
+        RunOutcome.STOPPED -> stringResource(R.string.agent_lifecycle_status_cancelled)
     }
-    val activeNode = summary.currentStep ?: summary.lastActivity
-    val executionCounts = stringResource(
-        R.string.agent_trace_execution_counts,
-        summary.summary.tasks,
-        summary.summary.toolsUsed,
-    )
-    val toggleDescription = stringResource(
+    val toggle = stringResource(
         if (expanded) R.string.agent_trace_collapse_panel else R.string.agent_trace_expand_panel,
     )
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("agent-trace-summary")
-            .clickable(role = Role.Button, onClick = onToggle)
-            .semantics {
-                contentDescription = toggleDescription
-            }
-            .padding(horizontal = 6.dp, vertical = 5.dp),
+            .then(if (canExpand) Modifier.clickable(role = Role.Button, onClickLabel = toggle, onClick = onToggle) else Modifier)
+            .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = when {
-                isWaiting -> Icons.Outlined.HourglassEmpty
-                latestStatus == TaskStatus.FAILED -> Icons.Outlined.ErrorOutline
-                latestStatus == TaskStatus.CANCELLED -> Icons.Outlined.ErrorOutline
-                isWorking && !isTerminal -> Icons.Outlined.Build
-                isTerminal -> Icons.Outlined.TaskAlt
-                else -> Icons.Outlined.TaskAlt
-            },
-            contentDescription = null,
-            tint = when {
-                isWaiting -> AiriTheme.colorScheme.tertiary
-                latestStatus == TaskStatus.FAILED -> AiriTheme.colorScheme.error
-                latestStatus == TaskStatus.CANCELLED -> AiriTheme.colorScheme.outline
-                isWorking && !isTerminal -> AiriTheme.colorScheme.primary
-                else -> AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-            },
-            modifier = Modifier.size(16.dp),
-        )
-        Spacer(Modifier.width(8.dp))
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(1.dp),
-        ) {
-            if (isWaiting) {
+        if (!working) {
+            OutcomeMark(timeline.outcome)
+            Spacer(Modifier.width(8.dp))
+        }
+        Column(Modifier.weight(1f, fill = false)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = AiriTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("agent-trace-human-progress"),
+            )
+            timeline.problem?.let { problem ->
                 Text(
-                    text = stringResource(R.string.agent_lifecycle_status_waiting),
-                    color = AiriTheme.colorScheme.tertiary,
+                    text = stringResource(problemText(problem)),
                     style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Medium,
-                )
-            } else if (latestStatus == TaskStatus.FAILED || latestStatus == TaskStatus.CANCELLED) {
-                Text(
-                    text = stringResource(
-                        if (latestStatus == TaskStatus.FAILED) {
-                            R.string.agent_lifecycle_status_failed
-                        } else {
-                            R.string.agent_lifecycle_status_cancelled
-                        },
-                    ),
-                    color = if (latestStatus == TaskStatus.FAILED) {
-                        AiriTheme.colorScheme.error
-                    } else {
-                        AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Medium,
-                )
-            }
-            if (items.isEmpty() && !isWaiting && latestStatus != TaskStatus.FAILED && latestStatus != TaskStatus.CANCELLED) {
-                Text(
-                    text = stringResource(R.string.agent_lifecycle_working),
-                    color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            } else if (items.isNotEmpty()) {
-                Text(
-                    text = items.joinToString(" · "),
-                    color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            progressMessage?.let { messageRes ->
-                Text(
-                    text = if (messageRes == R.string.agent_lifecycle_files_read) {
-                        stringResource(messageRes, summary.summary.filesRead)
-                    } else {
-                        stringResource(messageRes)
-                    },
                     color = AiriTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.testTag("agent-trace-human-progress"),
-                )
-            }
-            activeNode?.let { node ->
-                Text(
-                    text = stringResource(R.string.agent_trace_active_node, node.title),
-                    color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("agent-trace-active-node"),
-                )
-            }
-            if (summary.summary.tasks > 0 || summary.summary.toolsUsed > 0) {
-                Text(
-                    text = executionCounts,
-                    color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f),
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.testTag("agent-trace-execution-counts"),
                 )
             }
         }
-        Icon(
-            imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-            contentDescription = null,
-            tint = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f),
-            modifier = Modifier.size(18.dp),
-        )
+        if (timeline.planTotal > 0) {
+            Text(
+                text = "${timeline.planDone} / ${timeline.planTotal}",
+                style = MaterialTheme.typography.labelMedium,
+                color = AiriTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
+        if (timeline.failedCount > 0) {
+            Text(
+                text = stringResource(R.string.activity_failed_count, timeline.failedCount),
+                style = MaterialTheme.typography.labelMedium,
+                color = traceFailureColor(),
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
+        if (canExpand) {
+            Icon(
+                imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                contentDescription = null,
+                tint = AiriTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp).size(20.dp),
+            )
+        }
     }
 }
 
 @Composable
-private fun ActivityGroupHeader(group: UnifiedExecutionTraceGroup, expanded: Boolean, onToggle: () -> Unit) {
-    val title = when (group.category) {
-        UnifiedTraceCategory.MODEL -> stringResource(R.string.agent_trace_group_model)
-        UnifiedTraceCategory.FILE -> stringResource(R.string.agent_trace_group_files)
-        UnifiedTraceCategory.COMMAND -> stringResource(R.string.agent_trace_group_commands)
-        UnifiedTraceCategory.TOOL, UnifiedTraceCategory.CONNECTOR -> stringResource(R.string.agent_trace_group_tools)
-        UnifiedTraceCategory.SEARCH -> stringResource(R.string.agent_trace_group_search)
-        UnifiedTraceCategory.MEMORY -> stringResource(R.string.agent_trace_group_memory)
-        UnifiedTraceCategory.PLAN, UnifiedTraceCategory.TASK -> stringResource(R.string.agent_trace_group_tasks)
-        UnifiedTraceCategory.SYSTEM -> stringResource(R.string.agent_trace_group_activity)
+private fun OutcomeMark(outcome: RunOutcome) {
+    val (icon, tint) = when (outcome) {
+        RunOutcome.WAITING -> Icons.Outlined.HourglassEmpty to traceWarningColor()
+        RunOutcome.DONE_WITH_ISSUES -> Icons.Outlined.PriorityHigh to traceWarningColor()
+        RunOutcome.FAILED -> Icons.Outlined.PriorityHigh to traceFailureColor()
+        RunOutcome.STOPPED -> Icons.Outlined.Remove to AiriTheme.colorScheme.onSurfaceVariant
+        else -> Icons.Outlined.Check to traceSuccessColor()
     }
-    val groupLabel = stringResource(R.string.agent_trace_group_count, title, group.events.size)
-    val toggleDescription = stringResource(
-        if (expanded) R.string.agent_trace_collapse_group else R.string.agent_trace_expand_group,
-    )
+    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+}
+
+private fun introducedSteps(executionId: String, steps: List<ActivityStep>): Set<String> = steps
+    .filter { LiveStepStore.get(executionId, it.actionId)?.narration != null }
+    .mapTo(HashSet()) { it.id }
+
+@Composable
+private fun GroupHeader(group: StepGroup, open: Boolean, onToggle: () -> Unit) {
+    val colors = traceColors()
+    val labels = group.steps.map { groupLabel(it.kind) }.distinct().take(3).map { stringResource(it) }
+    val toggle = stringResource(if (open) R.string.agent_trace_collapse_panel else R.string.agent_trace_expand_panel)
     Row(
-        modifier = Modifier
+        Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onToggle)
-            .semantics {
-                contentDescription = "$groupLabel. $toggleDescription"
-            }
-            .padding(start = 26.dp, end = 6.dp, top = 5.dp, bottom = 3.dp),
+            .clickable(role = Role.Button, onClickLabel = toggle, onClick = onToggle)
+            .heightIn(min = 40.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ActivityCategoryIcon(group.category, Modifier.size(15.dp))
-        Spacer(Modifier.width(7.dp))
         Text(
-            text = groupLabel,
-            modifier = Modifier.weight(1f),
-            color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Medium,
+            labels.joinToString(" · "),
+            fontSize = 14.sp,
+            color = colors.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
         Icon(
-            imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+            if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
             contentDescription = null,
-            tint = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-            modifier = Modifier.size(17.dp),
+            tint = colors.muted,
+            modifier = Modifier.padding(start = 6.dp).size(18.dp),
         )
+        // Folding never hides that something failed.
+        if (!open && group.failedCount > 0) {
+            Text(
+                stringResource(R.string.activity_failed_count, group.failedCount),
+                fontSize = 13.sp,
+                color = traceFailureColor(),
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
     }
 }
 
+private fun groupLabel(kind: StepKind): Int = when (kind) {
+    StepKind.SEARCH -> R.string.activity_group_search
+    StepKind.FILE_READ -> R.string.activity_group_read
+    StepKind.FILE_WRITE -> R.string.activity_group_write
+    StepKind.COMMAND -> R.string.activity_group_command
+    StepKind.PLAN_STEP -> R.string.activity_group_plan
+    StepKind.TOOL, StepKind.CONNECTOR, StepKind.MEMORY, StepKind.INTERFACE -> R.string.activity_group_tools
+}
+
+/** The agent's own words ahead of the actions they introduce. */
 @Composable
-private fun ActivityEventRow(
-    event: com.airi.assistant.ui.trace.UnifiedExecutionTraceEvent,
-    depth: Int = 0,
-    expanded: Boolean,
-    onToggle: () -> Unit,
+private fun Narration(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyLarge.copy(
+            fontSize = 16.sp, lineHeight = 26.sp, textDirection = TextDirection.Content,
+        ),
+        color = traceColors().text,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+    )
+}
+
+/** "Working" strip above the composer; tapping it follows the newest step in the AIRI Computer. */
+@Composable
+fun ComputerWorkingBar(
+    executionId: String,
+    timeline: ActivityTimeline,
+    host: ComputerSheetHost,
+    modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val canExpand = !event.detailLog.isNullOrBlank() || event.inputParams.isNotEmpty() ||
-        event.outputSummary != null || event.provenance != null || event.durationMs != null || event.errorCode != null
-    val accessibleStatus = statusLabel(event.status)
-    val generativeUi = isGenerativeUiTag(event.machineTag)
-    val displayTitle = safeTraceText(event.title, 120)
-    // Generative UI rows already carry a human title; the technical-name layout is for raw tools.
-    val technicalEvent = !generativeUi && (event.category == UnifiedTraceCategory.TOOL ||
-        event.category == UnifiedTraceCategory.CONNECTOR)
-    val humanTitle = stringResource(
-        if (event.category == UnifiedTraceCategory.CONNECTOR) {
-            R.string.agent_trace_event_connection_action
-        } else {
-            R.string.agent_trace_event_tool_action
-        },
-    )
-    val detailToggleDescription = stringResource(
-        if (expanded) R.string.agent_trace_collapse_event else R.string.agent_trace_expand_event,
-    )
-    val detailDescription = buildList {
-        if (event.inputParams.isNotEmpty()) add("${event.inputParams.size} input parameters")
-        event.durationMs?.let { add("${it.coerceIn(0L, MAX_TRACE_DURATION_MS)} ms") }
-        if (event.errorCode != null) add("execution outcome recorded")
-    }.joinToString(". ")
-    val color = when (event.status) {
-        TaskStatus.RUNNING -> AiriTheme.colorScheme.onSurface
-        TaskStatus.FAILED -> AiriTheme.colorScheme.error
-        TaskStatus.WAITING, TaskStatus.PENDING, TaskStatus.COMPLETED, TaskStatus.CANCELLED -> AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+    SideEffect { host.publish(executionId, timeline) }
+    if (timeline.outcome != RunOutcome.WORKING && timeline.outcome != RunOutcome.WAITING) return
+    val step = timeline.current ?: timeline.steps.lastOrNull() ?: return
+    Row(
+        modifier
+            .fillMaxWidth()
+            .testTag("agent-working-bar")
+            .clip(AIRIShapes.md)
+            .background(traceColors().surface)
+            .clickable(role = Role.Button) { host.open(executionId, timeline, step.id) }
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StepThumbnail(rememberStepDetail(executionId, step.actionId), step.kind)
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.size(10.dp).clip(CircleShape).background(traceColors().accent))
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.activity_working_bar), style = MaterialTheme.typography.labelMedium)
+            Text(
+                stepLabel(step),
+                style = MaterialTheme.typography.bodySmall,
+                color = AiriTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
-    val accessibleEventDescription = buildList {
-        if (technicalEvent) add(humanTitle)
-        add(displayTitle)
-        add(accessibleStatus)
-        detailDescription.takeIf(String::isNotBlank)?.let(::add)
-        add(detailToggleDescription)
-    }.joinToString(". ")
-    Column(Modifier.fillMaxWidth().testTag("agent-trace-event-${event.eventId}")) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (canExpand) Modifier.clickable(role = Role.Button, onClick = onToggle) else Modifier)
-                .then(if (canExpand) Modifier.semantics(mergeDescendants = true) {
-                    contentDescription = accessibleEventDescription
-                } else Modifier.semantics(mergeDescendants = true) {
-                    contentDescription = if (technicalEvent) {
-                        "$humanTitle. $displayTitle. $accessibleStatus"
+}
+
+/** A miniature of the newest step's terminal text; its icon until there is any. */
+@Composable
+private fun StepThumbnail(detail: LiveStepDetail?, kind: StepKind) {
+    val colors = traceColors()
+    val preview = remember(detail) {
+        val text = detail?.output?.ifBlank { null } ?: detail?.inputs?.get("command").orEmpty()
+        text.trimEnd().takeLast(400).lines().takeLast(8).joinToString("\n")
+    }
+    Box(
+        Modifier.padding(vertical = 4.dp).width(56.dp).height(40.dp).clip(AIRIShapes.md)
+            .background(colors.code).padding(3.dp),
+        contentAlignment = if (preview.isBlank()) Alignment.Center else Alignment.BottomStart,
+    ) {
+        if (preview.isBlank()) {
+            Icon(kindIcon(kind), contentDescription = null, tint = colors.muted, modifier = Modifier.size(18.dp))
+        } else {
+            Text(
+                preview,
+                color = colors.codeText,
+                fontSize = 4.sp,
+                lineHeight = 5.sp,
+                fontFamily = FontFamily.Monospace,
+                softWrap = false,
+                // Decoration: the full text is in the AIRI Computer.
+                modifier = Modifier.clearAndSetSemantics {},
+            )
+        }
+    }
+}
+
+/** A pulsing dot and what is happening now. */
+@Composable
+private fun LiveLine(text: String) {
+    val alpha = rememberInfiniteTransition(label = "live").animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+        label = "dot",
+    )
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Read in the layer block: the pulse redraws the dot without recomposing every frame.
+        Box(Modifier.size(10.dp).graphicsLayer { this.alpha = alpha.value }.clip(CircleShape).background(traceColors().accent))
+        Spacer(Modifier.width(10.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = AiriTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** One action on one line. The running one is framed, so the eye lands on it. */
+@Composable
+private fun StepRow(step: ActivityStep, subject: String?, latest: Boolean, onOpen: () -> Unit) {
+    val colors = traceColors()
+    val label = stepLabel(step)
+    val text = if (subject == null) label else "$label: $subject"
+    val status = stringResource(stateText(step.state))
+    val running = step.state == StepState.RUNNING
+    val framed = running || latest
+    val completedIn = step.durationMs?.takeIf { framed && step.state == StepState.DONE && it >= 1_000L }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("agent-trace-event-${step.id}")
+            .clip(AIRIShapes.md)
+            .then(
+                if (framed) Modifier.border(1.dp, colors.frame, AIRIShapes.lg)
+                else Modifier,
+            )
+            .clickable(role = Role.Button, onClick = onOpen)
+            .semantics(mergeDescendants = true) { contentDescription = "$text. $status" }
+            .heightIn(min = 40.dp)
+            .padding(horizontal = 6.dp, vertical = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(22.dp).clip(AIRIShapes.md)
+                    .background(AiriTheme.colorScheme.onSurface.copy(alpha = 0.07f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(kindIcon(step.kind), contentDescription = null, tint = stateTint(step.state), modifier = Modifier.size(14.dp))
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = text,
+                // An English description inside an Arabic screen keeps its own direction.
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, textDirection = TextDirection.Content),
+                color = if (running) colors.text else colors.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            step.durationMs?.takeIf { it >= 1_000L }?.let {
+                Text(
+                    text = if (completedIn != null) {
+                        stringResource(R.string.activity_completed_in, DateUtils.formatElapsedTime(completedIn / 1_000L))
                     } else {
-                        "$displayTitle. $accessibleStatus"
-                    }
-                })
-                .padding(start = (48 + depth * 18).dp, end = 6.dp, top = 3.dp, bottom = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ActivityCategoryIcon(event.category, Modifier.size(15.dp), generativeUi = generativeUi)
-            Spacer(Modifier.width(7.dp))
-            if (technicalEvent) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                        stringResource(R.string.activity_seconds, (it / 1_000L).toInt())
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AiriTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+        }
+        val note = when (step.state) {
+            StepState.FAILED -> stringResource(problemText(step.problem ?: StepProblem.GENERIC))
+            StepState.INTERRUPTED -> stringResource(R.string.activity_step_interrupted)
+            StepState.WAITING -> stringResource(R.string.agent_lifecycle_status_waiting)
+            else -> null
+        }
+        if (note != null) {
+            Text(
+                note,
+                style = MaterialTheme.typography.labelSmall,
+                color = stateTint(step.state),
+                modifier = Modifier.padding(start = 30.dp),
+            )
+        }
+    }
+}
+
+/** A step-by-step viewer of what each tool was asked and what it returned. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AiriComputerSheet(
+    executionId: String,
+    timeline: ActivityTimeline,
+    stepId: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val index = timeline.steps.indexOfFirst { it.id == stepId }
+    val step = timeline.steps.getOrNull(index)
+    if (step == null) {
+        LaunchedEffect(stepId) { onDismiss() }
+        return
+    }
+    val detail = rememberStepDetail(executionId, step.actionId)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Text(stringResource(R.string.activity_computer_title), style = MaterialTheme.typography.titleMedium)
+            Text(
+                "${stepLabel(step)} · ${stringResource(stateText(step.state))}",
+                style = MaterialTheme.typography.bodySmall,
+                color = stateTint(step.state),
+            )
+            val address = detail?.inputs?.let { it["url"] ?: it["query"] }
+            if (address != null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 8.dp).clip(AIRIShapes.md)
+                        .background(AiriTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Icon(Icons.Outlined.Language, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text(
-                        text = humanTitle,
-                        color = color,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = if (event.status == TaskStatus.RUNNING || event.status == TaskStatus.FAILED) FontWeight.Medium else FontWeight.Normal,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = stringResource(R.string.agent_trace_event_technical_name),
-                        color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f),
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = displayTitle,
-                        modifier = Modifier.testTag("agent-trace-technical-token"),
-                        color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            textDirection = TextDirection.Ltr,
-                        ),
+                        address,
+                        style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             } else {
-                Text(
-                    text = displayTitle,
-                    modifier = Modifier.weight(1f),
-                    color = color,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = if (event.status == TaskStatus.RUNNING || event.status == TaskStatus.FAILED) FontWeight.Medium else FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            event.durationMs?.takeIf { it >= 0L }?.let { durationMs ->
-                Text(
-                    text = stringResource(R.string.agent_trace_event_completed_in, formatTraceDuration(durationMs)),
-                    color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f),
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                )
-            }
-            event.timestampMs.takeIf { it > 0L }?.let { timestampMs ->
-                Text(
-                    text = DateUtils.formatDateTime(context, timestampMs, DateUtils.FORMAT_SHOW_TIME),
-                    color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                )
-            }
-            StatusIcon(event.status)
-            if (canExpand) {
-                Spacer(Modifier.width(3.dp))
-                Icon(
-                    imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                    contentDescription = null,
-                    tint = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
-        AnimatedVisibility(visible = expanded && canExpand) {
-            Column(
-                modifier = Modifier.padding(start = (70 + depth * 18).dp, end = 10.dp, bottom = 5.dp),
-                verticalArrangement = Arrangement.spacedBy(1.dp),
-            ) {
-                if (!event.detailLog.isNullOrBlank()) {
-                    Text(
-                        text = stringResource(R.string.agent_trace_event_details),
-                        color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f),
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                    Text(
-                        text = safeTraceText(event.detailLog.orEmpty()),
-                        color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            textDirection = if (technicalEvent) TextDirection.Ltr else TextDirection.Content,
-                        ),
-                        fontSize = 10.sp,
-                        lineHeight = 14.sp,
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                detail?.subject()?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (event.inputParams.isNotEmpty()) {
-                    Text(
-                        text = stringResource(R.string.agent_trace_event_inputs),
-                        color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f),
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                    event.inputParams.entries.take(8).forEach { (key, value) ->
-                        Text(
-                            text = "$key: ${PrivacyGuard.redactTraceField(key, value)}",
-                            color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                            style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+            }
+            val frameRevision by ScreenCaptureService.stepFrames.revision.collectAsStateWithLifecycle()
+            val frame = remember(frameRevision, executionId, step.actionId) {
+                ScreenCaptureService.stepFrames.get(executionId, step.actionId)
+            }
+            frame?.let { StepScreenshot(it.image) }
+            var fileTab by rememberSaveable(step.id) { mutableStateOf(0) }
+            if (detail?.after != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(R.string.run_code_diff, R.string.run_code_original, R.string.run_code_content)
+                        .forEachIndexed { tab, label ->
+                            FilterChip(
+                                selected = fileTab == tab,
+                                onClick = { fileTab = tab },
+                                label = { Text(stringResource(label)) },
+                            )
+                        }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            // Each step starts at its own top.
+            val scroll = key(step.id, fileTab) { rememberScrollState() }
+            Column(
+                Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 360.dp)
+                    .clip(AIRIShapes.md)
+                    .background(traceColors().code)
+                    .verticalScroll(scroll)
+                    .padding(12.dp),
+            ) {
+                val inputs = detail?.inputs.orEmpty()
+                val output = detail?.output.orEmpty()
+                val after = detail?.after
+                if (after != null) {
+                    val before = detail?.before.orEmpty()
+                    val fileName = detail?.subject().orEmpty()
+                    when (fileTab) {
+                        0 -> {
+                            val diff = remember(before, after) { LineDiff.view(before, after) }
+                            CodeDiffViewer(diff)
+                        }
+                        1 -> HighlightedCode(before, fileName)
+                        else -> HighlightedCode(after, fileName)
+                    }
+                    if (before.length >= LiveStepStore.MAX_CHARS || after.length >= LiveStepStore.MAX_CHARS) {
+                        Text(stringResource(R.string.run_code_diff_truncated), style = MaterialTheme.typography.labelSmall)
+                    }
+                } else if (inputs.isEmpty() && output.isEmpty()) {
+                    Text(stringResource(R.string.activity_computer_empty), style = MaterialTheme.typography.bodySmall)
+                } else {
+                    SelectionContainer {
+                        Column {
+                            inputs.forEach { (key, value) -> CodeText("$key: $value") }
+                            if (inputs.isNotEmpty() && output.isNotEmpty()) Spacer(Modifier.height(12.dp))
+                            if (output.isNotEmpty()) CodeText(output)
+                        }
                     }
                 }
-                event.durationMs?.let { durationMs ->
-                    Text(
-                        text = stringResource(
-                            R.string.agent_trace_event_duration,
-                            durationMs.coerceIn(0L, MAX_TRACE_DURATION_MS),
-                        ),
-                        color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        style = MaterialTheme.typography.labelSmall,
-                    )
+            }
+            if (timeline.steps.size > 1) {
+                Slider(
+                    value = index.toFloat(),
+                    onValueChange = { value ->
+                        timeline.steps.getOrNull(value.roundToInt())?.let { onSelect(it.id) }
+                    },
+                    valueRange = 0f..timeline.steps.lastIndex.toFloat(),
+                )
+            }
+            val live = timeline.current
+            if (live != null && live.id != step.id) {
+                TextButton(onClick = { onSelect(live.id) }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Text(stringResource(R.string.activity_computer_live))
                 }
-                event.outputSummary?.let { output ->
-                    Text(
-                        text = stringResource(R.string.agent_trace_event_output, safeTraceText(output)),
-                        color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(enabled = index > 0, onClick = { onSelect(timeline.steps[index - 1].id) }) {
+                    Text(stringResource(R.string.activity_previous))
                 }
-                event.provenance?.let { source ->
-                    Text(
-                        text = stringResource(R.string.agent_trace_event_source, safeTraceText(source, 80)),
-                        color = AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                event.errorCode?.let {
-                    Text(
-                        text = stringResource(R.string.agent_trace_event_reason, "execution outcome recorded"),
-                        color = if (event.status == TaskStatus.FAILED) AiriTheme.colorScheme.error else AiriTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                }
+                Text(
+                    "${index + 1} / ${timeline.steps.size}",
+                    style = MaterialTheme.typography.labelMedium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    enabled = index < timeline.steps.lastIndex,
+                    onClick = { onSelect(timeline.steps[index + 1].id) },
+                ) { Text(stringResource(R.string.activity_next)) }
             }
         }
     }
 }
 
-private const val MAX_TRACE_DURATION_MS = 24L * 60L * 60L * 1_000L
-
-private fun safeTraceText(value: String, maximumChars: Int = 240): String {
-    val normalized = value.trim()
-    if (normalized.isBlank()) return ""
-    if (Regex("(?is)(tell\\s+the\\s+user|do\\s+not\\s+quote|permission_denied|stack\\s*trace|provider\\s+response)").containsMatchIn(normalized)) {
-        return "Execution details unavailable"
+/** The screen as it was just after this step, or why it is not shown. */
+@Composable
+private fun StepScreenshot(image: Bitmap?) {
+    if (image == null) {
+        Text(
+            stringResource(R.string.computer_use_frame_hidden),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        return
     }
-    return PrivacyGuard.redactForTrace(normalized, maximumChars)
+    Image(
+        bitmap = image.asImageBitmap(),
+        contentDescription = stringResource(R.string.computer_use_frame_description),
+        contentScale = ContentScale.Fit,
+        modifier = Modifier.fillMaxWidth().height(220.dp).padding(top = 8.dp),
+    )
 }
 
-private fun formatTraceDuration(durationMs: Long): String = when {
-    durationMs.coerceIn(0L, MAX_TRACE_DURATION_MS) < 1_000L -> "${durationMs.coerceIn(0L, MAX_TRACE_DURATION_MS)}ms"
-    durationMs.coerceIn(0L, MAX_TRACE_DURATION_MS) < 60_000L -> "${durationMs.coerceIn(0L, MAX_TRACE_DURATION_MS) / 1_000L}s"
-    else -> "${durationMs.coerceIn(0L, MAX_TRACE_DURATION_MS) / 60_000L}m ${(durationMs.coerceIn(0L, MAX_TRACE_DURATION_MS) % 60_000L) / 1_000L}s"
+/** Recomposes its caller only when this step's own detail changes, not on every store write. */
+@Composable
+private fun rememberStepDetail(executionId: String, actionId: String?): LiveStepDetail? {
+    val details = remember(executionId, actionId) {
+        LiveStepStore.revision.map { LiveStepStore.get(executionId, actionId) }.distinctUntilChanged()
+    }
+    val initial = remember(executionId, actionId) { LiveStepStore.get(executionId, actionId) }
+    val detail by details.collectAsStateWithLifecycle(initialValue = initial)
+    return detail
 }
 
 @Composable
-private fun ActivityCategoryIcon(category: UnifiedTraceCategory, modifier: Modifier, generativeUi: Boolean = false) {
-    val icon = if (generativeUi) Icons.Outlined.AutoAwesome else when (category) {
-        UnifiedTraceCategory.MODEL -> Icons.Outlined.Memory
-        UnifiedTraceCategory.FILE -> Icons.Outlined.Description
-        UnifiedTraceCategory.COMMAND -> Icons.Outlined.Terminal
-        UnifiedTraceCategory.TOOL -> Icons.Outlined.Build
-        UnifiedTraceCategory.SEARCH -> Icons.Outlined.Search
-        UnifiedTraceCategory.MEMORY -> Icons.Outlined.Memory
-        UnifiedTraceCategory.CONNECTOR -> Icons.Outlined.Language
-        UnifiedTraceCategory.PLAN, UnifiedTraceCategory.TASK -> Icons.Outlined.Folder
-        UnifiedTraceCategory.SYSTEM -> Icons.Outlined.TaskAlt
-    }
-    Icon(
-        icon,
-        contentDescription = null,
-        tint = if (generativeUi) AiriTheme.colorScheme.primary.copy(alpha = 0.85f) else AiriTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f),
-        modifier = modifier,
+private fun CodeText(text: String) {
+    Text(
+        text,
+        color = traceColors().codeText,
+        style = MaterialTheme.typography.bodySmall.copy(
+            fontFamily = FontFamily.Monospace,
+            textDirection = TextDirection.Content,
+        ),
     )
 }
 
 @Composable
-private fun StatusIcon(status: TaskStatus) {
-    when (status) {
-        TaskStatus.PENDING -> Icon(Icons.Outlined.RadioButtonUnchecked, stringResource(R.string.agent_lifecycle_status_pending), tint = AiriTheme.colorScheme.outline.copy(alpha = 0.55f), modifier = Modifier.size(14.dp))
-        TaskStatus.WAITING -> Icon(Icons.Outlined.RadioButtonUnchecked, stringResource(R.string.agent_lifecycle_status_waiting), tint = AiriTheme.colorScheme.primary.copy(alpha = 0.7f), modifier = Modifier.size(14.dp))
-        TaskStatus.RUNNING -> CircularProgressIndicator(Modifier.size(14.dp), color = AiriTheme.colorScheme.primary, strokeWidth = 2.dp)
-        TaskStatus.COMPLETED -> Icon(Icons.Outlined.Check, stringResource(R.string.agent_lifecycle_status_completed), tint = traceSuccessColor().copy(alpha = 0.85f), modifier = Modifier.size(14.dp))
-        TaskStatus.FAILED -> Icon(Icons.Outlined.ErrorOutline, stringResource(R.string.agent_lifecycle_status_failed), tint = AiriTheme.colorScheme.error, modifier = Modifier.size(15.dp))
-        TaskStatus.CANCELLED -> Icon(Icons.Outlined.ErrorOutline, stringResource(R.string.agent_lifecycle_status_cancelled), tint = AiriTheme.colorScheme.outline, modifier = Modifier.size(14.dp))
-    }
+private fun stateTint(state: StepState): Color = when (state) {
+    StepState.FAILED -> traceFailureColor()
+    StepState.WAITING -> traceWarningColor()
+    else -> AiriTheme.colorScheme.onSurfaceVariant
 }
 
 @Composable
-private fun statusLabel(status: TaskStatus): String = stringResource(
-    when (status) {
-        TaskStatus.PENDING -> R.string.agent_lifecycle_status_pending
-        TaskStatus.WAITING -> R.string.agent_lifecycle_status_waiting
-        TaskStatus.RUNNING -> R.string.agent_lifecycle_status_running
-        TaskStatus.COMPLETED -> R.string.agent_lifecycle_status_completed
-        TaskStatus.FAILED -> R.string.agent_lifecycle_status_failed
-        TaskStatus.CANCELLED -> R.string.agent_lifecycle_status_cancelled
-    },
-)
+private fun stepLabel(step: ActivityStep): String = when (step.kind) {
+    // Plan steps and interface rows already carry a human title.
+    StepKind.PLAN_STEP, StepKind.INTERFACE -> step.title
+    StepKind.SEARCH -> stringResource(R.string.activity_step_search)
+    StepKind.FILE_READ -> stringResource(R.string.activity_step_file_read)
+    StepKind.FILE_WRITE -> stringResource(R.string.activity_step_file_write)
+    StepKind.COMMAND -> stringResource(R.string.activity_step_command)
+    StepKind.MEMORY -> stringResource(R.string.activity_step_memory)
+    StepKind.TOOL -> stringResource(R.string.activity_step_tool, step.title)
+    StepKind.CONNECTOR -> stringResource(R.string.activity_step_connector, step.title)
+}
+
+private fun kindIcon(kind: StepKind): ImageVector = when (kind) {
+    StepKind.SEARCH -> Icons.Outlined.Search
+    StepKind.FILE_READ -> Icons.Outlined.Description
+    StepKind.FILE_WRITE -> Icons.Outlined.Edit
+    StepKind.COMMAND -> Icons.Outlined.Terminal
+    StepKind.TOOL -> Icons.Outlined.Build
+    StepKind.CONNECTOR -> Icons.Outlined.Language
+    StepKind.MEMORY -> Icons.Outlined.Memory
+    StepKind.INTERFACE -> Icons.Outlined.AutoAwesome
+    StepKind.PLAN_STEP -> Icons.Outlined.TaskAlt
+}
+
+private fun stateText(state: StepState): Int = when (state) {
+    StepState.RUNNING -> R.string.agent_lifecycle_status_running
+    StepState.WAITING -> R.string.agent_lifecycle_status_waiting
+    StepState.DONE -> R.string.agent_lifecycle_status_completed
+    StepState.FAILED -> R.string.agent_lifecycle_status_failed
+    StepState.INTERRUPTED -> R.string.activity_step_interrupted
+}
+
+private fun problemText(problem: StepProblem): Int = when (problem) {
+    StepProblem.TIMEOUT -> R.string.activity_problem_timeout
+    StepProblem.NETWORK -> R.string.activity_problem_network
+    StepProblem.PERMISSION -> R.string.activity_problem_permission
+    StepProblem.INPUT -> R.string.activity_problem_input
+    StepProblem.UNCONFIRMED -> R.string.activity_problem_unconfirmed
+    StepProblem.UNAVAILABLE -> R.string.activity_problem_unavailable
+    StepProblem.VERIFICATION -> R.string.activity_problem_verification
+    StepProblem.GENERIC -> R.string.activity_problem_generic
+}

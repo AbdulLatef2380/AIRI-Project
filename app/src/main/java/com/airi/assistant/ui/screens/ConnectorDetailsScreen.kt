@@ -1,5 +1,8 @@
 package com.airi.assistant.ui.screens
 
+import com.airi.assistant.ui.components.rememberConfirmAction
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import com.airi.assistant.ui.theme.CosmicOnAccent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -21,7 +24,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
@@ -78,6 +80,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.airi.assistant.ui.components.BrandIcon
+import com.airi.assistant.ui.components.brandIconRes
 import com.airi.assistant.R
 import com.airi.assistant.connector.ConnectorAccessProfile
 import com.airi.assistant.connector.ConnectorAuthMode
@@ -139,6 +143,7 @@ fun ConnectorDetailsScreen(
     onExplain: (String) -> Unit = {},
     viewModel: ConnectorsViewModel = viewModel(),
 ) {
+    val askConfirm = rememberConfirmAction()
     val row = viewModel.items.collectAsState().value.firstOrNull { it.meta.id == connectorId }
     val profiles by viewModel.accessProfiles.collectAsState()
     com.airi.assistant.ui.components.OnResumeEffect { viewModel.onResume() }
@@ -184,7 +189,7 @@ fun ConnectorDetailsScreen(
                 title = {},
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Outlined.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
                     }
                 },
                 actions = {
@@ -207,8 +212,10 @@ fun ConnectorDetailsScreen(
                                     leadingIcon = { Icon(Icons.Outlined.Close, null) },
                                     onClick = {
                                         showMenu = false
-                                        viewModel.disconnect(connectorId)
-                                        scope.launch { snackbar.showSnackbar(disconnectedMessage) }
+                                        askConfirm(R.string.confirm_disconnect_title, R.string.confirm_disconnect_body) {
+                                            viewModel.disconnect(connectorId)
+                                            scope.launch { snackbar.showSnackbar(disconnectedMessage) }
+                                        }
                                     }
                                 )
                             }
@@ -223,10 +230,12 @@ fun ConnectorDetailsScreen(
                 Button(
                     onClick = {
                         when {
-                            active -> viewModel.disconnect(connectorId)
+                            active -> askConfirm(R.string.confirm_disconnect_title, R.string.confirm_disconnect_body) {
+                                viewModel.disconnect(connectorId)
+                                scope.launch { snackbar.showSnackbar(disconnectedMessage) }
+                            }
                             else -> onManageAuthorization(connectorId)
                         }
-                        if (active) scope.launch { snackbar.showSnackbar(disconnectedMessage) }
                     },
                     enabled = state != DetailConnectionState.COMING_SOON && !setupUnavailable,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).height(52.dp),
@@ -238,7 +247,7 @@ fun ConnectorDetailsScreen(
                     Text(
                         if (setupUnavailable) stringResource(R.string.connector_auth_unavailable_now) else primaryActionLabel(state, authStrategy),
                         fontWeight = FontWeight.Bold,
-                        color = if (active) AiriTheme.onBackground else Color.White,
+                        color = if (active) AiriTheme.onBackground else CosmicOnAccent,
                     )
                 }
             }
@@ -328,7 +337,10 @@ private fun ConnectorHero(meta: ConnectorMeta, iconUrl: String?, description: St
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         Surface(modifier = Modifier.size(92.dp), shape = AIRIShapes.xl, color = AiriTheme.onSurface.copy(alpha = 0.10f)) {
             Box(contentAlignment = Alignment.Center) {
-                if (safeHttpsUri(iconUrl) != null) {
+                val brand = brandIconRes(meta.id)
+                if (brand != null) {
+                    BrandIcon(brand, contentDescription = meta.name, size = 64.dp)
+                } else if (safeHttpsUri(iconUrl) != null) {
                     AsyncImage(
                         model = safeHttpsUri(iconUrl),
                         contentDescription = meta.name,
@@ -358,7 +370,7 @@ private fun ConnectorStatusPill(state: DetailConnectionState, runtimeStatus: Str
     }
     Surface(color = color.copy(alpha = 0.12f), shape = AIRIShapes.pill) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Icon(icon, null, tint = color, modifier = Modifier.size(16.dp))
+            Icon(icon, null, tint = color, modifier = Modifier.size(18.dp))
             Text(label, color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
     }
@@ -393,7 +405,7 @@ private fun ActionRow(title: String, subtitle: String, icon: androidx.compose.ui
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(modifier = Modifier.size(38.dp), shape = AIRIShapes.sm, color = AiriTheme.onSurface.copy(alpha = 0.10f)) {
-            Box(contentAlignment = Alignment.Center) { Icon(icon, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(19.dp)) }
+            Box(contentAlignment = Alignment.Center) { Icon(icon, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp)) }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -443,7 +455,7 @@ private fun ConnectorOverviewDialog(
                     listOf(stringResource(R.string.connector_link_website) to meta.website, stringResource(R.string.connector_link_documentation) to meta.documentationUrl, stringResource(R.string.connector_link_privacy) to meta.privacyPolicyUrl).forEach { (label, value) ->
                         safeHttpsUri(value)?.let { uri ->
                             val context = LocalContext.current
-                            TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }) { Icon(Icons.Outlined.OpenInBrowser, null); Spacer(Modifier.width(6.dp)); Text(label) }
+                            TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) } }) { Icon(Icons.Outlined.OpenInBrowser, null); Spacer(Modifier.width(6.dp)); Text(label) }
                         }
                     }
                 }

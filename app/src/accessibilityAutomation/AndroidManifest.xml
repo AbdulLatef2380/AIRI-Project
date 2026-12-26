@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Direct distribution only. Never add this file to the Play build. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!--
+            AiriAccessibilityService — android:exported="true" is REQUIRED by Android
+            for all AccessibilityService implementations. The binding is restricted by
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" which
+            is a system-only permission (protectionLevel="signature"). No third-party
+            app can bind this service. The exported=true here is not a security risk.
+        -->
+        <service
+            android:name="com.airi.assistant.accessibility.service.AiriAccessibilityService"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+    </application>
+</manifest>

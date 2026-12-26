@@ -6,11 +6,12 @@ import android.os.Build
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
-import androidx.credentials.exceptions.NoCredentialException
+import androidx.credentials.exceptions.GetCredentialInterruptedException
 import com.airi.assistant.R
 import com.airi.assistant.BuildConfig
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * App-identity authentication through Android Credential Manager.
@@ -44,65 +45,40 @@ class GoogleCredentialManagerClient(
             )
         }
 
-        val registeredSha1s = BuildConfig.GOOGLE_ANDROID_OAUTH_CERT_SHA1S
-        if (registeredSha1s.isBlank()) {
-            return Result.failure(
-                GoogleSignInFailureException(GoogleSignInFailureReason.FIREBASE_CONFIGURATION)
-            )
+        // Sign in with Google *button* flow. The bottom-sheet option (GetGoogleIdOption) is
+        // suppressed after the user dismisses it and can report "no credential" or a reauth
+        // failure even though an account exists, which showed up as intermittent failures.
+        var result = retrieve(presentationContext, serverClientId)
+        if (result.exceptionOrNull() is GetCredentialInterruptedException) {
+            result = retrieve(presentationContext, serverClientId)
         }
-        val installedSha1s = signingCertificateSha1s(presentationContext)
-        if (installedSha1s.isEmpty()) {
-            return Result.failure(
-                GoogleSignInFailureException(GoogleSignInFailureReason.FIREBASE_CONFIGURATION)
-            )
-        }
-        if (installedSha1s.none { GoogleSigningCertificatePolicy.isRegistered(it, registeredSha1s) }) {
-            return Result.failure(
-                GoogleSignInFailureException(GoogleSignInFailureReason.SIGNING_CERTIFICATE_NOT_REGISTERED)
-            )
-        }
+        val error = result.exceptionOrNull() ?: return result
 
-        val authorizedOnly = runCatching {
-            buildOption(serverClientId, filterByAuthorizedAccounts = true)
-        }.getOrElse { error ->
-            return Result.failure(
-                GoogleSignInFailureException(GoogleSignInFailureReason.FIREBASE_CONFIGURATION, cause = error)
+        // The bundled SHA-1 list can be older than the Firebase console, so it never blocks an
+        // attempt. It only explains a failure.
+        val installed = signingCertificateSha1s(presentationContext)
+        val registered = BuildConfig.GOOGLE_ANDROID_OAUTH_CERT_SHA1S
+        return if (installed.isNotEmpty() &&
+            installed.none { GoogleSigningCertificatePolicy.isRegistered(it, registered) } &&
+            GoogleSignInFailureClassifier.classify(error) != GoogleSignInFailureReason.NETWORK
+        ) {
+            Result.failure(
+                GoogleSignInFailureException(
+                    GoogleSignInFailureReason.SIGNING_CERTIFICATE_NOT_REGISTERED,
+                    cause = error,
+                )
             )
-        }
-        // retrieve() deliberately returns Result, so a surrounding try/catch
-        // cannot observe NoCredentialException. The old implementation therefore
-        // never reached the account-picker fallback for first-time users.
-        return retrieve(presentationContext, authorizedOnly).fold(
-            onSuccess = { Result.success(it) },
-            onFailure = { error ->
-                if (error is NoCredentialException) {
-                    // First-time users may have no authorized credential. The
-                    // official flow retries with all Google accounts.
-                    val anyAccountOption = runCatching {
-                        buildOption(serverClientId, filterByAuthorizedAccounts = false)
-                    }.getOrElse { optionError ->
-                        return@fold Result.failure(
-                            GoogleSignInFailureException(
-                                GoogleSignInFailureReason.FIREBASE_CONFIGURATION,
-                                cause = optionError,
-                            )
-                        )
-                    }
-                    retrieve(
-                        presentationContext,
-                        anyAccountOption,
-                    )
-                } else {
-                    Result.failure(error)
-                }
-            }
-        )
+        } else result
     }
 
-    private suspend fun retrieve(presentationContext: Context, option: GetGoogleIdOption): Result<GoogleIdentityCredential> =
-        runCatching {
+    /** SHA-1 of the certificate that signed the installed app, as Firebase expects it. */
+    fun installedFingerprints(presentationContext: Context): List<String> =
+        signingCertificateSha1s(presentationContext).map { it.chunked(2).joinToString(":").uppercase() }
+
+    private suspend fun retrieve(presentationContext: Context, serverClientId: String): Result<GoogleIdentityCredential> =
+        try {
             val request = GetCredentialRequest.Builder()
-                .addCredentialOption(option)
+                .addCredentialOption(GetSignInWithGoogleOption.Builder(serverClientId).build())
                 .build()
             // Credential Manager may need an Activity-backed context to launch
             // account selection. The old Application context caused generic
@@ -120,7 +96,11 @@ class GoogleCredentialManagerClient(
             if (email.isBlank() || idToken.isBlank()) {
                 throw GoogleSignInFailureException(GoogleSignInFailureReason.NO_ID_TOKEN)
             }
-            GoogleIdentityCredential(email = email, idToken = idToken)
+            Result.success(GoogleIdentityCredential(email = email, idToken = idToken))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
         }
 
     @Suppress("DEPRECATION")
@@ -145,15 +125,6 @@ class GoogleCredentialManagerClient(
                 .joinToString(separator = "") { byte -> "%02x".format(byte) }
         }.toSet()
     }.getOrDefault(emptySet())
-
-    private fun buildOption(
-        serverClientId: String,
-        filterByAuthorizedAccounts: Boolean,
-    ) = GetGoogleIdOption.Builder()
-        .setServerClientId(serverClientId)
-        .setFilterByAuthorizedAccounts(filterByAuthorizedAccounts)
-        .setAutoSelectEnabled(filterByAuthorizedAccounts)
-        .build()
 }
 
 data class GoogleIdentityCredential(

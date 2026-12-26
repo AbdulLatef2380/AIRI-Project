@@ -76,12 +76,20 @@ object CapabilityIntentDetector {
     private val webPatterns = normalizedTerms(
         "search the web", "search online", "look up", "latest news", "current price",
         "ابحث في الويب", "ابحث على الانترنت", "ابحث على الإنترنت", "آخر الأخبار",
-        "اخر الاخبار", "الاخبار", "اخبار", "خبر", "السعر الحالي", "سعر الدولار",
+        "اخر الاخبار", "السعر الحالي", "سعر الدولار",
         "سعر الصرف", "معلومات حديثة", "معلومة حديثة", "احدث اصدار", "أحدث إصدار",
         "افتح هذا الرابط", "افتح الرابط", "اقرأ هذا الرابط", "اقرأ الرابط", "لخص محتواه",
         "لخص هذا الرابط", "لخص الرابط", "قارن أحدث المعلومات", "read this link", "open this link",
         "fetch this link", "summarize this link", "read this url", "open this url",
     )
+
+    /**
+     * News nouns must be whole words (optionally with an Arabic proclitic such as و / ال / لل).
+     * A substring test made "اخبر كمال" (tell Kamal) contain "خبر" and forced a web search.
+     * Matched against [normalize]d text, so hamza forms are already folded.
+     */
+    private val newsWordPattern =
+        Regex("(^|[^\\p{L}\\p{N}])[وف]?(?:ب|ك)?(?:ال|لل)?(?:خبر|اخبار)($|[^\\p{L}\\p{N}])")
 
     private val connectorTargets = mapOf(
         "gmail" to "google", "جيميل" to "google", "البريد" to "google",
@@ -300,9 +308,10 @@ object CapabilityIntentDetector {
         else if (memoryReadPatterns.any(text::contains)) capabilities += Capability.MEMORY_READ
         val hasCurrencyPairRequest = text.contains("سعر") &&
             (text.contains("دولار") || text.contains("جنيه") || text.contains("عملة") || text.contains("صرف"))
-        val hasRecentNewsRequest = (text.contains("خبر") || text.contains("اخبار") || text.contains("الاخبار")) &&
+        val mentionsNews = newsWordPattern.containsMatchIn(text)
+        val hasRecentNewsRequest = mentionsNews &&
             (text.contains("اخر") || text.contains("حديث") || text.contains("اليوم") || text.contains("24 ساع"))
-        val hasExplicitWebRequest = webPatterns.any(text::contains)
+        val hasExplicitWebRequest = webPatterns.any(text::contains) || mentionsNews
         if (hasExplicitWebRequest || hasCurrencyPairRequest || hasRecentNewsRequest) {
             capabilities += Capability.WEB_SEARCH
         }

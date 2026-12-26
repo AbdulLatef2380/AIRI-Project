@@ -28,12 +28,11 @@ import java.util.concurrent.atomic.AtomicBoolean
  * OpenAIRealtimeProvider — production RealtimeVoiceProvider for OpenAI Realtime API.
  *
  * ─────────────────────────────────────────────────────────────────────────────
- * PROTOCOL (OpenAI Realtime API v1)
+ * PROTOCOL (OpenAI Realtime API, GA)
  * ─────────────────────────────────────────────────────────────────────────────
  *
- *   Endpoint: wss://api.openai.com/v1/realtime?model=gpt-4o-realtime-preview
+ *   Endpoint: wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1
  *   Auth:     Authorization: Bearer {API_KEY}
- *             OpenAI-Beta: realtime=v1
  *
  *   Client events sent:
  *     session.update              — configure voice, instructions, VAD, modalities
@@ -44,10 +43,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  *   Server events received:
  *     session.created                    — ready
- *     response.audio.delta              — audio chunk (base64 PCM-16)
- *     response.audio_transcript.delta   — rolling transcript
- *     response.text.delta               — text response delta
- *     response.audio.done               — audio stream complete
+ *     response.output_audio.delta       — audio chunk (base64 PCM-16)
+ *     response.output_audio_transcript.delta — rolling transcript
+ *     response.output_text.delta        — text response delta
+ *     response.output_audio.done        — audio stream complete
  *     response.done                     — full turn complete
  *     error                             — error
  *
@@ -70,7 +69,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *   liveVoiceService.binder.setRealtimeProvider(provider)
  */
 class OpenAIRealtimeProvider(
-    private val modelId:  String  = "gpt-4o-realtime-preview-2024-12-17",
+    private val modelId:  String  = "gpt-realtime-2.1",
     private val vadMode:  VadMode = VadMode.SERVER
 ) : RealtimeVoiceProvider {
 
@@ -100,6 +99,8 @@ class OpenAIRealtimeProvider(
     override val audioResponseFlow: Flow<ShortArray> = audioOutChannel.receiveAsFlow()
     override val transcriptFlow:    Flow<String>     = transcriptChannel.receiveAsFlow()
     override val responseTextFlow:  Flow<String>     = responseTextChannel.receiveAsFlow()
+    private val turnChannel = Channel<RealtimeVoiceProvider.TurnEvent>(Channel.UNLIMITED)
+    override val turnEvents = turnChannel.receiveAsFlow()
 
     // ── Connection state ──────────────────────────────────────────────────────
 
@@ -125,7 +126,7 @@ class OpenAIRealtimeProvider(
 
     // Stored at connect() for use in session.update
     @Volatile private var sessionInstructions: String = ""
-    @Volatile private var sessionVoice:        String = "nova"
+    @Volatile private var sessionVoice:        String = "marin"
 
     private val httpClient = OkHttpClient.Builder()
         .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -155,12 +156,11 @@ class OpenAIRealtimeProvider(
         val ready = CompletableDeferred<RealtimeVoiceProvider.ConnectResult>()
         connectResult = ready
         sessionInstructions = systemPrompt
-        sessionVoice        = voiceId.ifBlank { "nova" }
+        sessionVoice        = voiceId.ifBlank { "marin" }
 
         val request = Request.Builder()
             .url("wss://api.openai.com/v1/realtime?model=$modelId")
             .header("Authorization", "Bearer $apiKey")
-            .header("OpenAI-Beta",   "realtime=v1")
             .build()
 
         connectTimeMs = System.currentTimeMillis()
@@ -172,11 +172,14 @@ class OpenAIRealtimeProvider(
                 _phase.value = Phase.CONNECTED
                 Log.i(TAG, "AIRI OPENAI_REALTIME_CONNECTED latency=${System.currentTimeMillis() - connectTimeMs}ms")
                 sendSessionUpdate(ws)
-                ready.complete(RealtimeVoiceProvider.ConnectResult.Success)
             }
 
             override fun onMessage(ws: WebSocket, text: String) {
                 handleServerEvent(text)
+                when (runCatching { JSONObject(text).optString("type") }.getOrNull()) {
+                    "session.updated" -> ready.complete(RealtimeVoiceProvider.ConnectResult.Success)
+                    "error" -> ready.complete(RealtimeVoiceProvider.ConnectResult.Failure("session_rejected"))
+                }
             }
 
             override fun onFailure(ws: WebSocket, t: Throwable, response: okhttp3.Response?) {
@@ -264,13 +267,8 @@ class OpenAIRealtimeProvider(
      */
     override suspend fun commitAudioTurn() {
         val ws = webSocket ?: return
-        ws.send(JSONObject().apply { put("type", "input_audio_buffer.commit") }.toString())
-        ws.send(JSONObject().apply {
-            put("type",     "response.create")
-            put("response", JSONObject().apply {
-                put("modalities", JSONArray().apply { put("audio"); put("text") })
-            })
-        }.toString())
+        ws.send(JSONObject().put("type", "input_audio_buffer.commit").toString())
+        ws.send(JSONObject().put("type", "response.create").toString())
     }
 
     override suspend fun interrupt() {
@@ -286,29 +284,22 @@ class OpenAIRealtimeProvider(
     // ─────────────────────────────────────────────────────────────────────────
 
     private fun sendSessionUpdate(ws: WebSocket) {
-        val turnDetection = if (vadMode == VadMode.SERVER) {
-            JSONObject().apply {
-                put("type",              "server_vad")
-                put("threshold",         0.5)
-                put("prefix_padding_ms",  300)
-                put("silence_duration_ms", 200)
+        val pcm = JSONObject().put("type", "audio/pcm").put("rate", 24_000)
+        val input = JSONObject().put("format", pcm).put(
+            "turn_detection",
+            if (vadMode == VadMode.SERVER) {
+                JSONObject().put("type", "semantic_vad").put("interrupt_response", true)
+            } else {
+                JSONObject.NULL
             }
-        } else JSONObject.NULL
-
-        val update = JSONObject().apply {
-            put("type", "session.update")
-            put("session", JSONObject().apply {
-                put("modalities",          JSONArray().apply { put("audio"); put("text") })
-                put("instructions",        sessionInstructions)
-                put("voice",               sessionVoice)
-                put("input_audio_format",  "pcm16")
-                put("output_audio_format", "pcm16")
-                put("temperature",         0.7)
-                put("max_response_output_tokens", "inf")
-                if (vadMode == VadMode.SERVER) put("turn_detection", turnDetection)
-            })
-        }.toString()
-        ws.send(update)
+        )
+        val output = JSONObject().put("format", pcm).put("voice", sessionVoice)
+        val session = JSONObject()
+            .put("type", "realtime")
+            .put("output_modalities", JSONArray().put("audio"))
+            .put("audio", JSONObject().put("input", input).put("output", output))
+        if (sessionInstructions.isNotBlank()) session.put("instructions", sessionInstructions)
+        ws.send(JSONObject().put("type", "session.update").put("session", session).toString())
         Log.d(TAG, "OpenAI Realtime session.update sent voice=$sessionVoice vad=$vadMode")
     }
 
@@ -325,23 +316,28 @@ class OpenAIRealtimeProvider(
                     connectLatencyMs = System.currentTimeMillis() - connectTimeMs
                     Log.i(TAG, "OpenAI Realtime session created latency=${connectLatencyMs}ms")
                 }
-                "response.audio.delta" -> {
+                "response.output_audio.delta" -> {
                     val b64 = json.optString("delta")
                     if (b64.isNotBlank()) {
                         val bytes = android.util.Base64.decode(b64, android.util.Base64.NO_WRAP)
                         audioOutChannel.trySend(bytesToShorts(bytes))
                     }
                 }
-                "response.audio_transcript.delta" -> {
+                "response.output_audio_transcript.delta" -> {
                     val delta = json.optString("delta")
-                    if (delta.isNotBlank()) transcriptChannel.trySend(delta)
+                    if (delta.isNotEmpty()) responseTextChannel.trySend(delta)
                 }
-                "response.text.delta" -> {
+                "response.output_text.delta" -> {
                     val delta = json.optString("delta")
-                    if (delta.isNotBlank()) responseTextChannel.trySend(delta)
+                    if (delta.isNotEmpty()) responseTextChannel.trySend(delta)
                 }
-                "response.audio.done" -> Log.d(TAG, "OPENAI_AUDIO_DONE")
-                "response.done"       -> Log.d(TAG, "OPENAI_RESPONSE_DONE")
+                "response.output_audio.done" -> Log.d(TAG, "OPENAI_AUDIO_DONE")
+                "response.done"       -> turnChannel.trySend(RealtimeVoiceProvider.TurnEvent.DONE)
+                "input_audio_buffer.speech_started" -> {
+                    // Audio arrives faster than it plays: drop what is still queued.
+                    while (audioOutChannel.tryReceive().isSuccess) Unit
+                    turnChannel.trySend(RealtimeVoiceProvider.TurnEvent.INTERRUPTED)
+                }
                 "error" -> {
                     val errObj = json.optJSONObject("error")
                     val msg    = errObj?.optString("message") ?: "Unknown error"

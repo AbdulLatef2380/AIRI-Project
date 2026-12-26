@@ -26,8 +26,12 @@ class TelegramService(private val secureStorage: SecureStorage) {
         }
         try {
             val cleanToken = token.trim()
+            // Reject anything that could alter the request path before building the URL.
+            if (!TOKEN_FORMAT.matches(cleanToken)) {
+                return@withContext Result.failure(IllegalArgumentException("Invalid bot token format"))
+            }
             val response = get("https://api.telegram.org/bot$cleanToken/getMe")
-            val body = response.body?.string() ?: ""
+            val body = response.use { it.body?.string().orEmpty() }
             val json = JSONObject(body)
 
             if (json.optBoolean("ok", false)) {
@@ -45,7 +49,7 @@ class TelegramService(private val secureStorage: SecureStorage) {
                 Result.failure(Exception(description))
             }
         } catch (e: Exception) {
-            Result.failure(Exception("Connection failed: ${e.message}"))
+            Result.failure(Exception("Connection failed: ${redact(e.message)}"))
         }
     }
 
@@ -60,7 +64,6 @@ class TelegramService(private val secureStorage: SecureStorage) {
             val payload = JSONObject().apply {
                 put("chat_id", chatId)
                 put("text", text)
-                put("parse_mode", "Markdown")
             }.toString()
 
             val body = payload.toRequestBody("application/json".toMediaType())
@@ -71,7 +74,7 @@ class TelegramService(private val secureStorage: SecureStorage) {
                 .build()
 
             val response = client.newCall(request).execute()
-            val responseBody = response.body?.string() ?: ""
+            val responseBody = response.use { it.body?.string().orEmpty() }
             val json = JSONObject(responseBody)
 
             if (json.optBoolean("ok", false)) {
@@ -87,11 +90,19 @@ class TelegramService(private val secureStorage: SecureStorage) {
                 }
             }
         } catch (e: Exception) {
-            ToolResult(false, "", "Request failed: ${e.message}")
+            ToolResult(false, "", "Request failed: ${redact(e.message)}")
         }
     }
 
     fun disconnect() = secureStorage.disconnect("telegram")
+
+    private fun redact(message: String?): String =
+        message.orEmpty().replace(TOKEN_IN_TEXT, "[redacted]")
+
+    private companion object {
+        val TOKEN_FORMAT = Regex("\\d+:[A-Za-z0-9_-]+")
+        val TOKEN_IN_TEXT = Regex("\\d+:[A-Za-z0-9_-]{20,}")
+    }
 
     // ─── Internal ─────────────────────────────────────────────────────────────
 

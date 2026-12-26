@@ -9,9 +9,11 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Debug
 import android.os.StatFs
+import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.airi.assistant.R
+import com.airi.assistant.system.LanguageManager
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
@@ -32,10 +34,19 @@ object ResourceBudgetPolicy {
     }
 }
 
-enum class ResourceCategory(val label: String) {
-    MODELS("Models"), MEDIA("Media"), VOICE("Voice"), MEMORY("Memory"), KNOWLEDGE("Knowledge"),
-    SKILLS("Skills"), CONVERSATIONS("Conversations"), CACHE("Cache"), DOWNLOADS("Downloads"),
-    LOGS("Logs"), BACKUP("Backup / Export"), OTHER("Other")
+enum class ResourceCategory(@StringRes val labelRes: Int) {
+    MODELS(R.string.resource_category_models),
+    MEDIA(R.string.resource_category_media),
+    VOICE(R.string.resource_category_voice),
+    MEMORY(R.string.resource_category_memory),
+    KNOWLEDGE(R.string.resource_category_knowledge),
+    SKILLS(R.string.resource_category_skills),
+    CONVERSATIONS(R.string.resource_category_conversations),
+    CACHE(R.string.resource_category_cache),
+    DOWNLOADS(R.string.resource_category_downloads),
+    LOGS(R.string.resource_category_logs),
+    BACKUP(R.string.resource_category_backup),
+    OTHER(R.string.resource_category_other)
 }
 
 data class ResourceEntry(
@@ -133,9 +144,10 @@ class ResourceBudgetManager(private val context: Context) {
         val now=System.currentTimeMillis(); if (now-lastNotificationAt.get()<6*60*60*1000L) return
         if (Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) return
         val nm=context.getSystemService(NotificationManager::class.java) ?: return
-        if (Build.VERSION.SDK_INT>=26) nm.createNotificationChannel(NotificationChannel(CHANNEL_ID,"AIRI resource alerts",NotificationManager.IMPORTANCE_DEFAULT))
-        val msg=when { snapshot.deviceStorageWarning -> "Your device is running low on free storage."; snapshot.ramWarning -> "AIRI is under memory pressure."; else -> "AIRI is running low on managed storage." }
-        nm.notify(NOTIFICATION_ID, NotificationCompat.Builder(context,CHANNEL_ID).setSmallIcon(R.drawable.ic_launcher_foreground).setContentTitle("AIRI Resource Center").setContentText(msg).setStyle(NotificationCompat.BigTextStyle().bigText(msg)).setAutoCancel(true).build())
+        val localized=LanguageManager.applyLocale(context)
+        if (Build.VERSION.SDK_INT>=26) nm.createNotificationChannel(NotificationChannel(CHANNEL_ID,localized.getString(R.string.resource_alert_channel),NotificationManager.IMPORTANCE_DEFAULT))
+        val msg=localized.getString(when { snapshot.deviceStorageWarning -> R.string.resource_alert_device_storage; snapshot.ramWarning -> R.string.resource_alert_memory; else -> R.string.resource_alert_app_storage })
+        nm.notify(NOTIFICATION_ID, NotificationCompat.Builder(context,CHANNEL_ID).setSmallIcon(R.drawable.ic_launcher_foreground).setContentTitle(localized.getString(R.string.resource_center)).setContentText(msg).setStyle(NotificationCompat.BigTextStyle().bigText(msg)).setAutoCancel(true).build())
         lastNotificationAt.set(now); prefs.edit().putLong(KEY_LAST_NOTIFICATION,now).apply()
     }
     private fun recommendedRamBudgetMb(): Int { val m=ActivityManager.MemoryInfo().also { (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.getMemoryInfo(it) }; return (m.totalMem/1024/1024/2).toInt().coerceIn(512,8192) }

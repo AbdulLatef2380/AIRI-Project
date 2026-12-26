@@ -1,11 +1,11 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Commit
 import androidx.compose.material.icons.outlined.ForkRight
 import androidx.compose.material.icons.outlined.Refresh
@@ -100,7 +100,7 @@ fun GitRepositoryScreen(
                 connectorId = "github",
                 input = ConnectorInput(
                     action = "list_commits",
-                    params = mapOf("repo" to repoFullName, "branch" to "main", "limit" to "20"),
+                    params = mapOf("repo" to repoFullName, "limit" to "20"),
                 ),
             )
             branches = (branchResult as? ConnectorOutput.Success)?.text
@@ -134,7 +134,7 @@ fun GitRepositoryScreen(
                             error = null
                         } else onBack()
                     }) {
-                        Icon(Icons.Filled.ArrowBack, "Back", tint = AiriTheme.onBackground)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back), tint = AiriTheme.onBackground)
                     }
                 },
                 actions = {
@@ -205,7 +205,7 @@ fun GitRepositoryScreen(
                         }
                         items(commits) { commit ->
                             Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
-                                Icon(Icons.Outlined.Commit, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(16.dp).padding(top = 2.dp))
+                                Icon(Icons.Outlined.Commit, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp).padding(top = 2.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text(commit, fontSize = 12.sp, color = AiriTheme.onBackground, modifier = Modifier.weight(1f))
                             }

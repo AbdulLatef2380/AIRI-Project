@@ -14,10 +14,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
 /**
- * MediaGenerationAgent — AI image generation via Pollinations.AI (free, no key).
+ * MediaGenerationAgent — AI image generation through the chat model's provider.
  *
  * REAL EXECUTION:
- *   Primary backend: Pollinations.AI image generation endpoint.
+ *   Backend: the same provider and key as the chat model.
  *     URL: https://image.pollinations.ai/prompt/{encoded_prompt}
  *     - Free tier, no API key required, suitable for production use.
  *     - Downloads and verifies JPEG/PNG bytes before returning an AIRI artifact.
@@ -90,10 +90,9 @@ class MediaGenerationAgent(
             params    = mapOf(
                 "prompt" to prompt,
                 "width"  to width.toString(),
-                "height" to height.toString(),
-                "backend" to "pollinations"
+                "height" to height.toString()
             ),
-            reasoning = "Generate AI image from prompt using Pollinations.AI"
+            reasoning = "Generate an image with the chat model's provider"
         ))
 
         // Same path as the built-in tool: a durable single-step task owns the generated file.

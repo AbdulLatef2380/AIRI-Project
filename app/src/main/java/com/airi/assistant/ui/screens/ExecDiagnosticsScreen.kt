@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import com.airi.assistant.ui.theme.*
 
 import com.airi.assistant.ui.theme.AiriTheme
@@ -19,7 +20,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -51,9 +51,9 @@ private enum class DiagTab(val label: String) {
 }
 
 // File-private color palette
-private val ExOk     = CosmicAccent
+private val ExOk: Color get() = CosmicAccent
 private val ExWarn   = Color(0xFFFFB74D)   // amber
-private val ExError  = Color(0xFFEF5350)   // red
+private val ExError: Color get() = SemanticError   // red
 
 @Composable
 private fun exDim() = AiriTheme.onSurface.copy(alpha = 0.55f)
@@ -81,7 +81,7 @@ fun ExecDiagnosticsScreen(
     if (showResetDialog) {
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
-            containerColor   = Color(0xFF141C30),
+            containerColor   = AiriSurfaceColor,
             tonalElevation   = 0.dp,
             title = {
                 Text(stringResource(R.string.exec_reset_token_stats),
@@ -122,7 +122,7 @@ fun ExecDiagnosticsScreen(
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack,
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = stringResource(R.string.back),
                             tint = AiriTheme.onBackground)
                     }
@@ -551,8 +551,8 @@ private fun TpsSparkline(values: List<Float>, modifier: Modifier) {
 }
 
 private fun backendColor(backend: String) = when {
-    backend.contains("LOCAL") -> Color(0xFF66BB6A)
-    backend.contains("CLOUD") -> Color(0xFF29B6F6)
+    backend.contains("LOCAL") -> SemanticSuccess
+    backend.contains("CLOUD") -> CosmicAccentAlt
     else                      -> CosmicAccent
 }
 
@@ -560,7 +560,7 @@ private fun backendColor(backend: String) = when {
 private fun originColor(origin: String) = when (origin) {
     "USER"      -> ExOk
     "FALLBACK"  -> ExWarn
-    "HYBRID"    -> Color(0xFFAB47BC)
+    "HYBRID"    -> CosmicAccentAlt
     else        -> exDim()
 }
 

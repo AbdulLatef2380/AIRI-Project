@@ -97,12 +97,15 @@ fun OnboardingScreen(
             OnboardingPage(Icons.Outlined.CalendarMonth, R.string.onboarding_calendar_title, R.string.onboarding_calendar_body, "calendar"),
             OnboardingPage(Icons.Outlined.Lock, R.string.onboarding_privacy_title, R.string.onboarding_privacy_body, "privacy"),
             OnboardingPage(Icons.Outlined.CheckCircle, R.string.onboarding_ready_title, R.string.onboarding_ready_body)
-        )
+        ).filter {
+            it.permissionKey != "accessibility" ||
+                com.airi.assistant.core.DistributionProfile.accessibilityAutomationEnabled
+        }
     }
 
     LaunchedEffect(Unit) { OnboardingManager.start() }
 
-    val bg = Brush.verticalGradient(listOf(Color(0xFF050816), Color(0xFF101633), Color(0xFF050816)))
+    val bg = Brush.verticalGradient(listOf(AiriBg, AiriBg, AiriBg))
 
     Box(
         modifier = Modifier
@@ -288,7 +291,7 @@ private fun PrivacyExplanationCard() {
 @Composable
 private fun PrivacyRow(label: String, detail: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-        Icon(Icons.Outlined.CheckCircle, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(16.dp).padding(top = 2.dp))
+        Icon(Icons.Outlined.CheckCircle, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp).padding(top = 2.dp))
         Column {
             Text(label,  color = AiriTheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Text(detail, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
@@ -373,7 +376,7 @@ private fun SocialProofStrip() {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Icon(Icons.Outlined.AutoAwesome, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        Icon(Icons.Outlined.AutoAwesome, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
         Text(stringResource(R.string.onboarding_tagline), color = AiriTheme.onBackground.copy(alpha = 0.76f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
 }

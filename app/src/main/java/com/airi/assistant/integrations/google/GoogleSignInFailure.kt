@@ -42,11 +42,15 @@ object GoogleSignInFailureClassifier {
             ?: statusCodeFromMessages(chain)
         reasonForStatus(apiStatus)?.let { return it }
 
-        if (chain.any { it.javaClass.simpleName == "GetCredentialCancellationException" || it.javaClass.simpleName == "CancellationException" }) {
+        if (chain.any { it is androidx.credentials.exceptions.GetCredentialCancellationException || it.javaClass.simpleName == "GetCredentialCancellationException" || it.javaClass.simpleName == "CancellationException" }) {
             return GoogleSignInFailureReason.CANCELLED
         }
-        if (chain.any { it.javaClass.simpleName == "NoCredentialException" }) {
+        if (chain.any { it is androidx.credentials.exceptions.NoCredentialException || it.javaClass.simpleName == "NoCredentialException" }) {
             return GoogleSignInFailureReason.NO_ACCOUNT
+        }
+
+        if (chain.any { it is androidx.credentials.exceptions.GetCredentialProviderConfigurationException }) {
+            return GoogleSignInFailureReason.CREDENTIAL_PROVIDER_UNAVAILABLE
         }
 
         val diagnostic = chain.joinToString(" ") { it.message.orEmpty() }
@@ -112,7 +116,7 @@ object GoogleSignInFailureClassifier {
             GoogleSignInFailureReason.NO_ACCOUNT
         value.containsAny("id token is blank", "id token is empty", "did not provide an id token") ->
             GoogleSignInFailureReason.NO_ID_TOKEN
-        value.containsAny("invalid credential", "malformed or has expired", "invalid id token") ->
+        value.containsAny("invalid credential", "invalid-credential", "malformed or has expired", "invalid id token") ->
             GoogleSignInFailureReason.INVALID_CREDENTIAL
         value.containsAny("credentialmanager", "credential manager", "credential provider", "provider configuration") ->
             GoogleSignInFailureReason.CREDENTIAL_PROVIDER_UNAVAILABLE

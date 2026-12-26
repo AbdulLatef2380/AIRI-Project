@@ -5,13 +5,14 @@ import android.speech.tts.TextToSpeech
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.Locale
 
 /**
  * VoicePreferencesStore — singleton for TTS personalization settings.
  *
  * Persists pitch, speech rate, selected voice name, and personality preset
- * in SharedPreferences (file: airi_voice_prefs). The IncrementalTtsEngine
- * calls [apply] during init so every TTS session picks up the latest settings.
+ * in SharedPreferences (file: airi_voice_prefs).
+ * Every playback path reaches the engine through [applyTo].
  */
 object VoicePreferencesStore {
 
@@ -159,22 +160,20 @@ object VoicePreferencesStore {
         return next
     }
 
+    /** Cached settings; reads SharedPreferences only on first use. */
+    fun current(context: Context): Snapshot = _snapshot.value ?: load(context)
+
     /**
-     * Apply stored pitch and rate to a live [TextToSpeech] instance.
-     * Call from [IncrementalTtsEngine.init] after TTS reports SUCCESS.
+     * The single place where voice settings reach a [TextToSpeech] instance,
+     * shared by chat playback and the personalization preview.
      */
-    fun apply(context: Context, tts: TextToSpeech) {
-        val s = _snapshot.value ?: load(context)
-        tts.setSpeechRate(s.rate)
-        tts.setPitch(s.pitch)
-        if (s.voiceName.isNotBlank()) {
-            tts.voices?.firstOrNull { it.name == s.voiceName }?.let { tts.voice = it }
+    fun applyTo(tts: TextToSpeech, pitch: Float, rate: Float, voiceName: String, language: Locale) {
+        tts.setSpeechRate(rate)
+        tts.setPitch(pitch)
+        if (voiceName.isBlank()) return
+        runCatching {
+            tts.voices?.firstOrNull { it.name == voiceName && it.locale.language == language.language }
+                ?.let { tts.voice = it }
         }
     }
-
-    fun currentPitch(context: Context): Float =
-        (_snapshot.value ?: load(context)).pitch
-
-    fun currentRate(context: Context): Float =
-        (_snapshot.value ?: load(context)).rate
 }

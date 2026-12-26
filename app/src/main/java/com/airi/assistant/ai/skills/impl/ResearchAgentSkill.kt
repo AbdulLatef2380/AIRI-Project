@@ -12,6 +12,7 @@ import com.airi.assistant.agent.subagent.impl.ResearchEvidenceRegistry
 import com.airi.assistant.agent.subagent.impl.ResearchCitationVerifier
 import com.airi.assistant.agent.subagent.impl.ResearchReportBuilder
 import com.airi.assistant.ai.skills.SkillRuntimeCapability
+import com.airi.assistant.tools.execution.ProviderWebSearch
 import com.airi.assistant.tools.execution.SearchTool
 import kotlinx.coroutines.CancellationException
 
@@ -195,7 +196,23 @@ class ResearchAgentSkill(private val context: Context) : AiriSkill {
             evidenceIds = braveBundle.evidenceIds
         }
 
-        if (braveBundle == null) {
+        // Without a Brave key the chat model's own provider searches.
+        val providerFound = if (braveBundle == null) ProviderWebSearch.search(context, query) else null
+        if (providerFound != null) {
+            val registry = ResearchEvidenceRegistry()
+            registry.register(
+                provider = "chat_model",
+                title = "Provider web search",
+                sourceUrl = Regex("https?://\\S+").find(providerFound)?.value.orEmpty(),
+                content = providerFound,
+                status = "provider_answer",
+            )
+            rawSources.append(registry.formatForSynthesis())
+            evidenceIds = registry.records().map { it.citationId }
+            toolOutputs.add(SkillResult.ToolOutput("web_search", providerFound))
+        }
+
+        if (braveBundle == null && providerFound == null) {
             val ddg = tool.searchDuckDuckGo(query)
             if (ddg.success) {
                 val registry = ResearchEvidenceRegistry()
@@ -215,7 +232,7 @@ class ResearchAgentSkill(private val context: Context) : AiriSkill {
         if (rawSources.isBlank()) {
             return SkillResult(
                 false, "",
-                "Could not retrieve research sources for: $query\n\nTip: Configure BRAVE_API_KEY for the research_agent skill in Secret Manager for Brave results.",
+                "Could not retrieve research sources for: $query",
                 skillId
             )
         }

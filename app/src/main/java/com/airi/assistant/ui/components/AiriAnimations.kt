@@ -64,21 +64,6 @@ fun ShimmerBox(
 }
 
 /**
- * Skeleton loading layout for chat message while model is loading.
- */
-@Composable
-fun MessageSkeleton(modifier: Modifier = Modifier) {
-    Column(
-        modifier            = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        ShimmerBox(modifier = Modifier.fillMaxWidth(0.75f).height(14.dp))
-        ShimmerBox(modifier = Modifier.fillMaxWidth(0.55f).height(14.dp))
-        ShimmerBox(modifier = Modifier.fillMaxWidth(0.40f).height(14.dp))
-    }
-}
-
-/**
  * TypingIndicator — three-dot animated typing indicator for AI response.
  */
 @Composable

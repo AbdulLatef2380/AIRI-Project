@@ -1,5 +1,10 @@
 package com.airi.assistant.ui.screens
 
+import com.airi.assistant.domain.release.ReleaseScopePolicy
+import com.airi.assistant.ui.components.rememberConfirmAction
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import com.airi.assistant.ui.theme.*
 
 import com.airi.assistant.ui.theme.AiriTheme
@@ -11,7 +16,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -39,6 +43,7 @@ fun PrivacyDataSettingsScreen(
     onNavigate: (String) -> Unit,
     onLogout:   () -> Unit
 ) {
+    val askConfirm = rememberConfirmAction()
     val context      = LocalContext.current
     val messages     by viewModel.messages.collectAsState()
     val scope        = rememberCoroutineScope()
@@ -110,7 +115,7 @@ fun PrivacyDataSettingsScreen(
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
                     }
                 },
                 title = {
@@ -161,13 +166,15 @@ fun PrivacyDataSettingsScreen(
                     label    = stringResource(R.string.clear_chat_history),
                     sublabel = stringResource(R.string.remove_from_display)
                 ) {
-                    scope.launch {
-                        viewModel.clearCurrentSessionForPrivacy().onFailure {
-                            snackbarHost.showSnackbar(
-                                message = context.getString(R.string.delete_account_error_generic),
-                                actionLabel = context.getString(R.string.ok),
-                                duration = SnackbarDuration.Long
-                            )
+                    askConfirm(R.string.confirm_clear_chat_title, R.string.confirm_clear_chat_body) {
+                        scope.launch {
+                            viewModel.clearCurrentSessionForPrivacy().onFailure {
+                                snackbarHost.showSnackbar(
+                                    message = context.getString(R.string.delete_account_error_generic),
+                                    actionLabel = context.getString(R.string.ok),
+                                    duration = SnackbarDuration.Long
+                                )
+                            }
                         }
                     }
                 }
@@ -231,6 +238,23 @@ fun PrivacyDataSettingsScreen(
                     modifier = Modifier.padding(vertical = 8.dp)
                 )
                 SettingsActionRow(
+                    label       = stringResource(R.string.delete_step_details),
+                    sublabel    = stringResource(R.string.delete_step_details_sublabel),
+                    destructive = true
+                ) {
+                    askConfirm(R.string.confirm_step_details_title, R.string.confirm_step_details_body) { scope.launch {
+                        val deleted = withContext(Dispatchers.IO) {
+                            runCatching { com.airi.assistant.computer.capture.ScreenCaptureService.stepFrames.clear(); com.airi.assistant.core.LiveStepStore.clear() }.isSuccess
+                        }
+                        snackbarHost.showSnackbar(
+                            context.getString(
+                                if (deleted) R.string.delete_step_details_done
+                                else R.string.delete_account_error_generic
+                            )
+                        )
+                    } }
+                }
+                SettingsActionRow(
                     label       = stringResource(R.string.erase_local_data),
                     sublabel    = stringResource(R.string.erase_local_data_sublabel),
                     destructive = true
@@ -280,7 +304,11 @@ fun PrivacyDataSettingsScreen(
                 )
             }
 
-            ObservabilitySection(onNavigate = onNavigate)
+            // The dashboard is a development surface; release builds would only open
+            // the "unavailable" placeholder, so the entry is not offered there.
+            if (ReleaseScopePolicy.internalSurfacesEnabled) {
+                ObservabilitySection(onNavigate = onNavigate)
+            }
 
             Spacer(Modifier.height(8.dp))
         }
@@ -289,7 +317,7 @@ fun PrivacyDataSettingsScreen(
     if (showEraseLocalDataDialog) {
         AlertDialog(
             onDismissRequest  = { showEraseLocalDataDialog = false },
-            containerColor    = Color(0xFF12162E),
+            containerColor    = AiriCard,
             titleContentColor = AiriTheme.onSurface,
             textContentColor  = AiriTheme.onSurface.copy(alpha = 0.7f),
             shape             = AIRIShapes.xl,
@@ -329,7 +357,7 @@ fun PrivacyDataSettingsScreen(
     if (showDeleteDialog) {
         AlertDialog(
             onDismissRequest  = { if (!deleteInProgress) showDeleteDialog = false },
-            containerColor    = Color(0xFF12162E),
+            containerColor    = AiriCard,
             titleContentColor = AiriTheme.onSurface,
             textContentColor  = AiriTheme.onSurface.copy(alpha = 0.7f),
             shape             = AIRIShapes.xl,
@@ -439,7 +467,7 @@ fun PrivacyDataSettingsScreen(
     if (deleteInProgress) {
         AlertDialog(
             onDismissRequest = {},
-            containerColor = Color(0xFF12162E),
+            containerColor = AiriCard,
             title = { Text(stringResource(R.string.delete_account_progress_title), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -451,9 +479,6 @@ fun PrivacyDataSettingsScreen(
                             else -> stringResource(R.string.delete_account_progress_running)
                         }
                     )
-                    deletionProgress.active?.let { active ->
-                        Text(active.name, style = MaterialTheme.typography.labelSmall, color = AiriTheme.onSurfaceVariant)
-                    }
                 }
             },
             confirmButton = {}

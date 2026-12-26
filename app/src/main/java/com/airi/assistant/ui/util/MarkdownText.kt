@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.util
 
+import com.airi.assistant.ui.theme.AiriLink
+import com.airi.assistant.ui.theme.AiriCode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -262,14 +264,14 @@ private val boldSpan   = SpanStyle(fontWeight = FontWeight.Bold)
 private val italicSpan = SpanStyle(fontStyle  = FontStyle.Italic)
 private val strikeSpan = SpanStyle(textDecoration = TextDecoration.LineThrough)
 private val linkSpan = SpanStyle(
-    color = Color(0xFF72B7FF),
+    color = AiriLink,
     textDecoration = TextDecoration.Underline,
 )
 
 private fun parseInline(text: String, out: AnnotatedString.Builder, codeFore: Color, verifiedExternalLinks: Set<String>) {
     val codeSpan = SpanStyle(
         fontFamily = FontFamily.Monospace,
-        background = Color(0xFF1A1F2E),
+        background = AiriCode,
         color      = codeFore,
         fontSize   = 13.sp
     )

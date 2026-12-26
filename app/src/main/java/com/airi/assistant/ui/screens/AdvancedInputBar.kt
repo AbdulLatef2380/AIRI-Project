@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.screens
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
@@ -59,6 +61,10 @@ fun AdvancedChatInputBar(
     voicePartial:           String                  = "",
     voiceState:             VoiceSessionState       = VoiceSessionState.IDLE,
     isVadInterrupting:      Boolean                 = false,
+    liveChatActive:         Boolean                 = false,
+    voicePreparing:         Boolean                 = false,
+    voiceLevel:             StateFlow<Float>        = MutableStateFlow(0f),
+    onEndVoice:             () -> Unit              = {},
     smartReplies:           List<SmartReply>        = emptyList(),
     onSend:                 (String, () -> Unit) -> Unit,
     onCancel:               () -> Unit              = {},
@@ -151,6 +157,10 @@ fun AdvancedChatInputBar(
             voicePartial            = voicePartial,
             voiceState              = voiceState,
             isVadInterrupting       = isVadInterrupting,
+            liveChatActive          = liveChatActive,
+            voicePreparing          = voicePreparing,
+            voiceLevel              = voiceLevel,
+            onEndVoice              = onEndVoice,
             smartReplies            = smartReplies,
             onSend                  = onSend,
             onCancel                = onCancel,
@@ -200,7 +210,7 @@ fun AdvancedChatInputBar(
                 }
             ) {
                 Icon(
-                    imageVector = if (bottomNavVisible) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                    imageVector = if (bottomNavVisible) Icons.Outlined.KeyboardArrowDown else Icons.Outlined.KeyboardArrowUp,
                     contentDescription = null,
                     tint = AiriTheme.onSurfaceVariant
                 )
@@ -236,7 +246,7 @@ internal fun DockedTaskPill(
                     strokeWidth = 2.dp,
                 )
             } else {
-                Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = Color(0xFF66BB6A), modifier = Modifier.size(16.dp))
+                Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = SemanticSuccess, modifier = Modifier.size(18.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -255,7 +265,7 @@ internal fun DockedTaskPill(
                     fontSize = 10.sp,
                 )
             }
-            Icon(Icons.Outlined.ExpandLess, contentDescription = null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+            Icon(Icons.Outlined.ExpandLess, contentDescription = null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -302,7 +312,7 @@ private fun InputActionToolbar(
         ActionChip(
             label      = if (activeSkillCount > 0) stringResource(R.string.input_skills_count, activeSkillCount) else stringResource(R.string.input_skills),
             icon       = Icons.Outlined.AutoAwesome,
-            iconTint   = Color(0xFFEC4899),
+            iconTint   = CosmicAccentAlt,
             isActive   = activeSkillCount > 0,
             onClick    = onOpenSkillPicker
         )

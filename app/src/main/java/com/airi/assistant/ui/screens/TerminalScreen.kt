@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -47,19 +49,19 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 // ── Terminal colour tokens ───────────────────────────────────────────────────
-private val TermBg         = Color(0xFF090C18)
-private val TermSurface    = Color(0xFF0F1220)
-private val TermBorder     = Color(0xFF1E2338)
-private val TermInput      = Color(0xFF4FC3F7)   // user input — cyan
-private val TermOutput     = Color(0xFFCDD5E0)   // output — off-white
+private val TermBg: Color get() = AiriBg
+private val TermSurface: Color get() = AiriSurfaceColor
+private val TermBorder: Color get() = AiriBorder
+private val TermInput: Color get() = CosmicAccentAlt   // user input — cyan
+private val TermOutput: Color get() = AiriText   // output — off-white
 private val TermError      = Color(0xFFFF6B6B)   // errors — red
-private val TermWarn       = Color(0xFFFFD54F)   // warnings — amber
-private val TermSuccess    = Color(0xFF4CAF50)   // ok status — green
-private val TermPrompt     = CosmicAccent     // prompt $ — shared accent
-private val TermComment    = Color(0xFF546E7A)   // greyed-out comments
-private val TermKeyword    = Color(0xFF8DB5FF)   // keywords — light blue
+private val TermWarn: Color get() = SemanticWarn   // warnings — amber
+private val TermSuccess: Color get() = SemanticSuccess   // ok status — green
+private val TermPrompt: Color get() = CosmicAccent     // prompt $ — shared accent
+private val TermComment: Color get() = AiriTextMuted   // greyed-out comments
+private val TermKeyword: Color get() = CosmicAccentAlt   // keywords — light blue
 private val TermString     = Color(0xFF80CBC4)   // string literals — teal
-private val TermNumber     = Color(0xFFFFCC80)   // numbers — amber
+private val TermNumber: Color get() = SemanticWarn   // numbers — amber
 
 // Shell keywords for syntax colouring
 private val SHELL_KEYWORDS = setOf(
@@ -141,7 +143,7 @@ fun TerminalScreen(onBack: () -> Unit) {
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = TermSurface),
                         navigationIcon = {
                             IconButton(onClick = onBack) {
-                                Icon(Icons.Outlined.ArrowBack, null, tint = AiriTheme.onSurfaceVariant)
+                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, tint = AiriTheme.onSurfaceVariant)
                             }
                         },
                         title = {
@@ -206,10 +208,10 @@ fun TerminalScreen(onBack: () -> Unit) {
                                 cm.setPrimaryClip(ClipData.newPlainText("terminal", text))
                                 scope.launch { snackbar.showSnackbar(context.getString(R.string.terminal_copied)) }
                             }) {
-                                Icon(Icons.Outlined.ContentCopy, stringResource(R.string.terminal_copy_cd), tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Outlined.ContentCopy, stringResource(R.string.terminal_copy_cd), tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                             }
                             IconButton(onClick = { runtime.clearOutput() }) {
-                                Icon(Icons.Outlined.Delete, stringResource(R.string.terminal_clear_cd), tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Outlined.Delete, stringResource(R.string.terminal_clear_cd), tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                             }
                         }
                     )
@@ -219,7 +221,7 @@ fun TerminalScreen(onBack: () -> Unit) {
                             modifier = Modifier.fillMaxWidth().background(TermSurface).padding(horizontal = 16.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Outlined.Search, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.Search, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             BasicTextField2Compat(
                                 value = searchQuery,
@@ -413,7 +415,7 @@ fun TerminalScreen(onBack: () -> Unit) {
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            Icons.Outlined.Send,
+                            Icons.AutoMirrored.Outlined.Send,
                             null,
                             tint = AiriTheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp)

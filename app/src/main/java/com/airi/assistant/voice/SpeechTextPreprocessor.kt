@@ -19,7 +19,7 @@ object SpeechTextPreprocessor {
         var text = input
             .replace(fencedCode, " ")
             .replace(markdownLink) { it.groupValues[1] }
-            .replace(url, " رابط خارجي ")
+            .replace(url, if (input.any { it in '\u0621'..'\u064A' }) " رابط خارجي " else " external link ")
             .replace(markdownDecoration, "")
             .replace(Regex("\\r?\\n{3,}"), "\\n\\n")
             .replace(repeatedWhitespace, " ")

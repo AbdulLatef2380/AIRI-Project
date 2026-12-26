@@ -1,6 +1,7 @@
 package com.airi.assistant.agent.loop.tool
 
 import com.airi.assistant.ai.CapabilityIntentDetector
+import com.airi.assistant.computer.session.ComputerUseSessions
 import com.airi.assistant.core.DistributionProfile
 
 /**
@@ -85,7 +86,9 @@ object RuntimeToolCatalog {
                 contract.capabilityId?.let { it in requestedConnectorIds } == true
             when {
                 contract.schema.name in accessibilityBuiltinNames &&
-                    !DistributionProfile.accessibilityAutomationEnabled ->
+                    !DistributionProfile.accessibilityAutomationEnabled &&
+                    !(contract.schema.name == "read_screen" &&
+                        ComputerUseSessions.shared.freshObservation() != null) ->
                     filtered += FilteredTool(contract.schema.name, Reason.NOT_READY)
                 contract.schema.name in generationBuiltinNames &&
                     contract.schema.name !in generationTargetedBuiltins ->

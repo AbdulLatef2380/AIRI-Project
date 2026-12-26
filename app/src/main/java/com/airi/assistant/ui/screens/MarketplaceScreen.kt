@@ -1,6 +1,16 @@
 @file:OptIn(ExperimentalMaterial3Api::class)
 package com.airi.assistant.ui.screens
 
+import com.airi.assistant.ui.components.rememberConfirmAction
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.WifiOff
+import androidx.compose.material.icons.outlined.Update
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.Clear
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -75,6 +85,7 @@ fun MarketplaceScreen(
     onBack:              () -> Unit = {},
     onNavigateToWizard:  () -> Unit = {}
 ) {
+    val askConfirm = rememberConfirmAction()
     val context   = LocalContext.current
     val scope     = rememberCoroutineScope()
     val catalog   by repository.catalog.collectAsState()
@@ -153,11 +164,11 @@ fun MarketplaceScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.marketplace_title), fontWeight = FontWeight.SemiBold) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, stringResource(R.string.back)) }
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) }
                 },
                 actions = {
                     IconButton(onClick = { scope.launch { repository.checkUpdates() } }) {
-                        Icon(Icons.Default.Refresh, stringResource(R.string.marketplace_check_updates), tint = AiriTheme.onSurfaceVariant)
+                        Icon(Icons.Outlined.Refresh, stringResource(R.string.marketplace_check_updates), tint = AiriTheme.onSurfaceVariant)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AiriTheme.background)
@@ -193,9 +204,11 @@ fun MarketplaceScreen(
                 1 -> InstalledTab(
                     installed  = installed,
                     onUninstall = { skill ->
-                        scope.launch {
-                            repository.uninstall(skill.id)
-                            snackMessage = context.getString(R.string.marketplace_removed, skill.name)
+                        askConfirm(R.string.confirm_uninstall_skill_title, R.string.confirm_uninstall_skill_body) {
+                            scope.launch {
+                                repository.uninstall(skill.id)
+                                snackMessage = context.getString(R.string.marketplace_removed, skill.name)
+                            }
                         }
                     },
                     onUpdate   = { skill -> runInstall(skill, null) }
@@ -251,10 +264,10 @@ private fun ExploreTab(
                 value         = searchQuery,
                 onValueChange = onSearchChange,
                 placeholder   = { Text(stringResource(R.string.marketplace_search_hint)) },
-                leadingIcon   = { Icon(Icons.Default.Search, null) },
+                leadingIcon   = { Icon(Icons.Outlined.Search, null) },
                 trailingIcon  = if (searchQuery.isNotBlank()) ({
                     IconButton(onClick = { onSearchChange("") }) {
-                        Icon(Icons.Default.Clear, "Clear")
+                        Icon(Icons.Outlined.Clear, "Clear")
                     }
                 }) else null,
                 singleLine     = true,
@@ -290,7 +303,7 @@ private fun ExploreTab(
                     shape  = AIRIShapes.md
                 ) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.WifiOff, null, tint = SemanticWarn)
+                        Icon(Icons.Outlined.WifiOff, null, tint = SemanticWarn)
                         Spacer(Modifier.width(8.dp))
                         Text(it, fontSize = 13.sp, color = AiriTheme.onBackground)
                     }
@@ -429,11 +442,11 @@ private fun InstalledSkillRow(
             }
             if (skill.hasUpdate) {
                 IconButton(onClick = { onUpdate(skill) }) {
-                    Icon(Icons.Default.Update, null, tint = CosmicAccent)
+                    Icon(Icons.Outlined.Update, null, tint = CosmicAccent)
                 }
             }
             IconButton(onClick = { onUninstall(skill) }) {
-                Icon(Icons.Default.DeleteOutline, null, tint = SemanticError)
+                Icon(Icons.Outlined.DeleteOutline, null, tint = SemanticError)
             }
         }
     }
@@ -447,7 +460,7 @@ private fun UpdatesTab(
     if (updates.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Default.CheckCircle, null, tint = SemanticSuccess, modifier = Modifier.size(48.dp))
+                Icon(Icons.Outlined.CheckCircle, null, tint = SemanticSuccess, modifier = Modifier.size(48.dp))
                 Spacer(Modifier.height(12.dp))
                 Text(stringResource(R.string.marketplace_up_to_date), color = AiriTheme.onSurfaceVariant)
             }
@@ -533,7 +546,7 @@ private fun GitHubImportTab(
             colors = ButtonDefaults.buttonColors(containerColor = CosmicAccent),
             shape = AIRIShapes.md
         ) {
-            if (isImporting) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White)
+            if (isImporting) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = CosmicOnAccent)
             else Text(stringResource(R.string.marketplace_import_button), fontWeight = FontWeight.Bold)
         }
     }
@@ -549,7 +562,7 @@ private fun PublishTab(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(Icons.Default.CloudUpload, null, modifier = Modifier.size(64.dp), tint = CosmicAccent.copy(0.2f))
+        Icon(Icons.Outlined.CloudUpload, null, modifier = Modifier.size(64.dp), tint = CosmicAccent.copy(0.2f))
         Spacer(Modifier.height(16.dp))
         Text(stringResource(R.string.marketplace_publish_subtitle), fontWeight = FontWeight.Bold, color = AiriTheme.onBackground, fontSize = 18.sp)
         Spacer(Modifier.height(8.dp))

@@ -40,9 +40,9 @@ import androidx.compose.ui.res.stringResource
 import com.airi.assistant.R
 
 // ExecutionModePanel — User control layer for the Hybrid Execution system
-private val CloudColor  = Color(0xFF29B6F6)  // light blue
-private val LocalColor  = Color(0xFF66BB6A)  // green
-private val HybridColor = Color(0xFFAB47BC)  // purple
+private val CloudColor: Color get() = CosmicAccentAlt  // light blue
+private val LocalColor: Color get() = SemanticSuccess  // green
+private val HybridColor: Color get() = CosmicAccentAlt  // purple
 private val WarnAmber   = Color(0xFFFFB74D)
 
 @Composable
@@ -436,7 +436,7 @@ private fun HistoricalModelUsage(stats: Map<String, TokenAccountant.HistoricalSt
 private fun CloudTokenUsageBar(used: Int, cap: Int) {
     val pct = (used.toFloat() / cap.toFloat()).coerceIn(0f, 1f)
     val color = when {
-        pct > 0.9f -> Color(0xFFEF5350)
+        pct > 0.9f -> SemanticError
         pct > 0.7f -> WarnAmber
         else       -> CosmicAccent
     }

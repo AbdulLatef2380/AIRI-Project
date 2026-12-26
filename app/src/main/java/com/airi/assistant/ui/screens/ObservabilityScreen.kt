@@ -1,5 +1,8 @@
 package com.airi.assistant.ui.screens
 
+import com.airi.assistant.ui.components.rememberConfirmAction
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Delete
 import com.airi.assistant.ui.theme.*
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
@@ -13,8 +16,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -58,7 +59,7 @@ fun ObservabilityScreen(onBack: () -> Unit) {
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AiriTheme.background.copy(alpha = 0.65f)),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
                     }
                 },
                 title = {
@@ -99,6 +100,7 @@ fun ObservabilityScreen(onBack: () -> Unit) {
 }
 @Composable
 private fun EventsTab() {
+    val askConfirm = rememberConfirmAction()
     val persistedEntries by ServiceLocator.executionHistoryStore.entries.collectAsState()
     val entries = persistedEntries.takeLast(80).reversed()
 
@@ -118,11 +120,11 @@ private fun EventsTab() {
             )
             IconButton(
                 onClick = {
-                    runCatching { ServiceLocator.executionHistoryStore.clear() }
+                    askConfirm(R.string.confirm_clear_events_title, R.string.confirm_clear_events_body) { runCatching { ServiceLocator.executionHistoryStore.clear() } }
                 },
                 modifier = Modifier.size(32.dp)
             ) {
-                Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.cd_close), tint = AiriTheme.outline, modifier = Modifier.size(16.dp))
+                Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.confirm_clear_events_title), tint = AiriTheme.outline, modifier = Modifier.size(18.dp))
             }
         }
         if (entries.isEmpty()) {
@@ -146,9 +148,9 @@ private fun EventsTab() {
 @Composable
 private fun EventCard(entry: ExecutionHistoryStore.HistoryEntry) {
     val (bg, accent) = when (entry.success) {
-        true  -> Color(0xFF0F2A1A) to SemanticSuccess
-        false -> Color(0xFF2A0F0F) to SemanticError
-        null  -> Color(0xFF1A1A2E) to CosmicAccent
+        true  -> SemanticSuccessContainer to SemanticSuccess
+        false -> SemanticErrorContainer to SemanticError
+        null  -> AiriCard to CosmicAccent
     }
     Surface(
         shape = AIRIShapes.xs,
@@ -415,12 +417,12 @@ private fun GraphTab() {
 private fun GraphNodeCard(node: com.airi.assistant.agent.planning.GoalNode) {
     val status = node.status.name
     val (bg, fg) = when (status) {
-        "DONE"       -> Color(0xFF173826) to SemanticSuccess
-        "RUNNING"    -> Color(0xFF1A2E4A) to CosmicAccent
-        "FAILED"     -> Color(0xFF3A1B1B) to SemanticError
-        "RECOVERING" -> Color(0xFF3A2F1B) to SemanticWarn
-        "SKIPPED"    -> Color(0xFF242424) to AiriTheme.onSurface.copy(alpha = 0.45f)
-        else         -> Color(0xFF1E1E2E) to AiriTheme.onSurface.copy(alpha = 0.65f)
+        "DONE"       -> SemanticSuccessContainer to SemanticSuccess
+        "RUNNING"    -> AiriCard to CosmicAccent
+        "FAILED"     -> SemanticErrorContainer to SemanticError
+        "RECOVERING" -> SemanticWarnContainer to SemanticWarn
+        "SKIPPED"    -> AiriCard to AiriTheme.onSurface.copy(alpha = 0.45f)
+        else         -> AiriCard to AiriTheme.onSurface.copy(alpha = 0.65f)
     }
     Surface(shape = AIRIShapes.sm, color = bg, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(10.dp)) {
@@ -489,7 +491,7 @@ private fun TracesTab() {
 private fun TraceSpanCard(span: TraceSpan) {
     var expanded by remember { mutableStateOf(false) }
     val accent = if (span.success) SemanticSuccess else SemanticError
-    val bg     = if (span.success) Color(0xFF0F2218) else Color(0xFF2A0F0F)
+    val bg     = if (span.success) SemanticSuccessContainer else SemanticErrorContainer
 
     Surface(
         shape    = AIRIShapes.xs,

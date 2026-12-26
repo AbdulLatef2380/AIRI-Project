@@ -72,6 +72,10 @@ interface SessionDao {
     """)
     suspend fun getAllSessions(): List<ChatSessionSummary>
 
+    /** Sessions with a message containing [pattern], an already escaped LIKE pattern. */
+    @Query("SELECT DISTINCT sessionId FROM episodic_memory WHERE isMemory = 0 AND content LIKE :pattern ESCAPE '\\'")
+    suspend fun findSessionIdsByContent(pattern: String): List<String>
+
     /**
      * All sessions as plain entities, ordered newest-first.
      *

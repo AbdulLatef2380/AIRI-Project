@@ -108,9 +108,18 @@
 
 # Do not ship verbose diagnostic logs in production. Warning and error logs
 # remain available for actionable failures, but values must still be sanitized
-# at the call site (see Accessibility ActionExecutor).
+# at the call site (see the accessibility command bridge).
 -assumenosideeffects class android.util.Log {
     public static int v(...);
     public static int d(...);
     public static int i(...);
 }
+
+# sherpa-onnx JNI reads these classes and fields by name.
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+# Optional codecs referenced by commons-compress and not used here.
+-dontwarn org.apache.commons.compress.**
+-dontwarn org.tukaani.xz.**
+-dontwarn com.github.luben.zstd.**
+-dontwarn org.brotli.dec.**
+-dontwarn org.objectweb.asm.**

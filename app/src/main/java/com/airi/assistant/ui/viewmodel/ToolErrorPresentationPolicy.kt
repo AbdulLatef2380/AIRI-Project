@@ -126,6 +126,7 @@ object ToolErrorPresentationPolicy {
     private fun mediaKind(toolName: String): String = when {
         toolName.contains("music", ignoreCase = true) -> "music"
         toolName.contains("video", ignoreCase = true) -> "video"
+        toolName.contains("image", ignoreCase = true) -> "image"
         else -> "media"
     }
 }

@@ -80,6 +80,7 @@ class AgentTraceManager internal constructor() {
             val saved = newStore.load()
             if (saved.isNotEmpty()) {
                 _traces.update { current -> mergeTraces(saved.map(::redactTrace), current) }
+                runCatching { onLoaded?.invoke(saved.map(::redactTrace)) }
             }
         }
     }
@@ -218,6 +219,7 @@ class AgentTraceManager internal constructor() {
         val removed = _traces.value.filter(::owned)
         _traces.update { current -> current.filterNot(::owned) }
         store?.let { target -> persistExecutor.execute { target.deleteMatching { it.messageId == messageId } } }
+        purge(removed.map { it.executionId }) { _, id, _ -> id == messageId }
         notifyRemoved(removed, TraceRemoval.SOME)
     }
 
@@ -227,6 +229,7 @@ class AgentTraceManager internal constructor() {
         val removed = _traces.value.filter { it.id == traceId }
         _traces.update { current -> current.filterNot { it.id == traceId } }
         store?.let { target -> persistExecutor.execute { target.deleteMatching { it.id == traceId } } }
+        purge(removed.map { it.executionId }) { _, _, id -> id == traceId }
         notifyRemoved(removed, TraceRemoval.SOME)
     }
 
@@ -238,6 +241,7 @@ class AgentTraceManager internal constructor() {
         val removed = _traces.value.filter { it.sessionId == normalized }
         _traces.update { current -> current.filterNot { it.sessionId == normalized } }
         store?.let { target -> persistExecutor.execute { target.deleteMatching { it.sessionId == normalized } } }
+        purge(removed.map { it.executionId }) { session, _, _ -> session == normalized }
         notifyRemoved(removed, TraceRemoval.SOME)
     }
 
@@ -250,6 +254,7 @@ class AgentTraceManager internal constructor() {
         val all = _traces.value
         _traces.update { current -> current.filter { it.inProgress } }
         store?.let { target -> persistExecutor.execute { target.clear() } }
+        purge(all.filterNot { it.inProgress }.map { it.executionId }) { _, _, _ -> true }
         notifyRemoved(all, TraceRemoval.CLEAR_LOGS)
     }
 
@@ -265,6 +270,9 @@ class AgentTraceManager internal constructor() {
         val removed = _traces.value
         _traces.value = emptyList()
         store?.let { target -> persistExecutor.execute { target.clear() } }
+        purge(removed.map { it.executionId }) { _, _, _ -> true }
+        // Targets and ratings can exist without any record; a wipe leaves nothing behind.
+        runCatching { onWipe?.invoke() }
         notifyRemoved(removed, TraceRemoval.WIPE)
     }
 
@@ -274,6 +282,25 @@ class AgentTraceManager internal constructor() {
      */
     @Volatile
     var onTraceFinalized: ((AgentTrace) -> Unit)? = null
+
+    /**
+     * Stores that outlive the retention cap register here. Unlike [onTracesRemoved] it also fires when
+     * the deleted scope has no trace left in this log. Retention eviction never calls it.
+     */
+    @Volatile
+    var onPurge: ((executionIds: Set<String>, matches: (sessionId: String, messageId: Long?, runId: String) -> Boolean) -> Unit)? = null
+
+    /** Receives the saved traces once they are read from disk. */
+    @Volatile
+    var onLoaded: ((List<AgentTrace>) -> Unit)? = null
+
+    @Volatile
+    var onWipe: (() -> Unit)? = null
+
+    private fun purge(executionIds: List<String>, matches: (String, Long?, String) -> Boolean) {
+        runCatching { onPurge?.invoke(executionIds.filter { it.isNotBlank() }.toSet(), matches) }
+            .onFailure { LoggingService.warn("AIRI_TRACE", "Trace purge projection failed cause=${it.javaClass.simpleName}") }
+    }
 
     /** What a removal covered, so derived stores know how much of their own data to drop. */
     enum class TraceRemoval {

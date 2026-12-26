@@ -24,11 +24,4 @@ class ImagePromptEnhancerTest {
             assertTrue(expected.message.orEmpty().contains("must not be blank"))
         }
     }
-
-    @Test fun pollinationsDescriptorRecordsTheResolvedImageModel() {
-        val provider = PollinationsImageGenerationProvider()
-
-        assertTrue(provider.modelId.contains("flux"))
-        assertTrue(provider.descriptor.modelId == provider.modelId)
-    }
 }

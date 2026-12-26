@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.screens
 
+import com.airi.assistant.ui.components.rememberConfirmAction
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
@@ -89,6 +91,7 @@ fun PromptBuilderScreen(
     onUsePrompt: (String) -> Unit,
     onDelegateToAgent: (String) -> Unit = {},
 ) {
+    val askConfirm = rememberConfirmAction()
     val context = LocalContext.current
     var goal by rememberSaveable { mutableStateOf("") }
     var audience by rememberSaveable { mutableStateOf("") }
@@ -208,7 +211,7 @@ fun PromptBuilderScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Outlined.ArrowBack, stringResource(R.string.back))
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back))
                     }
                 },
                 actions = {
@@ -431,11 +434,13 @@ fun PromptBuilderScreen(
                         prompt = saved,
                         onUse = { onUsePrompt(saved.body) },
                         onDelete = {
-                            context.getSharedPreferences(PROMPT_LIBRARY_PREFS, Context.MODE_PRIVATE)
-                                .edit()
-                                .remove(saved.preferenceKey)
-                                .apply()
-                            refreshSavedPrompts()
+                            askConfirm(R.string.confirm_delete_prompt_title, R.string.confirm_delete_prompt_body) {
+                                context.getSharedPreferences(PROMPT_LIBRARY_PREFS, Context.MODE_PRIVATE)
+                                    .edit()
+                                    .remove(saved.preferenceKey)
+                                    .apply()
+                                refreshSavedPrompts()
+                            }
                         },
                     )
                 }
@@ -503,7 +508,7 @@ private fun RowScope.PromptChoice(
                 Icon(icon, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                Icon(Icons.Outlined.ExpandMore, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                Icon(Icons.Outlined.ExpandMore, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -565,7 +570,7 @@ private fun PromptCandidateCard(
                     Icon(
                         if (selected) Icons.Outlined.Check else Icons.Outlined.AutoAwesome,
                         null,
-                        tint = AiriTheme.onSurfaceVariant,
+                        tint = if (selected) CosmicOnAccent else AiriTheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp),
                     )
                 }

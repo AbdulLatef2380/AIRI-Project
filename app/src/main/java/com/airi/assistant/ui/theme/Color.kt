@@ -1,82 +1,70 @@
 package com.airi.assistant.ui.theme
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 
-// ─────────────────────────────────────────────────────────────────────────────
-// AIRI Color System — hand-crafted palette for a premium AI assistant
-// Organized by purpose, not by hue. All alpha values are explicit.
-// ─────────────────────────────────────────────────────────────────────────────
+/** Which palette is active. Written by AiriTheme, read by every token below. */
+enum class AiriVariant { DARK, AMOLED, LIGHT }
 
-// ── Brand identity ────────────────────────────────────────────────────────────
-// AIRI signature blue: one restrained brand hue against a quiet graphite palette.
-// Keep chroma in interaction states, not as large fixed-color screen panels.
-val CosmicAccent     = Color(0xFF4F8CFF)
-val CosmicAccentAlt  = Color(0xFF8DB5FF)
-val CosmicAccentDark = Color(0xFF245FCC)
-val CosmicGlow       = Color(0xFF4F8CFF)
+object AiriPalette {
+    var variant by mutableStateOf(AiriVariant.DARK)
+}
 
-// ── Dark background ladder ────────────────────────────────────────────────────
-// Five-step depth system. Higher index = closer to user = lighter.
-val CosmicBlack      = Color(0xFF080808)   // Base layer
-val CosmicDarkBlue   = Color(0xFF101214)   // Nav bar, bottom anchors
+private fun pick(dark: Long, amoled: Long, light: Long): Color = Color(
+    when (AiriPalette.variant) {
+        AiriVariant.DARK -> dark
+        AiriVariant.AMOLED -> amoled
+        AiriVariant.LIGHT -> light
+    }
+)
 
-val SurfaceBase      = Color(0xFF101216)   // Sheet backgrounds
-val SurfaceRaised    = Color(0xFF181B21)   // Cards, chips, secondary elements
-val SurfaceFloating  = Color(0xFF22262E)   // Popovers, tooltips
-val SurfaceHighlight = Color(0xFF292E38)   // Selected state, active rows
-val SurfaceCard      = Color(0xFF15181E)   // Card surfaces
+// Tokens are getters so they follow the active mode, inside or outside composition.
+// Do not cache them in a top-level or object `val`; use `val x: Color get() = ...`.
+
+// ── Accent: white on dark, near-black on light ───────────────────────────────
+val CosmicAccent: Color get() = pick(0xFFFFFFFF, 0xFFFFFFFF, 0xFF171717)
+val CosmicOnAccent: Color get() = pick(0xFF151515, 0xFF000000, 0xFFFFFFFF)
+val CosmicAccentAlt: Color get() = pick(0xFFACACAC, 0xFFACACAC, 0xFF5F5F5F)
+val CosmicAccentDark: Color get() = pick(0xFFDADADA, 0xFFDADADA, 0xFF333333)
+val CosmicGlow: Color get() = CosmicAccent
+
+// ── Blue is reserved for links and the live work indicator ───────────────────
+val AiriLink: Color get() = pick(0xFF5AA9FF, 0xFF5AA9FF, 0xFF0B5FC0)
+val AiriLive: Color get() = pick(0xFF0082F2, 0xFF0082F2, 0xFF006BC7)
+
+// ── Neutral surfaces and text ────────────────────────────────────────────────
+val AiriBg: Color get() = pick(0xFF151515, 0xFF000000, 0xFFFFFFFF)
+val AiriSurfaceColor: Color get() = pick(0xFF1C1C1C, 0xFF0E0E0E, 0xFFF7F7F6)
+val AiriCard: Color get() = pick(0xFF262626, 0xFF1C1C1C, 0xFFF0F0EF)
+val AiriUserBubble: Color get() = pick(0xFF363636, 0xFF262626, 0xFFECECEB)
+val AiriBorder: Color get() = pick(0xFF303030, 0xFF262626, 0xFFDEDEDC)
+val AiriText: Color get() = pick(0xFFDADADA, 0xFFDADADA, 0xFF171717)
+val AiriTextMuted: Color get() = pick(0xFFACACAC, 0xFFACACAC, 0xFF5F5F5F)
+val AiriCode = Color(0xFF282C35)
+val AiriCodeHeader = Color(0xFF30343D)
+val AiriCodeText = Color(0xFFABB2BF)
+
+val CosmicBlack: Color get() = AiriBg
+val CosmicDarkBlue: Color get() = AiriSurfaceColor
+val SurfaceBase: Color get() = AiriSurfaceColor
+val SurfaceRaised: Color get() = AiriCard
+val SurfaceFloating: Color get() = AiriCard
+val SurfaceHighlight: Color get() = AiriUserBubble
+val SurfaceCard: Color get() = AiriSurfaceColor
 
 // ── Glass / translucent surfaces ─────────────────────────────────────────────
-val GlassWhite       = Color.White.copy(alpha = 0.06f)
-val GlassWhiteBorder = Color.White.copy(alpha = 0.08f)
-val GlassPurple      = CosmicAccent.copy(alpha = 0.06f)
-val GlassPurpleBorder= CosmicAccent.copy(alpha = 0.18f)
+val GlassWhite: Color get() = AiriText.copy(alpha = 0.06f)
+val GlassWhiteBorder: Color get() = AiriText.copy(alpha = 0.08f)
+val GlassPurple: Color get() = CosmicAccent.copy(alpha = 0.06f)
+val GlassPurpleBorder: Color get() = CosmicAccent.copy(alpha = 0.18f)
 
-// ── Semantic feedback ─────────────────────────────────────────────────────────
-val SemanticSuccess  = Color(0xFF30D158)   // iOS-derived green — readable on dark
-val SemanticError    = Color(0xFFFF453A)   // iOS-derived red — vibrant on dark
-val SemanticWarn     = Color(0xFFFFD60A)   // Amber — caution without aggression
+// ── Semantic feedback (darker on light for contrast) ─────────────────────────
+val SemanticSuccess: Color get() = pick(0xFF30D158, 0xFF30D158, 0xFF087A3D)
+val SemanticError: Color get() = pick(0xFFFF453A, 0xFFFF453A, 0xFFB3261E)
+val SemanticWarn: Color get() = pick(0xFFFFD60A, 0xFFFFD60A, 0xFF8A6100)
 
-val SemanticSuccessContainer = SemanticSuccess.copy(alpha = 0.12f)
-val SemanticErrorContainer   = SemanticError.copy(alpha = 0.12f)
-val SemanticWarnContainer    = SemanticWarn.copy(alpha = 0.12f)
-
-// ── Chat bubbles ──────────────────────────────────────────────────────────────
-// User bubble: solid accent — distinct, unambiguous ownership
-val UserBubbleSurface= CosmicAccentDark
-val UserBubbleBorder = CosmicAccent.copy(alpha = 0.42f)
-// AI bubble: dark surface — professional, secondary presence
-val AiBubbleSurface  = SurfaceRaised
-val AiBubbleBorder   = Color.White.copy(alpha = 0.06f)
-
-// ── Compatibility aliases (referenced in existing code) ───────────────────────
-val MessageBubbleUser  = UserBubbleSurface
-val MessageBubbleAI    = AiBubbleSurface
-val InputBarBackground = SurfaceRaised.copy(alpha = 0.96f)
-val OverlayBackground  = Color.Black.copy(alpha = 0.72f)
-val DividerColor       = Color.White.copy(alpha = 0.07f)
-
-// ── Navigation ────────────────────────────────────────────────────────────────
-val NavBarBackground   = CosmicBlack
-val NavIconInactive    = Color.White.copy(alpha = 0.42f)
-val NavIconActive      = CosmicAccentAlt
-
-// ── Component-specific ────────────────────────────────────────────────────────
-val TokenBadgeColor    = CosmicAccent.copy(alpha = 0.90f)
-val ModelPillBg        = Color(0xFF1A1E34)
-val ModelPillBorder    = Color.White.copy(alpha = 0.10f)
-
-// ── Light-mode palette ───────────────────────────────────────────────────────
-// Explicit high-contrast tokens. Light mode must not inherit translucent
-// white-on-dark colors from the dark palette.
-val LightBackground     = Color(0xFFF6F7FB)
-val LightSurface        = Color(0xFFFFFFFF)
-val LightSurfaceRaised  = Color(0xFFEDEFF5)
-val LightSurfaceCard    = Color(0xFFFFFFFF)
-val LightOnBackground   = Color(0xFF171717)
-val LightOnSurface      = Color(0xFF171717)
-val LightOnSurfaceMuted = Color(0xFF454858)
-val LightPrimary        = Color(0xFF245FCC)
-val LightSecondary      = Color(0xFF356FAE)
-val LightOutline        = Color(0xFF303342).copy(alpha = 0.28f)
-val LightDivider        = Color(0xFF303342).copy(alpha = 0.18f)
+val SemanticSuccessContainer: Color get() = SemanticSuccess.copy(alpha = 0.12f)
+val SemanticErrorContainer: Color get() = SemanticError.copy(alpha = 0.12f)
+val SemanticWarnContainer: Color get() = SemanticWarn.copy(alpha = 0.12f)

@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.screens
 
+import com.airi.assistant.ui.components.rememberConfirmAction
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import com.airi.assistant.ui.theme.*
 
 import kotlinx.coroutines.launch
@@ -14,8 +16,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -76,6 +76,7 @@ fun AgentTasksScreen(
     onBack: () -> Unit,
     onNavigateToAgentControl: () -> Unit = {}
 ) {
+    val askConfirm = rememberConfirmAction()
     val context = LocalContext.current
     val approvalResumeScope = rememberCoroutineScope()
     val orchestrator = remember { ServiceLocator.scheduledJobOrchestrator }
@@ -171,8 +172,8 @@ fun AgentTasksScreen(
                     containerColor = AiriTheme.background.copy(alpha = 0.92f)
                 ),
                 navigationIcon = {
-                    IconButton(onClick = { editingJob = null; showAddDialog = true }) {
-                        Icon(Icons.Default.Add, contentDescription = stringResource(R.string.cd_add_task), tint = AiriTheme.onSurfaceVariant)
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
                     }
                 },
                 title = {
@@ -199,8 +200,8 @@ fun AgentTasksScreen(
                             contentDescription = stringResource(R.string.active_work_stop_title),
                             tint = AiriTheme.onSurfaceVariant)
                     }
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
+                    IconButton(onClick = { editingJob = null; showAddDialog = true }) {
+                        Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.cd_add_task), tint = AiriTheme.onSurfaceVariant)
                     }
                 }
             )
@@ -220,7 +221,7 @@ fun AgentTasksScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Outlined.Warning, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.Warning, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                     Text(msg, color = SemanticError, fontSize = 13.sp, modifier = Modifier.weight(1f))
                     IconButton(onClick = { errorMessage = null }, modifier = Modifier.size(24.dp)) {
                         Icon(Icons.Outlined.Close, null, tint = AiriTheme.onSurfaceVariant)
@@ -250,8 +251,10 @@ fun AgentTasksScreen(
                 0 -> ScheduledTasksContent(
                     jobs = jobs,
                     onCancel = { jobId ->
-                        orchestrator.cancel(jobId)
-                        reload()
+                        askConfirm(R.string.confirm_cancel_task_title, R.string.confirm_cancel_task_body) {
+                            orchestrator.cancel(jobId)
+                            reload()
+                        }
                     },
                     onOpenExecution = { taskId ->
                         focusedExecutionId = taskId
@@ -568,16 +571,6 @@ private fun DurableExecutionCard(
 }
 
 @Composable
-private fun TimelineLine(event: TaskTimelineEvent) {
-    Text(
-        text = "${event.type.name.lowercase().replace('_', ' ')} · ${event.summary}",
-        color = AiriTheme.onSurfaceVariant.copy(alpha = 0.82f),
-        fontSize = 11.sp,
-        maxLines = 2
-    )
-}
-
-@Composable
 private fun TrustCenterContent(
     taskApprovals: List<Pair<DurableTask, TaskApproval>>,
     unboundLiveApprovals: List<com.airi.assistant.security.PermissionGovernanceLayer.PendingApproval>,
@@ -673,10 +666,10 @@ private fun TrustRequestCard(
     onDecision: (String, ApprovalGrantScope, Boolean) -> Unit
 ) {
     val riskColor = when (riskLevel.uppercase()) {
-        "CRITICAL" -> Color(0xFFFF5252)
+        "CRITICAL" -> SemanticError
         "HIGH" -> Color(0xFFFF8A65)
         "MEDIUM" -> Color(0xFFFFB74D)
-        else -> Color(0xFF81C784)
+        else -> SemanticSuccess
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -742,7 +735,7 @@ private fun TaskTab(label: String, isSelected: Boolean, modifier: Modifier = Mod
     ) {
         Text(
             text       = label,
-            color      = if (isSelected) AiriTheme.onSurface else AiriTheme.onSurface.copy(0.50f),
+            color      = if (isSelected) CosmicOnAccent else AiriTheme.onSurface.copy(0.50f),
             fontSize   = 13.sp,
             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
         )
@@ -858,7 +851,7 @@ private fun RealTaskItem(
         }
 
         IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
-            Icon(Icons.Outlined.Edit, "Edit", tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
+            Icon(Icons.Outlined.Edit, "Edit", tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(10.dp))
 

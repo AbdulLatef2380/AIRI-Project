@@ -38,10 +38,10 @@ import androidx.compose.ui.unit.sp
 import com.airi.assistant.R
 import com.airi.assistant.ui.theme.AiriTheme
 import com.airi.assistant.ui.theme.AIRIShapes
-import com.airi.assistant.ui.theme.CosmicAccent
 import com.airi.assistant.ui.trace.traceCardSurface
 import com.airi.assistant.ui.trace.traceFailureColor
 import com.airi.assistant.ui.trace.traceSuccessColor
+import com.airi.assistant.ui.trace.traceWarningColor
 import kotlinx.coroutines.delay
 
 /**
@@ -55,14 +55,16 @@ fun RunCard(model: RunCardModel, onOpen: () -> Unit, modifier: Modifier = Modifi
     val okColor = traceSuccessColor()
     val errColor = traceFailureColor()
     val statusColor = when (model.status) {
-        RunCardStatus.RUNNING -> CosmicAccent
+        RunCardStatus.RUNNING -> AiriTheme.onSurfaceVariant
         RunCardStatus.COMPLETED -> okColor
+        RunCardStatus.PARTIAL -> traceWarningColor()
         RunCardStatus.FAILED -> errColor
     }
     val statusText = stringResource(
         when (model.status) {
             RunCardStatus.RUNNING -> R.string.run_status_running
             RunCardStatus.COMPLETED -> R.string.run_status_completed
+            RunCardStatus.PARTIAL -> R.string.activity_run_partial
             RunCardStatus.FAILED -> R.string.run_status_failed
         }
     )
@@ -89,13 +91,13 @@ fun RunCard(model: RunCardModel, onOpen: () -> Unit, modifier: Modifier = Modifi
             .fillMaxWidth()
             .clip(shape)
             .background(traceCardSurface())
-            .border(0.5.dp, statusColor.copy(alpha = 0.4f), shape)
+            .border(0.5.dp, AiriTheme.onSurface.copy(alpha = 0.10f), shape)
             .clickable(onClick = onOpen)
             .semantics(mergeDescendants = true) { contentDescription = description }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Outlined.AutoAwesome, null, tint = CosmicAccent, modifier = Modifier.size(18.dp))
+        Icon(Icons.Outlined.AutoAwesome, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f).clearAndSetSemantics { }, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
@@ -104,7 +106,7 @@ fun RunCard(model: RunCardModel, onOpen: () -> Unit, modifier: Modifier = Modifi
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (model.status == RunCardStatus.RUNNING) {
-                    CircularProgressIndicator(Modifier.size(11.dp), strokeWidth = 1.5.dp, color = CosmicAccent)
+                    CircularProgressIndicator(Modifier.size(11.dp), strokeWidth = 1.5.dp, color = AiriTheme.onSurface)
                 }
                 Text(statusText, color = statusColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 Text(steps, color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
@@ -115,7 +117,7 @@ fun RunCard(model: RunCardModel, onOpen: () -> Unit, modifier: Modifier = Modifi
         }
         Spacer(Modifier.width(8.dp))
         Text(
-            stringResource(R.string.run_card_open), color = CosmicAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+            stringResource(R.string.run_card_open), color = AiriTheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
     }

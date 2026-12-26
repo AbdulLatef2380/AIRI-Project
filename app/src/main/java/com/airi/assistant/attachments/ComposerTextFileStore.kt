@@ -43,8 +43,17 @@ object ComposerTextFileStore {
         }
     }
 
+    private val retained: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Protects a composer file that a queued message still has to read. */
+    fun retain(uri: Uri) { retained.add(uri.toString()) }
+
+    /** Ends [retain]; the next [discardIfOwned] deletes the file as usual. */
+    fun release(uri: Uri) { retained.remove(uri.toString()) }
+
     /** Deletes only a composer file created by this process and still inside its cache root. */
     fun discardIfOwned(context: Context, uri: Uri) {
+        if (uri.toString() in retained) return
         val file = ownedFiles.remove(uri.toString()) ?: return
         runCatching {
             val root = File(context.cacheDir, "chat_attachments")

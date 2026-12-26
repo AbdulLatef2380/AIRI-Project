@@ -32,8 +32,7 @@ package com.airi.assistant.voice
 enum class VoicePipelineState {
 
     /**
-     * No audio activity. Wake-word listener may be armed separately via
-     * [VoiceManager.startWakeWordDetection].
+     * No audio activity. The wake-word listener is separate ([HotwordService]).
      */
     IDLE,
 

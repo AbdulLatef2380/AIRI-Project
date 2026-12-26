@@ -1,5 +1,8 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.outlined.Error
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.BugReport
 import com.airi.assistant.ui.theme.*
 
 import com.airi.assistant.ui.theme.AiriTheme
@@ -9,9 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Error
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,10 +28,10 @@ import com.airi.assistant.ui.viewmodel.DebugState
 import androidx.compose.ui.res.stringResource
 import com.airi.assistant.R
 
-private val DarkSurface    = Color(0xFF0D0F1E)
-private val CardBg         = Color(0xFF141628)
-private val LabelColor     = Color(0xFF7A7FA8)
-private val PassGreen      = Color(0xFF4CAF50)
+private val DarkSurface: Color get() = AiriBg
+private val CardBg: Color get() = AiriSurfaceColor
+private val LabelColor: Color get() = AiriTextMuted
+private val PassGreen: Color get() = SemanticSuccess
 private val FailRed        = Color(0xFFFF4444)
 private val MonoFont       = FontFamily.Monospace
 
@@ -62,7 +62,7 @@ fun DebugPanelScreen(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
-                Icon(Icons.Default.BugReport, contentDescription = stringResource(R.string.cd_debug), tint = AiriTheme.onSurfaceVariant)
+                Icon(Icons.Outlined.BugReport, contentDescription = stringResource(R.string.cd_debug), tint = AiriTheme.onSurfaceVariant)
             }
             Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.debug_panel_title), color = CosmicAccent, fontWeight = FontWeight.Bold, fontSize = 20.sp)
@@ -78,7 +78,7 @@ fun DebugPanelScreen(
                     modifier = Modifier.padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Error, contentDescription = null, tint = AiriTheme.onSurfaceVariant)
+                    Icon(Icons.Outlined.Error, contentDescription = null, tint = AiriTheme.onSurfaceVariant)
                     Spacer(Modifier.width(8.dp))
                     Text(
                         stringResource(R.string.debug_diagnostics_failed_detail),
@@ -134,7 +134,7 @@ fun DebugPanelScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                if (allPassed) Icons.Default.CheckCircle else Icons.Default.Error,
+                                if (allPassed) Icons.Outlined.CheckCircle else Icons.Outlined.Error,
                                 contentDescription = null,
                                 tint = AiriTheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp)
@@ -237,7 +237,7 @@ private fun DiagTestRow(result: DiagnosticsRunner.TestResult) {
         verticalAlignment = Alignment.Top
     ) {
         Icon(
-            if (result.passed) Icons.Default.CheckCircle else Icons.Default.Error,
+            if (result.passed) Icons.Outlined.CheckCircle else Icons.Outlined.Error,
             contentDescription = null,
             tint = AiriTheme.onSurfaceVariant,
             modifier = Modifier.size(14.dp).padding(top = 1.dp)

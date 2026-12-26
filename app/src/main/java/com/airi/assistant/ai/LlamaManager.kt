@@ -327,6 +327,43 @@ class LlamaManager(private val context: Context) {
      * but the mutex is the belt-and-braces contract that holds regardless of
      * dispatcher topology.
      */
+    fun samplingValues(): SamplingPreferences.Values = SamplingPreferences.read(context)
+
+    fun maxTokensCap(): Int? = SamplingPreferences.maxTokensCap(context)
+
+    /** Re-applies the context window after the user changes it in Generation Settings. */
+    fun reapplyContextSize(mode: PerformanceMode) {
+        lastAppliedRuntimeMode = null
+        applyRuntimeMode(mode)
+    }
+
+    /**
+     * Rebuilds the native context with the user's size when one is set, otherwise [defaultSize].
+     * A failed allocation drops the preference and restores [defaultSize].
+     */
+    private fun rebuildContext(defaultSize: Int, threads: Int, honourPreference: Boolean) {
+        val modelLimit = ModelManager.getCurrent()?.contextSize?.takeIf { it > 0 } ?: Int.MAX_VALUE
+        val preferred = SamplingPreferences.contextSize(context)
+            ?.takeIf { honourPreference }
+            ?.coerceAtMost(modelLimit)
+        if (preferred != null && SamplingPreferences.beginContextAttempt(context)) {
+            val applied = runCatching { LlamaNative.setRuntimeMode(preferred, threads) }.isSuccess
+            SamplingPreferences.endContextAttempt(context)
+            if (applied) return
+            Log.w(TAG, "CONTEXT_SIZE_REJECTED size=$preferred; restoring $defaultSize")
+            SamplingPreferences.setContextSize(context, null)
+        }
+        LlamaNative.setRuntimeMode(defaultSize, threads)
+    }
+
+    /** A freshly loaded model starts on the native default; apply a saved size before first use. */
+    private fun applySavedContextSize() {
+        if (SamplingPreferences.contextSize(context) == null) return
+        runCatching {
+            rebuildContext(PerformanceMode.BALANCED.nCtx, PerformanceMode.BALANCED.effectiveThreads, true)
+        }.onFailure { Log.w(TAG, "applySavedContextSize failed: ${it.message}") }
+    }
+
     fun applyRuntimeMode(mode: PerformanceMode) {
         if (!isLoaded) {
             if (com.airi.assistant.BuildConfig.DEBUG) Log.d(TAG, "applyRuntimeMode skipped — model not loaded yet")
@@ -346,7 +383,8 @@ class LlamaManager(private val context: Context) {
                     val appliedAt = android.os.SystemClock.elapsedRealtime()
                     if (lastAppliedRuntimeMode == mode && appliedAt - lastRuntimeModeAppliedAtMs < runtimeModeCooldownMs) return@withLock
                     val threads = mode.effectiveThreads
-                    LlamaNative.setRuntimeMode(mode.nCtx, threads)
+                    // FAST is also the thermal/memory fallback, so it keeps its small window.
+                    rebuildContext(mode.nCtx, threads, honourPreference = mode != PerformanceMode.FAST)
                     // SPRINT 1: Read the LIVE nCtx from the native runtime AFTER setRuntimeMode.
                     // llama.cpp may round the requested nCtx internally (e.g. to a power of 2
                     // or a block-size multiple). contextBudget.historyTokens replaces the former
@@ -553,6 +591,7 @@ class LlamaManager(private val context: Context) {
                 }
                 isLoaded = true
                 loadedModelPath = modelFile.absolutePath
+                applySavedContextSize()
                 restoreReloadHistory()
                 // SPRINT 1: Capture live nCtx immediately after model load.
                 // This is the first point where getNCtx() returns a valid value
@@ -603,6 +642,7 @@ class LlamaManager(private val context: Context) {
                 }
                 if (isLoaded) {
                     loadedModelPath = modelFile.absolutePath
+                    applySavedContextSize()
                     restoreReloadHistory()
                     // SPRINT 1: Also capture live nCtx on the legacy load path.
                     contextBudget = ContextBudget.fromNative()

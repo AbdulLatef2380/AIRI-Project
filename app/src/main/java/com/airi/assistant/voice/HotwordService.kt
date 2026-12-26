@@ -376,6 +376,23 @@ class HotwordService : Service() {
         const val ACTION_WAKE_WORD_TRIGGERED = "com.airi.assistant.action.WAKE_WORD_TRIGGERED"
         const val EXTRA_FROM_WAKE_WORD = "com.airi.assistant.FROM_WAKE_WORD"
 
+        /** True when a wake-word model (and its key, for Porcupine) is available. */
+        fun engineReady(ctx: Context): Boolean =
+            OpenWakeWordEngine.status(ctx).ready || PorcupineEngine.status(ctx).ready
+
+        /**
+         * Starts listening only if the user opted in and it can actually work.
+         * Call from a visible screen: in-app voice preempts the microphone and
+         * stops this service, so it has to be resumed afterwards.
+         */
+        fun resumeIfEnabled(ctx: Context) {
+            if (!VoicePreferencesStore.current(ctx).hotwordEnabled) return
+            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) return
+            if (!engineReady(ctx)) return
+            runCatching { start(ctx) }.onFailure { Log.w(TAG, "Hotword resume refused: ${it.message}") }
+        }
+
         fun start(ctx: Context) {
             val i = Intent(ctx, HotwordService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i)

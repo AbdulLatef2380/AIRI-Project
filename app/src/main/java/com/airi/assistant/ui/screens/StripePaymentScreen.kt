@@ -1,6 +1,14 @@
 @file:OptIn(ExperimentalMaterial3Api::class)
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Stars
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.HourglassEmpty
+import androidx.compose.material.icons.outlined.Error
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CheckCircle
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
@@ -59,7 +67,7 @@ fun StripePaymentScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.payment_title), fontWeight = FontWeight.SemiBold) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") }
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AiriTheme.background)
             )
@@ -150,7 +158,7 @@ private fun CreditsTab(
                     )
                 ) {
                     if (paymentState is StripeManager.PaymentState.Processing) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = AiriTheme.onSurface)
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = CosmicOnAccent)
                         Spacer(Modifier.width(8.dp))
                     }
                     Text(stringResource(R.string.stripe_buy_pack, selectedPack?.displayName ?: "", selectedPack?.priceString ?: ""), fontWeight = FontWeight.SemiBold)
@@ -224,7 +232,7 @@ private fun PremiumTab(
                         val features = listOf("Full Agent execution", "Unlimited chat", "Priority model access", "All connectors unlocked", "Advanced skills and API", "No advertisements")
                         features.forEach { f ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.CheckCircle, null, Modifier.size(16.dp), tint = AiriTheme.onSurfaceVariant)
+                                Icon(Icons.Outlined.CheckCircle, null, Modifier.size(18.dp), tint = AiriTheme.onSurfaceVariant)
                                 Spacer(Modifier.width(8.dp))
                                 Text(f, fontSize = 14.sp, color = AiriTheme.onBackground)
                             }
@@ -299,8 +307,8 @@ private fun PremiumHeroCard() {
             .padding(24.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.payment_airi_premium), fontWeight = FontWeight.Bold, fontSize = 22.sp, color = AiriTheme.onSurface)
-            Text(stringResource(R.string.payment_premium_desc), color = AiriTheme.onSurface.copy(alpha = 0.9f), fontSize = 14.sp, lineHeight = 20.sp)
+            Text(stringResource(R.string.payment_airi_premium), fontWeight = FontWeight.Bold, fontSize = 22.sp, color = CosmicOnAccent)
+            Text(stringResource(R.string.payment_premium_desc), color = CosmicOnAccent.copy(alpha = 0.9f), fontSize = 14.sp, lineHeight = 20.sp)
         }
     }
 }
@@ -313,7 +321,7 @@ private fun PremiumActiveBanner() {
         border = androidx.compose.foundation.BorderStroke(1.dp, SemanticSuccess.copy(0.3f))
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Stars, null, Modifier.size(32.dp), tint = AiriTheme.onSurfaceVariant)
+            Icon(Icons.Outlined.Stars, null, Modifier.size(32.dp), tint = AiriTheme.onSurfaceVariant)
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(stringResource(R.string.payment_premium_active), fontWeight = FontWeight.SemiBold, color = AiriTheme.onBackground)
@@ -326,10 +334,10 @@ private fun PremiumActiveBanner() {
 @Composable
 private fun PaymentStateBanner(state: StripeManager.PaymentState, onDismiss: () -> Unit) {
     val (color, icon, text) = when (state) {
-        is StripeManager.PaymentState.Success  -> Triple(SemanticSuccess, Icons.Default.CheckCircle, "Payment successful! Your account has been updated.")
-        is StripeManager.PaymentState.Failed   -> Triple(SemanticError, Icons.Default.Error, state.message)
-        is StripeManager.PaymentState.Pending  -> Triple(SemanticWarn, Icons.Default.HourglassEmpty, state.message)
-        is StripeManager.PaymentState.Processing -> Triple(CosmicAccent, Icons.Default.Sync, "Processing payment…")
+        is StripeManager.PaymentState.Success  -> Triple(SemanticSuccess, Icons.Outlined.CheckCircle, "Payment successful! Your account has been updated.")
+        is StripeManager.PaymentState.Failed   -> Triple(SemanticError, Icons.Outlined.Error, state.message)
+        is StripeManager.PaymentState.Pending  -> Triple(SemanticWarn, Icons.Outlined.HourglassEmpty, state.message)
+        is StripeManager.PaymentState.Processing -> Triple(CosmicAccent, Icons.Outlined.Sync, "Processing payment…")
         else -> return
     }
     Card(
@@ -338,11 +346,11 @@ private fun PaymentStateBanner(state: StripeManager.PaymentState, onDismiss: () 
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(Modifier.padding(12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(20.dp), tint = AiriTheme.onSurfaceVariant)
+            Icon(icon, null, Modifier.size(18.dp), tint = AiriTheme.onSurfaceVariant)
             Spacer(Modifier.width(8.dp))
             Text(text, Modifier.weight(1f), fontSize = 13.sp, color = AiriTheme.onBackground)
             IconButton(onClick = onDismiss, modifier = Modifier.size(24.dp)) {
-                Icon(Icons.Default.Close, "Dismiss", Modifier.size(16.dp), tint = AiriTheme.onSurfaceVariant)
+                Icon(Icons.Outlined.Close, "Dismiss", Modifier.size(18.dp), tint = AiriTheme.onSurfaceVariant)
             }
         }
     }
@@ -355,7 +363,7 @@ private fun SecurityBadge() {
         horizontalArrangement = Arrangement.Center,
         verticalAlignment     = Alignment.CenterVertically
     ) {
-        Icon(Icons.Default.Lock, null, Modifier.size(12.dp), tint = AiriTheme.onSurfaceVariant)
+        Icon(Icons.Outlined.Lock, null, Modifier.size(12.dp), tint = AiriTheme.onSurfaceVariant)
         Spacer(Modifier.width(4.dp))
         Text(stringResource(R.string.payment_stripe_footer), fontSize = 11.sp, color = AiriTheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }

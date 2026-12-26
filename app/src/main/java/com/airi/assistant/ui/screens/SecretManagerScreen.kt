@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -330,7 +331,7 @@ fun SecretManagerScreen(onBack: () -> Unit) {
                     modifier = Modifier.size(40.dp).clip(AIRIShapes.md).background(CosmicAccent.copy(0.15f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Outlined.Key, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Outlined.Key, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 }
             },
             title = {
@@ -377,15 +378,19 @@ fun SecretManagerScreen(onBack: () -> Unit) {
                 }
             },
             confirmButton = {
+                val cloudGate = com.airi.assistant.ui.components.rememberCloudNoticeGate()
                 Button(
                     onClick = {
                         val p = editingProvider ?: return@Button
+                        val save = {
                         if (editText.isNotBlank()) {
                             keyStore.saveKey(p, editText.trim())
                             keyStates[p]?.value = editText.trim()
                             scope.launch { snackbar.showSnackbar(context.getString(R.string.secret_manager_key_saved)) }
                         }
                         editingProvider = null; editText = ""; showKey = false
+                        }
+                        if (p == CloudProvider.BRAVE || editText.isBlank()) save() else cloudGate(save)
                     },
                     enabled = editText.isNotBlank(),
                     colors  = ButtonDefaults.buttonColors(containerColor = CosmicAccent),
@@ -506,7 +511,7 @@ fun SecretManagerScreen(onBack: () -> Unit) {
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Outlined.ArrowBack, stringResource(R.string.back), tint = AiriTheme.onBackground)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back), tint = AiriTheme.onBackground)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AiriTheme.background)
@@ -547,7 +552,7 @@ fun SecretManagerScreen(onBack: () -> Unit) {
                         verticalAlignment = Alignment.Top,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Outlined.Lock, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(16.dp).padding(top = 1.dp))
+                        Icon(Icons.Outlined.Lock, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp).padding(top = 1.dp))
                         Text(
                             stringResource(R.string.secret_manager_description),
                             fontSize = 12.sp,

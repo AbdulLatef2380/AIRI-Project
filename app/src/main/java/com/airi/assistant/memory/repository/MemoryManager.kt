@@ -414,12 +414,21 @@ class MemoryManager(
         }
     }
 
-    suspend fun getAllSessions(): List<ChatSessionSummary> {
-        val archived = appContext.getSharedPreferences("airi_archived_sessions", Context.MODE_PRIVATE)
+    suspend fun getAllSessions(): List<ChatSessionSummary> = sessionsByArchiveState(archived = false)
+
+    suspend fun getArchivedSessions(): List<ChatSessionSummary> = sessionsByArchiveState(archived = true)
+
+    private suspend fun sessionsByArchiveState(archived: Boolean): List<ChatSessionSummary> {
+        val archivedIds = appContext.getSharedPreferences("airi_archived_sessions", Context.MODE_PRIVATE)
             .getStringSet("ids", emptySet()).orEmpty()
         return sessionDao.getAllSessions()
             .filter { com.airi.assistant.memory.SessionHistoryPolicy.isVisible(it.messageCount) }
-            .filterNot { it.id in archived }
+            .filter { (it.id in archivedIds) == archived }
+    }
+
+    suspend fun findSessionIdsByContent(query: String): Set<String> {
+        val escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        return sessionDao.findSessionIdsByContent("%$escaped%").toSet()
     }
 
     suspend fun renameSession(sessionId: String, title: String) {

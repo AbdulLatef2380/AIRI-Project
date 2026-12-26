@@ -443,6 +443,8 @@ class DataDeletionCoordinator(
      * run history survived. Every failure here propagates and marks FILESYSTEM_WIPE as failed.
      */
     private suspend fun wipeTraceStores() {
+        com.airi.assistant.computer.capture.ScreenCaptureService.shutdown()
+        com.airi.assistant.core.LiveStepStore.clear()
         AgentTraceManager.instance.clearAllTraces()
         ExecutionTraceArchive.clear()
         // Derived Room read model (airi_agent_runs.db): awaited, not left to the removal callback.

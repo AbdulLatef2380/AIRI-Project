@@ -1,5 +1,8 @@
 package com.airi.assistant.ui.screens
 
+import com.airi.assistant.ui.components.rememberConfirmAction
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import com.airi.assistant.ui.theme.*
 
 import androidx.compose.animation.AnimatedVisibility
@@ -48,6 +51,8 @@ import com.airi.assistant.ui.viewmodel.ConnectorsViewModel
 import androidx.compose.ui.res.stringResource
 import com.airi.assistant.R
 import coil.compose.AsyncImage
+import com.airi.assistant.ui.components.BrandIcon
+import com.airi.assistant.ui.components.brandIconRes
 private data class ConnectorTab(
     val type: ConnectorType,
     val labelResId: Int? = null,
@@ -72,7 +77,7 @@ private fun iconForId(id: String): ImageVector = when {
     id.contains("system")    -> Icons.Outlined.Memory
     id.contains("mcp")       -> Icons.Outlined.Extension
     id.contains("github")    -> Icons.Outlined.Code
-    id.contains("telegram")  -> Icons.Outlined.Send
+    id.contains("telegram")  -> Icons.AutoMirrored.Outlined.Send
     id.contains("slack") || id.contains("discord") -> Icons.Outlined.Forum
     id.contains("google")    -> Icons.Outlined.Event
     id.contains("gmail") || id.contains("mail") -> Icons.Outlined.Email
@@ -119,6 +124,7 @@ fun ConnectorsScreen(
     onManageAuthorization: (String) -> Unit = {},
     onOpenDetails: (String) -> Unit = {}
 ) {
+    val askConfirm = rememberConfirmAction()
     val allItems     by viewModel.items.collectAsState()
     com.airi.assistant.ui.components.OnResumeEffect { viewModel.onResume() }
     val selectedTab  by viewModel.selectedTab.collectAsState()
@@ -169,7 +175,7 @@ fun ConnectorsScreen(
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Outlined.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
                     }
                 },
                 title = {
@@ -394,7 +400,7 @@ fun ConnectorsScreen(
                                     }
                                 }
                             },
-                            onDisconnect = { viewModel.disconnect(row.meta.id) },
+                            onDisconnect = { askConfirm(R.string.confirm_disconnect_title, R.string.confirm_disconnect_body) { viewModel.disconnect(row.meta.id) } },
                             onManageAuthorization = onManageAuthorization,
                             onOpenDetails = { onOpenDetails(row.meta.id) },
                             locale = locale
@@ -468,7 +474,10 @@ private fun ConnectorCard(
                             .background(AiriTheme.onSurface.copy(alpha = 0.10f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (presentation.iconUrl != null) {
+                        val brand = brandIconRes(row.meta.id)
+                        if (brand != null) {
+                            BrandIcon(brand, contentDescription = presentation.name, size = 38.dp)
+                        } else if (presentation.iconUrl != null) {
                             AsyncImage(
                                 model = presentation.iconUrl,
                                 contentDescription = presentation.name,

@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.screens
 
+import com.airi.assistant.ui.components.rememberConfirmAction
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -7,7 +9,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.DeleteSweep
 
 import androidx.compose.material3.Card
@@ -50,6 +51,7 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModelPerformanceScreen(onBack: () -> Unit) {
+    val askConfirm = rememberConfirmAction()
     val ctx = LocalContext.current
     var runs    by remember { mutableStateOf(ModelBenchmarkRepository.all(ctx)) }
     var summary by remember { mutableStateOf(ModelBenchmarkRepository.summaryByQuant(ctx)) }
@@ -67,13 +69,15 @@ fun ModelPerformanceScreen(onBack: () -> Unit) {
                 title = { Text(stringResource(R.string.model_perf_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Outlined.ArrowBack, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null)
                     }
                 },
                 actions = {
                     IconButton(onClick = {
-                        ModelBenchmarkRepository.clear(ctx)
-                        refresh()
+                        askConfirm(R.string.confirm_clear_benchmarks_title, R.string.confirm_clear_benchmarks_body) {
+                            ModelBenchmarkRepository.clear(ctx)
+                            refresh()
+                        }
                     }) {
                         Icon(Icons.Outlined.DeleteSweep, contentDescription = null)
                     }
@@ -177,7 +181,7 @@ private fun RowScope.TableCell(label: String, weight: Float, bold: Boolean = fal
 private fun ClassBadge(p: PerfClass) {
     val (bg, fg) = when (p) {
         PerfClass.FAST     -> Color(0xFF1B5E20) to AiriTheme.onSurface
-        PerfClass.BALANCED -> Color(0xFF1565C0) to AiriTheme.onSurface
+        PerfClass.BALANCED -> CosmicAccentAlt to AiriTheme.onSurface
         PerfClass.SLOW     -> Color(0xFFB71C1C) to AiriTheme.onSurface
     }
     Box(

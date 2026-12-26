@@ -7,7 +7,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission
         android:name="com.android.vending.BILLING"
         tools:node="remove" />
@@ -197,27 +199,17 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
-        <!--
-            AiriAccessibilityService — android:exported="true" is REQUIRED by Android
-            for all AccessibilityService implementations. The binding is restricted by
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" which
-            is a system-only permission (protectionLevel="signature"). No third-party
-            app can bind this service. The exported=true here is not a security risk.
-        -->
+        <!-- Computer Use: screen capture for one user-started, user-visible session. -->
         <service
-            android:name=".accessibility.service.AiriAccessibilityService"
-            android:label="@string/app_name"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
-            android:exported="true"
-            android:enabled="${accessibilityServiceEnabled}"
-            tools:node="merge">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/accessibility_service_config" />
-        </service>
+            android:name=".computer.capture.ScreenCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+        <!--
+            AiriAccessibilityService is NOT declared here. Only the Direct build with
+            -PaccessibilityAutomationEnabled=true merges it, from
+            src/accessibilityAutomation/AndroidManifest.xml (see app/build.gradle.kts).
+        -->
 
         <!--
             FileProvider for sharing attachment files with other apps.

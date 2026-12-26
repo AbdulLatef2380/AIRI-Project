@@ -63,6 +63,8 @@ class GeminiLiveProvider(
     override val audioResponseFlow: Flow<ShortArray> = audioOutChannel.receiveAsFlow()
     override val transcriptFlow: Flow<String> = transcriptChannel.receiveAsFlow()
     override val responseTextFlow: Flow<String> = responseTextChannel.receiveAsFlow()
+    private val turnChannel = Channel<RealtimeVoiceProvider.TurnEvent>(Channel.UNLIMITED)
+    override val turnEvents = turnChannel.receiveAsFlow()
 
     override val name: String = "Gemini Live ($model)"
     override val endpointDescription: String = endpoint
@@ -362,9 +364,12 @@ class GeminiLiveProvider(
         }
 
         if (serverContent.optBoolean("interrupted", false)) {
+            while (audioOutChannel.tryReceive().isSuccess) Unit
+            turnChannel.trySend(RealtimeVoiceProvider.TurnEvent.INTERRUPTED)
             turnText = StringBuilder()
         }
         if (serverContent.optBoolean("turnComplete", false)) {
+            turnChannel.trySend(RealtimeVoiceProvider.TurnEvent.DONE)
             turnText = StringBuilder()
         }
     }

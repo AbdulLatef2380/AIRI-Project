@@ -208,6 +208,7 @@ class PreferenceCoordinator(
             .remove("embedding_model_path")
             .remove("mmproj_model_path")
             .apply()
+        com.airi.assistant.ai.SamplingPreferences.reset(context)
 
         // ── Theme prefs ───────────────────────────────────────────────────────
         ThemePreferences.get(context).mode = ThemeMode.SYSTEM

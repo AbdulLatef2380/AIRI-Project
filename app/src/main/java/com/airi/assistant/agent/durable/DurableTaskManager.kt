@@ -131,29 +131,35 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
             Log.e(TAG, "Task Room initialization failed; mutations remain blocked", error)
             false
         }
-        if (loaded) {
-            runCatching {
-                drainTaskOutbox()
-                reconcileAfterProcessRestart() to reconcileExternalOperationWork()
+        // Recovery writes through putTask, which refuses until the flag is set. Setting it
+        // and recovering under one lock keeps every other writer waiting until recovery ends.
+        synchronized(this) {
+            initializationComplete = true
+            if (loaded) {
+                runCatching {
+                    drainTaskOutbox()
+                    reconcileAfterProcessRestart() to reconcileExternalOperationWork()
+                }
+                    .onSuccess { (recovery, external) ->
+                        Log.i(
+                            TAG,
+                            "Startup recovery paused=${recovery.pausedInterruptedTaskIds.size} " +
+                                "queued=${recovery.scheduledQueuedTaskIds.size}/${recovery.eligibleQueuedTaskIds.size} " +
+                                "external_waits=${recovery.waitingExternalTaskIds.size} " +
+                                "external_polls=${external.scheduled} missing_adapter=${external.missingAdapter} " +
+                                "reconciliation=${external.needsReconciliation} enqueue_failures=${external.scheduleFailures}"
+                        )
+                    }
+                    .onFailure { error ->
+                        // A loaded snapshot is not writable until its outbox and
+                        // interrupted-run recovery have both completed successfully.
+                        persistenceBlockedReason = "startup-recovery-failed"
+                        Log.e(TAG, "Startup task recovery failed; no interrupted task was replayed", error)
+                    }
+                runCatching { settleInterruptedUiActions() }
+                    .onFailure { error -> Log.e(TAG, "Interrupted UI action settlement failed", error) }
             }
-                .onSuccess { (recovery, external) ->
-                    Log.i(
-                        TAG,
-                        "Startup recovery paused=${recovery.pausedInterruptedTaskIds.size} " +
-                            "queued=${recovery.scheduledQueuedTaskIds.size}/${recovery.eligibleQueuedTaskIds.size} " +
-                            "external_waits=${recovery.waitingExternalTaskIds.size} " +
-                            "external_polls=${external.scheduled} missing_adapter=${external.missingAdapter} " +
-                            "reconciliation=${external.needsReconciliation} enqueue_failures=${external.scheduleFailures}"
-                    )
-                }
-                .onFailure { error ->
-                    // A loaded snapshot is not writable until its outbox and
-                    // interrupted-run recovery have both completed successfully.
-                    persistenceBlockedReason = "startup-recovery-failed"
-                    Log.e(TAG, "Startup task recovery failed; no interrupted task was replayed", error)
-                }
         }
-        synchronized(this) { initializationComplete = true }
         initializationResult.complete(persistenceAvailable)
     }
 
@@ -172,6 +178,16 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
         activeExecutionLeases.clear()
     }
 
+    private fun settleInterruptedUiActions() {
+        taskCache.values.toList()
+            // Writing bumps stateVersion, which would invalidate a pending approval.
+            .filter { task -> task.approvals.none { it.status == TaskApprovalStatus.PENDING } }
+            .forEach { task ->
+                DurableUiActionStateGate.settleInterrupted(task) { id -> taskCache[id]?.status }
+                    ?.let { putTask(it) }
+            }
+    }
+
     /**
      * Reconcile persisted work once per process startup. Interrupted RUNNING
      * tasks are durably paused before any queue is scheduled; only QUEUED tasks
@@ -181,7 +197,12 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     private fun reconcileAfterProcessRestart(
         nowMs: Long = System.currentTimeMillis()
     ): DurableTaskRecoverySummary = DurableTaskRecoveryRunner(
-        persistInterrupted = { putTask(it) },
+        // One unwritable task must not block persistence for every other task on each
+        // launch. It stays RUNNING and is retried at the next start.
+        persistInterrupted = { task ->
+            runCatching { check(putTask(task)) { "write refused" } }
+                .onFailure { error -> Log.e(TAG, "Interrupted task could not be paused id=${task.id}", error) }
+        },
         scheduleQueued = { task ->
             if (!scheduleQueuedTask(task.id)) {
                 error("Queued task ${task.id} could not be scheduled")
@@ -457,7 +478,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     fun stageGenerativeUiAction(action: DurableUiActionState): Boolean {
         val task = taskCache[action.sourceTaskId] ?: return false
         val updated = DurableUiActionStateGate.stage(task, action) ?: return false
-        return runCatching { putTask(updated) }.isSuccess
+        return runCatching { putTask(updated) }.getOrDefault(false)
     }
 
     /** Move one exact source action forward; only STAGED -> CLAIMED -> terminal is legal. */
@@ -465,7 +486,7 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
     fun transitionGenerativeUiAction(action: DurableUiActionState): Boolean {
         val task = taskCache[action.sourceTaskId] ?: return false
         val updated = DurableUiActionStateGate.transition(task, action) ?: return false
-        return runCatching { putTask(updated) }.isSuccess
+        return runCatching { putTask(updated) }.getOrDefault(false)
     }
 
     /** Persist a typed budget pause without converting it into a terminal failure. */

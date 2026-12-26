@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -11,7 +12,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -94,7 +94,7 @@ fun ModelLibraryScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AiriTheme.background),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
                     }
                 },
                 title = {
@@ -238,11 +238,12 @@ fun ModelLibraryScreen(
             item { Spacer(Modifier.height(24.dp)) }
         }
     }
+    val cloudGate = com.airi.assistant.ui.components.rememberCloudNoticeGate()
     keyDialog?.let { config ->
         ApiKeyEntryDialog(
             config = config,
             onDismiss = { keyDialog = null },
-            onConfirm = { key ->
+            onConfirm = { key -> cloudGate {
                 EmbeddedProviderConfig.saveKey(context, config, key)
                 scope.launch {
                     viewModel.activateBuiltinProvider(config)
@@ -250,7 +251,7 @@ fun ModelLibraryScreen(
                     keyDialog  = null
                     snackbar.showSnackbar(context.getString(R.string.model_connected, config.displayLabel), duration = SnackbarDuration.Short)
                 }
-            }
+            } }
         )
     }
     localEndpointDialog?.let { config ->
@@ -350,7 +351,7 @@ private fun BraveSearchApiCard(
                     .background(Color(0xFFFF6D00).copy(alpha = 0.15f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Outlined.Search, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                Icon(Icons.Outlined.Search, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(stringResource(R.string.brave_search_title), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AiriTheme.onBackground)
@@ -358,7 +359,7 @@ private fun BraveSearchApiCard(
                     if (hasBraveKey) stringResource(R.string.brave_enabled)
                     else stringResource(R.string.brave_fallback),
                     fontSize = 11.sp,
-                    color    = if (hasBraveKey) Color(0xFF30D158) else AiriTheme.onSurface.copy(alpha = 0.5f),
+                    color    = if (hasBraveKey) SemanticSuccess else AiriTheme.onSurface.copy(alpha = 0.5f),
                     lineHeight = 14.sp
                 )
                 Text(stringResource(R.string.brave_search_desc), fontSize = 10.sp,
@@ -454,7 +455,7 @@ private fun ActiveRoutingCard(modelState: ModelUiState) {
     }
     val statusColor = when {
         modelState.isAnyInferenceReady -> Color(0xFF00E676)
-        else                           -> Color(0xFFFF5252)
+        else                           -> SemanticError
     }
 
     Surface(

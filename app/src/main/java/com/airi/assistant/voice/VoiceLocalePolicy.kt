@@ -23,4 +23,28 @@ internal object VoiceLocalePolicy {
     ): Boolean = !requiresNetwork &&
         appLocale.language.isNotBlank() &&
         appLocale.language.equals(voiceLocale.language, ignoreCase = true)
+
+    /**
+     * Picks the synthesis language from the script of [text], so an Arabic reply
+     * is not handed to an English voice (and the reverse).
+     */
+    fun speechLocaleFor(text: String, appLocale: Locale): Locale {
+        var arabic = 0
+        var latin = 0
+        for (c in text) {
+            if (!c.isLetter()) continue
+            when (Character.UnicodeScript.of(c.code)) {
+                Character.UnicodeScript.ARABIC -> arabic++
+                Character.UnicodeScript.LATIN -> latin++
+                else -> Unit
+            }
+        }
+        if (arabic == 0 && latin == 0) return appLocale
+        // Arabic replies often carry long English technical terms.
+        return if (arabic * 2 >= latin) {
+            if (appLocale.language == "ar") appLocale else Locale("ar")
+        } else {
+            if (appLocale.language == "ar") Locale.ENGLISH else appLocale
+        }
+    }
 }

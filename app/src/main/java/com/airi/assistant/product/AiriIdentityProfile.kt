@@ -113,6 +113,15 @@ internal object GenerativeUiIntent {
         "مؤشرات", "قارنلي", "عرض تقديمي", "ملخص بصري", "مخرج بصري",
     )
 
+    private val spanish = Regex(
+        "(?<!\\p{L})(?:compara(?:r|me|ción)?|comparativa|gráficos?|gráficas?|diagramas?|tablas?|cronogramas?|línea de tiempo|" +
+            "itinerarios?|formularios?|calculadora|estadísticas?|métricas|pestañas|lista de verificación)(?!\\p{L})",
+    )
+    private val chinese = listOf(
+        "比较", "对比", "图表", "柱状图", "折线图", "饼图", "流程图", "表格", "时间线", "路线", "行程",
+        "表单", "计算器", "统计", "指标", "清单", "选项卡",
+    )
+
     /**
      * Phrases that name the generative-UI feature itself. They win over the code-task
      * exclusion below: "show me a Gen UI dashboard" is a UI request even if it contains
@@ -138,6 +147,7 @@ internal object GenerativeUiIntent {
         if (com.airi.assistant.ai.CodingTaskDetector.isCodingTask(normalized)) return false
         // The marker of a tapped GenUI control is an answer to a block, not a request for a new one.
         if (com.airi.assistant.ui.generative.GenerativeUiPromptContract.isActionMessage(normalized)) return false
-        return latin.containsMatchIn(normalized) || arabic.any(normalized::contains)
+        return latin.containsMatchIn(normalized) || spanish.containsMatchIn(normalized) ||
+            arabic.any(normalized::contains) || chinese.any(normalized::contains)
     }
 }

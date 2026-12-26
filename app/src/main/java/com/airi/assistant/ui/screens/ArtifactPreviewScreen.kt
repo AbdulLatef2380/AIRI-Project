@@ -1,5 +1,8 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import com.airi.assistant.ui.theme.AiriText
+import com.airi.assistant.ui.theme.AiriCard
 import android.util.Log
 import android.content.Intent
 import android.widget.Toast
@@ -12,7 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -143,7 +145,7 @@ fun ArtifactPreviewScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            Icons.Default.ArrowBack,
+                            Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = stringResource(R.string.back),
                             tint = AiriTheme.onBackground
                         )
@@ -459,14 +461,14 @@ private fun CodeArtifactView(code: String) {
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(AIRIShapes.md)
-                .background(Color(0xFF0D0D0D))
+                .background(AiriCard)
                 .padding(16.dp)
         ) {
             Text(
                 text       = code,
                 fontFamily = FontFamily.Monospace,
                 fontSize   = 12.sp,
-                color      = Color(0xFFCDD6F4),
+                color      = AiriText,
                 lineHeight = 18.sp
             )
         }

@@ -334,7 +334,7 @@ class GitHubConnector(
             "get_user" -> getUser(token)
             "list_repos" -> listRepos(token, input.params["limit"]?.toIntOrNull() ?: 10)
             "list_branches" -> listBranches(token, input.params["repo"] ?: return ConnectorOutput.Failure("missing_param", "repo required"))
-            "list_commits" -> listCommits(token, input.params["repo"] ?: return ConnectorOutput.Failure("missing_param", "repo required"), input.params["branch"] ?: "main", input.params["limit"]?.toIntOrNull() ?: 20)
+            "list_commits" -> listCommits(token, input.params["repo"] ?: return ConnectorOutput.Failure("missing_param", "repo required"), input.params["branch"], input.params["limit"]?.toIntOrNull() ?: 20)
             "list_issues" -> listIssues(token, input.params["repo"] ?: return ConnectorOutput.Failure("missing_param", "repo required"))
             "create_issue" -> createIssue(token, input.params["repo"] ?: return ConnectorOutput.Failure("missing_param", "repo required"), input.params["title"] ?: return ConnectorOutput.Failure("missing_param", "title required"), input.params["body"] ?: "")
             "comment_issue" -> commentIssue(token, input.params["repo"] ?: return ConnectorOutput.Failure("missing_param", "repo required"), input.params["issue_number"]?.toIntOrNull() ?: return ConnectorOutput.Failure("missing_param", "issue_number required"), input.params["body"] ?: return ConnectorOutput.Failure("missing_param", "body required"))
@@ -386,11 +386,12 @@ class GitHubConnector(
         val branches = apiGetAllPages("/repos/$repo/branches?per_page=100", token, maxPages = 1)
         return (0 until branches.length()).joinToString("\n") { i -> branches.getJSONObject(i).optString("name") }
     }
-    private fun listCommits(token: String, repo: String, branch: String, limit: Int): String {
+    private fun listCommits(token: String, repo: String, branch: String?, limit: Int): String {
         require(repo.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"))) { "Invalid repository owner/name" }
-        require(branch.isNotBlank() && branch.length <= 256) { "Invalid branch" }
+        require(branch == null || (branch.isNotBlank() && branch.length <= 256)) { "Invalid branch" }
         val boundedLimit = limit.coerceIn(1, 100)
-        val commits = apiGetArr("/repos/$repo/commits?sha=${java.net.URLEncoder.encode(branch, "UTF-8")}&per_page=$boundedLimit", token)
+        val ref = branch?.let { "&sha=" + java.net.URLEncoder.encode(it, "UTF-8") }.orEmpty()
+        val commits = apiGetArr("/repos/$repo/commits?per_page=$boundedLimit$ref", token)
         return (0 until commits.length()).joinToString("\n") { i ->
             val item = commits.getJSONObject(i)
             val message = item.optJSONObject("commit")?.optString("message").orEmpty()

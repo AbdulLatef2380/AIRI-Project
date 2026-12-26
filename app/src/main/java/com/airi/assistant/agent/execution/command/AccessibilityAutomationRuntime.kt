@@ -13,10 +13,24 @@ object AccessibilityAutomationRuntime {
         toolName: String,
         arguments: Map<String, String>,
         fallbackPackageName: String,
-    ): Pair<String, String>? =
-        if (DistributionProfile.accessibilityAutomationEnabled) {
+    ): Pair<String, String>? = when {
+        // Torch, alarm and note act on AIRI's own request, not on another app's UI. Binding them
+        // to the screen made them impossible to approve wherever Accessibility is disabled.
+        toolName in ARGUMENT_BOUND_TOOLS -> fallbackPackageName.takeIf { it.isNotBlank() }?.let { owner ->
+            owner to NodeApprovalBinding.fingerprint(
+                packageName = owner,
+                viewId = toolName,
+                text = arguments.toSortedMap().entries.joinToString("&") { "${it.key}=${it.value}" },
+                description = "device-action-target",
+                className = "android.app.Action",
+            )
+        }
+        DistributionProfile.accessibilityAutomationEnabled ->
             AccessibilityCommandBridge.targetFingerprint(toolName, arguments, fallbackPackageName)
-        } else null
+        else -> null
+    }
+
+    private val ARGUMENT_BOUND_TOOLS = setOf("flashlight", "set_alarm", "create_note")
 
     fun launchApp(appName: String, userApproved: Boolean = false): CommandResult =
         if (DistributionProfile.accessibilityAutomationEnabled) {

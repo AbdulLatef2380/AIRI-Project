@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.platform.LocalUriHandler
@@ -42,7 +43,7 @@ fun AboutScreen(onBack: () -> Unit, onNavigate: (String) -> Unit = {}) {
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Outlined.ArrowBack, stringResource(R.string.back), tint = AiriTheme.onBackground)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back), tint = AiriTheme.onBackground)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AiriTheme.background)
@@ -139,7 +140,7 @@ fun AboutScreen(onBack: () -> Unit, onNavigate: (String) -> Unit = {}) {
             )
             AboutLinkRow(
                 icon    = Icons.Outlined.Description,
-                label   = stringResource(R.string.about_licenses),
+                label   = stringResource(R.string.about_acknowledgements),
                 onClick = { onNavigate(AiriRoute.APP_INFO) }
             )
             val privacyUrl = stringResource(R.string.about_privacy_url)
@@ -223,7 +224,7 @@ private fun AboutLinkRow(icon: ImageVector, label: String, onClick: () -> Unit) 
         ) {
             Icon(icon, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
             Text(label, fontSize = 14.sp, color = CosmicAccent, modifier = Modifier.weight(1f))
-            Icon(Icons.Outlined.ChevronRight, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+            Icon(Icons.Outlined.ChevronRight, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
         }
     }
 }

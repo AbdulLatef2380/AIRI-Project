@@ -31,8 +31,8 @@ import com.airi.assistant.ui.theme.CosmicAccent
 
 // RuntimeDiagnosticsPanel — production-grade runtime diagnostics UI
 private val WarnColor    = Color(0xFFFFB74D)  // amber
-private val ErrorColor   = Color(0xFFEF5350)  // red
-private val OkColor      = CosmicAccent
+private val ErrorColor: Color get() = SemanticError  // red
+private val OkColor: Color get() = CosmicAccent
 
 @Composable
 private fun dimWhite() = AiriTheme.onSurface.copy(alpha = 0.55f)

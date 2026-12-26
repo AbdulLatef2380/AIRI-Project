@@ -116,7 +116,6 @@
     <string name="performance_notice_message">تنبيه: أداء النماذج يكون أسرع وأكثر دقة باللغة الإنجليزية. استخدام لغات أخرى قد يؤدي إلى بطء في الاستجابة أو انخفاض الجودة.</string>
     <string name="voice">الصوت</string>
     <string name="enable_voice_mode">تفعيل وضع الصوت</string>
-    <string name="voice_mode_prepared">وضع الصوت مجهز لتكامل Vosk (تحويل الكلام إلى نص) وكلمة التنبيه Picovoice.</string>
     <string name="speech_engine">محرك الكلام</string>
     <string name="speech_engine_value">STT النظام</string>
     <string name="wake_word">كلمة التنبيه</string>
@@ -135,13 +134,13 @@
     <string name="agent_telemetry_consent">تشخيص الوكيل</string>
     <string name="agent_telemetry_consent_summary">مشاركة مقاييس تنفيذ محدودة دون المطالبات أو حجج الأدوات.</string>
     <string name="export_chats">تصدير المحادثة الحالية</string>
-    <string name="download_chat_history">حفظ المحادثة الحالية كملف JSON في Downloads/AIRI/</string>
+    <string name="download_chat_history">حفظ المحادثة الحالية كملف JSON في مكان تختاره</string>
     <string name="import_chats">استيراد المحادثات</string>
     <string name="import_chat_history">تحميل ملف JSON محادثة سبق تصديره</string>
     <string name="import_success">تم استيراد %1$d رسالة</string>
     <string name="import_failed">فشل الاستيراد — الملف فارغ أو ليس JSON صالح</string>
     <string name="export_coming_next_update">التصدير قادم في التحديث القادم</string>
-    <string name="clear_chat_history">مسح سجل المحادثة</string>
+    <string name="clear_chat_history">حذف المحادثة الحالية</string>
     <string name="remove_from_display">حذف هذه المحادثة ومرفقاتها الخاصة من هذا الجهاز</string>
     <string name="delete_account">حذف الحساب</string>
     <string name="delete_account_sublabel">إزالة حساب Firebase نهائيًا</string>
@@ -393,8 +392,6 @@
     <string name="continue_with_google">المتابعة مع Google</string>
     <string name="continue_with_github">المتابعة مع GitHub</string>
     <!-- Voice -->
-    <string name="voice_recognition_ready">التعرف على الكلام جاهز</string>
-    <string name="voice_engine_not_installed">محرك الصوت غير مثبت</string>
     <!-- Export -->
     <string name="export_success">تم تصدير المحادثة إلى Downloads/AIRI/</string>
     <string name="export_failed">فشل التصدير — تحقق من صلاحيات التخزين</string>
@@ -562,21 +559,10 @@
     <string name="testing_connection">جارٍ الاختبار…</string>
 
     <!-- Voice &amp; wake-word -->
-    <string name="voice_and_wakeword">الصوت وكلمة التنبيه</string>
     <string name="voice_settings_title">الصوت وكلمة التنبيه</string>
-    <string name="voice_settings_subtitle">إدارة نماذج التعرف على الكلام دون اتصال وكلمة التنبيه «Ok Airi».</string>
     <string name="no_voice_model_installed">لا يوجد نموذج صوتي مثبَّت. افتح «الصوت وكلمة التنبيه» لتنزيل واحد.</string>
     <string name="voice_model_load_failed">تعذّر تحميل نموذج الكلام المحدَّد.</string>
-    <string name="vosk_section_title">نماذج تحويل الكلام إلى نص (Vosk)</string>
-    <string name="vosk_section_subtitle">تعمل النماذج بالكامل على الجهاز. نزّلها مرة وحدة وستعمل للأبد بدون إنترنت.</string>
-    <string name="vosk_installed">مُثبَّت</string>
-    <string name="vosk_active">نشط</string>
-    <string name="vosk_set_active">تفعيل</string>
     <string name="vosk_download">تنزيل</string>
-    <string name="vosk_downloading">جارٍ التنزيل…</string>
-    <string name="vosk_delete">حذف</string>
-    <string name="vosk_no_models">لا توجد نماذج مثبَّتة بعد. اختر واحدًا بالأسفل.</string>
-    <string name="vosk_size_mb">حوالي %1$d م.ب</string>
     <string name="vosk_download_failed">فشل التنزيل: %1$s</string>
     <string name="porcupine_section_title">كلمة التنبيه (Porcupine)</string>
     <string name="porcupine_status_ready">كلمة التنبيه جاهزة («Ok Airi»).</string>
@@ -692,7 +678,6 @@
     <string name="password">كلمة المرور</string>
 
     <!-- Voice Personalization -->
-    <string name="voice_personalization_title">تخصيص الصوت</string>
     <string name="pitch_low">منخفض</string>
     <string name="pitch_high">مرتفع</string>
     <string name="speed_slow">بطيء</string>
@@ -895,17 +880,10 @@
     <string name="model_not_supported_device">غير مدعوم على هذا الجهاز</string>
 
     <!-- Voice Settings sections -->
-    <string name="voice_system_section">نظام الصوت</string>
-    <string name="voice_status_wake_word">كلمة التنبيه</string>
-    <string name="voice_status_speech_recognition">التعرّف على الكلام</string>
-    <string name="voice_status_voice_activity_detection">اكتشاف النشاط الصوتي</string>
-    <string name="voice_status_live_duplex">المحادثة الصوتية الحية</string>
     <string name="voice_status_ready">جاهز</string>
     <string name="voice_status_unavailable">غير متاح</string>
     <string name="vosk_download_failed_generic">تعذّر تنزيل نموذج الصوت. تحقق من الاتصال ثم حاول مرة أخرى.</string>
     <string name="installed_models_section">النماذج المثبتة</string>
-    <string name="vosk_active_badge">نشط</string>
-    <string name="vosk_activate_button">تفعيل</string>
 
     <!-- History screen -->
     <string name="history_title">السجل</string>
@@ -987,9 +965,6 @@
     <string name="chat_on_device_label">على الجهاز</string>
 
     <!-- Voice Settings screen -->
-    <string name="vosk_no_model_card_title">لا يوجد نموذج صوتي</string>
-    <string name="vosk_download_small_desc">قم بتنزيل نموذج الإنجليزية الصغير (~40 ميغابايت) لتفعيل الصوت فوراً. يعمل بالكامل بدون إنترنت.</string>
-    <string name="vosk_download_small_btn">تنزيل النموذج الصغير (إنجليزي، ~40 ميغابايت)</string>
     <string name="vosk_downloading_progress">جارٍ التنزيل… %1$d%%</string>
     <string name="vosk_install_success"> تم تثبيت النموذج الصوتي</string>
 
@@ -1205,16 +1180,8 @@
     <string name="updates_check_unavailable_title">لم يتم إعداد التحقق التلقائي من التحديثات</string>
     <string name="updates_check_unavailable_body">لا يستعلم هذا البناء عن خادم تحديثات ولا يثبّت الإصدارات تلقائياً. تحقق من المصدر الذي حصلت منه على AIRI لمعرفة ما إذا كان هناك تحديث.</string>
     <string name="updates_release_information_body">يصف الإصدار ورقم البناء أعلاه هذه النسخة المثبّتة. لا يتضمن هذا البناء فهرساً موثقاً لملاحظات الإصدار.</string>
-    <string name="voice_pitch_low">منخفض</string>
-    <string name="voice_pitch_high">مرتفع</string>
-    <string name="voice_speed_slow">بطيء</string>
-    <string name="voice_speed_fast">سريع</string>
     <string name="voice_preview_button">معاينة الصوت</string>
-    <string name="voice_save_preferences">حفظ التفضيلات</string>
     <string name="wake_word_porcupine_section">كلمة التنبيه (Porcupine)</string>
-    <string name="voice_save_key">حفظ المفتاح</string>
-    <string name="voice_installed_models">النماذج المثبتة</string>
-    <string name="voice_delete_model_cd">حذف النموذج</string>
     <string name="workspace_title">مساحة العمل</string>
     <string name="workspace_new_dialog_title">مساحة عمل جديدة</string>
     <string name="workspace_no_workspaces">لا توجد مساحات عمل</string>
@@ -1275,7 +1242,6 @@
     <string name="ifttt_how_section">كيف يستخدم AIRI IFTTT</string>
     <string name="cd_premium_locked">مقفل</string>
     <string name="cd_premium_badge">مميز</string>
-    <string name="cd_stop_voice">إيقاف الصوت</string>
     <string name="cd_reset_token_stats">إعادة ضبط إحصائيات الرموز اليوم</string>
     <string name="cd_delete">حذف</string>
     <string name="cd_remove_model">إزالة</string>
@@ -1283,7 +1249,6 @@
 
     <!-- Format strings -->
     <string name="connect_label">الاتصال بـ %1$s</string>
-    <string name="voice_personalization_shortcut_desc">درجة الطبقة والسرعة والشخصية المعدة مسبقًا واختيار الصوت</string>
     <string name="community_import_desc">استورد ملف skill.json من رابط أو الصق المحتوى مباشرةً.</string>
     <string name="community_import_from_url">استيراد من رابط</string>
     <string name="community_import_json">استيراد JSON</string>
@@ -1313,6 +1278,7 @@
     <string name="login_google_exchange_failed">تعذر إكمال تسجيل الدخول عبر Google. تحقق من اتصالك ثم حاول مرة أخرى.</string>
     <string name="login_github_context_unavailable">لا يمكن فتح تسجيل الدخول عبر GitHub من هذه الشاشة. حاول مرة أخرى من تطبيق AIRI.</string>
     <string name="login_github_failed">تعذر إكمال تسجيل الدخول عبر GitHub. تحقق من اتصالك ثم حاول مرة أخرى.</string>
+    <string name="login_account_exists">لهذا البريد حساب بطريقة دخول أخرى. سجّل بالطريقة التي استخدمتها أول مرة.</string>
     <string name="login_email_required">أدخل عنوان بريدك الإلكتروني.</string>
     <string name="login_email_invalid">أدخل عنوان بريد إلكتروني صالحًا.</string>
     <string name="login_password_too_short">استخدم ستة أحرف على الأقل لكلمة المرور.</string>
@@ -1469,8 +1435,6 @@
     <string name="skill_wizard_title">معالج إنشاء المهارة</string>
 
     <!-- Voice Cloud Provider -->
-    <string name="voice_cloud_provider_desc">اختر موفر صوت سحابي للبث الصوتي بزمن استجابة منخفض.</string>
-    <string name="voice_cloud_provider_title">موفر الصوت السحابي</string>
 
     <!-- Voice service notifications -->
     <string name="voice_service_notification_listening">جارٍ الاستماع…</string>
@@ -1518,7 +1482,6 @@
     <string name="referral_share_link">مشاركة الرابط</string>
 
     <!-- Voice -->
-    <string name="voice_delete_wake_word_cd">حذف كلمة التنبيه</string>
 
     <!-- === Production audit additions === -->
 
@@ -1725,18 +1688,11 @@
     <string name="terminal_search_hint">البحث في الإخراج…</string>
 
     <!-- voice -->
-    <string name="voice_access_key_active">مفتاح الوصول نشط</string>
     <string name="voice_access_key_label">مفتاح وصول Picovoice</string>
     <string name="voice_activate">تفعيل</string>
     <string name="voice_clear_access_key">مسح مفتاح الوصول</string>
-    <string name="voice_cloud_realtime_desc">نسخ فوري منخفض التأخير عبر Deepgram. يتطلب اتصالاً بالشبكة.</string>
-    <string name="voice_cloud_realtime_title">STT سحابي فوري</string>
-    <string name="voice_listening_label">جارٍ الاستماع…</string>
     <string name="voice_porcupine_legacy">Porcupine (قديم)</string>
-    <string name="voice_processing_label">جارٍ المعالجة…</string>
     <string name="voice_save_access_key">حفظ مفتاح الوصول</string>
-    <string name="voice_speaking_label">جارٍ الكلام…</string>
-    <string name="voice_vosk_stt_models">نماذج Vosk STT</string>
 
     <!-- welcome -->
     <string name="welcome_greeting">مرحباً، أنا AIRI</string>
@@ -2117,37 +2073,22 @@
     <string name="settings_security_scanner">فاحص الأمان</string>
     <string name="settings_about_airi">حول AIRI</string>
     <string name="voice_preview_text">مرحباً، أنا AIRI. هذه معاينة للصوت.</string>
-    <string name="voice_preferences_saved">تم حفظ تفضيلات الصوت</string>
-    <string name="voice_personality_preset_title">شخصية الصوت</string>
-    <string name="voice_personality_preset_description">اختر إعداداً مسبقاً لضبط درجة الصوت وسرعة الكلام الابتدائيتين، ثم عدلهما أدناه.</string>
     <string name="voice_preset_standard">قياسي</string>
-    <string name="voice_preset_standard_description">درجة وسرعة متوازنتان للاستخدام اليومي.</string>
     <string name="voice_preset_calm">هادئ</string>
-    <string name="voice_preset_calm_description">كلام أبطأ ومتزن للاستماع بتركيز.</string>
     <string name="voice_preset_energetic">نشيط</string>
-    <string name="voice_preset_energetic_description">كلام أسرع للمهام القصيرة والنشطة.</string>
     <string name="voice_preset_formal">رسمي</string>
-    <string name="voice_preset_formal_description">كلام واضح ومتأنٍ للاستخدام المهني.</string>
     <string name="voice_preset_playful">ودود</string>
-    <string name="voice_preset_playful_description">كلام أخف وأكثر تعبيراً للاستخدام غير الرسمي.</string>
     <string name="voice_pitch_title">درجة الصوت</string>
     <string name="voice_speech_rate_title">سرعة الكلام</string>
     <string name="voice_rate_multiplier">%1$.2f×</string>
-    <string name="voice_tts_voice_title">صوت تحويل النص إلى كلام</string>
     <string name="voice_tts_initializing">جارٍ تجهيز أصوات تحويل النص إلى كلام…</string>
     <string name="voice_tts_unavailable">تحويل النص إلى كلام غير متاح على هذا الجهاز.</string>
     <string name="voice_no_offline_app_language">لا يتوفر صوت بلا إنترنت للغة التطبيق الحالية. ثبّت حزمة لغة Android مطابقة أو استخدم صوت النظام الافتراضي.</string>
     <string name="voice_system_default">افتراضي النظام</string>
     <string name="voice_automatic_locale">تلقائي</string>
-    <string name="voice_features_title">ميزات الصوت</string>
-    <string name="voice_enabled_title">تفعيل الإدخال والإخراج الصوتي</string>
-    <string name="voice_enabled_description">اسمح لـAIRI بالاستماع والتحدث عند استخدام وضع الصوت.</string>
     <string name="voice_wake_word_title">اكتشاف كلمة التنبيه</string>
-    <string name="voice_wake_word_description">استمع لكلمة التنبيه المُعدّة ما دام وضع الصوت مفعّلاً.</string>
     <string name="voice_wake_sensitivity_title">حساسية كلمة التنبيه</string>
     <string name="voice_wake_sensitivity_description">القيم الأعلى تلتقط العبارة بسهولة أكبر، لكنها قد تزيد التنشيط الخاطئ.</string>
-    <string name="voice_wake_sensitivity_low">تنشيط خاطئ أقل</string>
-    <string name="voice_wake_sensitivity_high">التقاط أسهل</string>
     <string name="input_plan">خطة</string>
     <string name="input_plan_active">الخطة مفعّلة</string>
     <string name="input_tools">الأدوات</string>
@@ -2212,32 +2153,33 @@
     <string name="archive_chat">أرشفة</string>
     <string name="history_no_messages">لا توجد رسائل بعد</string>
     <string name="task_info_title">معلومات المهمة</string>
-    <string name="task_info_open">التفاصيل</string>
-    <string name="task_info_running">الوكيل يعمل…</string>
-    <string name="task_info_status_running">قيد التنفيذ</string>
-    <string name="task_info_status_finished">آخر تنفيذ</string>
-    <string name="task_info_what">ماذا يحدث؟</string>
-    <string name="task_info_no_details">لا توجد تفاصيل تنفيذ بعد.</string>
-    <string name="task_info_when">متى؟</string>
-    <string name="task_info_when_value">الوقت المنقضي: %1$s</string>
-    <string name="task_info_why">لماذا تظهر؟</string>
-    <string name="task_info_why_value">تظهر هذه اللوحة فقط في محادثات الوكيل أو الخطة عند توفر أحداث تنفيذ.</string>
-    <string name="task_info_conditions">شروط الظهور</string>
-    <string name="task_info_conditions_value">يجب أن يكون تنفيذ الوكيل أو وضع الخطة نشطاً؛ وتستخدم اللوحة أحداث التنفيذ الحالي فقط.</string>
-    <string name="task_info_has_errors">أبلغت بعض أحداث التنفيذ عن خطأ.</string>
-    <string name="task_info_locked_hint">يتطلب نشاطين مختلفين على الأقل</string>
-    <string name="task_info_signal_title">إشارات التنفيذ</string>
-    <string name="task_info_understanding">ما فهمه AIRI</string>
-    <string name="task_info_confidence">درجة الثقة: %1$d%%</string>
-    <string name="task_info_missing">يحتاج إلى توضيح: %1$s</string>
-    <string name="task_info_plan">خطة المهمة</string>
-    <string name="task_info_progress">التقدم: %1$d/%2$d خطوات</string>
-    <string name="task_info_signal_value">تظهر التفاصيل بعد تحقق شرطين من الصفحات والأوامر وواجهات API والملفات.</string>
-    <string name="task_metric_pages">الصفحات المعروضة</string>
-    <string name="task_metric_tools">استدعاءات الأدوات</string>
-    <string name="task_metric_files">أحداث مساحة العمل</string>
-    <string name="task_metric_api">استدعاءات الموصلات</string>
-    <string name="task_metric_events">أحداث التنفيذ</string>
+    <string name="task_info_rate">قيّم هذه المهمة</string>
+    <string name="task_info_targets">ما عملت عليه الأدوات (%1$d)</string>
+    <string name="task_info_empty">لا يوجد عمل للوكيل في هذه المحادثة بعد.</string>
+    <string name="task_info_section_empty">لا شيء مسجّل هنا.</string>
+    <string name="task_info_runs">مرات التنفيذ (%1$d)</string>
+    <string name="task_info_back">رجوع</string>
+    <string name="task_info_working_time">وقت العمل</string>
+    <string name="task_info_tokens">الرموز</string>
+    <string name="task_info_cost">التكلفة</string>
+    <string name="task_info_cost_unavailable">غير متوفرة</string>
+    <string name="task_info_cost_partial">جزئية</string>
+    <string name="task_info_created">بدأت في</string>
+    <string name="task_info_truncated">حُذفت بعض الأحداث القديمة، لذا فالأعداد حدّ أدنى.</string>
+    <string name="task_metric_web">الصفحات والبحث</string>
+    <string name="task_metric_commands">الأوامر المنفَّذة</string>
+    <string name="task_metric_files">الملفات المنشأة</string>
+    <string name="task_metric_connectors">الموصلات</string>
+    <string name="task_metric_other_tools">أدوات أخرى</string>
+    <string name="task_state_running">قيد التنفيذ</string>
+    <string name="task_state_completed">اكتمل</string>
+    <string name="task_state_completed_errors">اكتمل مع أخطاء</string>
+    <string name="task_state_failed">فشل</string>
+    <string name="task_state_cancelled">أُلغي</string>
+    <string name="task_state_timed_out">انتهت المهلة</string>
+    <string name="task_state_interrupted">انقطع</string>
+    <string name="task_outcome_succeeded">نجح</string>
+    <string name="task_outcome_unknown">نتيجة غير معروفة</string>
     <string name="plan_free_title">الخطة المجانية</string>
     <string name="plan_free_badge">مجاني</string>
     <string name="plan_free_chat">الدردشة والمسودات</string>
@@ -2336,8 +2278,8 @@
     <string name="models_context">السياق</string>
     <string name="models_size">الحجم</string>
     <string name="models_quant">التكميم</string>
-    <string name="about_privacy_full">صُمم AIRI مع إعطاء الخصوصية الأولوية. يبقى الاستدلال المحلي على جهازك افتراضياً. لا تُرسل الطلبات السحابية إلا بعد إعداد مزود ومنح الإذن. تُخزّن مفاتيح API في مساحة تخزين محلية مشفرة. تبقى المحادثات على هذا الجهاز ما لم تختر استخدام مزود سحابي صراحةً.</string>
-    <string name="about_terms_full">باستخدام AIRI فإنك توافق على هذه الشروط. AIRI مساعد ذكاء اصطناعي محلي أولاً وليس مستشاراً طبياً أو قانونياً أو مالياً. قد تكون إجابات الذكاء الاصطناعي غير دقيقة، فتحقق من المعلومات المهمة. أنت مسؤول عن طلباتك وكيفية استخدام النتائج. لا تستخدم AIRI لأغراض ضارة أو غير قانونية أو مضللة أو حرجة للسلامة. يعالج المزودون السحابيون الرسائل وفق سياسات الخصوصية الخاصة بهم. تخضع ملفات النماذج لتراخيص الجهات الخارجية. يُقدّم AIRI كما هو دون ضمان للدقة أو التوافر.</string>
+    <string name="about_privacy_full">صُمم AIRI مع إعطاء الخصوصية الأولوية. يبقى الاستدلال المحلي على جهازك افتراضياً. لا تُرسل الطلبات السحابية إلا بعد إعداد مزود ومنح الإذن. تُخزّن مفاتيح API في مساحة تخزين محلية مشفرة. تبقى المحادثات على هذا الجهاز ما لم تختر استخدام مزود سحابي صراحةً. عند استخدام نموذج سحابي يرسل AIRI رسائلك وملفاتك المرفقة (ومنها ملفات قد تحوي أسراراً كالمفاتيح وكلمات المرور) وأوصاف الوسائط إلى المزوّد الذي اخترته، دون سؤال في كل مرة. قد يستهلك إنشاء الصور والفيديو والموسيقى والبحث في الويب حصتك أو تُحتسب عليه رسوم. الوضع المحلي لا يرسل شيئاً. يمكنك سحب موافقتك من إعدادات الخصوصية.</string>
+    <string name="about_terms_full">باستخدام AIRI فإنك توافق على هذه الشروط. AIRI مساعد ذكاء اصطناعي محلي أولاً وليس مستشاراً طبياً أو قانونياً أو مالياً. قد تكون إجابات الذكاء الاصطناعي غير دقيقة، فتحقق من المعلومات المهمة. أنت مسؤول عن طلباتك وكيفية استخدام النتائج. لا تستخدم AIRI لأغراض ضارة أو غير قانونية أو مضللة أو حرجة للسلامة. يعالج المزودون السحابيون الرسائل وفق سياسات الخصوصية الخاصة بهم. تخضع ملفات النماذج لتراخيص الجهات الخارجية. يُقدّم AIRI كما هو دون ضمان للدقة أو التوافر. عند استخدام نموذج سحابي يرسل AIRI رسائلك وملفاتك المرفقة (ومنها ملفات قد تحوي أسراراً كالمفاتيح وكلمات المرور) وأوصاف الوسائط إلى المزوّد الذي اخترته، دون سؤال في كل مرة. قد يستهلك إنشاء الصور والفيديو والموسيقى والبحث في الويب حصتك أو تُحتسب عليه رسوم. الوضع المحلي لا يرسل شيئاً. يمكنك سحب موافقتك من إعدادات الخصوصية.</string>
     <string name="about_acknowledgements_intro">بُني AIRI اعتماداً على مشاريع مفتوحة المصدر، منها llama.cpp وVosk وSilero VAD وJetpack Compose وFirebase وCoil وOkHttp.</string>
 
     <string name="model_update">تحديث</string>
@@ -2479,7 +2421,7 @@
     <string name="attachment_batch_too_large">يتجاوز مجموع المرفقات حد 40 ميجابايت. أزل ملفاً أو أكثر ثم حاول مرة أخرى.</string>
     <string name="attachment_cloud_consent_required">يلزم تأكيدك قبل إرسال هذا المحتوى إلى نموذج سحابي.</string>
     <string name="attachment_cloud_consent_title">السماح بإرسال المحتوى إلى الذكاء الاصطناعي السحابي؟</string>
-    <string name="attachment_cloud_consent_message">المزوّد: %1$s\n\nقد تتم مشاركة المحتوى التالي مع المزوّد السحابي: %2$s. اختر «السماح لهذا المزوّد مستقبلاً» فقط إذا أردت تجاوز هذه النافذة عند إرسال المرفقات إليه لاحقاً.</string>
+    <string name="attachment_cloud_consent_message">المزوّد: %1$s\n\nسيُشارك:\n%2$s\n\nلم يُرسل شيء بعد. «إلغاء» يُبقي مسودتك كما هي.</string>
     <string name="attachment_cloud_long_text_label">مسودة رسالة طويلة (%1$d حرفاً)</string>
     <string name="attachment_cloud_consent_send_once">إرسال مرة واحدة</string>
     <string name="attachment_cloud_consent_remember">السماح لهذا المزوّد مستقبلاً</string>
@@ -2822,7 +2764,7 @@
     <string name="wake_sheet_prompt">كيف تريد أن أساعدك؟</string>
     <string name="wake_sheet_chat">الدردشة مع AIRI</string>
     <string name="wake_sheet_share_screen">مشاركة الشاشة مع AIRI</string>
-    <string name="screen_share_started">تم السماح بمشاركة الشاشة لهذه الجلسة.</string>
+    <string name="screen_share_started">بدأت مشاركة الشاشة. يلتقط AIRI صورة بعد إجراءاته، ويمكنك الإيقاف من الإشعار.</string>
     <string name="cd_airi_generating_response">ينشئ AIRI رداً</string>
 
     <string name="chat_biometric_enroll_hint">أضف بصمة أو قفل شاشة من الإعدادات لتفعيل هذا الوضع.</string>
@@ -2862,7 +2804,6 @@
 
     <string name="voice_ok_airi_title">حسناً AIRI</string>
     <string name="voice_ok_airi_description">تحدث إلى AIRI دون لمس الجهاز. يتطلب ذلك تفعيل الميكروفون ونموذج كلمة التنبيه.</string>
-    <string name="voice_set_default_assistant">تعيين AIRI كمساعد الجهاز</string>
 
     <string name="task_new_title">جدول جديد</string>
     <string name="task_title">العنوان</string>
@@ -3237,7 +3178,6 @@
     <string name="voice_alert_sounds_subtle">هادئة</string>
     <string name="voice_alert_sounds_distinct">واضحة</string>
     <string name="voice_health_title">صحة الصوت</string>
-    <string name="voice_health_open">فتح صحة الصوت</string>
     <string name="voice_health_summary">تشخيصات صوتية مجمعة من هذا الجهاز. لا يتم حفظ النصوص المنطوقة.</string>
     <string name="voice_health_sessions">الجلسات</string>
     <string name="voice_health_completed">المكتملة</string>
@@ -3249,7 +3189,6 @@
     <string name="voice_health_reset">إعادة ضبط التشخيص</string>
     <string name="voice_health_not_available">لم يتم القياس بعد</string>
     <string name="voice_preset_serious">جاد</string>
-    <string name="voice_preset_serious_description">نبرة هادئة وجادة للإجابات المهمة.</string>
     <string name="voice_health_battery">البطارية</string>
     <string name="skill_stage_registered">مسجلة</string>
     <string name="skill_stage_ready">جاهزة</string>
@@ -3294,7 +3233,7 @@
     <string name="media_kind_music">الموسيقى</string>
     <string name="media_kind_video">الفيديو</string>
     <string name="media_generation_key_missing">لا يوجد مفتاح API محفوظ لـ %1$s. أضفه من إعدادات النماذج؛ وسيستخدم AIRI المفتاح المحفوظ بأمان على هذا الجهاز.</string>
-    <string name="media_generation_unsupported">إنشاء %1$s من وصف نصي غير متاح عبر %2$s. للموسيقى اختر Google Gemini وأضف مفتاح Gemini. للفيديو اختر Google Gemini أو OpenRouter وأضف مفتاح المزود. لم يُرسل وصفك.</string>
+    <string name="media_generation_unsupported">إنشاء %1$s من وصف غير متاح عبر %2$s. الصور تعمل مع Google Gemini أو OpenAI أو OpenRouter، والفيديو مع Gemini أو OpenRouter، والموسيقى مع Gemini. لم يُرسل شيء.</string>
     <string name="media_generation_cost_notice">سيُرسل هذا الطلب إلى %1$s وقد يستهلك حصتك أو يترتب عليه رسم من المزود.</string>
     <string name="media_creation_settings_title">إنشاء الموسيقى والفيديو والإعلانات</string>
     <string name="media_creation_settings_gemini">Google Gemini هو المزود المحدد. يستطيع AIRI استخدام نماذج Google المخصصة للموسيقى والفيديو بالمفتاح المحفوظ، بمعزل عن نموذج المحادثة. قد تُطبق رسوم من المزود.</string>
@@ -3448,11 +3387,6 @@
     <string name="run_approval_alternative">اختيار بديل</string>
     <string name="run_approval_note_title">لماذا ترفض هذا الإجراء؟</string>
     <string name="run_approval_note_label">السبب (مطلوب)</string>
-    <string name="settings_capabilities">القدرات</string>
-    <string name="capabilities_title">القدرات</string>
-    <string name="capabilities_empty">لا تتوفر لقطة قدرات بعد. أرسل رسالة لجمع حقائق التشغيل الحالية.</string>
-    <string name="capabilities_disclaimer">هذه حقائق تشغيل للقراءة فقط؛ لا تمنح صلاحيات ولا تبدأ فحوصًا شبكية.</string>
-    <string name="capabilities_source">المصدر: %1$s</string>
     <string name="assistant_link_warning_title">أنت على وشك مغادرة AIRI</string>
     <string name="assistant_link_warning_body">هذا الرابط سيفتح خارج AIRI. تابع فقط إذا كنت تثق بالوجهة.</string>
     <string name="assistant_link_warning_destination">الوجهة: %1$s</string>
@@ -3535,4 +3469,343 @@
     <string name="run_report_kind_step">خطوات الخطة</string>
     <string name="run_report_kind_tool">أدوات</string>
     <string name="run_result_ui_in_chat">تحتوي هذه الإجابة على واجهة تفاعلية. افتح الرسالة لاستخدامها.</string>
+    <string name="cloud_voice_title">صوت Azure السحابي</string>
+    <string name="cloud_voice_description">صوت عربي وإنجليزي أكثر طبيعية بمفتاح Azure Speech الخاص بك. مطفأ افتراضياً.</string>
+    <string name="cloud_voice_local_only">التطبيق في الوضع المحلي فقط، لذلك يُستخدم صوت الجهاز.</string>
+    <string name="cloud_voice_region">منطقة Azure (مثل eastus)</string>
+    <string name="cloud_voice_key">مفتاح Azure Speech</string>
+    <string name="cloud_voice_key_saved">المفتاح محفوظ (اكتب لاستبداله)</string>
+    <string name="cloud_voice_fallback_hint">عند تعذر الشبكة أو المفتاح يُستخدم صوت الجهاز.</string>
+    <string name="cloud_voice_consent_title">إرسال الردود إلى Microsoft Azure؟</string>
+    <string name="cloud_voice_consent_message">يُرسل نص كل رد منطوق، وقد يتضمن معلومات شخصية، إلى Microsoft Azure لتحويله إلى صوت. يُحتسب الاستخدام على حسابك في Azure وقد تترتب عليه رسوم.</string>
+    <string name="cloud_voice_consent_accept">أوافق</string>
+    <string name="cloud_voice_consent_decline">إلغاء</string>
+    <string name="cloud_voice_test_failed">تعذر الصوت السحابي (%1$s)، فاستُخدم صوت الجهاز.</string>
+    <string name="local_voice_title">صوت عصبي على الجهاز</string>
+    <string name="local_voice_description">يعمل Supertonic 3 على هاتفك، ولا يُرسل النص المنطوق إلى أي مكان. حجم التنزيل نحو 129 ميغابايت ويحتاج قرابة 400 ميغابايت فارغة أثناء التثبيت. رخصة النموذج: OpenRAIL-M.</string>
+    <string name="local_voice_unsupported">هذه النسخة لا تتضمن محرك الصوت.</string>
+    <string name="local_voice_download">تنزيل الصوت</string>
+    <string name="local_voice_cancel">إلغاء التنزيل</string>
+    <string name="local_voice_delete">حذف الصوت</string>
+    <string name="local_voice_failed">فشل التنزيل: %1$s</string>
+    <string name="realtime_title">محادثة صوتية مباشرة</string>
+    <string name="realtime_description">اختر ما يستخدمه زر المحادثة الصوتية. المحادثة السحابية أسرع استجابة، لكنها لا تُحفظ في سجل الدردشة ولا تستخدم الأدوات.</string>
+    <string name="realtime_on_device">على الجهاز (الافتراضي)</string>
+    <string name="realtime_consent">أثناء المحادثة يُبث صوت الميكروفون إلى المزود المختار باستخدام مفتاحك، وتُحسب التكلفة على حسابك.</string>
+    <string name="realtime_connecting">جارٍ الاتصال…</string>
+    <string name="realtime_end">إنهاء المحادثة</string>
+    <string name="realtime_close">إغلاق</string>
+    <string name="realtime_local_only">وضع التشغيل المحلي فقط مفعّل، لذا يُستخدم الصوت على الجهاز.</string>
+    <string name="realtime_missing_key">لا يوجد مفتاح API للمزود المختار، لذا يُستخدم الصوت على الجهاز.</string>
+    <string name="realtime_system_prompt">أنت AIRI، مساعد صوتي مفيد. أجب بإيجاز وبشكل طبيعي بلغة المستخدم ولهجته.</string>
+    <string name="realtime_speaking_hint">AIRI يتحدث. تكلّم لمقاطعته.</string>
+    <string name="realtime_muted">الميكروفون مكتوم</string>
+    <string name="realtime_mute">كتم</string>
+    <string name="realtime_unmute">إلغاء الكتم</string>
+    <string name="realtime_retry">إعادة المحاولة</string>
+    <string name="realtime_local_hint">خاصة، وتحفظ السجل وتستخدم الأدوات</string>
+    <string name="realtime_cloud_hint">ردود أسرع، وتُحسب على مفتاحك</string>
+    <string name="realtime_problem_microphone">الميكروفون غير متاح. أغلق التطبيقات التي تستخدمه ثم أعد المحاولة.</string>
+    <string name="realtime_problem_key">رفض المزود مفتاح API. تحقق منه في الإعدادات.</string>
+    <string name="realtime_problem_quota">انتهت حصتك لدى المزود. راجع الفوترة في حسابك.</string>
+    <string name="realtime_problem_network">تعذر الحفاظ على الاتصال. تحقق من الإنترنت ثم أعد المحاولة.</string>
+    <string name="realtime_problem_interrupted">توقفت المحادثة لأن مكالمة أو تطبيقًا آخر استخدم الصوت.</string>
+    <string name="realtime_problem_setup">اختر مزودًا وأضف مفتاح API في إعدادات الصوت.</string>
+    <string name="realtime_problem_unknown">توقفت المحادثة بشكل غير متوقع. أعد المحاولة.</string>
+    <string name="local_voice_progress">جارٍ التنزيل: %1$d%%</string>
+    <string name="computer_use_frame_hidden">أُخفيت الصورة لأن الشاشة قد تحوي بيانات حساسة.</string>
+    <string name="computer_use_frame_description">الشاشة بعد هذه الخطوة</string>
+    <string name="computer_use_title">مساعد الشاشة</string>
+    <string name="computer_use_notification">يلتقط AIRI الشاشة عندما تطلب ذلك وبعد إجراءاته</string>
+    <string name="computer_use_capture">التقاط بعد 5 ثوانٍ</string>
+    <string name="computer_use_stop">إيقاف</string>
+    <string name="computer_use_disclosure">يسجّل AIRI شاشتك خلال هذه الجلسة فقط. يقرأ لقطة عند الضغط على «التقاط»، وبعد كل إجراء يبدؤه (مثل فتح تطبيق أو رابط). يُستخرج النص على جهازك، وتبقى الصور في الذاكرة وتُمسح عند الإيقاف. يُحجب ما يبدو حساساً، لكن المرشّح قد يفوته شيء، فتجنّب شاشات كلمات المرور والمصارف. لا ينقر AIRI ولا يكتب داخل التطبيقات الأخرى.</string>
+    <string name="computer_use_allow_cloud">السماح لنموذج سحابي باستلام نص الشاشة المستخرج</string>
+    <string name="computer_use_task_hint">ماذا تريد أن تفعل؟</string>
+    <string name="computer_use_start">بدء التقاط الشاشة</string>
+    <string name="computer_use_analyze">اقترح الخطوة التالية</string>
+    <string name="computer_use_approve">موافقة</string>
+    <string name="computer_use_reject">رفض</string>
+    <string name="computer_use_done_step">نفّذت هذه الخطوة</string>
+    <string name="computer_use_handoff_disabled">فتح التطبيقات والروابط غير مفعّل في هذه النسخة.</string>
+    <string name="computer_use_redacted">حُجبت أسطر حساسة: %1$d</string>
+    <string name="computer_use_capture_hint">اضغط «التقاط» ثم انتقل إلى التطبيق المطلوب.</string>
+    <string name="computer_use_thinking">جارٍ العمل…</string>
+    <string name="computer_use_proposal">الخطوة المقترحة</string>
+    <string name="computer_use_error_no_frame">لا توجد لقطة بعد. أعد المحاولة.</string>
+    <string name="computer_use_error_capture">تعذّر التقاط الشاشة.</string>
+    <string name="computer_use_error_no_proposal">لا يوجد اقتراح صالح. تأكد من توفر نموذج ثم أعد المحاولة.</string>
+    <string name="computer_use_error_expired">انتهت صلاحية الاقتراح. اطلبه من جديد.</string>
+    <string name="computer_use_error_step_limit">بلغت الحد الأقصى للخطوات. ابدأ جلسة جديدة.</string>
+    <string name="computer_use_error_execution">تعذّر بدء الإجراء.</string>
+    <string name="computer_use_open_app">فتح التطبيق: %1$s</string>
+    <string name="computer_use_open_url">فتح رابط</string>
+    <string name="computer_use_message">تجهيز رسالة</string>
+    <string name="computer_use_save_edit">حفظ التعديل</string>
+    <string name="computer_use_recipient">المستلم</string>
+    <string name="computer_use_body">الرسالة</string>
+    <string name="history_search_hint">ابحث في المحادثات</string>
+    <string name="history_search_clear">مسح البحث</string>
+    <string name="history_no_results">لا توجد محادثات مطابقة</string>
+    <string name="history_archived">المؤرشفة (%1$d)</string>
+    <string name="history_archived_empty">لا توجد محادثات مؤرشفة</string>
+    <string name="history_unarchive">استعادة من الأرشيف</string>
+    <string name="history_remove_favorite">إزالة من المفضلة</string>
+    <string name="history_section_today">اليوم</string>
+    <string name="history_section_yesterday">أمس</string>
+    <string name="history_section_week">آخر 7 أيام</string>
+    <string name="history_section_month">آخر 30 يوماً</string>
+    <string name="history_section_older">أقدم</string>
+    <string name="activity_step_search">البحث في الويب</string>
+    <string name="activity_step_file_read">قراءة ملف</string>
+    <string name="activity_step_file_write">كتابة ملف</string>
+    <string name="activity_step_command">تشغيل أمر</string>
+    <string name="activity_step_memory">استخدام الذاكرة</string>
+    <string name="activity_step_tool">استخدام أداة: %1$s</string>
+    <string name="activity_step_connector">استخدام اتصال: %1$s</string>
+    <string name="activity_step_interrupted">لم تكتمل</string>
+    <string name="activity_done_with_issues">وصل الرد، لكن خطوة لم تنجح</string>
+    <string name="activity_run_failed">تعذّر إكمال الطلب</string>
+    <string name="activity_seconds">%1$d ث</string>
+    <string name="activity_run_partial">اكتمل جزئياً</string>
+    <string name="activity_problem_timeout">استغرقت وقتاً أطول من المسموح. أعد المحاولة.</string>
+    <string name="activity_problem_network">تعذّر الوصول إلى الخدمة. تحقّق من الإنترنت.</string>
+    <string name="activity_problem_permission">ينقصها إذن. امنح الإذن ثم أعد المحاولة.</string>
+    <string name="activity_problem_input">طلب الأداة غير صالح. جرّب إعادة صياغة طلبك.</string>
+    <string name="activity_problem_unconfirmed">لم تتأكد النتيجة. تحقّق قبل التكرار.</string>
+    <string name="activity_problem_unavailable">الأداة غير متاحة. تحقّق من إعدادها.</string>
+    <string name="activity_problem_verification">لم تجتز النتيجة التحقق.</string>
+    <string name="activity_problem_generic">لم تنجح هذه الخطوة. يمكنك إعادة المحاولة.</string>
+    <string name="activity_working_for">يعمل منذ %1$s</string>
+    <string name="activity_worked_for">عمل لمدة %1$s</string>
+    <string name="activity_thinking">يفكّر</string>
+    <string name="activity_failed_count">%1$d فشلت</string>
+    <string name="activity_computer_title">كمبيوتر AIRI</string>
+    <string name="activity_computer_empty">لا تتوفر تفاصيل لهذه الخطوة. تبقى التفاصيل ما دام التطبيق مفتوحاً.</string>
+    <string name="activity_previous">السابق</string>
+    <string name="activity_next">التالي</string>
+    <string name="activity_group_command">نفّذ أوامر</string>
+    <string name="activity_group_read">قرأ ملفات</string>
+    <string name="activity_group_write">عدّل ملفات</string>
+    <string name="activity_group_search">أجرى بحثاً</string>
+    <string name="activity_group_tools">استخدم أدوات</string>
+    <string name="activity_group_plan">الخطة</string>
+    <string name="activity_completed_in">اكتمل خلال %1$s</string>
+    <string name="activity_working_bar">جارِ العمل</string>
+    <string name="activity_computer_live">الانتقال إلى البث المباشر</string>
+    <string name="delete_step_details">حذف تفاصيل خطوات الأدوات</string>
+    <string name="delete_step_details_sublabel">المدخلات والمخرجات المحفوظة لخطوات الوكيل. يبقى سجل النشاط.</string>
+    <string name="delete_step_details_done">حُذفت تفاصيل الخطوات</string>
+    <string name="run_menu_share_otel">مشاركة بصيغة OpenTelemetry JSON</string>
+    <string name="run_share_too_large">هذا التشغيل أكبر من أن تتم مشاركته</string>
+    <string name="approval_review_required">هذا الطلب يحتاج مراجعتك</string>
+    <string name="attachment_cloud_provider_changed">تغيّر المزوّد السحابي. لم يُرسل شيء؛ راجع ثم أرسل من جديد.</string>
+    <string name="cloud_terms_title">سيتم إرسال بياناتك إلى السحابة</string>
+    <string name="cloud_terms_body">عند تنشيط نموذج سحابي لن تكون المعالجة على جهازك. تُرسل رسائلك وصورك ومستنداتك وبقية مرفقاتك (وما قد تحويه من مفاتيح أو كلمات مرور) وأوصاف الوسائط والنص الذي ينطقه الصوت السحابي إلى المزوّد الذي تختاره، دون سؤالك في كل مرة. قد تستهلك الصور والفيديو والموسيقى والبحث في الويب حصتك أو تُحتسب عليها رسوم. الوضع المحلي لا يرسل شيئاً. يمكنك سحب موافقتك من إعدادات الخصوصية.</string>
+    <string name="cloud_terms_accept">أوافق</string>
+    <string name="cloud_terms_later">إلغاء</string>
+    <string name="media_kind_image">الصور</string>
+    <string name="model_freeze_hint">النموذجان نشطان. جمّد أحدهما لتذهب مهامك إلى الآخر.</string>
+    <string name="model_freeze">تجميد</string>
+    <string name="model_unfreeze">إلغاء التجميد</string>
+    <string name="model_frozen">مجمّد</string>
+    <string name="model_frozen_fallback">مجمّد · احتياطي فقط إن تعذّر السحابي</string>
+    <string name="task_background_title">المهام في الخلفية</string>
+    <string name="task_background_count">%1$d من المهام في الخلفية</string>
+    <string name="task_background_failed">فشل منها: %1$d</string>
+    <string name="task_background_running">قيد التنفيذ %1$d</string>
+    <string name="task_background_finished">تم الانتهاء %1$d</string>
+    <string name="task_detail_worked">عمل لمدة %1$s</string>
+    <string name="task_detail_result">النتيجة</string>
+    <string name="task_detail_unavailable">تفاصيل هذه المهمة لم تعد محفوظة.</string>
+    <string name="task_detail_open_log">فتح في سجل التنفيذ</string>
+    <string name="task_info_created_at">تم الإنشاء في %1$s</string>
+    <string name="task_state_waiting">بانتظار الموافقة</string>
+    <string name="task_background_failed_only">الفاشلة فقط</string>
+    <string name="task_detail_input">المدخلات</string>
+    <string name="task_detail_before">قبل التعديل</string>
+    <string name="task_detail_waiting">بانتظار موافقتك في المحادثة.</string>
+    <string name="task_detail_pending">تظهر النتيجة عند انتهاء المهمة.</string>
+    <string name="task_detail_copy">نسخ</string>
+    <string name="task_tool_web_search">بحث في الويب</string>
+    <string name="task_tool_read_page">قراءة صفحة</string>
+    <string name="task_tool_command">تنفيذ أمر</string>
+    <string name="task_tool_write_file">كتابة ملف</string>
+    <string name="task_tool_read_screen">قراءة الشاشة</string>
+    <string name="task_tool_open_app">فتح تطبيق</string>
+    <string name="task_tool_memory">استرجاع من الذاكرة</string>
+    <string name="task_tool_interface">بناء واجهة</string>
+    <string name="task_tool_create_file">إنشاء ملف</string>
+    <string name="task_detail_done">اكتملت المهمة الفرعية</string>
+    <string name="resource_device">الجهاز</string>
+    <string name="resource_cpu">المعالج</string>
+    <string name="resource_unknown_abi">معمارية غير معروفة</string>
+    <string name="resource_profile_eco">موفّر</string>
+    <string name="resource_profile_balanced">متوازن</string>
+    <string name="resource_profile_performance">أداء عالٍ</string>
+    <string name="resource_category_models">النماذج</string>
+    <string name="resource_category_media">الوسائط</string>
+    <string name="resource_category_voice">الصوت</string>
+    <string name="resource_category_memory">الذاكرة</string>
+    <string name="resource_category_knowledge">المعرفة</string>
+    <string name="resource_category_skills">المهارات</string>
+    <string name="resource_category_conversations">المحادثات</string>
+    <string name="resource_category_cache">الملفات المؤقتة</string>
+    <string name="resource_category_downloads">التنزيلات</string>
+    <string name="resource_category_logs">السجلات</string>
+    <string name="resource_category_backup">النسخ الاحتياطي والتصدير</string>
+    <string name="resource_category_other">أخرى</string>
+    <string name="resource_alert_channel">تنبيهات موارد AIRI</string>
+    <string name="resource_alert_device_storage">مساحة التخزين الحرة في جهازك توشك على النفاد.</string>
+    <string name="resource_alert_memory">يعاني AIRI من ضغط على الذاكرة.</string>
+    <string name="resource_alert_app_storage">المساحة المخصصة لبيانات AIRI توشك على النفاد.</string>
+    <string name="confirm_action">تأكيد</string>
+    <string name="confirm_done">تم</string>
+    <string name="confirm_failed">تعذّر تنفيذ العملية.</string>
+    <string name="confirm_clear_chat_title">حذف هذه المحادثة؟</string>
+    <string name="confirm_clear_chat_body">ستُحذف المحادثة ومرفقاتها الخاصة من هذا الجهاز، ولا يمكن التراجع.</string>
+    <string name="confirm_step_details_title">حذف تفاصيل خطوات الأدوات؟</string>
+    <string name="confirm_step_details_body">ستُحذف مدخلات الخطوات ومخرجاتها المحفوظة، ويبقى سجل النشاط.</string>
+    <string name="confirm_clear_events_title">مسح سجل الأحداث؟</string>
+    <string name="confirm_clear_events_body">ستُحذف جميع أحداث التنفيذ المسجلة.</string>
+    <string name="confirm_delete_skill_title">حذف هذه المهارة؟</string>
+    <string name="confirm_delete_skill_body">ستُحذف المهارة المخصصة نهائياً.</string>
+    <string name="confirm_delete_prompt_title">حذف هذا الموجّه المحفوظ؟</string>
+    <string name="confirm_delete_prompt_body">لا يمكن التراجع عن هذا الإجراء.</string>
+    <string name="confirm_cancel_task_title">إزالة هذه المهمة المجدولة؟</string>
+    <string name="confirm_cancel_task_body">ستُلغى المهمة ولن تعمل مرة أخرى.</string>
+    <string name="confirm_delete_artifact_title">حذف هذا الملف؟</string>
+    <string name="confirm_delete_artifact_body">سيُحذف الملف المُنشأ وسجله نهائياً.</string>
+    <string name="confirm_purge_file_title">حذف نهائي؟</string>
+    <string name="confirm_purge_file_body">لن يمكن استعادة الملف بعد ذلك.</string>
+    <string name="confirm_uninstall_skill_title">إزالة هذه المهارة؟</string>
+    <string name="confirm_uninstall_skill_body">ستحتاج إلى تثبيتها من جديد لاستخدامها.</string>
+    <string name="confirm_delete_voice_title">حذف نموذج الصوت المنزّل؟</string>
+    <string name="confirm_delete_voice_body">يلزم تنزيله مرة أخرى قبل استخدامه.</string>
+    <string name="confirm_clear_key_title">إزالة مفتاح الوصول؟</string>
+    <string name="confirm_clear_key_body">ستتوقف الميزات التي تعتمد عليه حتى تُدخله من جديد.</string>
+    <string name="confirm_clear_benchmarks_title">مسح نتائج الأداء؟</string>
+    <string name="confirm_clear_benchmarks_body">ستُحذف جميع قياسات النماذج المحفوظة.</string>
+    <string name="confirm_disconnect_title">فصل هذه الخدمة؟</string>
+    <string name="confirm_disconnect_body">لن يتمكن AIRI من الوصول إليها حتى تمنحه الإذن من جديد.</string>
+    <string name="confirm_reset_stats_title">تصفير الإحصاءات؟</string>
+    <string name="confirm_reset_stats_body">ستعود العدادات المجمّعة إلى الصفر.</string>
+    <string name="confirm_clear_memory_title">مسح كل الذاكرة؟</string>
+    <string name="confirm_clear_memory_body">سيُحذف كل ما خزّنه AIRI في الذاكرة، ولا يمكن التراجع.</string>
+    <string name="confirm_clear_cache_title">مسح التخزين المؤقت؟</string>
+    <string name="confirm_clear_cache_body">ستُحذف الملفات المؤقتة، وتبقى المحادثات والمرفقات والنماذج.</string>
+    <string name="resource_cache_title">التخزين المؤقت</string>
+    <string name="resource_cache_size">يمكن تحرير: ‏%1$s</string>
+    <string name="resource_cache_note">ملفات مؤقتة يستطيع AIRI إنشاءها من جديد. لا تُمس مرفقات المحادثات ولا النماذج.</string>
+    <string name="resource_cache_clear">مسح التخزين المؤقت</string>
+    <string name="resource_cache_cleared">تم تحرير ‏%1$s</string>
+    <string name="integration_no_browser">لا يوجد متصفح لفتح هذا الرابط.</string>
+    <string name="integration_browse_repositories">تصفّح المستودعات</string>
+    <string name="integration_all_connectors">تصفّح كل الموصلات</string>
+    <string name="integration_notion_token_label">رمز تكامل Notion</string>
+    <string name="integration_credential_hint">الصق بيانات الاعتماد</string>
+    <string-array name="integration_notion_steps">
+        <item>أنشئ تكاملاً داخلياً من إعدادات Notion الرسمية</item>
+        <item>انسخ رمز التكامل ولا تشاركه</item>
+        <item>شارك الصفحات المطلوبة مع التكامل</item>
+        <item>يتحقق AIRI من هوية Notion قبل تفعيل الأدوات</item>
+    </string-array>
+    <string-array name="integration_provider_steps">
+        <item>أنشئ بيانات الاعتماد من إعدادات {provider} الرسمية</item>
+        <item>امنح صلاحية القراءة فقط إن أتاحها المزود</item>
+        <item>الصق البيانات في نموذج AIRI المشفّر فقط</item>
+        <item>يتحقق AIRI من الهوية قبل تفعيل أدوات القراءة</item>
+    </string-array>
+    <string name="appearance_personalization_title">المظهر والتخصيص</string>
+    <string name="theme_section_hint">يتغير المظهر فوراً.</string>
+    <string name="theme_amoled">أسود خالص</string>
+    <string name="responses_section_title">طريقة رد AIRI</string>
+    <string name="about_you_section_title">عنك</string>
+    <string name="language_app_title">لغة التطبيق</string>
+    <string name="language_app_hint">يُعاد تحميل التطبيق بعد التغيير.</string>
+    <string name="language_reply_title">لغة الردود</string>
+    <string name="language_reply_hint">حدّد لغة الرد المفضلة ضمن التعليمات المخصصة.</string>
+    <string name="assistant_is_default">AIRI هو المساعد الافتراضي حالياً.</string>
+    <string name="assistant_set_default">تعيينه افتراضياً</string>
+    <string name="assistant_open_settings">فتح إعدادات النظام</string>
+    <string name="credits_used_today">استُخدم %1$d من %2$d رصيد اليوم</string>
+    <string name="credits_resets_utc">يتجدد عند منتصف الليل بتوقيت UTC</string>
+    <string name="credits_exhausted_title">بلغت الحد اليومي</string>
+    <string name="credits_exhausted_body">استُخدم كامل الرصيد (%1$d). يتجدد عند منتصف الليل UTC.</string>
+    <string name="credits_low_title">الرصيد يوشك على النفاد</string>
+    <string name="credits_healthy_title">رصيدك كافٍ</string>
+    <string name="credits_remaining_of">المتبقي اليوم %1$d من %2$d</string>
+    <string name="credits_no_cloud_calls">لا توجد طلبات سحابية اليوم.</string>
+    <string name="credits_daily_budget">الحصة اليومية</string>
+    <string name="credits_action_messages">الرسائل</string>
+    <string name="credits_action_agent">مهام الوكيل</string>
+    <string name="credits_action_skill">المهارات</string>
+    <string name="credits_action_image">توليد الصور</string>
+    <string name="credits_action_document">معالجة المستندات</string>
+    <string name="credits_action_web">جلب صفحات الويب</string>
+    <string name="credits_action_scheduled">المهام المجدولة</string>
+    <string name="credits_action_memory">استرجاع الذاكرة</string>
+    <string name="gen_reset">استعادة الافتراضي</string>
+    <string name="gen_reset_body">ترجع كل قيم التوليد إلى الافتراضي، وتبقى التعليمات النظامية كما هي.</string>
+    <string name="gen_section_reply">الرد</string>
+    <string name="gen_section_sampling">اختيار الكلمات</string>
+    <string name="gen_section_repetition">التكرار</string>
+    <string name="gen_local_only">تنطبق على النموذج المحلي على جهازك.</string>
+    <string name="gen_help_temperature">الأعلى أكثر تنوعاً، والأقل أكثر ثباتاً.</string>
+    <string name="gen_help_max_tokens">الحد الأعلى لطول الرد.</string>
+    <string name="gen_help_context">مقدار المحادثة الذي يراه النموذج. الأكبر يستهلك ذاكرة أكثر.</string>
+    <string name="gen_help_top_k">يختار من بين هذا العدد من أرجح الكلمات.</string>
+    <string name="gen_help_top_p">يحصر الاختيار ضمن هذه النسبة من مجموع الاحتمالات.</string>
+    <string name="gen_help_min_p">يستبعد الكلمات الأضعف بكثير من الأرجح.</string>
+    <string name="gen_help_repeat">الأعلى يقلل تكرار الكلمات. القيمة 1.00 تعني إيقافه.</string>
+    <string name="gen_help_last_n">المدى السابق الذي يُفحص فيه التكرار. 0 يعني إيقافه.</string>
+    <string name="gen_help_presence">يشجع على طرح مواضيع جديدة.</string>
+    <string name="gen_help_frequency">يزيد العقوبة كلما تكررت الكلمة.</string>
+    <string name="model_hub_choose">اختيار النموذج</string>
+    <string name="model_hub_search">ابحث عن نموذج</string>
+    <string name="model_hub_free">مجاني</string>
+    <string name="model_hub_paid">مدفوع</string>
+    <string name="model_hub_needs_key">أضف مفتاح هذا المزوّد أولاً.</string>
+    <string name="model_hub_add_key">إضافة المفتاح</string>
+    <string name="model_hub_change_key">تغيير المفتاح</string>
+    <string name="model_hub_locked">أضف مفتاحك لتفعيل المزوّد</string>
+    <string name="model_hub_ready">المفتاح محفوظ، اختر نموذجاً</string>
+    <string name="model_hub_active">النموذج النشط: %1$s</string>
+    <string name="model_hub_local">يعمل على خادمك الخاص</string>
+    <string name="model_hub_get_key">احصل على مفتاح</string>
+    <string name="model_hub_loading_models">جارٍ تحميل النماذج…</string>
+    <string name="model_hub_refresh">تحديث النماذج</string>
+    <string name="model_hub_empty">لا توجد نماذج مطابقة</string>
+    <string name="voice_bar_preparing">يجهّز التعرّف على الكلام…</string>
+    <string name="voice_bar_waiting_reply">بانتظار الرد</string>
+    <string name="voice_bar_stop">إيقاف</string>
+    <string name="voice_bar_end_chat">إنهاء المحادثة</string>
+    <string name="voice_ready_section">الجاهزية</string>
+    <string name="voice_ready_mic">الميكروفون</string>
+    <string name="voice_ready_stt">التعرّف على الكلام</string>
+    <string name="voice_ready_chat">المحادثة الصوتية</string>
+    <string name="voice_allow">السماح</string>
+    <string name="voice_state_needs_mic">يحتاج إذناً</string>
+    <string name="voice_state_needs_model">نزّل نموذجاً بالأسفل</string>
+    <string name="voice_state_cloud">جاهزة، سحابية</string>
+    <string name="voice_state_on_device">جاهزة، على الجهاز</string>
+    <string name="voice_models_title">نماذج التعرّف على الكلام</string>
+    <string name="voice_models_hint">التعرّف يتم على هاتفك. نزّل اللغة التي تتحدث بها.</string>
+    <string name="voice_model_arabic">العربية</string>
+    <string name="voice_model_english_small">الإنجليزية، صغير</string>
+    <string name="voice_model_english_large">الإنجليزية، كبير</string>
+    <string name="voice_model_size">%1$d ميغابايت</string>
+    <string name="voice_model_download">تنزيل</string>
+    <string name="voice_model_in_use">مُستخدَم</string>
+    <string name="voice_replies_title">الردود المنطوقة</string>
+    <string name="voice_read_aloud">قراءة الردود بصوت</string>
+    <string name="voice_read_aloud_desc">يقرأ AIRI الرد عندما ترسل رسالتك صوتياً.</string>
+    <string name="voice_reading_voice">صوت القراءة</string>
+    <string name="voice_reading_voice_desc">الصوت والسرعة والطبقة</string>
+    <string name="voice_wake_unavailable">هذا الإصدار لا يتضمن نموذج كلمة تنبيه، لذلك لا يعمل الاستماع دون لمس.</string>
+    <string name="voice_engine_use">استخدام هذا الصوت</string>
+    <string name="voice_delivery_title">السرعة والطبقة</string>
+    <string name="voice_device_voice_title">صوت الجهاز</string>
+    <string name="voice_device_voice_n">الصوت %1$d</string>
+    <string name="voice_health_charging">%1$s، قيد الشحن</string>
 </resources>

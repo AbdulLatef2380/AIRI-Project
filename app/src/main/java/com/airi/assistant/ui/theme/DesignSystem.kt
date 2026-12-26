@@ -78,40 +78,40 @@ object AIRIAnimations {
 // ── Surface / glass system ────────────────────────────────────────────────────
 object AIRISurfaces {
     // Base surfaces
-    val base      = SurfaceBase
-    val raised    = SurfaceRaised
-    val floating  = SurfaceFloating
-    val highlight = SurfaceHighlight
-    val card      = SurfaceCard
+    val base: Color get() = SurfaceBase
+    val raised: Color get() = SurfaceRaised
+    val floating: Color get() = SurfaceFloating
+    val highlight: Color get() = SurfaceHighlight
+    val card: Color get() = SurfaceCard
 
     // Glass overlays
     // Resolve translucent surfaces from the active Material scheme.  Using the
     // old dark-palette constants here made cards and borders disappear in light mode.
     val glass: Color @Composable get() = AiriTheme.surfaceVariant.copy(alpha = if (AiriTheme.background.luminance() > 0.5f) 0.92f else 0.4f)
     val glassBorder: Color @Composable get() = AiriTheme.outline.copy(alpha = if (AiriTheme.background.luminance() > 0.5f) 0.5f else 0.4f)
-    val glassPurple  = GlassPurple
-    val glassBorderP = GlassPurpleBorder
+    val glassPurple: Color get() = GlassPurple
+    val glassBorderP: Color get() = GlassPurpleBorder
 
     // Semantic state surfaces
-    val successSurface = SemanticSuccess.copy(alpha = 0.12f)
-    val errorSurface   = SemanticError.copy(alpha = 0.12f)
-    val warnSurface    = SemanticWarn.copy(alpha = 0.12f)
-    val accentSurface  = CosmicAccent.copy(alpha = 0.14f)
+    val successSurface: Color get() = SemanticSuccess.copy(alpha = 0.12f)
+    val errorSurface: Color get() = SemanticError.copy(alpha = 0.12f)
+    val warnSurface: Color get() = SemanticWarn.copy(alpha = 0.12f)
+    val accentSurface: Color get() = CosmicAccent.copy(alpha = 0.14f)
 }
 
 // ── Gradient system ───────────────────────────────────────────────────────────
 object AIRIGradients {
     // Atmospheric background glow (top-center neutral blue)
-    val atmosphericGlow = Brush.radialGradient(
+    val atmosphericGlow: Brush get() = Brush.radialGradient(
         colors = listOf(
-            Color(0xFF26313D).copy(alpha = 0.30f),
-            Color(0xFF171D24).copy(alpha = 0.20f),
+            AiriText.copy(alpha = 0.06f),
+            AiriText.copy(alpha = 0.03f),
             Color.Transparent
         )
     )
 
     // Agent activity pulse
-    val agentPulse = Brush.radialGradient(
+    val agentPulse: Brush get() = Brush.radialGradient(
         colors = listOf(
             CosmicAccent.copy(alpha = 0.35f),
             CosmicAccent.copy(alpha = 0.0f)
@@ -119,23 +119,23 @@ object AIRIGradients {
     )
 
     // Chat input bar gradient
-    val inputBar = Brush.verticalGradient(
+    val inputBar: Brush get() = Brush.verticalGradient(
         colors = listOf(Color.Transparent, CosmicBlack.copy(alpha = 0.8f))
     )
 
     // User bubble gradient
-    val userBubble = Brush.linearGradient(
+    val userBubble: Brush get() = Brush.linearGradient(
         colors = listOf(CosmicAccent, CosmicAccentDark)
     )
 
     // Voice state glow
-    val voiceListening = Brush.radialGradient(
+    val voiceListening: Brush get() = Brush.radialGradient(
         colors = listOf(
-            Color(0xFF00B4D8).copy(alpha = 0.4f),
+            AiriLive.copy(alpha = 0.4f),
             Color.Transparent
         )
     )
-    val voiceSpeaking = Brush.radialGradient(
+    val voiceSpeaking: Brush get() = Brush.radialGradient(
         colors = listOf(
             CosmicAccent.copy(alpha = 0.5f),
             Color.Transparent
@@ -160,7 +160,7 @@ object AIRIGradients {
     )
 
     // Settings row
-    val settingsRow = Brush.linearGradient(
+    val settingsRow: Brush get() = Brush.linearGradient(
         colors = listOf(SurfaceFloating, SurfaceCard)
     )
 }
@@ -168,44 +168,44 @@ object AIRIGradients {
 // ── Semantic color helpers ────────────────────────────────────────────────────
 object AIRIColors {
     // Agent state colors
-    val agentPlanning   = CosmicAccent
-    val agentExecuting  = Color(0xFF4FC3F7)
-    val agentReflecting = CosmicAccentAlt
-    val agentCompleted  = SemanticSuccess
-    val agentFailed     = SemanticError
-    val agentRecovering = SemanticWarn
+    val agentPlanning: Color get() = CosmicAccent
+    val agentExecuting: Color get() = AiriLive
+    val agentReflecting: Color get() = CosmicAccentAlt
+    val agentCompleted: Color get() = SemanticSuccess
+    val agentFailed: Color get() = SemanticError
+    val agentRecovering: Color get() = SemanticWarn
     val agentIdle: Color @Composable get() = AiriTheme.onSurface.copy(alpha = 0.35f)
 
     // Connector state colors
-    val connectorOnline  = SemanticSuccess
+    val connectorOnline: Color get() = SemanticSuccess
     val connectorOffline: Color @Composable get() = AiriTheme.onSurface.copy(alpha = 0.25f)
-    val connectorError   = SemanticError
-    val connectorPending = SemanticWarn
+    val connectorError: Color get() = SemanticError
+    val connectorPending: Color get() = SemanticWarn
 
     // Voice state colors
     val voiceIdle: Color @Composable get() = AiriTheme.onSurface.copy(alpha = 0.5f)
-    val voiceListening  = Color(0xFF00B4D8)
-    val voiceSpeaking   = CosmicAccent
-    val voiceProcessing = SemanticWarn
-    val voiceError      = SemanticError
+    val voiceListening: Color get() = AiriLive
+    val voiceSpeaking: Color get() = CosmicAccent
+    val voiceProcessing: Color get() = SemanticWarn
+    val voiceError: Color get() = SemanticError
 
     // Task state colors
     val taskQueued: Color @Composable get() = AiriTheme.onSurface.copy(alpha = 0.4f)
-    val taskRunning   = CosmicAccent
-    val taskDone      = SemanticSuccess
-    val taskFailed    = SemanticError
-    val taskRetrying  = SemanticWarn
+    val taskRunning: Color get() = CosmicAccent
+    val taskDone: Color get() = SemanticSuccess
+    val taskFailed: Color get() = SemanticError
+    val taskRetrying: Color get() = SemanticWarn
     val taskCancelled: Color @Composable get() = AiriTheme.onSurface.copy(alpha = 0.25f)
 }
 
 // ── Elevation / shadow tokens (expressed as alpha on surface layers) ──────────
 object AIRIShadows {
     // Simulate elevation with background tinting
-    val elevation0 = SurfaceBase
-    val elevation1 = SurfaceRaised
-    val elevation2 = SurfaceFloating
-    val elevation3 = SurfaceHighlight
-    val elevation4 = SurfaceCard
+    val elevation0: Color get() = SurfaceBase
+    val elevation1: Color get() = SurfaceRaised
+    val elevation2: Color get() = SurfaceFloating
+    val elevation3: Color get() = SurfaceHighlight
+    val elevation4: Color get() = SurfaceCard
 
     // Glow radii (dp)
     val glowSmall  : Dp = 12.dp
@@ -213,9 +213,9 @@ object AIRIShadows {
     val glowLarge  : Dp = 48.dp
 
     // Glow colors
-    val accentGlow  = CosmicAccent.copy(alpha = 0.25f)
-    val successGlow = SemanticSuccess.copy(alpha = 0.22f)
-    val errorGlow   = SemanticError.copy(alpha = 0.22f)
+    val accentGlow: Color get() = CosmicAccent.copy(alpha = 0.25f)
+    val successGlow: Color get() = SemanticSuccess.copy(alpha = 0.22f)
+    val errorGlow: Color get() = SemanticError.copy(alpha = 0.22f)
 }
 
 

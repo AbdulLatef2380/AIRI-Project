@@ -16,6 +16,8 @@ object DurableTaskRecoveryCoordinator {
     fun plan(tasks: List<DurableTask>, nowMs: Long = System.currentTimeMillis()): DurableTaskRecoveryPlan {
         val interruptedTasks = tasks.mapNotNull { task ->
             if (task.status != DurableTaskStatus.RUNNING) return@mapNotNull null
+            // Writing bumps stateVersion, which would invalidate a pending approval.
+            if (task.approvals.any { it.status == TaskApprovalStatus.PENDING }) return@mapNotNull null
 
             task.pauseAfterWorkerStop(PROCESS_INTERRUPTION_REASON, nowMs)
                 .appendTimeline(

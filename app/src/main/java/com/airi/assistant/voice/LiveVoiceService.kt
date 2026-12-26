@@ -14,98 +14,49 @@ import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
-import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.airi.assistant.core.ServiceLocator
-import com.airi.assistant.core.VoiceManager
 import com.airi.assistant.execution.CloudProvider
 import com.airi.assistant.execution.security.SecureApiKeyStore
 import com.airi.assistant.voice.realtime.LocalVoicePipeline
+import com.airi.assistant.voice.realtime.RealtimeGate
+import com.airi.assistant.voice.tts.CloudVoiceSettings
 import com.airi.assistant.voice.realtime.RealtimeProviderFactory
 import com.airi.assistant.voice.realtime.RealtimeVoiceProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import com.airi.assistant.R
 
+enum class RealtimePhase { OFF, CONNECTING, LISTENING, SPEAKING }
+
+data class RealtimeUi(
+    val phase: RealtimePhase = RealtimePhase.OFF,
+    val transcript: String = "",
+    val error: String? = null,
+    val muted: Boolean = false,
+    /** Elapsed-realtime when the conversation connected; 0 until then. */
+    val connectedAtMs: Long = 0L
+)
+
 /**
- * LiveVoiceService — foreground service owning the AIRI full-duplex voice session.
+ * Foreground service owning a cloud realtime voice conversation.
  *
- * ─────────────────────────────────────────────────────────────────────────
- * ARCHITECTURE
- * ─────────────────────────────────────────────────────────────────────────
+ * The chat screen starts it through [startRealtime] and observes [realtime].
+ * The session ends on the End button, the notification action, audio-focus
+ * loss or a transport error, and the service then stops itself.
  *
- * Lifecycle:
- *   Application.onCreate() → startForegroundService(LiveVoiceService)
- *   Activity.onStart()     → bindService(LocalBinder)
- *   Activity.onStop()      → unbindService (service remains running)
- *   User quits AIRI        → stopSelf() / ACTION_STOP intent
- *
- * Ownership:
- *   LiveVoiceService owns [LiveVoiceSession] and [VoiceManager].
- *   ChatViewModel binds to the service via [LocalBinder] and:
- *     - Reads [session] StateFlows for UI state
- *     - Calls [requestListen], [requestStop], [speakChunk]
- *     - Routes STT results to HybridOrchestrator
- *
- * ─────────────────────────────────────────────────────────────────────────
- * AUDIO FOCUS POLICY ()
- * ─────────────────────────────────────────────────────────────────────────
- *
- *   [requestListen] acquires AUDIOFOCUS_GAIN_TRANSIENT before starting STT.
- *   If the system denies focus ([AudioManager.AUDIOFOCUS_REQUEST_FAILED]),
- *   the listen request is silently dropped and logged — another app (phone
- *   call, media player) has exclusive audio access.
- *
- *   [requestStop] and [onDestroy] always call [abandonAudioFocus] so focus
- *   is returned promptly to the interrupted app.
- *
- *   Focus-change listener:
- *     LOSS / LOSS_TRANSIENT  → stop voice (media player taking over)
- *     GAIN                   → re-arm STT (we regained focus)
+ * On-device voice chat does not use this service; it runs in ChatScreen.
  */
 class LiveVoiceService : Service() {
-
-    // ── Binder ────────────────────────────────────────────────────────────────
-
-    inner class LocalBinder : Binder() {
-        val session: LiveVoiceSession
-            get() = this@LiveVoiceService.session
-
-        val voiceManager: VoiceManager
-            get() = this@LiveVoiceService.voiceManager
-
-        fun requestListen()   = this@LiveVoiceService.requestListen()
-        fun requestStop()     = this@LiveVoiceService.requestStop()
-
-        fun speakChunk(text: String, flush: Boolean = false) =
-            this@LiveVoiceService.speakChunk(text, flush)
-
-        fun beginSpeaking()   = this@LiveVoiceService.beginSpeaking()
-        fun interruptSpeaking() = this@LiveVoiceService.interruptSpeaking()
-
-        fun setRealtimeProvider(provider: RealtimeVoiceProvider?) {
-            this@LiveVoiceService.realtimeProvider = provider ?: LocalVoicePipeline
-        }
-
-        fun startRealtimeDuplex(systemPrompt: String, apiKey: String, voiceId: String = "alloy") =
-            this@LiveVoiceService.startRealtimeDuplex(systemPrompt, apiKey, voiceId)
-
-        fun startConfiguredRealtimeDuplex(systemPrompt: String, voiceId: String = "alloy") =
-            this@LiveVoiceService.startConfiguredRealtimeDuplex(systemPrompt, voiceId)
-
-        fun stopRealtimeDuplex() = this@LiveVoiceService.stopRealtimeDuplex()
-    }
-
-    private val binder = LocalBinder()
 
     // ── Core components ───────────────────────────────────────────────────────
 
@@ -113,19 +64,8 @@ class LiveVoiceService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    private lateinit var voiceManager: VoiceManager
-
-    private lateinit var voiceAgentRouter: VoiceAgentRouter
-
-    private val interruptController = VoiceInterruptController(serviceScope)
-    private val incrementalTts by lazy { IncrementalTtsEngine(applicationContext) }
-
-    @Volatile var realtimeProvider: RealtimeVoiceProvider = LocalVoicePipeline
+    @Volatile private var realtimeProvider: RealtimeVoiceProvider = LocalVoicePipeline
     @Volatile private var realtimeTransport: RealtimeAudioTransport? = null
-    @Volatile private var listenRequestedByUser = false
-    @Volatile private var activeSttGeneration: Long = 0L
-    private var recoveryJob: Job? = null
-    private var routeJob: Job? = null
     private var foregroundReady = false
 
     // ── Audio focus () ─────────────────────────────────────────────────
@@ -134,31 +74,19 @@ class LiveVoiceService : Service() {
 
     /**
      * AudioFocusRequest built once in [onCreate] and reused for all
-     * [requestListen] / [abandonAudioFocus] cycles.
+     * [requestAudioFocus] / [abandonAudioFocus] cycles.
      * Null on pre-API-26 devices (handled by the deprecated API below).
      */
     private var audioFocusRequest: AudioFocusRequest? = null
 
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
-        when (focusChange) {
-            AudioManager.AUDIOFOCUS_LOSS,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                Log.i(TAG, "Audio focus lost; pausing voice")
-                pauseForFocusLoss()
-            }
-            AudioManager.AUDIOFOCUS_GAIN -> {
-                if (listenRequestedByUser) {
-                    Log.i(TAG, "Audio focus regained; resuming requested voice session")
-                    requestListen()
-                }
-            }
+        if (focusChange == AudioManager.AUDIOFOCUS_LOSS ||
+            focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+        ) {
+            Log.i(TAG, "Audio focus lost; ending conversation")
+            if (realtimeTransport != null) endRealtime("focus_lost")
         }
     }
-
-    // ── Timing probes ─────────────────────────────────────────────────────────
-
-    @Volatile private var sttStartEpochMs:     Long = 0L
-    @Volatile private var thinkingStartEpochMs: Long = 0L
 
     // ── Service lifecycle ─────────────────────────────────────────────────────
 
@@ -185,7 +113,7 @@ class LiveVoiceService : Service() {
             audioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build()
                 )
@@ -193,30 +121,6 @@ class LiveVoiceService : Service() {
                 .setOnAudioFocusChangeListener(audioFocusListener)
                 .build()
         }
-
-        voiceManager = VoiceManager(applicationContext, buildVoiceListener())
-        voiceAgentRouter = VoiceAgentRouter(
-            appContext = applicationContext,
-            orchestrator = ServiceLocator.productionOrchestrator,
-            confirmationGateProvider = { ServiceLocator.voiceConfirmationGate }
-        )
-        Log.i(TAG, "AIRI VOICE_AGENT_ROUTER_INIT")
-
-        interruptController.onStopTts          = { voiceManager.stopSpeaking() }
-        interruptController.onCancelGeneration = { serviceScope.launch { voiceManager.stopAll() } }
-        interruptController.onRearmStt         = {
-            serviceScope.launch {
-                if (!listenRequestedByUser) return@launch
-                session.onResumeListening()
-                sttStartEpochMs = System.currentTimeMillis()
-                voiceManager.startSpeechToText()
-                updateNotification(VoicePipelineState.LISTENING)
-            }
-        }
-        interruptController.onTransitionTo = { state ->
-            updateNotification(state)
-        }
-        incrementalTts.init()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -225,44 +129,30 @@ class LiveVoiceService : Service() {
             return START_NOT_STICKY
         }
         when (intent?.action) {
-            ACTION_START_LISTEN -> requestListen()
-            ACTION_STOP         -> requestStop()
+            ACTION_START_REALTIME -> beginRealtime()
+            ACTION_STOP -> endRealtime(null)
+            ACTION_TOGGLE_MUTE -> toggleMute()
         }
-        return START_STICKY
+        // A microphone service must never be restarted by the system on its own.
+        return START_NOT_STICKY
     }
 
-    override fun onBind(intent: Intent?): IBinder {
-        restoreProviderPreference()
-        return binder
-    }
-
-    /**
-     * Restores the user's saved cloud voice provider preference from SharedPreferences.
-     *
-     * Called on every [onBind] so that a new UI binding always reflects the
-     * persisted selection — even after process death and recreation.
-     */
-    private fun restoreProviderPreference() {
-        val requested = VoicePreferencesStore.load(this).cloudVoiceProvider
-        realtimeProvider = RealtimeProviderFactory.create(requested)
-        Log.i(TAG, "AIRI VOICE_PROVIDER_SELECTED requested=$requested active=${realtimeProvider.name}")
-    }
+    override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
         Log.i(TAG, "LiveVoiceService onDestroy")
         abandonAudioFocus()
-        routeJob?.cancel()
-        routeJob = null
-        realtimeTransport?.destroy()
-        realtimeTransport = null
+        stopRealtimeDuplex()
+        VoiceCaptureArbiter.release(REALTIME_MIC_OWNER)
+        VoiceCaptureArbiter.unregisterPreemptionHandler(REALTIME_MIC_OWNER)
+        if (realtimeState.value.phase != RealtimePhase.OFF) realtimeState.value = RealtimeUi()
         session.endSession()
-        if (::voiceManager.isInitialized) voiceManager.destroy()
         serviceScope.cancel()
         super.onDestroy()
     }
 
     private fun promoteToForeground(): Boolean {
-        val notification = buildNotification(VoicePipelineState.IDLE)
+        val notification = buildNotification(speaking = false)
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(
@@ -284,92 +174,69 @@ class LiveVoiceService : Service() {
         }
     }
 
-    // ── Public voice control API ──────────────────────────────────────────────
+    // ── Realtime session ──────────────────────────────────────────────────────
 
-    /**
-     * Request audio focus and start STT listening.
-     *
-     * If the system denies audio focus ([AudioManager.AUDIOFOCUS_REQUEST_FAILED]),
-     * the request is dropped and logged. Another app (phone call, media player)
-     * currently holds exclusive audio access.
-     */
-    fun requestListen() {
-        listenRequestedByUser = true
-        // ACTION_START_LISTEN can arrive before onBind after process recreation;
-        // refresh the persisted selection so it cannot silently fall back local.
-        restoreProviderPreference()
-        val current = session.state.value
-        Log.d(TAG, "requestListen current=$current")
-        if (current == VoicePipelineState.IDLE || current == VoicePipelineState.INTERRUPTED) {
-            val focusGranted = requestAudioFocus()
-            if (!focusGranted) {
-                Log.w(TAG, "AIRI AUDIOFOCUS_REQUEST_FAILED — not starting STT")
-                ExecutionTraceGateway.emit("Audio focus denied — another app is using audio",
-                    com.airi.assistant.ui.activity.ActivityCategory.VOICE)
-                return
-            }
-            // A selected cloud provider owns both microphone capture and
-            // speaker playback. Do not start the local VoiceManager as a
-            // competing AudioRecord owner.
-            if (realtimeProvider !== LocalVoicePipeline) {
-                startConfiguredRealtimeDuplex(systemPrompt = "")
-                return
-            }
-            val sessionId = session.beginSession()
-            updateNotification(VoicePipelineState.LISTENING)
-            sttStartEpochMs = System.currentTimeMillis()
-            Log.i(TAG, "AIRI VOICE_LISTEN_BEGIN session=$sessionId")
-            activeSttGeneration = 0L
-            voiceManager.startSpeechToText()
-            activeSttGeneration = voiceManager.currentSttGeneration
+    private fun beginRealtime() {
+        if (realtimeTransport != null) return
+        if (RealtimeSetup.decision(this) != RealtimeGate.Decision.REALTIME) {
+            endRealtime("not_configured")
+            return
         }
+        realtimeState.value = RealtimeUi(RealtimePhase.CONNECTING)
+        VoiceCaptureArbiter.registerPreemptionHandler(REALTIME_MIC_OWNER) { endRealtime("microphone_taken") }
+        if (!VoiceCaptureArbiter.acquire(REALTIME_MIC_OWNER, preemptExisting = true)) {
+            endRealtime("microphone_busy")
+            return
+        }
+        if (!requestAudioFocus()) {
+            endRealtime("focus_denied")
+            return
+        }
+        startConfiguredRealtimeDuplex(getString(R.string.realtime_system_prompt), "")
     }
 
-    fun requestStop() {
-        Log.d(TAG, "requestStop")
-        listenRequestedByUser = false
-        recoveryJob?.cancel()
-        recoveryJob = null
-        routeJob?.cancel()
-        routeJob = null
+    private fun toggleMute() {
+        val transport = realtimeTransport ?: return
+        transport.muted = !transport.muted
+        realtimeState.value = realtimeState.value.copy(muted = transport.muted)
+    }
+
+    /** Ends the session, releases the microphone and stops the service. Safe to call twice. */
+    private fun endRealtime(error: String?) {
+        val phase = realtimeState.value.phase
+        if (phase != RealtimePhase.OFF) {
+            if (error != null) {
+                VoiceHealthTracker.error(error)
+                VoiceFeedbackPlayer.playError(applicationContext)
+            } else if (realtimeState.value.connectedAtMs > 0L) {
+                VoiceHealthTracker.sessionCompleted()
+            }
+        }
+        // A later call (e.g. transport failure after the first) must not erase the reason.
+        if (phase != RealtimePhase.OFF || error != null) {
+            realtimeState.value = RealtimeUi(error = error)
+        }
+        VoiceCaptureArbiter.release(REALTIME_MIC_OWNER)
         stopRealtimeDuplex()
         abandonAudioFocus()
-        voiceManager.stopAll()
         session.endSession()
-        updateNotification(VoicePipelineState.IDLE)
+        @Suppress("DEPRECATION")
+        stopForeground(true)
+        stopSelf()
     }
 
-    private fun pauseForFocusLoss() {
-        recoveryJob?.cancel()
-        recoveryJob = null
-        routeJob?.cancel()
-        routeJob = null
-        stopRealtimeDuplex()
-        voiceManager.stopAll()
-        session.endSession()
-        updateNotification(VoicePipelineState.IDLE)
+    private fun publishPhase(phase: RealtimePhase) {
+        val current = realtimeState.value
+        if (current.phase == phase || current.phase == RealtimePhase.OFF) return
+        val connectedAt = current.connectedAtMs.takeIf { it > 0L } ?: android.os.SystemClock.elapsedRealtime()
+        realtimeState.value = current.copy(phase = phase, connectedAtMs = connectedAt)
+        updateNotification(speaking = phase == RealtimePhase.SPEAKING)
     }
 
-    fun beginSpeaking() {
-        thinkingStartEpochMs = System.currentTimeMillis()
-        voiceManager.ttsStreamReset()
-    }
-
-    fun speakChunk(text: String, flush: Boolean = false) {
-        if (flush) {
-            voiceManager.ttsStreamAppend(text)
-            voiceManager.ttsStreamFlush()
-        } else {
-            voiceManager.ttsStreamAppend(text)
-        }
-    }
-
-    fun interruptSpeaking() {
-        voiceManager.stopSpeaking()
-    }
+    // ── Transport ─────────────────────────────────────────────────────────────
 
     /** Start the provider-backed PCM duplex path after a provider is selected. */
-    fun startConfiguredRealtimeDuplex(systemPrompt: String, voiceId: String = "alloy") {
+    private fun startConfiguredRealtimeDuplex(systemPrompt: String, voiceId: String = "alloy") {
         val requested = VoicePreferencesStore.load(this).cloudVoiceProvider
         val provider = RealtimeProviderFactory.create(requested)
         if (provider === LocalVoicePipeline) {
@@ -382,82 +249,96 @@ class LiveVoiceService : Service() {
             else -> null
         }
         val apiKey = cloudProvider?.let { SecureApiKeyStore(applicationContext).getKey(it) }
-        if (apiKey.isNullOrBlank()) {
-            val reason = "missing_${requested.trim().lowercase()}_realtime_key"
-            Log.w(TAG, "AIRI REALTIME_CONFIGURED_REJECTED reason=$reason")
-            listenRequestedByUser = false
-            abandonAudioFocus()
-            ExecutionTraceGateway.emit("Realtime voice is not configured", com.airi.assistant.ui.activity.ActivityCategory.VOICE)
+        if (apiKey.isNullOrBlank() || CloudVoiceSettings.blockedByLocalOnly()) {
+            Log.w(TAG, "AIRI REALTIME_CONFIGURED_REJECTED provider=$requested")
+            endRealtime("not_configured")
             return
         }
         realtimeProvider = provider
         startRealtimeDuplex(systemPrompt, apiKey, voiceId)
     }
 
-    fun startRealtimeDuplex(systemPrompt: String, apiKey: String, voiceId: String = "alloy") {
+    private fun startRealtimeDuplex(systemPrompt: String, apiKey: String, voiceId: String = "alloy") {
         if (realtimeProvider === LocalVoicePipeline || !realtimeProvider.supportsBidirectionalStreaming) {
             Log.w(TAG, "AIRI REALTIME_DUPLEX_REJECTED provider=${realtimeProvider.name}")
             return
         }
         stopRealtimeDuplex()
-        voiceManager.stopAll()
         val sessionId = session.beginSession()
         val transport = RealtimeAudioTransport(
             context = applicationContext,
             provider = realtimeProvider,
             parentScope = serviceScope,
             listener = object : RealtimeAudioTransport.Listener {
+                private var replyFinished = true
+
                 override fun onStarted() {
-                    updateNotification(VoicePipelineState.LISTENING)
+                    VoiceHealthTracker.sessionStarted()
+                    VoiceFeedbackPlayer.playReady(applicationContext)
+                    publishPhase(RealtimePhase.LISTENING)
                     Log.i(TAG, "AIRI REALTIME_DUPLEX_READY session=$sessionId")
                 }
 
-                override fun onOutputFrame(samples: Int) {
-                    if (session.isActive(sessionId)) {
-                        session.onRealtimeResponseStarted()
-                        updateNotification(VoicePipelineState.STREAMING_RESPONSE)
-                    }
+                override fun onInputLevel(level: Float) {
+                    inputLevel.value = level
                 }
 
-                override fun onTranscript(text: String) {
-                    Log.d(TAG, "AIRI REALTIME_TRANSCRIPT chars=${text.length}")
+                override fun onOutputFrame(samples: Int) {
+                    serviceScope.launch {
+                        if (!session.isActive(sessionId)) return@launch
+                        session.onRealtimeResponseStarted()
+                        publishPhase(RealtimePhase.SPEAKING)
+                    }
                 }
 
                 override fun onResponseText(text: String) {
-                    if (session.isActive(sessionId)) {
-                        // Realtime providers already render audio through AudioTrack.
-                        // Their text event is assistant output and must never be
-                        // published on the user-input transcript bus, otherwise
-                        // ChatViewModel would submit the assistant reply again.
-                        session.emitAssistantTranscript(text)
+                    if (!session.isActive(sessionId)) return
+                    // Assistant output: never publish it on the user-input transcript bus,
+                    // otherwise ChatViewModel would submit the reply again.
+                    val previous = if (replyFinished) "" else realtimeState.value.transcript
+                    replyFinished = false
+                    val full = (previous + text).takeLast(MAX_TRANSCRIPT_CHARS)
+                    realtimeState.value = realtimeState.value.copy(transcript = full)
+                    session.emitAssistantTranscript(full)
+                }
+
+                override fun onTurnEvent(event: RealtimeVoiceProvider.TurnEvent) {
+                    if (!session.isActive(sessionId)) return
+                    replyFinished = true
+                    if (event == RealtimeVoiceProvider.TurnEvent.INTERRUPTED) {
+                        session.onBargeIn()
+                        session.onResumeListening()
+                    } else {
+                        session.onTurnComplete()
+                        session.onListenStart()
                     }
+                    publishPhase(RealtimePhase.LISTENING)
                 }
 
                 override fun onError(reason: String) {
                     Log.w(TAG, "AIRI REALTIME_DUPLEX_ERROR reason=$reason")
-                    if (session.isActive(sessionId)) session.endSession()
-                }
-
-                override fun onStopped() {
-                    if (session.isActive(sessionId)) session.endSession()
-                    updateNotification(VoicePipelineState.IDLE)
+                    if (session.isActive(sessionId)) endRealtime(reason)
                 }
             }
         )
         realtimeTransport = transport
         serviceScope.launch {
             val result = transport.start(systemPrompt, apiKey, voiceId)
-            if (result !is RealtimeVoiceProvider.ConnectResult.Success) {
-                if (session.isActive(sessionId)) session.endSession()
-                if (realtimeTransport === transport) realtimeTransport = null
+            if (result is RealtimeVoiceProvider.ConnectResult.Failure && realtimeTransport === transport) {
+                endRealtime(result.reason)
             }
         }
     }
 
-    fun stopRealtimeDuplex() {
+    private fun stopRealtimeDuplex() {
         val transport = realtimeTransport ?: return
         realtimeTransport = null
-        serviceScope.launch { transport.stopAndDisconnect() }
+        transport.stop()
+        // Not serviceScope: it is cancelled in onDestroy, which would leave the socket open.
+        teardownScope.launch {
+            transport.stopAndDisconnect()
+            transport.destroy()
+        }
     }
 
     // ── Audio focus helpers ───────────────────────────────────────────────────
@@ -492,164 +373,6 @@ class LiveVoiceService : Service() {
         }.onFailure { e -> Log.w(TAG, "abandonAudioFocus failed: ${e.message}") }
     }
 
-    // ── VoiceListener ─────────────────────────────────────────────────────────
-
-    private fun buildVoiceListener(): VoiceManager.VoiceListener =
-        object : VoiceManager.VoiceListener {
-
-            override fun onWakeWordDetected() {
-                Log.d(TAG, "onWakeWordDetected → LISTENING")
-                val sessionId = if (session.currentSessionId == 0L) {
-                    VoiceHealthTracker.sessionStarted()
-                    session.beginSession()
-                } else {
-                    session.onListenStart()
-                    session.currentSessionId
-                }
-                sttStartEpochMs = System.currentTimeMillis()
-                updateNotification(VoicePipelineState.LISTENING)
-                Log.i(TAG, "AIRI VOICE_WAKE_SESSION session=$sessionId")
-            }
-
-            override fun onListeningStarted() {
-                sttStartEpochMs = System.currentTimeMillis()
-            }
-
-            override fun onListeningStarted(generation: Long) {
-                activeSttGeneration = generation
-                sttStartEpochMs = System.currentTimeMillis()
-            }
-
-            override fun onPartialResult(text: String) {
-                session.onPartialTranscript(text)
-            }
-
-            override fun onPartialResult(text: String, generation: Long) {
-                if (generation != activeSttGeneration) {
-                    Log.w(TAG, "AIRI VOICE_STALE_PARTIAL_IGNORED generation=$generation active=$activeSttGeneration")
-                    return
-                }
-                session.onPartialTranscript(text)
-            }
-
-            override fun onSpeechResult(text: String) {
-                onSpeechResult(text, activeSttGeneration)
-            }
-
-            override fun onSpeechResult(text: String, generation: Long) {
-                if (generation != activeSttGeneration) {
-                    Log.w(TAG, "AIRI VOICE_STALE_RESULT_IGNORED generation=$generation active=$activeSttGeneration")
-                    return
-                }
-                val sessionId = session.currentSessionId
-                if (sessionId == 0L || !session.isActive(sessionId)) {
-                    Log.w(TAG, "AIRI VOICE_STALE_RESULT_IGNORED reason=no_active_session")
-                    return
-                }
-                val sttMs = System.currentTimeMillis() - sttStartEpochMs
-                session.recordSttLatency(sttMs)
-                if (!session.onSpeechResult(text, sessionId)) {
-                    Log.w(TAG, "AIRI VOICE_STALE_RESULT_IGNORED session=$sessionId")
-                    return
-                }
-                thinkingStartEpochMs = System.currentTimeMillis()
-                updateNotification(VoicePipelineState.THINKING)
-                Log.d(TAG, "AIRI STT_RESULT sttLatency=${sttMs}ms chars=${text.length}")
-
-                routeJob?.cancel()
-                routeJob = serviceScope.launch {
-                    if (!session.isActive(sessionId)) {
-                        Log.i(TAG, "AIRI VOICE_ROUTE_CANCELLED session=$sessionId")
-                        return@launch
-                    }
-                    when (val r = voiceAgentRouter.route(text, sessionId)) {
-                        is VoiceAgentRouter.VoiceRouteResult.Handled -> {
-                            if (!session.isActive(sessionId)) {
-                                Log.i(TAG, "AIRI VOICE_SPEAK_CANCELLED session=$sessionId")
-                                return@launch
-                            }
-                            val ttfb = System.currentTimeMillis() - thinkingStartEpochMs
-                            session.recordTtsFirstByteLatency(ttfb)
-                            session.onResponseStreaming(ttfb)
-                            updateNotification(VoicePipelineState.STREAMING_RESPONSE)
-                            voiceManager.speak(r.spokenText)
-                            Log.i(TAG, "AIRI VOICE_AGENT_SPOKE agent=${r.agentId} ttfb=${ttfb}ms")
-                        }
-                        VoiceAgentRouter.VoiceRouteResult.Fallback -> {
-                            if (!session.isActive(sessionId)) {
-                                Log.i(TAG, "AIRI VOICE_FALLBACK_CANCELLED session=$sessionId")
-                                return@launch
-                            }
-                            Log.d(TAG, "AIRI VOICE_LLM_DISPATCH chars=${text.length}")
-                            session.emitPendingTranscript(text)
-                            ServiceLocator.voiceTranscriptBus.emit(text)
-                        }
-                    }
-                }
-            }
-
-            override fun onSpeakingStarted() {
-                val ttfb = System.currentTimeMillis() - thinkingStartEpochMs
-                session.recordTtsFirstByteLatency(ttfb)
-                session.onResponseStreaming(ttfb)
-                updateNotification(VoicePipelineState.STREAMING_RESPONSE)
-                Log.d(TAG, "AIRI TTS_START ttfb=${ttfb}ms")
-            }
-
-            override fun onSpeakingDone() {
-                if (session.currentSessionId == 0L) {
-                    Log.i(TAG, "AIRI VOICE_TTS_DONE_IGNORED reason=no_active_session")
-                    return
-                }
-                session.onTurnComplete()
-                VoiceHealthTracker.sessionCompleted()
-                updateNotification(VoicePipelineState.IDLE)
-                Log.d(TAG, "AIRI TTS_DONE — auto-rearming STT")
-                requestListen()
-            }
-
-            override fun onVadInterrupted() {
-                val interruptStart = System.currentTimeMillis()
-                session.onBargeIn()
-                updateNotification(VoicePipelineState.INTERRUPTED)
-                interruptController.onVadSpeechDetected()
-                ExecutionTraceGateway.emit("Barge-in via VAD", com.airi.assistant.ui.activity.ActivityCategory.VOICE)
-                serviceScope.launch {
-                    val interruptMs = System.currentTimeMillis() - interruptStart
-                    session.recordInterruptionLatency(interruptMs)
-                }
-            }
-
-            override fun onListeningStopped() {
-                // Driven by onSpeechResult or requestStop — no state transition needed here.
-            }
-
-            override fun onError(error: String) {
-                Log.w(TAG, "VoiceManager error: $error")
-                VoiceHealthTracker.error(error)
-                VoiceFeedbackPlayer.playError(applicationContext)
-                val shouldRecover = session.onError(error)
-                if (shouldRecover && listenRequestedByUser) {
-                    recoveryJob?.cancel()
-                    recoveryJob = serviceScope.launch {
-                        delay(1_500L)
-                        if (!listenRequestedByUser) return@launch
-                        Log.i(TAG, "Recovery attempt ${session.recoveryAttempts}")
-                        voiceManager.stopAll()
-                        delay(200L)
-                        // Recovery must invalidate the old STT callbacks before reopening
-                        // AudioRecord.  Calling onRecoverySuccess() alone leaves the state
-                        // at LISTENING, so requestListen() would intentionally no-op.
-                        session.endSession()
-                        requestListen()
-                    }
-                } else {
-                    Log.e(TAG, "Max recovery attempts exhausted — voice IDLE")
-                    updateNotification(VoicePipelineState.IDLE)
-                }
-            }
-        }
-
     // ── Notification management ───────────────────────────────────────────────
 
     private fun createNotificationChannel() {
@@ -667,15 +390,12 @@ class LiveVoiceService : Service() {
         }
     }
 
-    private fun buildNotification(state: VoicePipelineState): Notification {
-        val (title, text) = when (state) {
-            VoicePipelineState.IDLE               -> "AIRI" to "Ready"
-            VoicePipelineState.LISTENING          -> "AIRI is listening…" to "Speak now"
-            VoicePipelineState.THINKING           -> "AIRI is thinking…" to "Processing"
-            VoicePipelineState.STREAMING_RESPONSE -> "AIRI is speaking" to "Tap to interrupt"
-            VoicePipelineState.INTERRUPTED        -> "AIRI interrupted" to "Listening again…"
-            VoicePipelineState.RECOVERING         -> "Reconnecting…" to "Voice session recovering"
-        }
+    private fun buildNotification(speaking: Boolean): Notification {
+        val title = "AIRI"
+        val text = getString(
+            if (speaking) R.string.voice_service_notification_speaking
+            else R.string.voice_service_notification_listening
+        )
 
         val stopIntent = Intent(this, LiveVoiceService::class.java).apply { action = ACTION_STOP }
         val stopPi = PendingIntent.getService(
@@ -689,13 +409,13 @@ class LiveVoiceService : Service() {
             .setContentText(text)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
-            .addAction(android.R.drawable.ic_media_pause, "Stop", stopPi)
+            .addAction(android.R.drawable.ic_media_pause, getString(R.string.voice_service_notification_stop), stopPi)
             .build()
     }
 
-    private fun updateNotification(state: VoicePipelineState) {
+    private fun updateNotification(speaking: Boolean) {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(NOTIFICATION_ID, buildNotification(state))
+        nm.notify(NOTIFICATION_ID, buildNotification(speaking))
     }
 
     // ── Companion ─────────────────────────────────────────────────────────────
@@ -705,17 +425,38 @@ class LiveVoiceService : Service() {
         private const val CHANNEL_ID      = "airi_voice_channel"
         private const val NOTIFICATION_ID = 1001
 
-        const val ACTION_START_LISTEN = "com.airi.assistant.action.VOICE_START"
-        const val ACTION_STOP         = "com.airi.assistant.action.VOICE_STOP"
+        const val ACTION_TOGGLE_MUTE = "com.airi.assistant.action.VOICE_MUTE"
+        const val ACTION_START_REALTIME = "com.airi.assistant.action.VOICE_REALTIME"
+        private const val REALTIME_MIC_OWNER = "live-voice-realtime"
+        private const val MAX_TRANSCRIPT_CHARS = 2_000
+        private val teardownScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-        fun start(context: Context) {
-            val intent = Intent(context, LiveVoiceService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
+        private val realtimeState = MutableStateFlow(RealtimeUi())
+        val realtime: StateFlow<RealtimeUi> = realtimeState
+
+        /** Separate from [realtime] so 50 updates a second redraw only the indicator. */
+        private val inputLevel = MutableStateFlow(0f)
+        val microphoneLevel: StateFlow<Float> = inputLevel
+
+        fun toggleMute(context: Context) {
+            context.startService(
+                Intent(context, LiveVoiceService::class.java).setAction(ACTION_TOGGLE_MUTE)
+            )
         }
+
+        /** Call only while the app is visible and RECORD_AUDIO is granted. */
+        fun startRealtime(context: Context) {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, LiveVoiceService::class.java).setAction(ACTION_START_REALTIME)
+            )
+        }
+
+        fun dismissError() {
+            if (realtimeState.value.phase == RealtimePhase.OFF) realtimeState.value = RealtimeUi()
+        }
+
+        const val ACTION_STOP = "com.airi.assistant.action.VOICE_STOP"
 
         fun stop(context: Context) {
             context.startService(

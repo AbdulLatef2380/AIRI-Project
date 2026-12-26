@@ -14,6 +14,8 @@ data class AgentTrace(
     val steps: List<AgentStep> = emptyList(),
     val finalResult: String = "",
     val success: Boolean = false,
+    /** The turn delivered its answer, even if a step inside it failed (so [success] stays false). */
+    val answered: Boolean = false,
     val timestamp: Long = System.currentTimeMillis(),
     /** Chat execution that produced this trace; blank for legacy skill dispatch. */
     val executionId: String = "",

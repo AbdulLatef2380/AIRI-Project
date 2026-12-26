@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.debug
 
+import com.airi.assistant.ui.theme.SemanticSuccess
+import com.airi.assistant.ui.theme.CosmicAccentAlt
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -23,8 +25,8 @@ import com.airi.assistant.domain.verification.VerificationEvent
 import com.airi.assistant.domain.verification.VerificationTracker
 import com.airi.assistant.ui.theme.AiriTheme
 
-private val GREEN  = Color(0xFF4CAF50)
-private val BLUE   = Color(0xFF42A5F5)
+private val GREEN: Color get() = SemanticSuccess
+private val BLUE: Color get() = CosmicAccentAlt
 private val RED    = Color(0xFFFF4444)
 private val MONO   = FontFamily.Monospace
 

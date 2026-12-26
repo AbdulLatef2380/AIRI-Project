@@ -435,4 +435,16 @@ class CapabilityIntentDetectorTest {
         assertTrue(CapabilityIntentDetector.detect("build an app that generates images").capabilities
             .none { it == CapabilityIntentDetector.Capability.APP_GENERATE })
     }
+
+    @Test
+    fun tellingSomeoneIsNotANewsSearch() {
+        listOf("اخبر كمال انك بتنتظاره ليطورك", "أخبرني عن نفسك اليوم", "كيف اخبارك").forEach { text ->
+            org.junit.Assert.assertFalse(text, CapabilityIntentDetector.detect(text)
+                .requires(CapabilityIntentDetector.Capability.WEB_SEARCH))
+        }
+        listOf("ما آخر الأخبار", "هات خبر اليوم", "وأخبار السودان").forEach { text ->
+            org.junit.Assert.assertTrue(text, CapabilityIntentDetector.detect(text)
+                .requires(CapabilityIntentDetector.Capability.WEB_SEARCH))
+        }
+    }
 }

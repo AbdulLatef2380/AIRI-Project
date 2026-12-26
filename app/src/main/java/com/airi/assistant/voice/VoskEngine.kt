@@ -30,7 +30,7 @@ import org.vosk.Recognizer
  * engine.start(scope, onPartial = {...}, onFinal = {...}, onError = {...})
  * // …later…
  * engine.stop()                     // flushes a final result
- * engine.release()                  // frees Vosk + AudioRecord
+ * engine.release()                  // stops and discards; resources are freed when the loop ends
  * ```
  *
  * Lifecycle is single-shot: do not call [start] twice on the same instance —
@@ -61,13 +61,19 @@ class VoskEngine(
     @Volatile private var audioRecord: AudioRecord? = null
     @Volatile private var recognizer:  Recognizer?  = null
     @Volatile private var stopRequested = false
+    /** Set by [release]: whatever is still being decoded is discarded, never delivered. */
+    @Volatile private var released = false
 
     @SuppressLint("MissingPermission")
     fun start(
         scope:     CoroutineScope,
         onPartial: (String) -> Unit = {},
         onFinal:   (String) -> Unit,
-        onError:   (String) -> Unit
+        onError:   (String) -> Unit,
+        /** Runs once, on any thread, when a started capture ends, even with no result. */
+        onClosed:  () -> Unit = {},
+        /** Microphone loudness 0..1 for each captured buffer, on the capture thread. */
+        onLevel:   (Float) -> Unit = {}
     ) {
         // ── All setup and captureJob assignment inside lifecycleLock ──────────
         // This block must not block for long (it does no I/O), so holding the
@@ -133,24 +139,31 @@ class VoskEngine(
                 while (!stopRequested && isActive) {
                     val read = rec.read(buf, 0, buf.size)
                     if (read <= 0) continue
+                    onLevel(AudioLevel.of(pcm16(buf, read)))
                     val finalSegment = r.acceptWaveForm(buf, read)
                     if (finalSegment) {
                         val text = parseText(r.result)
-                        if (text.isNotBlank()) withContext(Dispatchers.Main) { onFinal(text) }
+                        if (text.isNotBlank()) withContext(Dispatchers.Main) { if (!released) onFinal(text) }
                     } else {
                         val partial = parsePartial(r.partialResult)
-                        if (partial.isNotBlank()) withContext(Dispatchers.Main) { onPartial(partial) }
+                        if (partial.isNotBlank()) withContext(Dispatchers.Main) { if (!released) onPartial(partial) }
                     }
                 }
                 // Flush whatever's left.
                 val tail = parseText(r.finalResult)
-                if (tail.isNotBlank()) withContext(Dispatchers.Main) { onFinal(tail) }
+                if (tail.isNotBlank()) withContext(Dispatchers.Main) { if (!released) onFinal(tail) }
             } catch (t: Throwable) {
                 Log.w(TAG, "Vosk capture loop failed: ${t.message}", t)
-                withContext(Dispatchers.Main) { onError("vosk_capture_failed: ${t.message}") }
+                withContext(Dispatchers.Main) { if (!released) onError("vosk_capture_failed: ${t.message}") }
             } finally {
                 try { rec.stop() } catch (_: Throwable) {}
             }
+        }
+        // Native objects are freed only here, once the loop can no longer touch them.
+        captureJob?.invokeOnCompletion {
+            try { rec.release() } catch (_: Throwable) {}
+            try { r.close() } catch (_: Throwable) {}
+            onClosed()
         }
     }
 
@@ -160,20 +173,25 @@ class VoskEngine(
     }
 
     /**
-     * Releases the AudioRecord and Vosk recognizer. Safe to call multiple times.
-     * Synchronized so concurrent release() + start() cannot interleave.
+     * Stops capture and discards pending speech. Safe to call multiple times and
+     * from any thread. It does not free anything itself: the capture loop may be
+     * inside a native call, so the job's completion handler does that.
      */
     fun release() {
         synchronized(lifecycleLock) {
+            released = true
             stopRequested = true
-            captureJob?.cancel()
-            captureJob = null
-            try { audioRecord?.release() } catch (_: Throwable) {}
+            // Unblocks a pending read().
+            try { audioRecord?.stop() } catch (_: Throwable) {}
             audioRecord = null
-            try { recognizer?.close() } catch (_: Throwable) {}
             recognizer = null
         }
     }
+
+    private fun pcm16(bytes: ByteArray, length: Int): ShortArray =
+        ShortArray(length / 2) { i ->
+            ((bytes[2 * i].toInt() and 0xFF) or (bytes[2 * i + 1].toInt() shl 8)).toShort()
+        }
 
     private fun parseText(json: String?): String {
         if (json.isNullOrBlank()) return ""

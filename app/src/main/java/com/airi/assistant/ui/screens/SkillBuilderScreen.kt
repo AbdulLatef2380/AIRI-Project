@@ -1,5 +1,9 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Check
 import com.airi.assistant.ui.theme.*
 
 import androidx.compose.animation.AnimatedVisibility
@@ -15,10 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Info
@@ -274,7 +274,7 @@ fun SkillBuilderScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AiriTheme.background.copy(alpha = 0.72f)),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
                     }
                 },
                 title = {
@@ -316,7 +316,7 @@ fun SkillBuilderScreen(
             } else if (circuitHealth == SkillCircuitBreaker.SkillHealth.DEGRADED) {
                 SkillHealthBanner(
                     message = stringResource(R.string.skill_health_unstable),
-                    color = Color(0xFFFFA726)
+                    color = SemanticWarn
                 )
             }
             SkillBuilderSection(
@@ -411,7 +411,7 @@ fun SkillBuilderScreen(
                 if (method in listOf("GET", "HEAD")) {
                     Text(
                         stringResource(R.string.skill_read_only_warning),
-                        color = Color(0xFFFFA726).copy(alpha = 0.8f),
+                        color = SemanticWarn.copy(alpha = 0.8f),
                         fontSize = 11.sp
                     )
                 }
@@ -473,7 +473,7 @@ fun SkillBuilderScreen(
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.skill_builder_saving), fontWeight = FontWeight.Bold)
                     } else {
-                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(stringResource(R.string.skill_builder_save_skill), fontWeight = FontWeight.Bold)
                     }
@@ -711,7 +711,7 @@ private fun SkillBuilderSection(
             Text(title, color = CosmicAccent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             if (collapsible && onToggle != null) {
                 Icon(
-                    imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    imageVector = if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
                     contentDescription = if (expanded) stringResource(R.string.skill_collapse) else stringResource(R.string.skill_expand),
                     tint = CosmicAccent.copy(alpha = 0.7f),
                     modifier = Modifier.size(20.dp)

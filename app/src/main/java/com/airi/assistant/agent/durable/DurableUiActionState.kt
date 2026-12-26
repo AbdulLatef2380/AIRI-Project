@@ -31,12 +31,41 @@ object DurableUiActionStateGate {
 
     fun stage(task: DurableTask, candidate: DurableUiActionState): DurableTask? {
         if (!validSource(task, candidate) || candidate.phase != DurableUiActionPhase.STAGED) return null
-        if (task.generativeUiActions.any { it.sourceMessageId == candidate.sourceMessageId && it.actionId == candidate.actionId }) {
-            return null
+        val index = task.generativeUiActions.indexOfFirst {
+            it.sourceMessageId == candidate.sourceMessageId && it.actionId == candidate.actionId
+        }
+        if (index >= 0) {
+            // STAGED was never submitted and FAILED may be retried by another reviewed
+            // tap. CLAIMED (in flight) and COMPLETED remain replay-protected.
+            val current = task.generativeUiActions[index]
+            val retryable = current.phase == DurableUiActionPhase.STAGED || current.phase == DurableUiActionPhase.FAILED
+            if (!retryable || !sameIdentity(current, candidate)) return null
+            return task.copy(generativeUiActions = task.generativeUiActions.toMutableList().apply { set(index, candidate) })
         }
         // Fail closed at capacity; evicting a tombstone would make a prior action replayable.
         if (task.generativeUiActions.size >= MAX_ACTION_STATES) return null
         return task.copy(generativeUiActions = task.generativeUiActions + candidate)
+    }
+
+    /**
+     * After process death nobody is left to finish a CLAIMED action. Settles those whose
+     * execution can be judged; [executionStatus] returning a waiting/paused status leaves
+     * the action claimed. Returns null when nothing changes.
+     */
+    fun settleInterrupted(task: DurableTask, executionStatus: (String) -> DurableTaskStatus?): DurableTask? {
+        var changed = false
+        val settled = task.generativeUiActions.map { action ->
+            if (action.phase != DurableUiActionPhase.CLAIMED) return@map action
+            val phase = when (action.executionTaskId?.let(executionStatus)) {
+                DurableTaskStatus.COMPLETED -> DurableUiActionPhase.COMPLETED
+                DurableTaskStatus.FAILED, DurableTaskStatus.CANCELLED, DurableTaskStatus.RUNNING,
+                DurableTaskStatus.PAUSED, null -> DurableUiActionPhase.FAILED
+                else -> return@map action
+            }
+            changed = true
+            action.copy(phase = phase, updatedAtMs = System.currentTimeMillis())
+        }
+        return if (changed) task.copy(generativeUiActions = settled) else null
     }
 
     fun transition(task: DurableTask, candidate: DurableUiActionState): DurableTask? {

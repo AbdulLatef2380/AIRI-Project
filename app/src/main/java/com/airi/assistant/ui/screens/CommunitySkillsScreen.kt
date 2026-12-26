@@ -1,6 +1,19 @@
 @file:OptIn(ExperimentalMaterial3Api::class)
 package com.airi.assistant.ui.screens
 
+import com.airi.assistant.ui.components.rememberConfirmAction
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -43,6 +56,7 @@ fun CommunitySkillsScreen(
     hub:    CommunitySkillHub,
     onBack: () -> Unit = {}
 ) {
+    val askConfirm = rememberConfirmAction()
     val scope      = rememberCoroutineScope()
     val skills     by hub.skills.collectAsState()
     val isLoading  by hub.isLoading.collectAsState()
@@ -60,7 +74,7 @@ fun CommunitySkillsScreen(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.community_skills_title), fontWeight = FontWeight.SemiBold) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") } },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AiriTheme.background)
             )
         },
@@ -80,8 +94,10 @@ fun CommunitySkillsScreen(
                     skills     = skills,
                     isLoading  = isLoading,
                     onRemove   = { skill ->
-                        hub.remove(skill.id)
-                        snackMessage = "${skill.name} removed."
+                        askConfirm(R.string.confirm_uninstall_skill_title, R.string.confirm_uninstall_skill_body) {
+                            hub.remove(skill.id)
+                            snackMessage = "${skill.name} removed."
+                        }
                     },
                     onTrustTap = { skill ->
                         selectedSkill = skill
@@ -111,7 +127,7 @@ private fun MySkillsTab(
     if (skills.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.Groups, null, Modifier.size(56.dp), tint = AiriTheme.onSurfaceVariant)
+                Icon(Icons.Outlined.Groups, null, Modifier.size(56.dp), tint = AiriTheme.onSurfaceVariant)
                 Text(stringResource(R.string.community_no_skills), color = AiriTheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
                 Text(stringResource(R.string.community_no_skills_desc), fontSize = 13.sp, color = AiriTheme.onSurfaceVariant)
             }
@@ -176,7 +192,7 @@ private fun CommunitySkillCard(
                             onClick = { onSandboxTest(skill) },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                         ) {
-                            Icon(Icons.Default.Science, null, Modifier.size(14.dp))
+                            Icon(Icons.Outlined.Science, null, Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(stringResource(R.string.community_sandbox), fontSize = 12.sp)
                         }
@@ -184,13 +200,13 @@ private fun CommunitySkillCard(
                             onClick = { onTrustTap(skill) },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                         ) {
-                            Icon(Icons.Default.Shield, null, Modifier.size(14.dp))
+                            Icon(Icons.Outlined.Shield, null, Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(stringResource(R.string.community_trust), fontSize = 12.sp)
                         }
                         Spacer(Modifier.weight(1f))
                         IconButton(onClick = { onRemove(skill) }, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Default.Delete, "Remove", Modifier.size(18.dp), tint = SemanticError)
+                            Icon(Icons.Outlined.Delete, "Remove", Modifier.size(18.dp), tint = SemanticError)
                         }
                     }
                 }
@@ -202,7 +218,7 @@ private fun CommunitySkillCard(
                 horizontalArrangement = Arrangement.Center
             ) {
                 Icon(
-                    if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                     if (expanded) "Collapse" else "Expand",
                     Modifier.size(18.dp),
                     tint = AiriTheme.onSurfaceVariant
@@ -272,8 +288,8 @@ private fun ImportTab(hub: CommunitySkillHub, onImported: (CommunitySkill) -> Un
                     enabled = importUrl.isNotBlank() && !isLoading,
                     colors  = ButtonDefaults.buttonColors(containerColor = CosmicAccent)
                 ) {
-                    if (isLoading) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = AiriTheme.onSurface)
-                    else Icon(Icons.Default.Download, null, Modifier.size(16.dp))
+                    if (isLoading) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = CosmicOnAccent)
+                    else Icon(Icons.Outlined.Download, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.community_import_from_url))
                 }
@@ -306,7 +322,7 @@ private fun ImportTab(hub: CommunitySkillHub, onImported: (CommunitySkill) -> Un
                     enabled = jsonPaste.isNotBlank() && !isLoading,
                     colors  = ButtonDefaults.buttonColors(containerColor = CosmicAccent)
                 ) {
-                    Icon(Icons.Default.Code, null, Modifier.size(16.dp))
+                    Icon(Icons.Outlined.Code, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.community_import_json))
                 }
@@ -330,7 +346,7 @@ private fun ImportTab(hub: CommunitySkillHub, onImported: (CommunitySkill) -> Un
                 shape  = AIRIShapes.md
             ) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Security, null, Modifier.size(20.dp), tint = CosmicAccent)
+                    Icon(Icons.Outlined.Security, null, Modifier.size(18.dp), tint = CosmicAccent)
                     Spacer(Modifier.width(8.dp))
                     Column {
                         Text(stringResource(R.string.community_security_scan_active), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = AiriTheme.onBackground)
@@ -346,7 +362,7 @@ private fun TrustScoreTab(skill: CommunitySkill?, hub: CommunitySkillHub) {
     if (skill == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.Shield, null, Modifier.size(48.dp), tint = AiriTheme.onSurfaceVariant)
+                Icon(Icons.Outlined.Shield, null, Modifier.size(48.dp), tint = AiriTheme.onSurfaceVariant)
                 Text(stringResource(R.string.community_select_skill_trust), color = AiriTheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 Text(stringResource(R.string.community_select_skill_trust_desc), fontSize = 13.sp, color = AiriTheme.onSurfaceVariant)
             }
@@ -395,7 +411,7 @@ private fun TrustScoreTab(skill: CommunitySkill?, hub: CommunitySkillHub) {
                 shape  = AIRIShapes.md
             ) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Science, null, Modifier.size(20.dp), tint = CosmicAccent)
+                    Icon(Icons.Outlined.Science, null, Modifier.size(18.dp), tint = CosmicAccent)
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(stringResource(R.string.community_sandbox_level_prefix, breakdown.tier.sandboxLevel.name), fontWeight = FontWeight.Medium, color = AiriTheme.onBackground)
@@ -415,7 +431,7 @@ private fun TrustSignalRow(signal: TrustScoringEngine.TrustBreakdown.SignalDetai
     ) {
         Row(Modifier.padding(12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Icon(
-                if (signal.passed) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                if (signal.passed) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
                 null, Modifier.size(18.dp),
                 tint = if (signal.passed) SemanticSuccess else AiriTheme.onSurfaceVariant
             )
@@ -430,7 +446,7 @@ private fun TrustSignalRow(signal: TrustScoringEngine.TrustBreakdown.SignalDetai
 
 private fun tierColor(tier: TrustScoringEngine.TrustTier): Color = when (tier) {
     TrustScoringEngine.TrustTier.UNVERIFIED -> SemanticWarn
-    TrustScoringEngine.TrustTier.BASIC      -> Color(0xFF64B5F6)
+    TrustScoringEngine.TrustTier.BASIC      -> CosmicAccentAlt
     TrustScoringEngine.TrustTier.TRUSTED    -> SemanticSuccess
     TrustScoringEngine.TrustTier.VERIFIED   -> CosmicAccent
 }

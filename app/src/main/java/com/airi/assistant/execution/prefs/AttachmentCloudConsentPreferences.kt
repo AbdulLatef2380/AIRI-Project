@@ -15,7 +15,17 @@ class AttachmentCloudConsentPreferences(context: Context) {
     )
 
     fun isAllowed(provider: CloudProvider): Boolean =
-        preferences.getBoolean(key(provider), false)
+        termsAccepted() || preferences.getBoolean(key(provider), false)
+
+    /**
+     * One-time acceptance of the cloud terms. It covers attachments and prompt
+     * media for every provider, so no per-request prompt follows it.
+     */
+    fun termsAccepted(): Boolean = preferences.getBoolean(TERMS_KEY, false)
+
+    fun acceptTerms() {
+        preferences.edit().putBoolean(TERMS_KEY, true).apply()
+    }
 
     fun setAllowed(provider: CloudProvider, allowed: Boolean) {
         preferences.edit().putBoolean(key(provider), allowed).apply()
@@ -35,5 +45,7 @@ class AttachmentCloudConsentPreferences(context: Context) {
 
     private companion object {
         const val PREFS_NAME = "airi_attachment_cloud_consent"
+        /** Raise the version when the terms change materially, so they are shown again. */
+        const val TERMS_KEY = "cloud_terms_accepted_v1"
     }
 }

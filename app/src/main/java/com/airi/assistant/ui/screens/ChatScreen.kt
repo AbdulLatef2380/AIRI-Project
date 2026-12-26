@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import android.Manifest
 import android.app.Activity
 import android.animation.ValueAnimator
@@ -23,7 +24,13 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.runtime.DisposableEffect
+import com.airi.assistant.voice.VoiceCaptureArbiter
+import com.airi.assistant.ui.components.VoiceSessionBar
 import com.airi.assistant.voice.VoskEngine
+import kotlinx.coroutines.flow.MutableStateFlow
+import com.airi.assistant.voice.HotwordService
+import com.airi.assistant.voice.VoiceFeedbackPlayer
+import com.airi.assistant.voice.VoiceHealthTracker
 import com.airi.assistant.voice.VoskModelManager
 import com.airi.assistant.voice.VoicePreferencesStore
 import android.util.Log
@@ -125,7 +132,6 @@ import com.airi.assistant.execution.CloudProvider
 import com.airi.assistant.core.ServiceLocator
 import com.airi.assistant.ui.activity.TaskInfoBottomSheet
 import com.airi.assistant.ui.activity.TaskInfoMenu
-import com.airi.assistant.ui.activity.taskActivityMetrics
 import com.airi.assistant.ui.activity.AgentActivityBus
 import com.airi.assistant.auth.identity.BiometricGatekeeper
 import androidx.biometric.BiometricManager
@@ -190,7 +196,6 @@ private fun ChatMessage.toResponseTurnEvidence(): ResponseTurnMessageEvidence = 
     hasSkillsOrConnectors = !agentTag.isNullOrBlank(),
     hasFiles = fileCards.isNotEmpty() || attachmentManifestItems.any { it.kind == com.airi.assistant.ui.components.AttachmentPresentationKind.FILE || it.kind == com.airi.assistant.ui.components.AttachmentPresentationKind.DOCUMENT } || attachments.any { it.kind == ChatAttachment.Kind.FILE },
     hasImages = imageUri != null || attachments.any { it.kind == ChatAttachment.Kind.IMAGE || it.kind == ChatAttachment.Kind.CAMERA },
-    hasAudio = voiceRecordingPath != null,
     hasVideo = attachmentManifestItems.any { it.kind == com.airi.assistant.ui.components.AttachmentPresentationKind.VIDEO } || attachments.any { it.kind == ChatAttachment.Kind.VIDEO },
 )
 
@@ -282,7 +287,6 @@ fun ChatScreen(
     // : real-time network state — drives offline banner
     val isOnline      by viewModel.isOnline.collectAsStateWithLifecycle()
     // LiveVoiceService — voice mode state
-    val voiceModeActive    by viewModel.voiceModeActive.collectAsStateWithLifecycle()
     val snackbarHost  = remember { SnackbarHostState() }
     val paywallTrigger        by viewModel.paywallTrigger.collectAsStateWithLifecycle()
     val upgradePrompt         by viewModel.upgradePrompt.collectAsStateWithLifecycle()
@@ -290,6 +294,7 @@ fun ChatScreen(
     val isSummarizing         by viewModel.isSummarizing.collectAsStateWithLifecycle()
     val pendingSummary        by viewModel.pendingSummary.collectAsStateWithLifecycle()
     val currentSessionId      by viewModel.currentSessionId.collectAsStateWithLifecycle()
+    val computerSheetHost = remember(currentSessionId) { com.airi.assistant.ui.activity.ComputerSheetHost() }
     val messageFocus          by viewModel.messageFocus.collectAsStateWithLifecycle()
     val sessionLoadState      by viewModel.sessionLoadState.collectAsStateWithLifecycle()
     val favoriteSessionIds    by viewModel.favoriteSessionIds.collectAsStateWithLifecycle()
@@ -437,6 +442,7 @@ fun ChatScreen(
     var showModelPicker     by remember { mutableStateOf(false) }
     var pendingCloudAttachmentDispatch by remember { mutableStateOf<(() -> Unit)?>(null) }
     var cloudAttachmentNames by remember { mutableStateOf("") }
+    var cloudAttachmentSensitive by remember { mutableStateOf(false) }
     var cloudAttachmentProvider by remember { mutableStateOf("") }
     var cloudAttachmentProviderKey by remember { mutableStateOf<CloudProvider?>(null) }
     var rememberCloudAttachmentConsent by remember { mutableStateOf(false) }
@@ -467,7 +473,11 @@ fun ChatScreen(
         viewModel.updateVoiceState(voiceState.name)
     }
 
-    val wakeCounter by WakeWordDispatcher.counter
+    val wakePending by WakeWordDispatcher.pending
+    var sttPreparing by remember { mutableStateOf(false) }
+    val voiceLevel = remember { MutableStateFlow(0f) }
+    var sttStartJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var resumeTick by remember { mutableStateOf(0) }
 
     val voskEngineHolder = remember { mutableStateOf<VoskEngine?>(null) }
     DisposableEffect(Unit) {
@@ -477,36 +487,70 @@ fun ChatScreen(
         }
     }
 
+    val liveChatActiveRef = remember { mutableStateOf(false) }
+
     fun stopInAppStt() {
         voskEngineHolder.value?.stop()
     }
 
+    /** Listening could not start or broke off: leave live chat so the UI does not wait forever. */
+    fun abortVoiceStart() {
+        voiceState = VoiceSessionState.IDLE
+        liveChatActiveRef.value = false
+    }
+
     fun startInAppStt(autoSend: Boolean) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            voiceState = VoiceSessionState.IDLE
+            abortVoiceStart()
             scope.launch { snackbarHost.showSnackbar(context.getString(R.string.microphone_permission_required)) }
             return
         }
         if (!VoskModelManager.isReady(context)) {
-            voiceState = VoiceSessionState.IDLE
+            abortVoiceStart()
             // Route to Voice Settings so user can download a model in one tap
             // instead of hitting a dead-end snackbar with no action path.
             onNavigate(AiriRoute.VOICE_SETTINGS)
             return
         }
+        if (sttPreparing) return
+        sttPreparing = true
         voskEngineHolder.value?.release()
         voskEngineHolder.value = null
-        scope.launch {
-            val model = VoskModelManager.loadActiveModel(context)
+        sttStartJob = scope.launch {
+            val model = try {
+                VoskModelManager.loadActiveModel(context)
+            } finally {
+                sttPreparing = false
+            }
             if (model == null) {
-                voiceState = VoiceSessionState.IDLE
+                VoiceHealthTracker.error("vosk_model_load_failed")
+                abortVoiceStart()
                 snackbarHost.showSnackbar(context.getString(R.string.voice_model_load_failed))
                 return@launch
             }
+            voskEngineHolder.value?.release()
             val engine = VoskEngine(context, model)
+            // In-chat STT takes the same microphone lease as wake word and VAD.
+            val micOwner = "chat-stt:${java.util.UUID.randomUUID()}"
+            fun releaseMic() {
+                VoiceCaptureArbiter.release(micOwner)
+                VoiceCaptureArbiter.unregisterPreemptionHandler(micOwner)
+            }
+            VoiceCaptureArbiter.registerPreemptionHandler(micOwner) {
+                engine.release()
+                releaseMic()
+            }
+            if (!VoiceCaptureArbiter.acquire(micOwner, preemptExisting = true)) {
+                releaseMic()
+                abortVoiceStart()
+                snackbarHost.showSnackbar(context.getString(R.string.speech_recognition_unavailable))
+                return@launch
+            }
             voskEngineHolder.value = engine
             partialVoiceInput = ""
             voiceState = VoiceSessionState.LISTENING
+            VoiceHealthTracker.sessionStarted()
+            VoiceFeedbackPlayer.playReady(context)
             engine.start(
                 scope     = this,
                 onPartial = { partial ->
@@ -517,6 +561,7 @@ fun ChatScreen(
                     voskEngineHolder.value?.release()
                     voskEngineHolder.value = null
                     if (spoken.isNotBlank()) {
+                        VoiceHealthTracker.sessionCompleted()
                         if (autoSend) {
                             voiceState     = VoiceSessionState.PROCESSING
                             voiceChatInput = spoken
@@ -528,12 +573,32 @@ fun ChatScreen(
                         voiceState = VoiceSessionState.IDLE
                     }
                 },
-                onError = { _ ->
+                onError = { error ->
+                    VoiceHealthTracker.error(error.substringBefore(':'))
+                    VoiceFeedbackPlayer.playError(context)
+                    voiceLevel.value = 0f
                     partialVoiceInput = ""
                     voskEngineHolder.value?.release()
                     voskEngineHolder.value = null
-                    voiceState = VoiceSessionState.IDLE
+                    abortVoiceStart()
+                    releaseMic()
                     scope.launch { snackbarHost.showSnackbar(context.getString(R.string.speech_recognition_unavailable)) }
+                },
+                onLevel = { voiceLevel.value = it },
+                onClosed = {
+                    voiceLevel.value = 0f
+                    releaseMic()
+                    // Silence produces no final result; do not stay in LISTENING.
+                    scope.launch {
+                        if (voskEngineHolder.value === engine) {
+                            engine.release()
+                            voskEngineHolder.value = null
+                            if (voiceState == VoiceSessionState.LISTENING) {
+                                voiceState = VoiceSessionState.IDLE
+                                liveChatActiveRef.value = false
+                            }
+                        }
+                    }
                 }
             )
         }
@@ -555,8 +620,10 @@ fun ChatScreen(
     }
 
     val voiceChatPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startInAppStt(autoSend = true)
-        else {
+        if (granted) {
+            liveChatActiveRef.value = true
+            startInAppStt(autoSend = true)
+        } else {
             voiceState = VoiceSessionState.IDLE
             scope.launch { snackbarHost.showSnackbar(context.getString(R.string.microphone_permission_required)) }
         }
@@ -565,13 +632,23 @@ fun ChatScreen(
     val screenCaptureLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            if (!com.airi.assistant.computer.capture.ScreenCaptureService.active.value) {
+                com.airi.assistant.computer.session.ComputerUseSessions.shared.start("")
+                com.airi.assistant.computer.capture.ScreenCaptureService.start(
+                    context.applicationContext, result.resultCode, data,
+                )
+            }
             scope.launch { snackbarHost.showSnackbar(context.getString(R.string.screen_share_started)) }
         }
     }
 
-    LaunchedEffect(wakeCounter) {
-        if (wakeCounter > 0) showWakeActionSheet = true
+    LaunchedEffect(wakePending) {
+        if (wakePending) {
+            showWakeActionSheet = true
+            WakeWordDispatcher.consume()
+        }
     }
 
     if (showWakeActionSheet) {
@@ -594,15 +671,12 @@ fun ChatScreen(
     }
 
     val voiceStateRef = remember { mutableStateOf(VoiceSessionState.IDLE) }
-    val liveChatActiveRef = remember { mutableStateOf(false) }
     val voiceLoopRearmTick = remember { mutableStateOf(0) }
     val vadInterruptedTick = remember { mutableStateOf(0) }
     val isVadInterrupting  = remember { mutableStateOf(false) }
 
     val voiceManager = remember {
         VoiceManager(context, object : VoiceManager.VoiceListener {
-            override fun onWakeWordDetected() {}
-            override fun onSpeechResult(text: String) {}
             override fun onError(error: String) {
                 scope.launch { snackbarHost.showSnackbar(context.userFacingVoiceError(error)) }
                 if (liveChatActiveRef.value) liveChatActiveRef.value = false
@@ -610,6 +684,8 @@ fun ChatScreen(
             override fun onSpeakingStarted() { voiceStateRef.value = VoiceSessionState.SPEAKING }
             override fun onSpeakingDone() {
                 voiceStateRef.value = VoiceSessionState.IDLE
+                // A skipped utterance never reports SPEAKING, so reset the UI state too.
+                if (voiceState == VoiceSessionState.SPEAKING) voiceState = VoiceSessionState.IDLE
                 if (liveChatActiveRef.value) voiceLoopRearmTick.value = voiceLoopRearmTick.value + 1
             }
             override fun onVadInterrupted() {
@@ -627,6 +703,11 @@ fun ChatScreen(
         uri?.let { ChatExporter.exportToUri(context, it, messages, "text/markdown") }
     }
 
+    val realtimePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) com.airi.assistant.voice.LiveVoiceService.startRealtime(context)
+    }
+    RealtimeVoiceScreen()
+
     var speakNextResponse  by rememberSaveable { mutableStateOf(false) }
     var lastSpokenMsgId    by rememberSaveable { mutableStateOf(-1L) }
     var ttsStreamingActive by rememberSaveable { mutableStateOf(false) }
@@ -638,11 +719,15 @@ fun ChatScreen(
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
                 voiceManager.stopVadIfRunning()
+                // A model still loading must not open the microphone after the app is left.
+                if (sttPreparing) sttStartJob?.cancel()
                 stopInAppStt()
                 isVadInterrupting.value = false
                 voiceStateRef.value = VoiceSessionState.IDLE
                 voiceState = VoiceSessionState.IDLE
                 if (liveChatActiveRef.value) liveChatActiveRef.value = false
+            } else if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                resumeTick++
             }
         }
         _lifecycleOwner.lifecycle.addObserver(observer)
@@ -685,14 +770,44 @@ fun ChatScreen(
         }
     }
 
-    LaunchedEffect(voiceState) {
-        if (voiceState == VoiceSessionState.LISTENING) {
+    // Seven seconds of silence, not seven seconds in total: new words restart it.
+    LaunchedEffect(voiceState, partialVoiceInput, sttPreparing) {
+        if (voiceState == VoiceSessionState.LISTENING && !sttPreparing) {
             kotlinx.coroutines.delay(7_000L)
             if (voiceState == VoiceSessionState.LISTENING) {
-                stopInAppStt()
-                voiceState = VoiceSessionState.IDLE
+                // With an engine, onClosed settles the state after the last words are flushed.
+                if (voskEngineHolder.value != null) stopInAppStt() else abortVoiceStart()
             }
         }
+    }
+
+    // In-app voice takes the microphone from the wake word; give it back when idle.
+    val realtimeUi by com.airi.assistant.voice.LiveVoiceService.realtime.collectAsStateWithLifecycle()
+    val realtimeOff = realtimeUi.phase == com.airi.assistant.voice.RealtimePhase.OFF
+    LaunchedEffect(voiceState, liveChatActiveRef.value, realtimeOff, resumeTick) {
+        if (voiceState == VoiceSessionState.IDLE && !liveChatActiveRef.value && realtimeOff) {
+            kotlinx.coroutines.delay(600) // let the previous owner release the microphone
+            // Android refuses a microphone foreground service started from the background.
+            if (_lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                HotwordService.resumeIfEnabled(context)
+            }
+        }
+    }
+
+    /** Ends everything and discards unfinished speech, so nothing is sent after "End". */
+    fun endVoiceSession() {
+        voiceManager.stopVadIfRunning()
+        voiceManager.stopSpeaking()
+        sttStartJob?.cancel()
+        voskEngineHolder.value?.release()
+        voskEngineHolder.value = null
+        partialVoiceInput = ""
+        voiceLevel.value = 0f
+        speakNextResponse = false
+        liveChatActiveRef.value = false
+        isVadInterrupting.value = false
+        voiceStateRef.value = VoiceSessionState.IDLE
+        voiceState = VoiceSessionState.IDLE
     }
 
     val voicePrefs by VoicePreferencesStore.snapshotFlow.collectAsStateWithLifecycle()
@@ -755,6 +870,9 @@ fun ChatScreen(
     }
 
     fun addAttachment(att: ChatAttachment): Boolean {
+        // Read the live draft: multi-file drops and the long-text collector would otherwise
+        // append to a stale snapshot and silently drop earlier attachments.
+        val pendingAttachments = viewModel.currentComposerAttachments()
         if (pendingAttachments.any { existing ->
                 AttachmentPolicy.isSameSource(existing.uri?.toString(), att.uri?.toString())
             }) {
@@ -781,6 +899,7 @@ fun ChatScreen(
         }
     }
     fun removeAttachment(id: String) {
+        val pendingAttachments = viewModel.currentComposerAttachments()
         pendingAttachments.firstOrNull { it.id == id || it.uid == id }
             ?.uri
             ?.let { ComposerTextFileStore.discardIfOwned(context, it) }
@@ -969,11 +1088,6 @@ fun ChatScreen(
     // History panel state (replaces drawer for RTL history side panel)
     var showHistoryPanel by remember { mutableStateOf(false) }
     var showTaskInfo by remember { mutableStateOf(false) }
-    val taskMetrics by remember {
-        derivedStateOf {
-            taskActivityMetrics(agentActivityState.value, agentState.executionId.takeIf { it.isNotBlank() })
-        }
-    }
     // The assistant turn owns the live trace when it has an execution-scoped
     // event stream. Do not render a second copy above the composer.
     val hasInlineExecutionSurface by remember {
@@ -1025,7 +1139,6 @@ fun ChatScreen(
                 isProPlan          = isProPlan,
                 onPointsClick     = { onNavigate(if (isProPlan) AiriRoute.PRO_PLAN else AiriRoute.FREE_PLAN) },
                 onSearchOpen      = { showChatSearch = true },
-                taskMetrics       = taskMetrics,
                 onTaskInfoOpen    = { showTaskInfo = true },
                 onNavigate        = onNavigate
             )
@@ -1040,6 +1153,20 @@ fun ChatScreen(
                         com.airi.assistant.ui.plan.AgentPlanOverlay(
                             modifier = Modifier.fillMaxWidth(),
                             planViewModel = agentPlanViewModel
+                        )
+                    }
+                    if (agentState.isWorking && agentState.sessionId == currentSessionId &&
+                        agentState.executionId.isNotBlank() &&
+                        // A multi-step plan already has its own docked pill.
+                        agentState.nodesTotal == 0
+                    ) {
+                        LiveComputerBar(
+                            executionId = agentState.executionId,
+                            entries = executionTraceState.value.filter {
+                                it.executionId == agentState.executionId && it.sessionId == currentSessionId
+                            },
+                            activityEvents = agentActivityState.value.filter { it.executionId == agentState.executionId },
+                            host = computerSheetHost,
                         )
                     }
                     // The live execution feed is rendered inside the assistant
@@ -1108,13 +1235,6 @@ fun ChatScreen(
                             val toSend = pendingAttachments
                             if (toSend.isNotEmpty()) {
                                 val dispatch: () -> Unit = {
-                                if (toSend.any {
-                                        com.airi.assistant.ui.viewmodel.AttachmentDispatchPolicy.sensitiveFileWarning(it.safeDisplayName) != null
-                                    }) {
-                                    scope.launch {
-                                        snackbarHost.showSnackbar(context.getString(R.string.attachment_sensitive_warning))
-                                    }
-                                }
                                 viewModel.sendMessageWithAttachments(
                                     input = text,
                                     attachments = toSend,
@@ -1129,8 +1249,17 @@ fun ChatScreen(
                                     },
                                 )
                             }
-                            if (viewModel.requiresCloudAttachmentConsent()) {
-                                cloudAttachmentNames = toSend.joinToString(limit = 5, truncated = "…") { it.safeDisplayName }
+                            // A file that looks like a key or credential is confirmed every time.
+                            val sensitive = toSend.any {
+                                com.airi.assistant.ui.viewmodel.AttachmentDispatchPolicy.sensitiveFileWarning(it.safeDisplayName) != null
+                            }
+                            if (viewModel.requiresCloudAttachmentConsent() ||
+                                (sensitive && viewModel.attachmentsMayReachCloud() && !viewModel.cloudTermsAccepted())
+                            ) {
+                                cloudAttachmentSensitive = sensitive
+                                cloudAttachmentNames = toSend.joinToString("\n") { att ->
+                                    "• " + att.safeDisplayName + att.displaySize?.let { " ($it)" }.orEmpty()
+                                }
                                 cloudAttachmentProvider = modelState.activeCloudProvider?.displayName.orEmpty()
                                 cloudAttachmentProviderKey = modelState.activeCloudProvider
                                 rememberCloudAttachmentConsent = false
@@ -1139,6 +1268,7 @@ fun ChatScreen(
                                 dispatch()
                             }
                         } else if (viewModel.requiresLongTextCloudConsent(text)) {
+                            cloudAttachmentSensitive = false
                             cloudAttachmentNames = context.getString(R.string.attachment_cloud_long_text_label, text.length)
                             cloudAttachmentProvider = modelState.activeCloudProvider?.displayName.orEmpty()
                             cloudAttachmentProviderKey = modelState.activeCloudProvider
@@ -1201,6 +1331,14 @@ fun ChatScreen(
                     onTakePhoto   = { launchCameraCapture() },
                     voiceState        = voiceState,
                     isVadInterrupting = isVadInterrupting.value,
+                    liveChatActive    = liveChatActiveRef.value,
+                    voicePreparing    = sttPreparing,
+                    voiceLevel        = voiceLevel,
+                    onEndVoice        = {
+                        // Stopping dictation keeps what was said; ending a chat discards it.
+                        if (!liveChatActiveRef.value && voiceState == VoiceSessionState.LISTENING) stopInAppStt()
+                        else endVoiceSession()
+                    },
                     onMicClick        = mic@{
                         if (voiceState == VoiceSessionState.SPEAKING) {
                             voiceManager.stopVadIfRunning(); voiceManager.stopSpeaking()
@@ -1225,22 +1363,35 @@ fun ChatScreen(
                             if (liveChatActiveRef.value) liveChatActiveRef.value = false
                             stopInAppStt(); return@vc
                         }
-                        // The active voice-chat path is local Vosk STT plus Android TTS.
-                        // Realtime providers remain isolated until their PCM transport is wired end-to-end;
-                        // the UI must never claim a cloud session when it is using local recognition.
+                        // A selected cloud provider runs in LiveVoiceService; otherwise on-device
+                        // recognition and speech below. A blocked selection says why it fell back.
+                        when (com.airi.assistant.voice.RealtimeSetup.decision(context)) {
+                            com.airi.assistant.voice.realtime.RealtimeGate.Decision.REALTIME -> {
+                                voiceManager.stopVadIfRunning(); voiceManager.stopSpeaking()
+                                stopInAppStt()
+                                liveChatActiveRef.value = false
+                                speakNextResponse = false
+                                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
+                                    == PackageManager.PERMISSION_GRANTED
+                                ) com.airi.assistant.voice.LiveVoiceService.startRealtime(context)
+                                else realtimePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                return@vc
+                            }
+                            com.airi.assistant.voice.realtime.RealtimeGate.Decision.BLOCKED_LOCAL_ONLY ->
+                                scope.launch { snackbarHost.showSnackbar(context.getString(R.string.realtime_local_only)) }
+                            com.airi.assistant.voice.realtime.RealtimeGate.Decision.MISSING_KEY ->
+                                scope.launch { snackbarHost.showSnackbar(context.getString(R.string.realtime_missing_key)) }
+                            com.airi.assistant.voice.realtime.RealtimeGate.Decision.LOCAL -> Unit
+                        }
                         when {
+                            // A second tap while the reply is generating ends the loop.
+                            liveChatActiveRef.value -> endVoiceSession()
                             !voiceCapability.speechRecognitionReady -> onNavigate(AiriRoute.VOICE_SETTINGS)
                             !voiceCapability.inferenceReady -> onNavigate(AiriRoute.MODELS)
                             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
                                 == PackageManager.PERMISSION_GRANTED -> {
-                                viewModel.toggleVoiceMode()
-                                if (!voiceModeActive) {
-                                    liveChatActiveRef.value = true
-                                    startInAppStt(autoSend = true)
-                                } else {
-                                    liveChatActiveRef.value = false
-                                    stopInAppStt()
-                                }
+                                liveChatActiveRef.value = true
+                                startInAppStt(autoSend = true)
                             }
                             else -> voiceChatPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         }
@@ -1317,7 +1468,7 @@ fun ChatScreen(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Outlined.Search, contentDescription = null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Outlined.Search, contentDescription = null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         OutlinedTextField(
                             value = chatSearchQuery,
@@ -1345,6 +1496,9 @@ fun ChatScreen(
                     }
                 }
             }
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.airi.assistant.ui.activity.LocalComputerSheetHost provides computerSheetHost,
+            ) {
             ChatMessageList(
                 messages      = filteredChatMessages,
                 streamingTextFlow = viewModel.streamingText,
@@ -1411,6 +1565,8 @@ fun ChatScreen(
                     .fillMaxSize()
                     .padding(top = if (showChatSearch) 72.dp else 0.dp)
             )
+            }
+            com.airi.assistant.ui.activity.ComputerSheetOutlet(computerSheetHost)
             if (showChatSearch && chatSearchQuery.isNotBlank() && filteredChatMessages.isEmpty()) {
                 Surface(
                     modifier = Modifier.align(Alignment.Center).padding(24.dp),
@@ -1426,25 +1582,6 @@ fun ChatScreen(
                 }
             }
 
-            // Shown when the user is in live/duplex voice mode
-            if (liveChatActiveRef.value || voiceState != VoiceSessionState.IDLE) {
-                com.airi.assistant.ui.components.VoiceLiveOverlay(
-                    voiceState = voiceState,
-                    caption    = if (voiceState == VoiceSessionState.PROCESSING) "…" else "",
-                    onStop     = {
-                        voiceManager.stopVadIfRunning()
-                        voiceManager.stopSpeaking()
-                        stopInAppStt()
-                        liveChatActiveRef.value = false
-                        isVadInterrupting.value = false
-                        voiceStateRef.value = VoiceSessionState.IDLE
-                        voiceState = VoiceSessionState.IDLE
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                )
-            }
             // Release builds suppress diagnostics regardless of stored preferences.
             val isDebugVisible = DebugOverlayPolicy.shouldShowDiagnostics(
                 com.airi.assistant.BuildConfig.DEBUG,
@@ -1460,7 +1597,7 @@ fun ChatScreen(
             if (!isOnline) {
                 Box(modifier = Modifier.align(Alignment.TopCenter)) {
                 Surface(
-                    color    = Color(0xFF1A1A2E),
+                    color    = AiriCard,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -1553,8 +1690,9 @@ fun ChatScreen(
 
     if (showTaskInfo) {
         TaskInfoBottomSheet(
-            isWorking = agentState.isWorking,
-            executionId = agentState.executionId.takeIf { it.isNotBlank() },
+            sessionId = currentSessionId,
+            onOpenRun = { runId -> onNavigate(AiriRoute.agentRun(runId)) },
+            onOpenArtifact = { id -> onNavigate(AiriRoute.artifactPreview(id)) },
             onDismiss = { showTaskInfo = false }
         )
     }
@@ -1600,12 +1738,18 @@ fun ChatScreen(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     Text(
                         stringResource(R.string.attachment_cloud_consent_message, cloudAttachmentProvider, cloudAttachmentNames),
                         color = AiriTheme.onBackground.copy(alpha = 0.8f),
                     )
-                    Row(
+                    if (cloudAttachmentSensitive) {
+                        Text(stringResource(R.string.attachment_sensitive_warning), color = SemanticWarn)
+                    }
+                    if (!cloudAttachmentSensitive) Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -1626,6 +1770,12 @@ fun ChatScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
+                    // Consent is for the provider named in this dialog; do not send to a different one.
+                    if (modelState.activeCloudProvider != cloudAttachmentProviderKey) {
+                        pendingCloudAttachmentDispatch = null
+                        scope.launch { snackbarHost.showSnackbar(context.getString(R.string.attachment_cloud_provider_changed)) }
+                        return@TextButton
+                    }
                     if (rememberCloudAttachmentConsent) {
                         viewModel.setCloudAttachmentConsentAllowed(cloudAttachmentProviderKey, true)
                     }
@@ -1740,7 +1890,7 @@ private fun MemoryAcceptanceBanner(
                     shape = AIRIShapes.sm,
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp)
                 ) {
-                    Text(stringResource(R.string.memory_accept), color = Color.White)
+                    Text(stringResource(R.string.memory_accept), color = CosmicOnAccent)
                 }
             }
         }
@@ -1779,7 +1929,6 @@ private fun AiriChatTopBar(
     onNewChat: () -> Unit,
     onPointsClick: () -> Unit = {},
     onSearchOpen: () -> Unit = {},
-    taskMetrics: com.airi.assistant.ui.activity.TaskActivityMetrics = com.airi.assistant.ui.activity.TaskActivityMetrics(),
     onTaskInfoOpen: () -> Unit = {},
     onNavigate: (String) -> Unit = {}
 ) {
@@ -1816,8 +1965,8 @@ private fun AiriChatTopBar(
                 Row(
                     modifier = Modifier
                         .clip(AIRIShapes.pill)
-                        .background(ModelPillBg)
-                        .border(0.5.dp, ModelPillBorder, AIRIShapes.pill)
+                        .background(AiriCard)
+                        .border(0.5.dp, AiriBorder, AIRIShapes.pill)
                         .clickable { onModelPickerOpen() }
                         .padding(horizontal = 14.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1832,7 +1981,7 @@ private fun AiriChatTopBar(
                                 when {
                                     agentState.isWorking     -> CosmicAccent
                                     modelState.isModelReady  -> SemanticSuccess
-                                    modelState.isCloudReady  -> Color(0xFF4FC3F7)
+                                    modelState.isCloudReady  -> CosmicAccentAlt
                                     modelState.isModelLoading -> SemanticWarn
                                     else                     -> AiriTheme.outline
                                 }
@@ -1856,7 +2005,7 @@ private fun AiriChatTopBar(
                         overflow = TextOverflow.Ellipsis
                     )
                     Icon(
-                        Icons.Default.KeyboardArrowDown,
+                        Icons.Outlined.KeyboardArrowDown,
                         contentDescription = null,
                         tint = AiriTheme.onBackground.copy(alpha = 0.50f),
                         modifier = Modifier.size(14.dp)
@@ -1896,7 +2045,6 @@ private fun AiriChatTopBar(
                 )
             }
             TaskInfoMenu(
-                metrics = taskMetrics,
                 onSearch = onSearchOpen,
                 onTaskInfo = onTaskInfoOpen,
             )
@@ -2030,6 +2178,18 @@ private fun AiriModelPickerSheet(
         com.airi.assistant.execution.cloud.EmbeddedProviderConfig.getActiveProvider(context)
     ) }
 
+    // "Freeze" is the existing execution mode seen per model, so routing is unchanged:
+    // cloud frozen = LOCAL_ONLY, on-device frozen = CLOUD_ONLY, neither = HYBRID.
+    val mode by viewModel.executionMode.collectAsState()
+    val cloudFrozen = mode == com.airi.assistant.execution.ExecutionMode.LOCAL_ONLY && activeProv.value != null
+    val localFrozen = mode == com.airi.assistant.execution.ExecutionMode.CLOUD_ONLY
+    val bothActive = modelState.isModelReady && modelState.isCloudReady && !cloudFrozen && !localFrozen
+    val localFallback = remember {
+        com.airi.assistant.execution.prefs.ExecModePreferences(context).offlineFallbackEnabled
+    }
+    // Back to both models goes through the same gate as choosing Hybrid anywhere else.
+    val unfreeze = { viewModel.requestSetExecutionMode(com.airi.assistant.execution.ExecutionMode.HYBRID) }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -2048,6 +2208,8 @@ private fun AiriModelPickerSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // The list is taller than the sheet once local and cloud models add up.
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
             Text(
@@ -2056,6 +2218,14 @@ private fun AiriModelPickerSheet(
                 textAlign = TextAlign.End,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
             )
+            if (bothActive) {
+                Text(
+                    stringResource(R.string.model_freeze_hint),
+                    color = AiriTheme.onSurfaceVariant, fontSize = 12.sp,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+                )
+            }
             if (localModels.isNotEmpty()) {
                 Text(
                     stringResource(R.string.chat_on_device_label),
@@ -2067,9 +2237,25 @@ private fun AiriModelPickerSheet(
                 localModels.forEach { model ->
                     val isSelected = modelState.isModelReady &&
                         modelState.selectedModelId == model.id
+                    val isLoaded = modelState.isModelReady && modelState.selectedModelId == model.id
+                    val frozen = isLoaded && localFrozen
                     ModelPickerRow(
                         name      = model.name,
-                        subtitle  = stringResource(R.string.chat_local_privacy),
+                        subtitle  = stringResource(
+                            when {
+                                !frozen -> R.string.chat_local_privacy
+                                localFallback -> R.string.model_frozen_fallback
+                                else -> R.string.model_frozen
+                            }
+                        ),
+                        frozen    = frozen,
+                        onToggleFreeze = when {
+                            frozen -> unfreeze
+                            isLoaded && bothActive -> {
+                                { viewModel.requestSetExecutionMode(com.airi.assistant.execution.ExecutionMode.CLOUD_ONLY) }
+                            }
+                            else -> null
+                        },
                         icon      = Icons.Outlined.Memory,
                         isSelected = isSelected,
                         onClick   = {
@@ -2093,9 +2279,19 @@ private fun AiriModelPickerSheet(
             builtinCloud.forEach { prov ->
                 val isSelected = modelState.isCloudReady &&
                     activeProv.value?.id == prov.id
+                val isActive = activeProv.value?.id == prov.id
+                val frozen = isActive && cloudFrozen
                 ModelPickerRow(
                     name      = prov.displayLabel,
-                    subtitle  = prov.description,
+                    subtitle  = if (frozen) stringResource(R.string.model_frozen) else prov.description,
+                    frozen    = frozen,
+                    onToggleFreeze = when {
+                        frozen -> unfreeze
+                        isActive && bothActive -> {
+                            { viewModel.requestSetExecutionMode(com.airi.assistant.execution.ExecutionMode.LOCAL_ONLY) }
+                        }
+                        else -> null
+                    },
                     icon      = Icons.Outlined.Cloud,
                     isSelected = isSelected,
                     onClick   = {
@@ -2131,7 +2327,9 @@ private fun ModelPickerRow(
     subtitle: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     isSelected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    frozen: Boolean = false,
+    onToggleFreeze: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier
@@ -2141,15 +2339,25 @@ private fun ModelPickerRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (isSelected) {
+        if (isSelected && !frozen) {
             Box(
                 modifier = Modifier.size(22.dp).clip(CircleShape).background(CosmicAccent),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.Check, null, tint = AiriTheme.onBackground, modifier = Modifier.size(14.dp))
+                Icon(Icons.Outlined.Check, null, tint = CosmicOnAccent, modifier = Modifier.size(14.dp))
             }
+        } else if (frozen) {
+            Icon(Icons.Outlined.AcUnit, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
         } else {
             Spacer(Modifier.size(22.dp))
+        }
+        if (onToggleFreeze != null) {
+            TextButton(onClick = onToggleFreeze) {
+                Text(
+                    stringResource(if (frozen) R.string.model_unfreeze else R.string.model_freeze),
+                    color = CosmicAccent, fontSize = 13.sp
+                )
+            }
         }
         Column(
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
@@ -2176,12 +2384,6 @@ private fun AiriHistoryPanel(
     onSessionSelected: () -> Unit,
     onNewChat: () -> Unit
 ) {
-    val context = LocalContext.current
-    val sessions by viewModel.sessions.collectAsStateWithLifecycle()
-    val favoriteSessionIds by viewModel.favoriteSessionIds.collectAsStateWithLifecycle()
-    var renameTarget by remember { mutableStateOf<com.airi.assistant.memory.dao.ChatSessionSummary?>(null) }
-    var renameDraft by remember { mutableStateOf("") }
-
     ModalDrawerSheet(
         drawerContainerColor = AiriTheme.surface,
         drawerContentColor   = AiriTheme.onSurface,
@@ -2211,7 +2413,7 @@ private fun AiriHistoryPanel(
                         .background(AiriTheme.onBackground.copy(alpha = 0.06f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.Close,
+                    Icon(Icons.Outlined.Close,
                         contentDescription = stringResource(R.string.cd_close),
                         tint = AiriTheme.onBackground.copy(alpha = 0.7f),
                         modifier = Modifier.size(16.dp)
@@ -2221,109 +2423,35 @@ private fun AiriHistoryPanel(
 
             Divider(color = AiriTheme.outline)
 
-            // New conversation button
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp)
-                    .clip(AIRIShapes.md)
-                    .background(CosmicAccent.copy(alpha = 0.12f))
-                    .border(1.dp, CosmicAccent.copy(alpha = 0.30f), AIRIShapes.md)
-                    .clickable { onNewChat() }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(AIRIShapes.xs)
-                        .background(CosmicAccent),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, tint = AiriTheme.onBackground, modifier = Modifier.size(16.dp))
-                }
-                Text(
-                    stringResource(R.string.new_conversation),
-                    color = CosmicAccent,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            if (sessions.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            Icons.Outlined.Forum,
-                            contentDescription = null,
-                            tint = AiriTheme.onBackground.copy(alpha = 0.25f),
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            stringResource(R.string.history_no_sessions),
-                            color = AiriTheme.outline,
-                            fontSize = 14.sp
-                        )
-                    }
-                }
-            } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(sessions, key = { it.id }) { session ->
-                            HistorySessionItem(
-                                session = session,
-                                onSelect = {
-                                    viewModel.loadSession(session.id)
-                                    onSessionSelected()
-                                },
-                                onDelete = { viewModel.deleteSession(session.id) },
-                                onRename = { renameDraft = session.title; renameTarget = session },
-                                onPin = { viewModel.setSessionPinned(session.id, !session.isPinned) },
-                                isFavorite = session.id in favoriteSessionIds,
-                                onFavorite = { viewModel.setSessionFavorite(session.id, session.id !in favoriteSessionIds) },
-                                onArchive = { viewModel.archiveSession(session.id) },
-                                icon = historySessionIcon(viewModel.sessionIconKey(session)),
-                                onShare = { shareSession(context, session, context.getString(R.string.history_share)) }
-                            )
-                    }
-                }
-            }
+            SessionHistoryList(
+                viewModel = viewModel,
+                onSessionSelected = onSessionSelected,
+                onNewChat = onNewChat,
+            )
         }
     }
-    renameTarget?.let { session ->
-        AlertDialog(
-            onDismissRequest = { renameTarget = null },
-            containerColor = AiriTheme.surface,
-            title = { Text(stringResource(R.string.rename_chat), modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End) },
-            text = {
-                OutlinedTextField(
-                    value = renameDraft,
-                    onValueChange = { renameDraft = it.take(80) },
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.rename_chat_hint)) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.renameSession(session.id, renameDraft)
-                    renameTarget = null
-                }) { Text(stringResource(R.string.rename_chat)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { renameTarget = null }) { Text(stringResource(R.string.cancel)) }
-            }
-        )
-    }
 }
+/** Computes the live run's timeline for the strip above the composer. */
+@Composable
+private fun LiveComputerBar(
+    executionId: String,
+    entries: List<ExecutionTraceEvent>,
+    activityEvents: List<com.airi.assistant.ui.activity.ActivityEvent>,
+    host: com.airi.assistant.ui.activity.ComputerSheetHost,
+) {
+    val projection = com.airi.assistant.ui.trace.rememberExecutionProjection(executionId, entries, activityEvents)
+    if (!projection.admitted || projection.events.isEmpty()) return
+    val timeline = remember(projection) {
+        com.airi.assistant.ui.activity.buildActivityTimeline(projection, isWorking = true)
+    }
+    com.airi.assistant.ui.activity.ComputerWorkingBar(
+        executionId = executionId,
+        timeline = timeline,
+        host = host,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+    )
+}
+
 // Message list
 @Composable
 fun ChatMessageList(
@@ -2633,8 +2761,6 @@ fun ChatMessageList(
                                     imageUri           = msg.imageUri,
                                     attachments        = msg.attachments,
                                     attachmentManifestItems = msg.attachmentManifestItems,
-                                    voiceRecordingPath = msg.voiceRecordingPath,
-                                    voiceDurationMs    = msg.voiceDurationMs,
                                     onEdit             = { onEditMessage(msg.text) },
                                     onDelete           = { onDeleteMessage(msg) }
                                 )
@@ -2771,7 +2897,7 @@ private fun InlineApprovalCard(
                 Icon(
                     imageVector = if (request.isDestructive) Icons.Outlined.Warning else Icons.Outlined.Lock,
                     contentDescription = null,
-                    tint = if (request.isDestructive) Color(0xFFFFB300) else CosmicAccent,
+                    tint = if (request.isDestructive) SemanticWarn else CosmicAccent,
                     modifier = Modifier.size(22.dp),
                 )
                 Column(modifier = Modifier.weight(1f)) {
@@ -2783,7 +2909,7 @@ private fun InlineApprovalCard(
                     )
                     Text(
                         text = request.actionDisplayName,
-                        color = if (request.isDestructive) Color(0xFFFFB300) else CosmicAccent,
+                        color = if (request.isDestructive) SemanticWarn else CosmicAccent,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
                     )
@@ -2808,21 +2934,6 @@ private fun InlineApprovalCard(
                     request.targetSummary.takeIf { it.isNotBlank() }?.let {
                         Text(stringResource(R.string.execution_center_approval_target, it), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    val coordinates = listOf(
-                        "task" to request.taskId,
-                        "run" to request.runId,
-                        "step" to request.stepId,
-                        "action" to request.actionId,
-                    ).filter { it.second.isNotBlank() }
-                    if (coordinates.isNotEmpty()) {
-                        Text(
-                            text = coordinates.joinToString(" · ") { "${it.first}=${it.second.take(24)}" },
-                            color = AiriTheme.onSurfaceVariant.copy(alpha = 0.65f),
-                            fontSize = 10.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
             }
             if (request.isDestructive) {
@@ -2845,7 +2956,7 @@ private fun InlineApprovalCard(
                     enabled = !submitted,
                     modifier = Modifier.weight(1f),
                     shape = AIRIShapes.md,
-                    colors = ButtonDefaults.buttonColors(containerColor = CosmicAccent, contentColor = Color.Black),
+                    colors = ButtonDefaults.buttonColors(containerColor = CosmicAccent, contentColor = CosmicOnAccent),
                 ) { Text(stringResource(R.string.run_approval_allow_once), fontWeight = FontWeight.Bold) }
             }
             if (!request.isDestructive) {
@@ -2866,7 +2977,7 @@ private fun GenerationStoppedBubble() {
             .fillMaxWidth()
             .padding(horizontal = 10.dp, vertical = 2.dp),
         shape = AIRIShapes.xl,
-        color = Color(0xFF3A2E17),
+        color = SemanticWarnContainer,
         border = BorderStroke(1.dp, Color(0xFFE0A83B).copy(alpha = 0.55f)),
         tonalElevation = 0.dp,
     ) {
@@ -2880,12 +2991,12 @@ private fun GenerationStoppedBubble() {
             Icon(
                 imageVector = Icons.Outlined.PauseCircleOutline,
                 contentDescription = null,
-                tint = Color(0xFFFFC857),
+                tint = SemanticWarn,
                 modifier = Modifier.size(20.dp),
             )
             Text(
                 text = stringResource(R.string.exec_generation_cancelled),
-                color = Color(0xFFFFD98A),
+                color = SemanticWarn,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Start,
@@ -2905,7 +3016,7 @@ private fun FinalAnswerVerificationBadge(state: FinalAnswerUiState) {
     val subtitle = stringResource(
         if (positive) R.string.execution_review_passed_subtitle else R.string.execution_review_attention_subtitle
     )
-    val tint = if (positive) Color(0xFF7AD9A1) else Color(0xFFFFC266)
+    val tint = if (positive) SemanticSuccess else SemanticWarn
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -3002,8 +3113,6 @@ fun UserBubble(
     attachmentManifestItems: List<com.airi.assistant.ui.components.AttachmentPresentationItem> = emptyList(),
     onEdit: () -> Unit = {},
     onDelete: () -> Unit = {},
-    voiceRecordingPath: String? = null,
-    voiceDurationMs: Long = 0L
 ) {
     val displayText = remember(text, imageUri) {
         if (imageUri != null) text.replace(Regex("""\s*\n*\[image:[^\]]*\]\s*$"""), "").trim()
@@ -3082,21 +3191,11 @@ fun UserBubble(
                             .widthIn(max = bubbleMaxWidth)
                             .wrapContentWidth()
                             .clip(AIRIShapes.userBubble)
-                            .background(AiriTheme.surfaceVariant)
+                            .background(AiriUserBubble)
                             .then(bubbleGesture)
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         horizontalAlignment = Alignment.End
                     ) {
-                    // Voice message display
-                    if (voiceRecordingPath != null && voiceDurationMs > 0) {
-                        com.airi.assistant.ui.components.VoiceMessageBubble(
-                            durationMs  = voiceDurationMs,
-                            isPlaying   = false,
-                            progress    = 0f,
-                            onPlayPause = { /* playback handled by parent */ },
-                            modifier    = Modifier.padding(vertical = 4.dp)
-                        )
-                    }
                     if (displayText.isNotBlank()) {
                         CompositionLocalProvider(LocalLayoutDirection provides chatTextDirection(displayText)) {
                             if (isSelectingText) {
@@ -3713,7 +3812,7 @@ fun AiBubble(
                         if (messageTarget.canPerform(ContentUnitAction.COPY)) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.copy), color = AiriTheme.onBackground) },
-                                leadingIcon = { Icon(Icons.Outlined.ContentCopy, null, tint = AiriTheme.onBackground.copy(0.7f), modifier = Modifier.size(16.dp)) },
+                                leadingIcon = { Icon(Icons.Outlined.ContentCopy, null, tint = AiriTheme.onBackground.copy(0.7f), modifier = Modifier.size(18.dp)) },
                                 onClick = {
                                     showContextMenu = false
                                     performMessageAction(ContentUnitAction.COPY)
@@ -3722,7 +3821,7 @@ fun AiBubble(
                         }
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.select_text), color = AiriTheme.onBackground) },
-                            leadingIcon = { Icon(Icons.Outlined.TextFields, null, tint = AiriTheme.onBackground.copy(0.7f), modifier = Modifier.size(16.dp)) },
+                            leadingIcon = { Icon(Icons.Outlined.TextFields, null, tint = AiriTheme.onBackground.copy(0.7f), modifier = Modifier.size(18.dp)) },
                             onClick = {
                                 showContextMenu = false
                                 isSelectingText = true
@@ -3732,14 +3831,14 @@ fun AiBubble(
                         if (messageTarget.canPerform(ContentUnitAction.EXPORT_PDF)) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.chat_export_pdf), color = AiriTheme.onBackground) },
-                                leadingIcon = { Icon(Icons.Outlined.PictureAsPdf, null, tint = AiriTheme.onBackground.copy(0.7f), modifier = Modifier.size(16.dp)) },
+                                leadingIcon = { Icon(Icons.Outlined.PictureAsPdf, null, tint = AiriTheme.onBackground.copy(0.7f), modifier = Modifier.size(18.dp)) },
                                 onClick = { showContextMenu = false; performMessageAction(ContentUnitAction.EXPORT_PDF) }
                             )
                         }
                         if (messageTarget.canPerform(ContentUnitAction.EXPORT_MARKDOWN)) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.chat_export_markdown), color = AiriTheme.onBackground) },
-                                leadingIcon = { Icon(Icons.Outlined.Description, null, tint = AiriTheme.onBackground.copy(0.7f), modifier = Modifier.size(16.dp)) },
+                                leadingIcon = { Icon(Icons.Outlined.Description, null, tint = AiriTheme.onBackground.copy(0.7f), modifier = Modifier.size(18.dp)) },
                                 onClick = { showContextMenu = false; performMessageAction(ContentUnitAction.EXPORT_MARKDOWN) }
                             )
                         }
@@ -3787,7 +3886,7 @@ fun AiBubble(
                     }
                     // More actions
                     IconButton(onClick = { showContextMenu = true }, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Outlined.MoreHoriz, contentDescription = stringResource(R.string.more_options), tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Outlined.MoreHoriz, contentDescription = stringResource(R.string.more_options), tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
                     }
                     // Copy full message — deliberately separate from unit copy actions.
                     if (messageTarget.canPerform(ContentUnitAction.COPY)) {
@@ -3810,7 +3909,7 @@ fun AiBubble(
                             .fillMaxWidth()
                             .clip(AIRIShapes.sm)
                             .background(CosmicAccent.copy(alpha = 0.07f))
-                            .border(0.5.dp, if (trace.hasErrors) Color(0xFFFF5252).copy(0.35f) else CosmicAccent.copy(0.3f), AIRIShapes.sm)
+                            .border(0.5.dp, if (trace.hasErrors) SemanticError.copy(0.35f) else CosmicAccent.copy(0.3f), AIRIShapes.sm)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().clickable { traceExpanded = !traceExpanded }.padding(horizontal = 10.dp, vertical = 7.dp),
@@ -3841,7 +3940,7 @@ fun AiBubble(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(step.displayName, color = AiriTheme.onBackground.copy(0.85f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
                                             val detail = step.error ?: step.outputSummary.take(80)
-                                            if (detail.isNotBlank()) Text(detail, color = if (step.error != null) Color(0xFFFF5252).copy(0.8f) else Color.White.copy(0.4f), fontSize = 10.sp)
+                                            if (detail.isNotBlank()) Text(detail, color = if (step.error != null) SemanticError.copy(0.8f) else Color.White.copy(0.4f), fontSize = 10.sp)
                                         }
                                     }
                                 }
@@ -3947,7 +4046,7 @@ private fun CameraXCaptureDialog(
                                 override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) { captured = CameraCaptureSupport.isUsableResult(true, outputFile) }
                                 override fun onError(exception: ImageCaptureException) { outputFile.delete() }
                             })
-                        }) { Icon(Icons.Default.CameraAlt, contentDescription = stringResource(R.string.take_photo)) }
+                        }) { Icon(Icons.Outlined.CameraAlt, contentDescription = stringResource(R.string.take_photo)) }
                         IconButton(onClick = { lens = CameraCaptureSupport.nextLens(lens) }) {
                             Icon(Icons.Outlined.Cameraswitch, contentDescription = stringResource(R.string.camera_capture_switch_lens), tint = Color.White)
                         }
@@ -3980,7 +4079,7 @@ private fun ExternalLinkWarningDialog(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Surface(shape = CircleShape, color = Color(0xFFFFB74D).copy(alpha = 0.16f)) {
-                        Icon(Icons.Outlined.OpenInNew, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.padding(9.dp).size(22.dp))
+                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.padding(9.dp).size(22.dp))
                     }
                     Text(stringResource(R.string.assistant_link_warning_title), color = AiriTheme.onBackground, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 }
@@ -4228,175 +4327,6 @@ private fun AiriThinkingRow(label: String) {
     }
 }
 
-@Composable
-private fun AiriThinkingDots() {
-    val generatingDescription = stringResource(R.string.cd_airi_generating_response)
-    Row(
-        modifier = Modifier.semantics { contentDescription = generatingDescription }.padding(vertical = 7.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        repeat(3) {
-            Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(CosmicAccent.copy(alpha = 0.65f)))
-        }
-    }
-}
-
-@Composable
-private fun ChatImageAttachmentPreview(
-    attachment: ChatAttachment,
-    onPreview: () -> Unit,
-) {
-    val context = LocalContext.current
-    val model: Any? = attachment.uri ?: attachment.bitmap
-    Surface(
-        modifier = Modifier
-            .size(176.dp)
-            .clip(AIRIShapes.md)
-            .clickable(onClick = onPreview),
-
-        shape = AIRIShapes.md,
-        color = AiriTheme.surfaceVariant,
-        border = BorderStroke(1.dp, AiriTheme.outline.copy(alpha = 0.65f)),
-        tonalElevation = 1.dp,
-    ) {
-        if (model != null) {
-            AsyncImage(
-                model = ImageRequest.Builder(context).data(model).crossfade(true).build(),
-                contentDescription = stringResource(R.string.attachment_type_image),
-                modifier = Modifier.fillMaxSize(),
-                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-            )
-        } else {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    Icons.Outlined.BrokenImage,
-                    contentDescription = stringResource(R.string.attachment_type_image),
-                    tint = AiriTheme.onSurfaceVariant,
-                    modifier = Modifier.size(32.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AttachmentChip(
-    attachment: com.airi.assistant.domain.ChatAttachment,
-    isRemovalEnabled: Boolean = true,
-    onRemove: () -> Unit,
-    onPreview: () -> Unit,
-) {
-    // Attachment cards are neutral document/media surfaces; the accent color is
-    // reserved for actions and must not make every file look like a primary CTA.
-    val context = LocalContext.current
-    val isImageAttachment = attachment.contentType == AttachmentPolicy.ContentType.IMAGE
-    val chipWidth = if (isImageAttachment) 92.dp else 108.dp
-    val chipHeight = if (isImageAttachment) 92.dp else 84.dp
-    val typeLabel = when (attachment.contentType) {
-        AttachmentPolicy.ContentType.IMAGE -> stringResource(R.string.attachment_type_image)
-        AttachmentPolicy.ContentType.VIDEO -> stringResource(R.string.attachment_type_video)
-        AttachmentPolicy.ContentType.TEXT -> stringResource(R.string.attachment_type_text)
-        AttachmentPolicy.ContentType.DOCUMENT -> stringResource(R.string.attachment_type_document)
-        AttachmentPolicy.ContentType.FILE -> stringResource(R.string.attachment_type_file)
-    }
-    val badgeLabel = attachment.safeDisplayName.substringAfterLast('.', "")
-        .takeIf { it.isNotBlank() }
-        ?.uppercase()
-        ?.take(8)
-        ?: when (attachment.contentType) {
-            AttachmentPolicy.ContentType.IMAGE -> "IMG"
-            AttachmentPolicy.ContentType.VIDEO -> "VIDEO"
-            AttachmentPolicy.ContentType.TEXT -> "TXT"
-            AttachmentPolicy.ContentType.DOCUMENT -> "DOC"
-            AttachmentPolicy.ContentType.FILE -> "FILE"
-        }
-    Box(
-        modifier = Modifier
-            .size(width = chipWidth, height = chipHeight)
-            .shadow(2.dp, AIRIShapes.md, ambientColor = Color.Black.copy(alpha = 0.14f), spotColor = Color.Black.copy(alpha = 0.20f))
-            .clip(AIRIShapes.md)
-            .background(AiriTheme.surfaceVariant.copy(alpha = 0.98f))
-            .border(1.dp, AiriTheme.outline.copy(alpha = 0.65f), AIRIShapes.md)
-            .clickable(onClick = onPreview)
-            .semantics {
-                contentDescription = "${attachment.safeDisplayName}, $typeLabel"
-                role = Role.Button
-            }
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(if (isImageAttachment) 80.dp else 56.dp)
-                .padding(horizontal = if (isImageAttachment) 3.dp else 6.dp, vertical = 3.dp)
-                .clip(AIRIShapes.sm)
-                .background(AiriTheme.surface.copy(alpha = 0.72f)),
-            contentAlignment = Alignment.Center
-        ) {
-            val fallback = when (attachment.contentType) {
-                AttachmentPolicy.ContentType.IMAGE -> Icons.Default.Image
-                AttachmentPolicy.ContentType.VIDEO -> Icons.Outlined.Videocam
-                AttachmentPolicy.ContentType.TEXT -> Icons.Outlined.Description
-                AttachmentPolicy.ContentType.DOCUMENT -> Icons.Outlined.Article
-                AttachmentPolicy.ContentType.FILE -> Icons.Default.AttachFile
-            }
-            val thumbModel: Any? = attachment.uri ?: attachment.bitmap
-            if (attachment.isVisualImage && thumbModel != null) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context).data(thumbModel).crossfade(true).build(),
-                    contentDescription = typeLabel,
-                    modifier = Modifier.matchParentSize(),
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                )
-            } else {
-                Icon(fallback, contentDescription = typeLabel, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
-            }
-            if (attachment.contentType == AttachmentPolicy.ContentType.VIDEO) {
-                Surface(
-                    shape = CircleShape,
-                    color = AiriTheme.onSurface.copy(alpha = 0.78f),
-                    modifier = Modifier.size(34.dp),
-                ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.workspace_preview), tint = AiriTheme.surface, modifier = Modifier.padding(7.dp))
-                }
-            }
-        }
-        Surface(
-            shape = AIRIShapes.sm,
-            color = AiriTheme.surface.copy(alpha = 0.96f),
-            contentColor = AiriTheme.onSurfaceVariant,
-            border = BorderStroke(1.dp, AiriTheme.outline.copy(alpha = 0.70f)),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 5.dp)
-        ) {
-            Text(
-                badgeLabel,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.25.sp,
-                maxLines = 1,
-                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-            )
-        }
-        if (isRemovalEnabled) {
-            IconButton(
-                onClick = onRemove,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(6.dp)
-                    .size(26.dp)
-                    .background(AiriTheme.surface.copy(alpha = 0.92f), CircleShape),
-            ) {
-                Icon(
-                    Icons.Default.Close,
-                    contentDescription = stringResource(R.string.remove),
-                    tint = AiriTheme.onSurfaceVariant,
-                    modifier = Modifier.size(14.dp),
-                )
-            }
-        }
-    }
-}
-
 private fun formatAttachmentBytes(bytes: Long?): String? = bytes?.takeIf { it >= 0L }?.let {
     when {
         it >= 1024L * 1024L -> "${"%.1f".format(it / (1024.0 * 1024.0))} MB"
@@ -4491,7 +4421,7 @@ private fun AttachmentPreviewDialog(attachment: ChatAttachment, onDismiss: () ->
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Outlined.OpenInNew, null, modifier = Modifier.size(17.dp))
+                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(stringResource(R.string.open_attachment))
                     }
@@ -4588,6 +4518,10 @@ fun AiriChatInputBar(
     voiceInput: String,
     voicePartial: String = "",
     voiceState: VoiceSessionState = VoiceSessionState.IDLE,
+    liveChatActive: Boolean = false,
+    voicePreparing: Boolean = false,
+    voiceLevel: StateFlow<Float> = MutableStateFlow(0f),
+    onEndVoice: () -> Unit = {},
     isVadInterrupting: Boolean = false,
     smartReplies: List<SmartReply> = emptyList(),
     onSend: (String, () -> Unit) -> Unit,
@@ -4854,7 +4788,7 @@ fun AiriChatInputBar(
                     colors = ButtonDefaults.buttonColors(containerColor = CosmicAccent),
                     shape = AIRIShapes.md
                 ) {
-                    Text(stringResource(R.string.auto_convert), color = Color.White)
+                    Text(stringResource(R.string.auto_convert), color = CosmicOnAccent)
                 }
                 TextButton(
                     onClick = { hasDismissedBottomSheet = true },
@@ -4907,38 +4841,17 @@ fun AiriChatInputBar(
             )
         }
 
-        // Voice state banner
-        if (voiceState != VoiceSessionState.IDLE) {
-            val waveColor = when {
-                isVadInterrupting                           -> Color(0xFFFFB347)
-                voiceState == VoiceSessionState.LISTENING  -> Color(0xFFFF6B6B)
-                voiceState == VoiceSessionState.PROCESSING -> CosmicAccent
-                voiceState == VoiceSessionState.SPEAKING   -> Color(0xFF4FC3F7)
-                else -> CosmicAccent
-            }
-            val label = when {
-                isVadInterrupting                          -> stringResource(R.string.voice_interrupting)
-                voiceState == VoiceSessionState.LISTENING  -> stringResource(R.string.voice_listening)
-                voiceState == VoiceSessionState.PROCESSING -> stringResource(R.string.voice_processing)
-                voiceState == VoiceSessionState.SPEAKING   -> stringResource(R.string.voice_speaking)
-                else -> ""
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                VoiceWaveformBars(active = voiceState == VoiceSessionState.LISTENING || isVadInterrupting, color = waveColor)
-                Spacer(Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(label, color = waveColor, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    if (voiceState == VoiceSessionState.LISTENING && voicePartial.isNotBlank()) {
-                        Text(
-                            text = voicePartial,
-                            color = AiriTheme.onBackground.copy(alpha = 0.72f),
-                            fontSize = 12.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
+        // The one surface for dictation and on-device voice chat.
+        if (voiceState != VoiceSessionState.IDLE || liveChatActive || voicePreparing) {
+            VoiceSessionBar(
+                state = voiceState,
+                liveChat = liveChatActive,
+                preparing = voicePreparing,
+                interrupting = isVadInterrupting,
+                partial = voicePartial,
+                level = voiceLevel,
+                onEnd = onEndVoice,
+            )
         }
 
         // No model warning
@@ -4946,7 +4859,7 @@ fun AiriChatInputBar(
             TextButton(onClick = onOpenModels, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp)) {
                 Icon(Icons.Outlined.Warning, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.no_model_tap_select), color = Color(0xFFFFCC00), fontSize = 12.sp)
+                Text(stringResource(R.string.no_model_tap_select), color = SemanticWarn, fontSize = 12.sp)
             }
         }
         Column(
@@ -5382,7 +5295,7 @@ fun AiriChatInputBar(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                Icons.Default.Add,
+                                Icons.Outlined.Add,
                                 attachmentDescription,
                                 tint = AiriTheme.onBackground.copy(if (!isDispatchingAttachment && !isLongTextConversionInFlight) 0.7f else 0.3f),
                                 modifier = Modifier.size(22.dp),
@@ -5466,25 +5379,25 @@ fun AiriChatInputBar(
                             when {
                                 isDispatchingAttachment || isLongTextConversionInFlight -> CircularProgressIndicator(
                                     modifier = Modifier.size(18.dp),
-                                    color = AiriTheme.onBackground,
+                                    color = CosmicOnAccent,
                                     strokeWidth = 2.dp,
                                 )
                                 mainAction == ChatMainAction.SEND -> Icon(
-                                    Icons.Default.ArrowUpward,
+                                    Icons.Outlined.ArrowUpward,
                                     mainActionDescription,
-                                    tint = AiriTheme.onBackground,
+                                    tint = CosmicOnAccent,
                                     modifier = Modifier.size(20.dp),
                                 )
                                 mainAction == ChatMainAction.CANCEL -> Icon(
                                     Icons.Default.Stop,
                                     mainActionDescription,
-                                    tint = AiriTheme.onBackground,
+                                    tint = CosmicOnAccent,
                                     modifier = Modifier.size(20.dp),
                                 )
                                 else -> Icon(
-                                    Icons.Default.GraphicEq,
+                                    Icons.Outlined.GraphicEq,
                                     mainActionDescription,
-                                    tint = AiriTheme.onBackground,
+                                    tint = CosmicOnAccent,
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
@@ -5508,7 +5421,7 @@ fun AiriChatInputBar(
         ModalBottomSheet(
             onDismissRequest = { showAttachPopup = false },
             sheetState = attachSheetState,
-            containerColor = Color(0xFF2B2B2B),
+            containerColor = AiriCard,
             contentColor = AiriTheme.onSurface,
             tonalElevation = 8.dp,
             scrimColor = Color.Black.copy(alpha = if (AiriTheme.onBackground == Color.White) 0.62f else 0.28f),
@@ -5789,7 +5702,7 @@ private fun AttachListRow(
             modifier = Modifier.size(40.dp),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = label, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = label, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
         }
         Column(
             modifier = Modifier.weight(1f),
@@ -5830,77 +5743,11 @@ private fun ModelErrorDialog(error: String, errorType: String, onDismiss: () -> 
             }
         },
         confirmButton = {
-            Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = CosmicAccent, contentColor = AiriTheme.onBackground)) {
+            Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = CosmicAccent, contentColor = CosmicOnAccent)) {
                 Text(stringResource(R.string.ok))
             }
         }
     )
-}
-
-@Composable
-fun AiriDrawer(
-    modelState: ModelUiState,
-    onNavigate: (String) -> Unit,
-    onNewChat: () -> Unit,
-    onLogout: () -> Unit
-) {
-
-    val user    = remember { ServiceLocator.authService.currentUser() }
-    val email   = user?.email ?: "guest@airi.ai"
-    val initial = email.firstOrNull()?.uppercaseChar()?.toString() ?: "A"
-
-    ModalDrawerSheet(
-        drawerContainerColor = AiriTheme.surface,
-        drawerContentColor   = AiriTheme.onSurface,
-        modifier = Modifier
-            .width(300.dp)
-            .clip(RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp))
-    ) {
-        Box(modifier = Modifier.fillMaxHeight()) {
-            Column(modifier = Modifier.fillMaxWidth().padding(bottom = 112.dp).verticalScroll(rememberScrollState())) {
-                Box(modifier = Modifier.fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(CosmicAccent.copy(0.15f), Color.Transparent)))
-                    .clickable { onNavigate(AiriRoute.PROFILE) }.padding(20.dp)) {
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier.size(44.dp).clip(CircleShape).background(CosmicAccent.copy(0.2f)).border(1.5.dp, CosmicAccent.copy(0.5f), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) { Text(initial, color = CosmicAccent, fontWeight = FontWeight.Bold, fontSize = 18.sp) }
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text(stringResource(R.string.app_agent_title), fontWeight = FontWeight.Bold, color = AiriTheme.onBackground, fontSize = 15.sp)
-                                Text(email, color = AiriTheme.onBackground.copy(0.5f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
-                Divider(color = AiriTheme.onBackground.copy(0.06f))
-                Spacer(Modifier.height(8.dp))
-                DrawerActionItem(icon = Icons.Outlined.AddComment, label = stringResource(R.string.new_chat), onClick = onNewChat)
-                DrawerNavItem(icon = Icons.Outlined.Forum, label = stringResource(R.string.chats), route = AiriRoute.HISTORY, onNavigate = onNavigate)
-                DrawerNavItem(icon = Icons.Outlined.Psychology, label = stringResource(R.string.memory), route = AiriRoute.MEMORY, onNavigate = onNavigate)
-                DrawerNavItem(icon = Icons.Outlined.Extension, label = stringResource(R.string.integrations), route = AiriRoute.INTEGRATIONS, onNavigate = onNavigate)
-                DrawerNavItem(icon = Icons.Outlined.BuildCircle, label = stringResource(R.string.custom_skills), route = AiriRoute.SKILL_MANAGER, onNavigate = onNavigate)
-                DrawerNavItem(icon = Icons.Outlined.Share, label = stringResource(R.string.invite_friends), route = AiriRoute.REFERRALS, onNavigate = onNavigate)
-                Spacer(Modifier.height(4.dp))
-                Divider(color = AiriTheme.onBackground.copy(0.06f))
-                Spacer(Modifier.height(4.dp))
-                DrawerNavItem(icon = Icons.Outlined.ManageHistory, label = stringResource(R.string.agent_logs), route = AiriRoute.AGENT_LOGS, onNavigate = onNavigate)
-                DrawerNavItem(icon = Icons.Outlined.Tune, label = stringResource(R.string.agent_control), route = AiriRoute.AGENT_CONTROL, onNavigate = onNavigate)
-            }
-            Box(
-                modifier = Modifier.fillMaxWidth().height(32.dp).align(Alignment.BottomCenter).offset(y = (-112).dp)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, AiriTheme.surface)))
-            )
-            Column(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(AiriTheme.surface)) {
-                Divider(color = AiriTheme.onBackground.copy(0.08f))
-                DrawerNavItem(icon = Icons.Outlined.Settings, label = stringResource(R.string.settings), route = AiriRoute.SETTINGS, onNavigate = onNavigate)
-                DrawerActionItem(icon = Icons.Outlined.Logout, label = stringResource(R.string.sign_out), tint = Color(0xFFFF6B6B), onClick = onLogout)
-                Spacer(Modifier.height(16.dp))
-            }
-        }
-    }
 }
 
 private fun shareAiResponse(context: android.content.Context, response: String) {
@@ -5926,29 +5773,6 @@ private fun shareChatTranscript(context: android.content.Context, messages: List
         putExtra(Intent.EXTRA_TEXT, transcript)
     }
     context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_chat)))
-}
-
-@Composable
-private fun DrawerNavItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, route: String, onNavigate: (String) -> Unit) {
-    NavigationDrawerItem(
-        icon = { Icon(icon, null, tint = AiriTheme.onBackground.copy(0.7f)) },
-        label = { Text(label, color = AiriTheme.onBackground) },
-        selected = false,
-        onClick = { onNavigate(route) },
-        colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent),
-        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-    )
-}
-
-@Composable
-private fun DrawerActionItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color = AiriTheme.onBackground.copy(0.7f), onClick: () -> Unit) {
-    NavigationDrawerItem(
-        icon = { Icon(icon, null, tint = AiriTheme.onSurfaceVariant) },
-        label = { Text(label, color = tint) },
-        selected = false, onClick = onClick,
-        colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent),
-        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-    )
 }
 
 @Composable
@@ -5996,24 +5820,12 @@ private fun GenerationSettingsDialog(viewModel: ChatViewModel, onDismiss: () -> 
             }
         },
         confirmButton = {
-            Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = CosmicAccent, contentColor = AiriTheme.onBackground)) {
+            Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = CosmicAccent, contentColor = CosmicOnAccent)) {
                 Text(stringResource(R.string.save))
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel), color = AiriTheme.onBackground.copy(0.6f)) } }
     )
-}
-
-@Composable
-private fun VoiceWaveformBars(active: Boolean, color: Color, barCount: Int = 5, modifier: Modifier = Modifier) {
-    val barAlpha = if (active) 0.88f else 0.40f
-    Row(modifier = modifier.height(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        for (i in 0 until barCount) {
-            val maxH = when (i % 3) { 0 -> 14f; 1 -> 18f; else -> 10f }
-            val barHeight = if (active) maxH else 4f
-            Box(modifier = Modifier.width(3.dp).height(barHeight.dp).clip(RoundedCornerShape(2.dp)).graphicsLayer { alpha = barAlpha }.background(color))
-        }
-    }
 }
 
 @Composable
@@ -6034,7 +5846,7 @@ private fun ScrollToBottomFab(visible: Boolean, onClick: () -> Unit, modifier: M
                 .clickable { onClick() },
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Default.KeyboardArrowDown, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            Icon(Icons.Outlined.KeyboardArrowDown, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
         }
     }
 }

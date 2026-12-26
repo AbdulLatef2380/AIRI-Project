@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import com.airi.assistant.ui.theme.*
 
 import android.Manifest
@@ -29,8 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -185,7 +184,7 @@ fun ModelSettingsScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -199,7 +198,7 @@ fun ModelSettingsScreen(
                 containerColor = CosmicAccent,
                 contentColor   = AiriTheme.background
             ) {
-                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_model_fab))
+                Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.add_model_fab))
             }
         }
     ) { padding ->
@@ -532,7 +531,7 @@ fun RefModelGroupAccordion(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(55.dp),
-            color = if (hasActiveModel) Color(0xFF0A2540) else Color(0xFF111111),
+            color = if (hasActiveModel) AiriCard else AiriCard,
             contentColor = AiriTheme.onSurface
         ) {
             Row(
@@ -547,7 +546,7 @@ fun RefModelGroupAccordion(
                         title,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (hasActiveModel) Color(0xFF5AC8FA) else AiriTheme.onSurface.copy(alpha = 0.72f),
+                        color = if (hasActiveModel) CosmicAccentAlt else AiriTheme.onSurface.copy(alpha = 0.72f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -614,7 +613,7 @@ fun RefDownloadedModelCard(
             .padding(6.dp) // margin: 6
             .border(
                 width = 1.dp,
-                color = if (isActive) Color(0xFF007AFF).copy(alpha = 0.55f)
+                color = if (isActive) CosmicAccent.copy(alpha = 0.55f)
                         else AiriTheme.outline,
                 shape = AIRIShapes.xl // borderRadius: 24
             )
@@ -692,8 +691,8 @@ fun RefDownloadedModelCard(
                             .clip(CircleShape)
                             .background(
                                 when {
-                                    isActive  -> Color(0xFF34C759)
-                                    isLoading -> Color(0xFFFF9500)
+                                    isActive  -> SemanticSuccess
+                                    isLoading -> SemanticWarn
                                     else      -> AiriTheme.onSurface.copy(alpha = 0.22f)
                                 }
                             )
@@ -711,7 +710,7 @@ fun RefDownloadedModelCard(
                             .padding(horizontal = 18.dp)
                             .height(3.dp)
                             .clip(RoundedCornerShape(2.dp)),
-                        color = Color(0xFF007AFF),
+                        color = CosmicAccent,
                         trackColor = AiriTheme.outline
                     )
                 } else {
@@ -721,7 +720,7 @@ fun RefDownloadedModelCard(
                             .padding(horizontal = 18.dp)
                             .height(3.dp)
                             .clip(RoundedCornerShape(2.dp)),
-                        color = Color(0xFF007AFF),
+                        color = CosmicAccent,
                         trackColor = AiriTheme.outline
                     )
                 }
@@ -749,9 +748,9 @@ fun RefDownloadedModelCard(
                         width = 1.dp
                     ),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = if (isActive) Color(0xFF34C759).copy(alpha = 0.12f)
+                        containerColor = if (isActive) SemanticSuccess.copy(alpha = 0.12f)
                                          else Color.Transparent,
-                        contentColor   = if (isActive) Color(0xFF34C759) else AiriTheme.onSurface
+                        contentColor   = if (isActive) SemanticSuccess else AiriTheme.onSurface
                     ),
                     contentPadding = PaddingValues(horizontal = 12.dp)
                 ) {
@@ -794,7 +793,7 @@ fun RefDownloadedModelCard(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(AIRIShapes.md)
-                        .background(Color(0xFFFF3B30).copy(alpha = 0.08f))
+                        .background(SemanticError.copy(alpha = 0.08f))
                         .clickable { onDelete() }
                         .padding(10.dp),
                     contentAlignment = Alignment.Center
@@ -986,7 +985,7 @@ fun RefCatalogModelCard(
                         Text(
                             entry.sizeBytes.toReadableSize(),
                             fontSize = 11.sp,
-                            color = if (unsupportedByRam) Color(0xFFFF3B30).copy(alpha = 0.7f)
+                            color = if (unsupportedByRam) SemanticError.copy(alpha = 0.7f)
                                     else AiriTheme.onSurface.copy(alpha = 0.5f)
                         )
                     }
@@ -996,7 +995,7 @@ fun RefCatalogModelCard(
                             .size(8.dp)
                             .clip(CircleShape)
                             .background(
-                                if (isDownloading) Color(0xFFFF9500)
+                                if (isDownloading) SemanticWarn
                                 else AiriTheme.onSurface.copy(alpha = 0.18f)
                             )
                     )
@@ -1021,7 +1020,7 @@ fun RefCatalogModelCard(
                     Text(
                         "Requires ${entry.ramRequiredMb} MB RAM — may not run on this device",
                         fontSize = 11.sp,
-                        color = Color(0xFFFF3B30).copy(alpha = 0.75f),
+                        color = SemanticError.copy(alpha = 0.75f),
                         lineHeight = 14.sp
                     )
                 }
@@ -1033,11 +1032,11 @@ fun RefCatalogModelCard(
                     LinearProgressIndicator(
                         progress = downloadProgressPercent / 100f,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(3.dp).clip(RoundedCornerShape(2.dp)),
-                        color = Color(0xFF007AFF), trackColor = AiriTheme.outline
+                        color = CosmicAccent, trackColor = AiriTheme.outline
                     )
                 } else LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(3.dp).clip(RoundedCornerShape(2.dp)),
-                    color = Color(0xFF007AFF), trackColor = AiriTheme.outline
+                    color = CosmicAccent, trackColor = AiriTheme.outline
                 )
                 Spacer(Modifier.height(8.dp))
             }
@@ -1060,10 +1059,10 @@ fun RefCatalogModelCard(
                         .height(40.dp),
                     shape = AIRIShapes.md,
                     colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = Color(0xFF007AFF).copy(alpha = 0.10f),
-                        contentColor   = Color(0xFF007AFF),
-                        disabledContainerColor = Color(0xFF007AFF).copy(alpha = 0.10f),
-                        disabledContentColor   = Color(0xFF007AFF)
+                        containerColor = CosmicAccent.copy(alpha = 0.10f),
+                        contentColor   = CosmicAccent,
+                        disabledContainerColor = CosmicAccent.copy(alpha = 0.10f),
+                        disabledContentColor   = CosmicAccent
                     ),
                     contentPadding = PaddingValues(horizontal = 12.dp)
                 ) {
@@ -1071,7 +1070,7 @@ fun RefCatalogModelCard(
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
                             strokeWidth = 2.dp,
-                            color = Color(0xFF007AFF)
+                            color = CosmicAccent
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.downloading), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -1098,8 +1097,8 @@ fun RefCatalogModelCard(
                         modifier = Modifier.height(40.dp),
                         shape = AIRIShapes.md,
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = Color(0xFFFF3B30).copy(alpha = 0.10f),
-                            contentColor   = Color(0xFFFF3B30)
+                            containerColor = SemanticError.copy(alpha = 0.10f),
+                            contentColor   = SemanticError
                         ),
                         contentPadding = PaddingValues(horizontal = 12.dp)
                     ) {
@@ -1217,7 +1216,7 @@ private fun RefDetailCard(
                 value,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = if (warn) Color(0xFFFF3B30) else AiriTheme.onSurface,
+                color = if (warn) SemanticError else AiriTheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1225,100 +1224,9 @@ private fun RefDetailCard(
     }
 }
 private fun modelTypeColor(type: ModelType): Color = when (type) {
-    ModelType.GEMMA -> Color(0xFFFF9500)
-    ModelType.QWEN  -> Color(0xFF007AFF)
-    else            -> Color(0xFF34C759)
-}
-@Composable
-private fun ModelStoreHero(totalRamMb: Int, storageBytes: Long) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(180.dp)
-            .clip(AIRIShapes.xl)
-            .background(
-                Brush.linearGradient(
-                    listOf(Color(0xFF007AFF).copy(alpha = 0.34f), Color(0xFF121212), AiriTheme.background)
-                )
-            )
-            .border(0.5.dp, AiriTheme.outline, AIRIShapes.xl)
-            .padding(16.dp)
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    stringResource(R.string.model_settings_discover_title),
-                    color = AiriTheme.onBackground,
-                    fontSize = 26.sp,
-                    lineHeight = 32.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    stringResource(R.string.model_settings_discover_subtitle),
-                    color = AiriTheme.onBackground.copy(alpha = 0.68f),
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .clip(AIRIShapes.xl)
-                    .background(AiriTheme.outline)
-                    .border(0.5.dp, AiriTheme.outline, AIRIShapes.xl)
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Outlined.Search, contentDescription = null, tint = AiriTheme.onBackground.copy(alpha = 0.54f), modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "Search models • RAM ${totalRamMb}MB • ${storageBytes.toReadableSize()} free",
-                    color = AiriTheme.onBackground.copy(alpha = 0.54f),
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CategoryChips(categories: List<String>, selected: String, onSelected: (String) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        categories.forEach { category ->
-            val active = category == selected
-            Surface(
-                onClick = { onSelected(category) },
-                modifier = Modifier.height(36.dp),
-                shape = CircleShape,
-                color = if (active) Color(0xFF007AFF) else Color(0xFF121212),
-                contentColor = AiriTheme.onSurface
-            ) {
-                Box(
-                    modifier = Modifier
-                        .border(0.5.dp, AiriTheme.onSurface.copy(alpha = if (active) 0.0f else 0.10f), CircleShape)
-                        .padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(category, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                }
-            }
-        }
-    }
+    ModelType.GEMMA -> SemanticWarn
+    ModelType.QWEN  -> CosmicAccent
+    else            -> SemanticSuccess
 }
 
 @Composable
@@ -1428,193 +1336,6 @@ fun ScanDeviceCard(isScanning: Boolean, onScan: () -> Unit) {
 }
 
 @Composable
-fun CatalogCard(
-    entry: CatalogEntry,
-    isDownloaded: Boolean,
-    isActive: Boolean,
-    isLoadingThisEntry: Boolean,
-    isAnyLoading: Boolean,
-    loadProgress: Int,
-    hasFailed: Boolean = false,
-    showRecommendedBadge: Boolean,
-    onDownload: () -> Unit,
-    onActivate: () -> Unit
-) {
-    val context = LocalContext.current
-    val profile = remember { DeviceProfiler.profile(context) }
-    val unsupportedByRam = profile.totalRamMb < entry.ramRequiredMb
-    val unsupportedGemma = entry.type == ModelType.GEMMA && unsupportedByRam
-    var expanded by remember { mutableStateOf(false) }
-    var downloadStarted by remember(entry.id) { mutableStateOf(false) }
-    LaunchedEffect(isDownloaded, hasFailed) {
-        if (isDownloaded || hasFailed) downloadStarted = false
-    }
-    val isDownloading = downloadStarted && !isDownloaded && !hasFailed
-
-    Surface(
-        onClick = { expanded = !expanded },
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 160.dp)
-            .border(
-                width = 0.5.dp,
-                color = AiriTheme.onBackground.copy(alpha = 0.10f),
-                shape = AIRIShapes.xl
-            ),
-        shape = AIRIShapes.xl,
-        color = Color(0xFF121212),
-        contentColor = AiriTheme.onSurface,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ManufacturerIcon(type = entry.type)
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(entry.name, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        if (showRecommendedBadge) {
-                            Spacer(Modifier.width(8.dp))
-                            StoreChip(stringResource(R.string.recommended), Color(0xFF007AFF))
-                        }
-                    }
-                    Text(
-                        if (unsupportedGemma) stringResource(R.string.model_not_supported_device) else entry.description,
-                        color = if (unsupportedGemma) Color(0xFFFF3B30) else AiriTheme.onSurface.copy(alpha = 0.64f),
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                StoreDownloadButton(
-                    isActive = isActive,
-                    isDownloaded = isDownloaded,
-                    isDownloading = isDownloading || isLoadingThisEntry,
-                    hasFailed = hasFailed,
-                    enabled = !isAnyLoading && !unsupportedGemma,
-                    onDownload = {
-                        downloadStarted = true
-                        onDownload()
-                    },
-                    onOpen = onActivate
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                StoreChip(entry.sizeBytes.toReadableSize(), AiriTheme.onSurface.copy(alpha = 0.12f))
-                StoreChip(entry.quantization, AiriTheme.onSurface.copy(alpha = 0.12f), monospace = true)
-                StoreChip("RAM ${entry.ramRequiredMb} MB", if (unsupportedByRam) Color(0xFFFF3B30) else AiriTheme.onSurface.copy(alpha = 0.12f))
-                if (isActive) StoreChip("Open", Color(0xFF34C759))
-            }
-
-            if (isLoadingThisEntry) {
-                if (loadProgress in 0..100) {
-                    LinearProgressIndicator(progress = loadProgress / 100f, modifier = Modifier.fillMaxWidth())
-                } else {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-            }
-
-            AnimatedVisibility(visible = expanded, enter = expandVertically(), exit = shrinkVertically()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Divider(color = AiriTheme.onBackground.copy(alpha = 0.08f))
-                    DetailRow("parameters", "CTX ${entry.contextSize.contextLabel()} • ${entry.quantization}")
-                    DetailRow("last update", "Catalog verified")
-                    DetailRow("architecture", entry.type.label)
-                    if (unsupportedGemma) {
-                        Text(stringResource(R.string.model_not_supported_device), color = Color(0xFFFF3B30), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ManufacturerIcon(type: ModelType) {
-    val bg = when (type) {
-        ModelType.GEMMA -> Color(0xFFFF9500)
-        ModelType.QWEN  -> Color(0xFF007AFF)
-        else            -> Color(0xFF34C759)
-    }
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .background(bg.copy(alpha = 0.18f))
-            .border(0.5.dp, AiriTheme.outline, CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(type.label.first().uppercase(), color = bg, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun StoreChip(label: String, color: Color, monospace: Boolean = false) {
-    Surface(shape = CircleShape, color = color, contentColor = AiriTheme.onBackground) {
-        Text(
-            label,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            fontSize = 11.sp,
-            maxLines = 1,
-            fontFamily = if (monospace) androidx.compose.ui.text.font.FontFamily.Monospace else null,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun StoreDownloadButton(
-    isActive: Boolean,
-    isDownloaded: Boolean,
-    isDownloading: Boolean,
-    hasFailed: Boolean,
-    enabled: Boolean,
-    onDownload: () -> Unit,
-    onOpen: () -> Unit
-) {
-    val label = when {
-        isDownloading          -> ""
-        isDownloaded || isActive -> "Open"
-        hasFailed              -> "Retry"
-        else                   -> "Download"
-    }
-    Button(
-        onClick = { if (isDownloaded || isActive) onOpen() else onDownload() },
-        enabled = enabled && !isDownloading,
-        shape = AIRIShapes.md,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = if (isDownloaded || isActive) Color(0xFF34C759) else if (hasFailed) Color(0xFFFF9500) else Color(0xFF007AFF),
-            contentColor = AiriTheme.onSurface,
-            disabledContainerColor = AiriTheme.outline,
-            disabledContentColor   = AiriTheme.onSurface.copy(alpha = 0.35f)
-        ),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-        modifier = Modifier.height(42.dp).widthIn(min = 88.dp)
-    ) {
-        if (isDownloading) {
-            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = AiriTheme.onBackground)
-        } else {
-            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        }
-    }
-}
-
-@Composable
-private fun DetailRow(label: String, value: String) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = AiriTheme.onBackground.copy(alpha = 0.45f), fontSize = 12.sp)
-        Text(value, color = AiriTheme.onBackground.copy(alpha = 0.78f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
 fun ImportModelCard(
     state: ModelUiState,
     onPickModel: () -> Unit,
@@ -1655,68 +1376,6 @@ fun ImportModelCard(
 }
 
 @Composable
-fun RegistryModelCard(
-    model: ModelInfo,
-    state: ModelUiState,
-    isScanned: Boolean,
-    onActivate: () -> Unit,
-    onDelete: () -> Unit,
-    onSettings: (() -> Unit)? = null
-) {
-    val isActive = state.isModelReady && state.selectedModelId == model.id
-    val isLoadingThisModel = state.isModelLoading && state.selectedModelId == model.id
-    val meta = buildList {
-        add(model.quantization)
-        add(model.size.toReadableSize())
-        if (model.ramRequiredMb > 0) add(stringResource(R.string.ram_mb, "${model.ramRequiredMb}"))
-        if (model.contextSize > 0) add(stringResource(R.string.ctx_value, model.contextSize.contextLabel()))
-    }
-    ModelCard(
-        icon = model.type.label.first().uppercase(),
-        title = model.name,
-        subtitle = model.path,
-        metaItems = meta,
-        type = model.type,
-        status = when {
-            isLoadingThisModel -> stringResource(R.string.loading)
-            isActive           -> stringResource(R.string.active)
-            else               -> stringResource(R.string.downloaded)
-        },
-        error = if (isActive || isLoadingThisModel) state.loadError else null,
-        errorType = if (isActive || isLoadingThisModel) state.loadErrorType else LoadErrorType.NONE,
-        loadProgress = if (isLoadingThisModel) state.loadProgress else -1,
-        isLoadingThis = isLoadingThisModel,
-        actionText = when {
-            isActive           -> stringResource(R.string.active)
-            isLoadingThisModel -> stringResource(R.string.loading_ellipsis)
-            else               -> stringResource(R.string.activate)
-        },
-        actionEnabled = !isActive && !state.isModelLoading,
-        extraLabel = if (isScanned) stringResource(R.string.detected_automatically) else null,
-        onAction = onActivate,
-        onDelete = onDelete,
-        onSettings = onSettings
-    )
-}
-
-@Composable
-fun EmptyModelRegistryCard() {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = AIRIShapes.md,
-        color = AiriTheme.surfaceVariant,
-        contentColor = AiriTheme.onSurfaceVariant,
-        tonalElevation = 2.dp
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(stringResource(R.string.no_local_models_yet), fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
-            Text(stringResource(R.string.no_local_models_description))
-        }
-    }
-}
-
-@Composable
 fun ModelCard(
     icon: String,
     title: String,
@@ -1749,7 +1408,7 @@ fun ModelCard(
                 shape = AIRIShapes.xl
             ),
         shape = AIRIShapes.xl,
-        color = Color(0xFF0E1629),
+        color = AiriSurfaceColor,
         contentColor = AiriTheme.onSurface,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
@@ -1833,7 +1492,7 @@ fun ModelCard(
                     if (isLoadingThis) {
                         if (onCancel != null) {
                             OutlinedButton(onClick = onCancel) {
-                                Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(stringResource(R.string.cancel))
                             }
@@ -1916,213 +1575,6 @@ fun ModelCard(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AdvancedGenerationSettingsDialog(
-    viewModel: ChatViewModel,
-    state: ModelUiState,
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("airi_ui_state", Context.MODE_PRIVATE) }
-    val temperature by viewModel.temperature.collectAsState()
-    val maxTokens by viewModel.maxTokens.collectAsState()
-    val systemPrompt by viewModel.systemPrompt.collectAsState()
-    val activeModel = state.availableModels.firstOrNull { it.id == state.selectedModelId }
-    val maxContext = activeModel?.contextSize?.takeIf { it > 0 } ?: 4096
-    val contextOptions = remember(maxContext) {
-        listOf(2048, 4096, 8192, 16384, 32768).filter { it <= maxContext }.ifEmpty { listOf(maxContext) }
-    }
-    var selectedContext by remember(maxContext) {
-        mutableStateOf(prefs.getInt("gen_context_size", minOf(4096, maxContext)).coerceAtMost(maxContext))
-    }
-    var topK             by remember { mutableStateOf(prefs.getInt  ("gen_top_k",             40)) }
-    var topP             by remember { mutableStateOf(prefs.getFloat("gen_top_p",             0.9f)) }
-    var repeatPenalty    by remember { mutableStateOf(prefs.getFloat("gen_repeat_penalty",    1.1f)) }
-    var penaltyLastN     by remember { mutableStateOf(prefs.getInt  ("gen_penalty_last_n",    64)) }
-    var minP             by remember { mutableStateOf(prefs.getFloat("gen_min_p",             0.05f)) }
-    var presencePenalty  by remember { mutableStateOf(prefs.getFloat("gen_presence_penalty",  0.0f)) }
-    var frequencyPenalty by remember { mutableStateOf(prefs.getFloat("gen_frequency_penalty", 0.0f)) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.generation_settings), fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(
-                    stringResource(R.string.advanced_generation_description),
-                    color = AiriTheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
-
-                SettingSlider(
-                    title = stringResource(R.string.temperature),
-                    valueLabel = "%.1f".format(temperature),
-                    value = temperature,
-                    valueRange = 0.1f..1.0f,
-                    steps = 8,
-                    onValueChange = { viewModel.setTemperature(it) }
-                )
-
-                SettingSlider(
-                    title = stringResource(R.string.max_tokens),
-                    valueLabel = "$maxTokens",
-                    value = maxTokens.toFloat(),
-                    valueRange = 64f..2048f,
-                    steps = 15,
-                    onValueChange = { viewModel.setMaxTokens(it.toInt()) }
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.context_size), style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                        contextOptions.forEach { option ->
-                            FilterChip(
-                                selected = selectedContext == option,
-                                onClick = {
-                                    selectedContext = option
-                                    prefs.edit().putInt("gen_context_size", option).apply()
-                                },
-                                label = { Text(option.contextLabel()) }
-                            )
-                        }
-                    }
-                    if (activeModel?.type == ModelType.GEMMA) {
-                        Text(
-                            stringResource(R.string.gemma_context_warning),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CosmicAccent
-                        )
-                    }
-                }
-
-                SettingSlider(
-                    title = stringResource(R.string.top_k),
-                    valueLabel = "$topK",
-                    value = topK.toFloat(),
-                    valueRange = 1f..100f,
-                    steps = 98,
-                    onValueChange = {
-                        topK = it.toInt()
-                        prefs.edit().putInt("gen_top_k", topK).apply()
-                    }
-                )
-
-                SettingSlider(
-                    title = stringResource(R.string.top_p),
-                    valueLabel = "%.2f".format(topP),
-                    value = topP,
-                    valueRange = 0.1f..1.0f,
-                    steps = 17,
-                    onValueChange = {
-                        topP = it
-                        prefs.edit().putFloat("gen_top_p", topP).apply()
-                    }
-                )
-
-                SettingSlider(
-                    title = stringResource(R.string.repeat_penalty),
-                    valueLabel = "%.2f".format(repeatPenalty),
-                    value = repeatPenalty,
-                    valueRange = 1.0f..1.5f,
-                    steps = 9,
-                    onValueChange = {
-                        repeatPenalty = it
-                        prefs.edit().putFloat("gen_repeat_penalty", it).apply()
-                    }
-                )
-
-                // Repeat-penalty look-back window. Maps directly to
-                // llama_sampler_init_penalties(penalty_last_n, …). Step size of
-                // 16 tokens keeps the slider manageable (0..256 = 17 stops).
-                SettingSlider(
-                    title = stringResource(R.string.penalty_last_n),
-                    valueLabel = if (penaltyLastN == 0) "off" else "$penaltyLastN",
-                    value = penaltyLastN.toFloat(),
-                    valueRange = 0f..256f,
-                    steps = 15,
-                    onValueChange = {
-                        penaltyLastN = (it / 16f).toInt() * 16
-                        prefs.edit().putInt("gen_penalty_last_n", penaltyLastN).apply()
-                    }
-                )
-
-                SettingSlider(
-                    title = stringResource(R.string.min_p),
-                    valueLabel = "%.2f".format(minP),
-                    value = minP,
-                    valueRange = 0.0f..0.5f,
-                    steps = 9,
-                    onValueChange = {
-                        minP = it
-                        prefs.edit().putFloat("gen_min_p", it).apply()
-                    }
-                )
-
-                SettingSlider(
-                    title = stringResource(R.string.presence_penalty),
-                    valueLabel = "%.2f".format(presencePenalty),
-                    value = presencePenalty,
-                    valueRange = 0.0f..2.0f,
-                    steps = 7,
-                    onValueChange = {
-                        presencePenalty = it
-                        prefs.edit().putFloat("gen_presence_penalty", it).apply()
-                    }
-                )
-
-                SettingSlider(
-                    title = stringResource(R.string.frequency_penalty),
-                    valueLabel = "%.2f".format(frequencyPenalty),
-                    value = frequencyPenalty,
-                    valueRange = 0.0f..2.0f,
-                    steps = 7,
-                    onValueChange = {
-                        frequencyPenalty = it
-                        prefs.edit().putFloat("gen_frequency_penalty", it).apply()
-                    }
-                )
-
-                Column {
-                    Text(stringResource(R.string.system_prompt), style = MaterialTheme.typography.labelLarge)
-                    Spacer(Modifier.height(4.dp))
-                    OutlinedTextField(
-                        value = systemPrompt,
-                        onValueChange = { viewModel.setSystemPrompt(it) },
-                        placeholder = { Text(stringResource(R.string.leave_empty_airi_default)) },
-                        minLines = 2,
-                        maxLines = 4,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Button(onClick = onDismiss) { Text(stringResource(R.string.save)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-        }
-    )
-}
-
-@Composable
-fun SettingSlider(
-    title: String,
-    valueLabel: String,
-    value: Float,
-    valueRange: ClosedFloatingPointRange<Float>,
-    steps: Int,
-    onValueChange: (Float) -> Unit
-) {
-    Column {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(title, style = MaterialTheme.typography.labelLarge)
-            Text(valueLabel, color = CosmicAccent, fontWeight = FontWeight.Bold)
-        }
-        Slider(value = value, onValueChange = onValueChange, valueRange = valueRange, steps = steps)
-    }
-}
-
-@Composable
 fun MetadataRow(items: List<String>) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
         items.forEach { MetaChip(it) }
@@ -2149,9 +1601,9 @@ private enum class ChipTone { SUCCESS, WARNING, INFO, NEUTRAL }
 @Composable
 private fun StatusChip(label: String, tone: ChipTone) {
     val (container, content) = when (tone) {
-        ChipTone.SUCCESS -> CosmicAccent.copy(alpha = 0.2f) to Color.White.copy(alpha = 0.1f)
+        ChipTone.SUCCESS -> SemanticSuccess.copy(alpha = 0.16f) to SemanticSuccess
         ChipTone.WARNING -> CosmicAccentAlt.copy(alpha = 0.2f) to AiriTheme.onBackground
-        ChipTone.INFO    -> CosmicAccent to Color.White
+        ChipTone.INFO    -> CosmicAccent to CosmicOnAccent
         ChipTone.NEUTRAL -> AiriTheme.surfaceVariant to AiriTheme.onSurfaceVariant
     }
     Surface(shape = AIRIShapes.xl, color = container, contentColor = content) {
@@ -2347,7 +1799,7 @@ fun ModelPerCardSettingsDialog(
                                 }
                             }
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = stringResource(R.string.cd_add_model))
+                            Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.cd_add_model))
                         }
                     }
                 }
@@ -2387,6 +1839,8 @@ fun AddModelBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -2402,7 +1856,7 @@ fun AddModelBottomSheet(
                 Surface(
                     onClick  = onPickLocal,
                     shape    = AIRIShapes.md,
-                    color    = Color(0xFF0E1629),
+                    color    = AiriSurfaceColor,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -2544,10 +1998,11 @@ private fun AddRemoteModelContent(
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.back)) }
+            val cloudGate = com.airi.assistant.ui.components.rememberCloudNoticeGate()
             Button(
                 onClick = {
-                    if (serverUrl.isBlank()) return@Button
-                    val remoteModel = RemoteModel(
+                    val save = {
+                                        val remoteModel = RemoteModel(
                         id               = UUID.randomUUID().toString(),
                         name             = modelName.ifBlank { "Remote Model" },
                         serverUrl        = serverUrl.trim(),
@@ -2559,6 +2014,9 @@ private fun AddRemoteModelContent(
                     RemoteModelRegistry.add(remoteModel)
                     AnalyticsService.featureDiscovered("remote_model_added")
                     onSaved()
+                    }
+                    // A server on this device sends nothing to the cloud.
+                    if (Regex("^(https?://)?(localhost|127\\.0\\.0\\.1)([:/].*)?$", RegexOption.IGNORE_CASE).matches(serverUrl.trim())) save() else cloudGate(save)
                 },
                 enabled  = serverUrl.isNotBlank(),
                 modifier = Modifier.weight(1f)
@@ -2589,7 +2047,7 @@ private fun EmbeddingModelSection(
 
         Surface(
             shape  = AIRIShapes.md,
-            color  = Color(0xFF1C1C1E),
+            color  = AiriCard,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -2608,7 +2066,7 @@ private fun EmbeddingModelSection(
                             modifier = Modifier
                                 .size(8.dp)
                                 .clip(CircleShape)
-                                .background(if (embeddingReady) Color(0xFF30D158) else Color(0xFF636366))
+                                .background(if (embeddingReady) SemanticSuccess else Color(0xFF636366))
                         )
                         Text(
                             if (embeddingReady) "Loaded" else "Not loaded",
@@ -2631,7 +2089,7 @@ private fun EmbeddingModelSection(
                 ) {
                     Text(
                         if (embeddingReady) "Change" else "Select GGUF",
-                        color    = Color(0xFF0A84FF),
+                        color    = CosmicAccent,
                         fontSize = 13.sp
                     )
                 }

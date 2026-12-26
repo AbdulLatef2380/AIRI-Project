@@ -1,5 +1,8 @@
 package com.airi.assistant.ui.theme
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -8,62 +11,130 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 
-// ── Dark colour scheme ────────────────────────────────────────────────────────
-private val DarkColorScheme = darkColorScheme(
-    primary          = CosmicAccent,
-    onPrimary        = Color(0xFF071329),
-    primaryContainer = Color(0xFF1B2944),
-    onPrimaryContainer = Color(0xFFD9E5FF),
-    secondary        = CosmicAccentAlt,
-    onSecondary      = Color(0xFF10203B),
-    secondaryContainer = Color(0xFF1B2636),
-    onSecondaryContainer = Color(0xFFDCE9FF),
-    tertiary         = SemanticSuccess,
-    background       = CosmicBlack,
-    surface          = SurfaceBase,
-    surfaceVariant   = SurfaceRaised,
-    onBackground     = Color.White,
-    onSurface        = Color.White,
-    onSurfaceVariant = Color.White.copy(alpha = 0.76f),
-    outline          = CosmicAccent.copy(alpha = 0.16f),
-    error            = SemanticError,
-    onError          = Color.White,
+// Static values mirror the palette in Color.kt. No blue or purple tint anywhere.
+internal val DarkColorScheme = darkColorScheme(
+    primary = Color(0xFFFFFFFF),
+    onPrimary = Color(0xFF151515),
+    primaryContainer = Color(0xFF363636),
+    onPrimaryContainer = Color(0xFFDADADA),
+    inversePrimary = Color(0xFF151515),
+    secondary = Color(0xFFACACAC),
+    onSecondary = Color(0xFF151515),
+    secondaryContainer = Color(0xFF363636),
+    onSecondaryContainer = Color(0xFFDADADA),
+    tertiary = Color(0xFF30D158),
+    onTertiary = Color(0xFF151515),
+    tertiaryContainer = Color(0xFF262626),
+    onTertiaryContainer = Color(0xFFDADADA),
+    background = Color(0xFF151515),
+    onBackground = Color(0xFFDADADA),
+    surface = Color(0xFF1C1C1C),
+    onSurface = Color(0xFFDADADA),
+    surfaceVariant = Color(0xFF262626),
+    onSurfaceVariant = Color(0xFFACACAC),
+    surfaceTint = Color(0xFF1C1C1C),
+    inverseSurface = Color(0xFFDADADA),
+    inverseOnSurface = Color(0xFF151515),
+    outline = Color(0xFF303030),
+    outlineVariant = Color(0xFF303030),
+    surfaceBright = Color(0xFF262626),
+    surfaceDim = Color(0xFF151515),
+    surfaceContainerLowest = Color(0xFF151515),
+    surfaceContainerLow = Color(0xFF1C1C1C),
+    surfaceContainer = Color(0xFF1C1C1C),
+    surfaceContainerHigh = Color(0xFF262626),
+    surfaceContainerHighest = Color(0xFF262626),
+    error = Color(0xFFFF453A),
+    onError = Color(0xFF151515),
+    errorContainer = Color(0xFF3A1F1E),
+    onErrorContainer = Color(0xFFFFDAD6),
 )
 
-// ── Light colour scheme ───────────────────────────────────────────────────────
-private val LightColorScheme = lightColorScheme(
-    primary            = LightPrimary,
-    onPrimary          = Color.White,
-    primaryContainer   = Color(0xFFDCE9FF),
-    onPrimaryContainer = Color(0xFF102A55),
-    secondary            = LightSecondary,
-    onSecondary          = Color.White,
-    secondaryContainer   = Color(0xFFE0ECF8),
-    onSecondaryContainer = Color(0xFF102A3D),
-    tertiary            = Color(0xFF087A3D),
-    onTertiary          = Color.White,
-    tertiaryContainer   = Color(0xFFB8F2C9),
-    onTertiaryContainer = Color(0xFF00210C),
-    background          = LightBackground,
-    onBackground        = LightOnBackground,
-    surface             = LightSurface,
-    onSurface           = LightOnSurface,
-    surfaceVariant      = LightSurfaceRaised,
-    onSurfaceVariant    = LightOnSurfaceMuted,
-    outline             = LightOutline,
-    outlineVariant      = LightDivider,
-    error               = Color(0xFFB3261E),
-    onError             = Color.White,
-    errorContainer      = Color(0xFFFFDAD6),
-    onErrorContainer    = Color(0xFF410002),
+internal val AmoledColorScheme = darkColorScheme(
+    primary = Color(0xFFFFFFFF),
+    onPrimary = Color(0xFF000000),
+    primaryContainer = Color(0xFF262626),
+    onPrimaryContainer = Color(0xFFDADADA),
+    inversePrimary = Color(0xFF000000),
+    secondary = Color(0xFFACACAC),
+    onSecondary = Color(0xFF000000),
+    secondaryContainer = Color(0xFF262626),
+    onSecondaryContainer = Color(0xFFDADADA),
+    tertiary = Color(0xFF30D158),
+    onTertiary = Color(0xFF000000),
+    tertiaryContainer = Color(0xFF1C1C1C),
+    onTertiaryContainer = Color(0xFFDADADA),
+    background = Color(0xFF000000),
+    onBackground = Color(0xFFDADADA),
+    surface = Color(0xFF0E0E0E),
+    onSurface = Color(0xFFDADADA),
+    surfaceVariant = Color(0xFF1C1C1C),
+    onSurfaceVariant = Color(0xFFACACAC),
+    surfaceTint = Color(0xFF0E0E0E),
+    inverseSurface = Color(0xFFDADADA),
+    inverseOnSurface = Color(0xFF000000),
+    outline = Color(0xFF262626),
+    outlineVariant = Color(0xFF262626),
+    surfaceBright = Color(0xFF1C1C1C),
+    surfaceDim = Color(0xFF000000),
+    surfaceContainerLowest = Color(0xFF000000),
+    surfaceContainerLow = Color(0xFF0E0E0E),
+    surfaceContainer = Color(0xFF0E0E0E),
+    surfaceContainerHigh = Color(0xFF1C1C1C),
+    surfaceContainerHighest = Color(0xFF1C1C1C),
+    error = Color(0xFFFF453A),
+    onError = Color(0xFF000000),
+    errorContainer = Color(0xFF2A1514),
+    onErrorContainer = Color(0xFFFFDAD6),
+)
+
+internal val LightColorScheme = lightColorScheme(
+    primary = Color(0xFF171717),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFECECEB),
+    onPrimaryContainer = Color(0xFF171717),
+    inversePrimary = Color(0xFFFFFFFF),
+    secondary = Color(0xFF5F5F5F),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFECECEB),
+    onSecondaryContainer = Color(0xFF171717),
+    tertiary = Color(0xFF087A3D),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFF0F0EF),
+    onTertiaryContainer = Color(0xFF171717),
+    background = Color(0xFFFFFFFF),
+    onBackground = Color(0xFF171717),
+    surface = Color(0xFFF7F7F6),
+    onSurface = Color(0xFF171717),
+    surfaceVariant = Color(0xFFF0F0EF),
+    onSurfaceVariant = Color(0xFF5F5F5F),
+    surfaceTint = Color(0xFFF7F7F6),
+    inverseSurface = Color(0xFF171717),
+    inverseOnSurface = Color(0xFFFFFFFF),
+    outline = Color(0xFFDEDEDC),
+    outlineVariant = Color(0xFFDEDEDC),
+    surfaceBright = Color(0xFFF0F0EF),
+    surfaceDim = Color(0xFFFFFFFF),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF7F7F6),
+    surfaceContainer = Color(0xFFF7F7F6),
+    surfaceContainerHigh = Color(0xFFF0F0EF),
+    surfaceContainerHighest = Color(0xFFF0F0EF),
+    error = Color(0xFFB3261E),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFFDAD6),
+    onErrorContainer = Color(0xFF410002),
 )
 
 // ── Typography ────────────────────────────────────────────────────────────────
@@ -82,27 +153,11 @@ private val AIRITypography = Typography(
     labelSmall     = TextStyle(fontWeight = FontWeight.Medium,   fontSize = 10.sp, lineHeight = 14.sp, letterSpacing = 0.4.sp),
 )
 
-// ── AMOLED colour scheme — pure black for OLED power saving () ───────────
-private val AmoledColorScheme = darkColorScheme(
-    primary          = CosmicAccent,
-    onPrimary        = Color(0xFF071329),
-    primaryContainer = Color(0xFF151F34),
-    onPrimaryContainer = Color(0xFFD9E5FF),
-    secondary        = CosmicAccentAlt,
-    onSecondary      = Color(0xFF10203B),
-    secondaryContainer = Color(0xFF151D2A),
-    onSecondaryContainer = Color(0xFFDCE9FF),
-    tertiary         = SemanticSuccess,
-    background       = Color.Black,          // pure black — saves OLED power
-    surface          = Color(0xFF0A0A0A),    // near-black surface
-    surfaceVariant   = Color(0xFF111111),    // slightly raised
-    onBackground     = Color.White,
-    onSurface        = Color.White,
-    onSurfaceVariant = Color.White.copy(alpha = 0.76f),
-    outline          = CosmicAccent.copy(alpha = 0.18f),
-    error            = SemanticError,
-    onError          = Color.White,
-)
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 /**
  * Root theme composable.
@@ -119,6 +174,26 @@ fun AiriTheme(content: @Composable () -> Unit) {
         ThemeMode.LIGHT  -> LightColorScheme
         ThemeMode.SYSTEM -> if (systemIsDark) DarkColorScheme else LightColorScheme
         ThemeMode.AMOLED -> AmoledColorScheme
+    }
+
+    // Set before any child reads a token, so the first frame is already correct.
+    AiriPalette.variant = when (colorScheme) {
+        LightColorScheme -> AiriVariant.LIGHT
+        AmoledColorScheme -> AiriVariant.AMOLED
+        else -> AiriVariant.DARK
+    }
+
+    // The in-app mode can differ from the system mode, so the bars follow it here.
+    val view = LocalView.current
+    val window = context.findActivity()?.window
+    if (window != null && !view.isInEditMode) {
+        SideEffect {
+            val light = colorScheme === LightColorScheme
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = light
+                isAppearanceLightNavigationBars = light
+            }
+        }
     }
 
     MaterialTheme(

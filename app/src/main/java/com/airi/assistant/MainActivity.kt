@@ -1,11 +1,9 @@
 package com.airi.assistant
 
-import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
@@ -21,7 +19,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import com.airi.assistant.ui.AiriApp
 import com.airi.assistant.core.ServiceLocator
 import com.airi.assistant.connector.app.github.GithubAuthorizationResult
@@ -36,7 +33,6 @@ import com.airi.assistant.domain.permission.AccessibilityReadiness
 import com.airi.assistant.system.LanguageManager
 import com.airi.assistant.ui.theme.AiriTheme
 import com.airi.assistant.voice.HotwordService
-import com.airi.assistant.voice.VoicePreferencesStore
 import com.airi.assistant.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -63,13 +59,8 @@ class MainActivity : ComponentActivity() {
             intent?.action == Intent.ACTION_VOICE_COMMAND) {
             WakeWordDispatcher.fireTriggered()
         }
-        // Resume the opt-in wake-word listener after process recreation. The
-        // service still validates the microphone permission and model locally.
-        if (VoicePreferencesStore.load(this).hotwordEnabled &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
-                PackageManager.PERMISSION_GRANTED) {
-            HotwordService.start(this)
-        }
+        // Resume the opt-in wake-word listener after process recreation.
+        HotwordService.resumeIfEnabled(this)
 
         // , Start SystemHealthCoordinator so thermal + battery signals are
         // wired to the execution budget before the first inference request is made.
@@ -97,7 +88,10 @@ class MainActivity : ComponentActivity() {
                     first
                 }
                 var showAccessDialog by remember {
-                    mutableStateOf(isFirstLaunch && !AccessibilityReadiness.inspect(this@MainActivity).isReady)
+                    mutableStateOf(
+                        com.airi.assistant.core.DistributionProfile.accessibilityAutomationEnabled &&
+                            isFirstLaunch && !AccessibilityReadiness.inspect(this@MainActivity).isReady
+                    )
                 }
 
                 // App loads immediately — no blocking gate
@@ -242,14 +236,13 @@ class MainActivity : ComponentActivity() {
 }
 
 /**
- * Process-scoped, lock-free signal that the wake word fired. The chat screen
- * observes [counter] in a LaunchedEffect and starts an in-app listen turn.
- *
- * Kept in this file (not a separate service) so MainActivity is fully
- * self-contained for the wake-word path.
+ * Process-scoped signal that the wake word or assist gesture fired. The chat
+ * screen shows its action sheet while [pending] and then calls [consume], so
+ * returning to chat later does not replay an old trigger.
  */
 object WakeWordDispatcher {
-    private val _counter = mutableStateOf(0)
-    val counter: State<Int> get() = _counter
-    fun fireTriggered() { _counter.value = _counter.value + 1 }
+    private val _pending = mutableStateOf(false)
+    val pending: State<Boolean> get() = _pending
+    fun fireTriggered() { _pending.value = true }
+    fun consume() { _pending.value = false }
 }

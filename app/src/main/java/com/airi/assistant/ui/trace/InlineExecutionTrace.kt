@@ -1,6 +1,9 @@
 package com.airi.assistant.ui.trace
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,36 +34,7 @@ fun InlineExecutionTrace(
 ) {
     if (executionId.isBlank()) return
 
-    val context = LocalContext.current
-    val planningTaskLabel = stringResource(R.string.agent_trace_live_planning_task)
-    val executionCompletedLabel = stringResource(R.string.agent_trace_kind_completed)
-    val recentEvents = AgentEventBus.recent.collectAsStateWithLifecycle().value
-    // Filtered once per change of the feed or the owner, not on every recomposition of every bubble.
-    val canonicalEvents = remember(recentEvents, executionId) {
-        recentEvents.filter { it.executionId == executionId }
-    }
-    val projection = remember(
-        executionId,
-        entries,
-        activityEvents,
-        canonicalEvents,
-        planningTaskLabel,
-        executionCompletedLabel,
-    ) {
-        UnifiedExecutionTraceProjector.projectReconciled(
-            executionId = executionId,
-            canonicalEvents = canonicalEvents,
-            compatibilityEntries = entries,
-            // ChatViewModel hydrates entries from ExecutionTraceArchive for historical messages.
-            archivedEntries = emptyList(),
-            activityEvents = activityEvents,
-            planningTaskLabel = planningTaskLabel,
-            executionCompletedLabel = executionCompletedLabel,
-            titleResolver = { machineTag, fallback ->
-                localizedTraceTitle(context, machineTag, fallback)
-            },
-        )
-    }
+    val projection = rememberExecutionProjection(executionId, entries, activityEvents)
     // Never render an empty or admission-only panel for a direct response.
     // Once a user-visible activity is admitted, the same surface remains
     // visible through its terminal milestone.
@@ -84,6 +58,49 @@ fun InlineExecutionTrace(
     }
 }
 
+
+@Composable
+fun rememberExecutionProjection(
+    executionId: String,
+    entries: List<ExecutionTraceEvent>,
+    activityEvents: List<ActivityEvent>,
+): UnifiedExecutionTraceProjection {
+    val context = LocalContext.current
+    val planningTaskLabel = stringResource(R.string.agent_trace_live_planning_task)
+    val executionCompletedLabel = stringResource(R.string.agent_trace_kind_completed)
+    // Only this execution's events: another run's activity must not recompose every bubble.
+    val ownEvents = remember(executionId) {
+        AgentEventBus.recent
+            .map { events -> events.filter { it.executionId == executionId } }
+            .distinctUntilChanged()
+    }
+    val initialEvents = remember(executionId) {
+        AgentEventBus.recent.value.filter { it.executionId == executionId }
+    }
+    val canonicalEvents by ownEvents.collectAsStateWithLifecycle(initialValue = initialEvents)
+    return remember(
+        executionId,
+        entries,
+        activityEvents,
+        canonicalEvents,
+        planningTaskLabel,
+        executionCompletedLabel,
+    ) {
+        UnifiedExecutionTraceProjector.projectReconciled(
+            executionId = executionId,
+            canonicalEvents = canonicalEvents,
+            compatibilityEntries = entries,
+            // ChatViewModel hydrates entries from ExecutionTraceArchive for historical messages.
+            archivedEntries = emptyList(),
+            activityEvents = activityEvents,
+            planningTaskLabel = planningTaskLabel,
+            executionCompletedLabel = executionCompletedLabel,
+            titleResolver = { machineTag, fallback ->
+                localizedTraceTitle(context, machineTag, fallback)
+            },
+        )
+    }
+}
 
 /**
  * True when [InlineExecutionTrace] would render a panel for these events. Lets other screens

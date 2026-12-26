@@ -720,9 +720,12 @@ class ArtifactManager(
         val extension = trimmed.substringAfterLast('.', "").replace(Regex("[^A-Za-z0-9]+"), "").lowercase().take(10)
         val stemSource = if (extension.isNotEmpty() && trimmed.contains('.')) trimmed.substringBeforeLast('.') else trimmed
         val stem = stemSource
-            .replace(Regex("[^A-Za-z0-9._-]+"), "_")
+            // Keep letters of every script (Arabic names used to collapse to "artifact").
+            .replace(Regex("[^\\p{L}\\p{M}\\p{N}._-]+"), "_")
             .trim('.', '_', '-')
             .take(MAX_ARTIFACT_NAME_CHARS)
+            // File systems limit names by bytes (255), not characters.
+            .let { var s = it; while (s.toByteArray(Charsets.UTF_8).size > 200) s = s.dropLast(1); s }
             .ifBlank { "artifact" }
         return if (extension.isNotEmpty() && trimmed.contains('.')) "$stem.$extension" else stem
     }

@@ -84,6 +84,10 @@ class AIRIApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        ServiceLocator.deviceActionRuntimeEnabled = com.airi.assistant.BuildConfig.DEVICE_ACTION_RUNTIME_ENABLED
+        // Encrypted step details survive a restart; loading happens off the main thread.
+        com.airi.assistant.core.LiveStepStore.attach(com.airi.assistant.core.EncryptedLiveStepFile(this))
+
         // Audit 10.5: the app allowlist must be enforced from the first accessibility event.
         // Installing is instant (lazy snapshot); the disk read is warmed off the main thread.
         com.airi.assistant.accessibility.security.AppAllowlistStore.install(this).let { store ->
@@ -140,6 +144,15 @@ class AIRIApplication : Application() {
             // Durable agent-log traces and per-message execution traces (file-backed,
             // loaded lazily off the main thread; failures never affect startup).
             runCatching {
+                val taskHistory = com.airi.assistant.ui.activity.TaskHistory
+                taskHistory.attach(File(filesDir, "task_history.json"))
+                com.airi.assistant.ai.agent.trace.AgentTraceManager.instance.let { log ->
+                    log.onPurge = { executionIds, matches ->
+                        com.airi.assistant.core.LiveStepStore.remove(taskHistory.purge(executionIds, matches))
+                    }
+                    log.onWipe = { taskHistory.clear() }
+                    log.onLoaded = taskHistory::record
+                }
                 com.airi.assistant.ai.agent.trace.AgentTraceManager.instance.attachStore(
                     com.airi.assistant.ai.agent.trace.AgentTraceStore(File(filesDir, "agent_traces.json"))
                 )
@@ -206,6 +219,7 @@ class AIRIApplication : Application() {
                     // Read now: the person may leave the app a moment later, and the answer is "where were
                     // they when the run ended".
                     val inForeground = com.airi.assistant.ui.run.AppForegroundTracker.isForeground
+                    runCatching { com.airi.assistant.ui.activity.TaskHistory.record(listOf(trace)) }
                     applicationScope.launch {
                         runCatching { com.airi.assistant.data.run.AgentRunStore.record(trace, keep = com.airi.assistant.ai.agent.trace.AgentTraceManager.instance.maxTraces) }
                         com.airi.assistant.ui.run.AgentRunNotifier.notifyIfNeeded(applicationContext, trace, inForeground)

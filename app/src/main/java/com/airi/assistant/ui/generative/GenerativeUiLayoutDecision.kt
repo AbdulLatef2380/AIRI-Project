@@ -47,8 +47,10 @@ object GenerativeUiLayoutDecisionPolicy {
             return GenerativeUiLayoutDecision.fallback("component-not-supported-by-lane")
         }
         val knownSpecs = specs.filterNotNull()
+        // A lane mismatch only withholds the richer layouts; the validated document
+        // is still shown inline.
         if (knownSpecs.any { composition.lane !in it.supportedLanes }) {
-            return GenerativeUiLayoutDecision.fallback("component-not-supported-by-lane")
+            return GenerativeUiLayoutDecision(GenerativeUiLayoutMode.INLINE, "lane-mismatch-inline", true)
         }
         val can = { capability: GenerativeUiLayoutCapability ->
             knownSpecs.all { capability in it.layoutCapabilities }

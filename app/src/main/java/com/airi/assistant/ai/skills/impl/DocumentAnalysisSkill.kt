@@ -16,7 +16,6 @@ import com.airi.assistant.ai.skills.SkillToolDefinition
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import com.googlecode.tesseract.android.TessBaseAPI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -204,25 +203,8 @@ class DocumentAnalysisSkill(
             }
     }
 
-    private fun recognizeArabic(bitmap: Bitmap): String = runCatching {
-        val dataRoot = File(context.filesDir, "tesseract").apply { mkdirs() }
-        val tessData = File(dataRoot, "tessdata").apply { mkdirs() }
-        val model = File(tessData, "ara.traineddata")
-        if (!model.exists() || model.length() < 100_000L) {
-            context.assets.open("tessdata/ara.traineddata").use { input ->
-                model.outputStream().use { output -> input.copyTo(output) }
-            }
-        }
-        val tess = TessBaseAPI()
-        if (!tess.init(dataRoot.absolutePath, "ara")) {
-            tess.recycle()
-            return@runCatching ""
-        }
-        tess.setImage(bitmap)
-        val text = tess.getUTF8Text().orEmpty()
-        tess.recycle()
-        text.trim()
-    }.getOrDefault("")
+    private fun recognizeArabic(bitmap: Bitmap): String =
+        com.airi.assistant.computer.vision.ArabicOcr.recognizeText(context, bitmap)
 
     companion object {
         private val ARABIC_LANGUAGES = setOf("ar", "ara", "arabic", "عربي", "العربية")

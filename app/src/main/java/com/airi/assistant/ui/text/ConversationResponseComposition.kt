@@ -3,7 +3,6 @@ package com.airi.assistant.ui.text
 import com.airi.assistant.agent.request.StructuredTaskUnderstanding
 import com.airi.assistant.ui.generative.GenerativeUiCompileResult
 import com.airi.assistant.ui.generative.GenerativeUiCompiler
-import com.airi.assistant.ui.generative.GenerativeUiComponentCatalog
 
 /** AIRI's bounded, provider-independent presentation contract. */
 enum class ResponseLane {
@@ -152,14 +151,11 @@ object ConversationResponseCompositionPlanner {
             preserveInteractiveState = hasInteractive || evidence.hasAttachments || longRunning,
             discloseExecution = evidence.hasToolResults || evidence.hasRemoteSources || evidence.hasSkillsOrConnectors,
             discloseUncertainty = evidence.hasRemoteSources || lane == ResponseLane.MAP || lane == ResponseLane.EVALUATION || evidence.artifactState == ResponseDeliveryState.FAILED,
-            // A partial/unclosed fence still fails compilation and remains text;
-            // a complete validated document may appear during streaming.
+            // Admission is decided by the strict compiler only. The keyword lane is a
+            // guess about wording: it may shape the layout, but must never hide a
+            // validated document. A partial/unclosed fence still fails compilation.
             allowGenerativeUi = hasNativeGenerativeUi &&
-                (GenerativeUiCompiler.compileDetailed(profile.answerText) as? GenerativeUiCompileResult.Accepted)
-                    ?.value?.document?.blocks?.all { block ->
-                        val spec = GenerativeUiComponentCatalog.find(block)
-                        spec != null && lane in spec.supportedLanes
-                    } == true,
+                GenerativeUiCompiler.compileDetailed(profile.answerText) is GenerativeUiCompileResult.Accepted,
             isLongRunning = longRunning,
         )
     }

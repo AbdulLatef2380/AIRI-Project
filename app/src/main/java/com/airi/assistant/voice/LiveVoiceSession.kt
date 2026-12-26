@@ -10,8 +10,7 @@ import java.util.concurrent.atomic.AtomicLong
  * Lifecycle-independent voice session state holder.
  *
  * Owned by [LiveVoiceService] (application-scoped foreground service).
- * The UI binds to the service via [LiveVoiceService.LocalBinder] and
- * observes the [StateFlow] fields — no Activity references held here.
+ * The UI observes [LiveVoiceService.realtime]; no Activity references are held here.
  *
  * ─────────────────────────────────────────────────────────────────────────
  * THREAD SAFETY
@@ -60,23 +59,6 @@ class LiveVoiceSession(
     /** Partial STT result during LISTENING state. Cleared on turn complete. */
     val partialTranscript: StateFlow<String> = _partialTranscript.asStateFlow()
 
-    // ── Fallback transcript bus ────────────────────────────────────────────────
-
-    private val _pendingTranscript = MutableStateFlow<String?>(null)
-    /**
-     * Set by [LiveVoiceService] when [VoiceAgentRouter] returns Fallback —
-     * meaning no sub-agent matched and the transcript should be routed to the
-     * LLM / AgentService pipeline.
-     *
-     * Clients bound to [LiveVoiceService.LocalBinder] observe this flow.
-     * Consumer MUST call [clearPendingTranscript] after handling to reset.
-     *
-     * This StateFlow is a direct-binding alternative to
-     * [com.airi.assistant.core.ServiceLocator.voiceTranscriptBus]. Both carry
-     * the same transcript; ChatViewModel uses the bus (no service binding needed).
-     */
-    val pendingTranscript: StateFlow<String?> = _pendingTranscript.asStateFlow()
-
     // Realtime assistant output is observable UI data, not a new user prompt.
     private val _assistantTranscript = MutableStateFlow<String?>(null)
     val assistantTranscript: StateFlow<String?> = _assistantTranscript.asStateFlow()
@@ -87,17 +69,6 @@ class LiveVoiceSession(
 
     fun clearAssistantTranscript() {
         _assistantTranscript.value = null
-    }
-
-    /** Emit a transcript that no agent claimed. See [pendingTranscript]. */
-    fun emitPendingTranscript(text: String) {
-        _pendingTranscript.value = text
-        logger("D", "AIRI VOICE_PENDING_TRANSCRIPT chars=${text.length}")
-    }
-
-    /** Clear after the consumer (ChatViewModel / bound client) has handled it. */
-    fun clearPendingTranscript() {
-        _pendingTranscript.value = null
     }
 
     // ── Latency telemetry ─────────────────────────────────────────────────────

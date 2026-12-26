@@ -5,6 +5,12 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import com.airi.assistant.system.DefaultAssistantManager
+import com.airi.assistant.ui.components.OnResumeEffect
+import com.airi.assistant.ui.theme.SemanticSuccess
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -148,29 +154,33 @@ fun LanguageSelector(
     selectedLanguage:   String,
     onLanguageSelected: (LanguageOption) -> Unit
 ) {
-    val languages = LanguageManager.supportedLanguages
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        languages.forEach { lang ->
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    Column(Modifier.selectableGroup()) {
+        LanguageManager.supportedLanguages.forEachIndexed { index, lang ->
+            if (index > 0) Divider(color = AiriTheme.outline.copy(alpha = 0.5f))
             val isSelected = lang.code == selectedLanguage
-            Surface(
-                onClick  = { onLanguageSelected(lang) },
-                shape    = AIRIShapes.sm,
-                color    = if (isSelected) CosmicAccent.copy(alpha = 0.12f)
-                           else AiriTheme.outline,
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectable(selected = isSelected, role = Role.RadioButton) { onLanguageSelected(lang) }
+                    .padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier              = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment     = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(lang.flag, fontSize = 18.sp)
+                Column(Modifier.weight(1f)) {
                     Text(
-                        text     = lang.displayName,
-                        fontSize = 13.sp,
-                        color    = if (isSelected) CosmicAccent else AiriTheme.onSurface
+                        lang.nativeName,
+                        fontSize = 16.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                        color = AiriTheme.onSurface,
+                    )
+                    // The same language named in the current UI language.
+                    Text(
+                        java.util.Locale(lang.code).getDisplayLanguage(locale),
+                        fontSize = 12.sp,
+                        color = AiriTheme.onSurfaceVariant,
                     )
                 }
+                RadioButton(selected = isSelected, onClick = null)
             }
         }
     }
@@ -179,14 +189,30 @@ fun LanguageSelector(
 @Composable
 fun DefaultAssistantSection(activity: Activity?) {
     if (activity == null) return
-    SettingsSurface {
-        SettingsCategoryHeader(icon = Icons.Outlined.Assistant, title = stringResource(R.string.default_assistant))
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text     = stringResource(R.string.default_assistant_description),
-            fontSize = 12.sp,
-            color    = AiriTheme.onBackground.copy(alpha = 0.6f)
-        )
+    var isDefault by remember { mutableStateOf(DefaultAssistantManager.isDefaultAssistant(activity)) }
+    OnResumeEffect { isDefault = DefaultAssistantManager.isDefaultAssistant(activity) }
+    SettingsSection(
+        title = stringResource(R.string.default_assistant),
+        hint = stringResource(R.string.default_assistant_description),
+    ) {
+        if (isDefault) {
+            Text(stringResource(R.string.assistant_is_default), fontSize = 14.sp, color = SemanticSuccess)
+        }
+        OutlinedButton(
+            onClick = {
+                runCatching {
+                    if (isDefault) DefaultAssistantManager.openAssistantSettings(activity)
+                    else DefaultAssistantManager.requestDefaultAssistant(activity)
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            shape = AIRIShapes.md,
+        ) {
+            Text(
+                stringResource(if (isDefault) R.string.assistant_open_settings else R.string.assistant_set_default),
+                color = AiriTheme.onSurface,
+            )
+        }
     }
 }
 
@@ -203,7 +229,7 @@ fun ObservabilitySection(onNavigate: (String) -> Unit) {
 }
 
 @Composable
-fun SkillsSection(viewModel: ChatViewModel) {
+fun SkillsSection(onNavigate: (String) -> Unit) {
     SettingsSurface {
         SettingsCategoryHeader(icon = Icons.Outlined.Lightbulb, title = stringResource(R.string.settings_skills))
         Spacer(Modifier.height(8.dp))
@@ -212,6 +238,11 @@ fun SkillsSection(viewModel: ChatViewModel) {
             fontSize = 12.sp,
             color    = AiriTheme.onBackground.copy(alpha = 0.6f)
         )
+        Spacer(Modifier.height(8.dp))
+        SettingsNavigationRow(
+            label    = stringResource(R.string.settings_skills),
+            sublabel = ""
+        ) { onNavigate(AiriRoute.SKILL_MANAGER) }
     }
 }
 

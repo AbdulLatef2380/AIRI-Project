@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.run
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -29,12 +30,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Error
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Forum
@@ -97,6 +98,7 @@ import com.airi.assistant.agent.loop.tool.AgentFileHistory
 import com.airi.assistant.agent.loop.tool.AgentFileWriter
 import com.airi.assistant.ai.agent.trace.AgentStep
 import com.airi.assistant.ai.agent.trace.AgentTrace
+import com.airi.assistant.ai.agent.trace.toOtlpJson
 import com.airi.assistant.ai.agent.trace.TraceContentPolicy
 import com.airi.assistant.ui.components.AgentFileCards as AgentFileCardsRow
 import com.airi.assistant.ui.generative.CompiledGenerativeUi
@@ -199,7 +201,7 @@ private fun CenteredStatus(onBack: () -> Unit, content: @Composable () -> Unit) 
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AiriTheme.background.copy(alpha = 0.65f)),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
                     }
                 },
                 title = {},
@@ -245,6 +247,14 @@ private fun RunContent(
     }
     val workspace = remember(rows, writtenFiles) { buildWorkspaceSheet(rows).withWrittenFiles(writtenFiles) }
     var replay by remember(trace.id) { mutableStateOf<RunReplayState?>(null) }
+    // Where replay was left, per run. Only a row number is stored.
+    val replayContext = LocalContext.current
+    val replayPositions = remember { replayContext.getSharedPreferences("airi_replay_positions", Context.MODE_PRIVATE) }
+    LaunchedEffect(replay?.position) {
+        val position = replay?.position ?: return@LaunchedEffect
+        if (replayPositions.all.size >= 200) replayPositions.edit().clear().apply()
+        replayPositions.edit().putInt(trace.id, position).apply()
+    }
     var showReport by remember(trace.id) { mutableStateOf(false) }
     val replaying = replay != null && feed.isNotEmpty()
     val shownFeed = replay?.let { feed.take(RunReplay.clamp(it, feed.size).position + 1) } ?: feed
@@ -267,7 +277,7 @@ private fun RunContent(
     val showBanner = waitingApproval || cancelled
     val itemCount = (if (showBanner) 1 else 0) + (if (plan != null) 1 else 0) + modelItems.size + rows.size +
         (if (approval != null) 1 else 0) + (if (decisions.isNotEmpty()) 1 else 0) +
-        (if (showResult) 1 else 0) + (if (feed.isNotEmpty()) 1 else 0) + (if (showReport) 1 else 0) + (if (footer.canRerun || footer.followUps.isNotEmpty() || footer.continuity?.canContinue == true || actions.onNewMission != null || actions.onPause != null) 1 else 0) + 1
+        (if (showResult) 1 else 0) + (if (feed.isNotEmpty()) 1 else 0) + (if (showReport) 1 else 0) + 1 + (if (footer.canRerun || footer.followUps.isNotEmpty() || footer.continuity?.canContinue == true || actions.onNewMission != null || actions.onPause != null) 1 else 0) + 1
     // A pending approval stops the timeline: it scrolls into view and the list stays there.
     LaunchedEffect(feed.size, running, follow, approval != null) {
         if (running && !replaying && (follow || approval != null)) listState.animateScrollToItem((itemCount - 1).coerceAtLeast(0))
@@ -321,6 +331,7 @@ private fun RunContent(
                 StatusBanner(waitingApproval, canRerun = footer.canRerun, onRerun = { actions.onRerun(trace) })
             }
             if (plan != null) item(key = "plan") { PlanStrip(plan) }
+            item(key = "targets") { com.airi.assistant.ui.activity.RunTargetsSection(trace.executionId) }
             if (feed.isNotEmpty()) item(key = "tools") {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -330,13 +341,16 @@ private fun RunContent(
                         selected = showReport,
                         onClick = { replay = null; showReport = !showReport },
                         label = { Text(stringResource(R.string.run_report_open_cd), fontSize = 12.sp) },
-                        leadingIcon = { Icon(Icons.Outlined.Insights, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        leadingIcon = { Icon(Icons.Outlined.Insights, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     )
                     if (feed.size > 1) FilterChip(
                         selected = replaying,
-                        onClick = { showReport = false; replay = if (replaying) null else RunReplayState() },
+                        onClick = {
+                            showReport = false
+                            replay = if (replaying) null else RunReplayState(position = replayPositions.getInt(trace.id, 0))
+                        },
                         label = { Text(stringResource(R.string.run_replay_open_cd), fontSize = 12.sp) },
-                        leadingIcon = { Icon(Icons.Outlined.PlayCircle, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        leadingIcon = { Icon(Icons.Outlined.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     )
                 }
             }
@@ -396,6 +410,7 @@ private fun RunHeader(
 ) {
     val context = LocalContext.current
     val copied = stringResource(R.string.agent_logs_copied)
+    val tooLarge = stringResource(R.string.run_share_too_large)
     val chooser = stringResource(R.string.agent_logs_share_chooser)
     var menu by remember { mutableStateOf(false) }
     // Live timer: one tick per second, only while the run is live.
@@ -419,6 +434,7 @@ private fun RunHeader(
             trace.inProgress -> R.string.run_status_running
             cancelled -> R.string.run_state_cancelled
             trace.success -> R.string.run_status_completed
+            trace.answered -> R.string.activity_run_partial
             else -> R.string.run_status_failed
         }
     )
@@ -427,6 +443,7 @@ private fun RunHeader(
         waitingApproval -> warnColor()
         trace.inProgress -> CosmicAccent
         trace.success -> okColor()
+        trace.answered -> com.airi.assistant.ui.trace.traceWarningColor()
         cancelled -> AiriTheme.onSurfaceVariant
         else -> errColor()
     }
@@ -435,6 +452,7 @@ private fun RunHeader(
         trace.inProgress -> null
         cancelled -> Icons.Outlined.Block
         trace.success -> Icons.Outlined.CheckCircle
+        trace.answered -> Icons.Outlined.ErrorOutline
         else -> Icons.Outlined.Error
     }
     val modelLine = listOfNotNull(
@@ -446,7 +464,7 @@ private fun RunHeader(
         colors = TopAppBarDefaults.topAppBarColors(containerColor = AiriTheme.background.copy(alpha = 0.65f)),
         navigationIcon = {
             IconButton(onClick = onBack) {
-                Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
             }
         },
         title = {
@@ -510,6 +528,20 @@ private fun RunHeader(
                         putExtra(Intent.EXTRA_TEXT, trace.toClipboardText().take(SHARE_MAX_CHARS))
                     }
                     runCatching { context.startActivity(Intent.createChooser(send, chooser)) }
+                })
+                DropdownMenuItem(text = { Text(stringResource(R.string.run_menu_share_otel)) }, onClick = {
+                    menu = false
+                    val json = trace.toOtlpJson()
+                    // A cut JSON document is useless, so an oversized one is refused instead.
+                    if (json.length <= SHARE_MAX_CHARS) {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/json"
+                            putExtra(Intent.EXTRA_TEXT, json)
+                        }
+                        runCatching { context.startActivity(Intent.createChooser(send, chooser)) }
+                    } else {
+                        Toast.makeText(context, tooLarge, Toast.LENGTH_SHORT).show()
+                    }
                 })
                 if (onOpenDiagnostics != null) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.run_menu_details)) }, onClick = {
@@ -575,10 +607,10 @@ private fun PlanStrip(plan: PlanProgress) {
             if (expanded) plan.items.forEach { item ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     when (item.state) {
-                        PlanState.DONE -> Icon(Icons.Outlined.CheckCircle, null, tint = okColor(), modifier = Modifier.size(16.dp))
-                        PlanState.FAILED -> Icon(Icons.Outlined.Error, null, tint = errColor(), modifier = Modifier.size(16.dp))
+                        PlanState.DONE -> Icon(Icons.Outlined.CheckCircle, null, tint = okColor(), modifier = Modifier.size(18.dp))
+                        PlanState.FAILED -> Icon(Icons.Outlined.Error, null, tint = errColor(), modifier = Modifier.size(18.dp))
                         PlanState.RUNNING -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = CosmicAccent)
-                        PlanState.NOT_STARTED -> Icon(Icons.Outlined.Circle, null, tint = AiriTheme.outline, modifier = Modifier.size(16.dp))
+                        PlanState.NOT_STARTED -> Icon(Icons.Outlined.Circle, null, tint = AiriTheme.outline, modifier = Modifier.size(18.dp))
                     }
                     Spacer(Modifier.width(8.dp))
                     Text(item.text, color = AiriTheme.onBackground.copy(alpha = 0.9f), fontSize = 13.sp)
@@ -636,8 +668,8 @@ private fun StepRowView(row: StepRow, trace: AgentTrace, actions: RunScreenActio
                 }
                 when (row.status) {
                     StepStatus.RUNNING -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = CosmicAccent)
-                    StepStatus.DONE -> Icon(Icons.Outlined.CheckCircle, null, tint = okColor(), modifier = Modifier.size(16.dp))
-                    StepStatus.FAILED -> Icon(Icons.Outlined.Error, null, tint = errColor(), modifier = Modifier.size(16.dp))
+                    StepStatus.DONE -> Icon(Icons.Outlined.CheckCircle, null, tint = okColor(), modifier = Modifier.size(18.dp))
+                    StepStatus.FAILED -> Icon(Icons.Outlined.Error, null, tint = errColor(), modifier = Modifier.size(18.dp))
                 }
             }
             if (expanded) {
@@ -709,7 +741,7 @@ private fun DecisionsGroup(decisions: List<AgentStep>) {
             }
             if (expanded) decisions.forEach { step ->
                 Text(
-                    step.outputSummary.ifBlank { step.name },
+                    readableTraceText(step.outputSummary) ?: step.name,
                     color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 6, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -741,7 +773,7 @@ private fun ResultSection(trace: AgentTrace, writtenFiles: List<String>, onOpenM
                     onClick = { onOpenMessage(trace.sessionId, trace.messageId ?: 0L) },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Icon(Icons.Outlined.Forum, null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.Forum, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.agent_logs_open_message), fontSize = 13.sp)
                 }
@@ -983,21 +1015,21 @@ private fun FooterSection(trace: AgentTrace, footer: RunFooter, actions: RunScre
                     onClick = { continueTask.invoke(continuity) },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Icon(Icons.Outlined.Replay, null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.Replay, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.run_continue_task), fontSize = 13.sp)
                 }
             }
             if (actions.onPause != null && trace.inProgress) {
                 OutlinedButton(onClick = { actions.onPause.invoke() }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Outlined.PauseCircle, null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.PauseCircle, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.run_pause_task), fontSize = 13.sp)
                 }
             }
             if (newMission != null && !trace.inProgress) {
                 OutlinedButton(onClick = { newMission.invoke() }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Outlined.AutoAwesome, null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.AutoAwesome, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.run_new_mission), fontSize = 13.sp)
                 }
@@ -1059,7 +1091,7 @@ private fun FooterSection(trace: AgentTrace, footer: RunFooter, actions: RunScre
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (footer.canRerun) {
                     Button(onClick = { actions.onRerun(trace) }, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Outlined.Replay, null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.Replay, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(stringResource(R.string.run_footer_rerun), fontSize = 13.sp)
                     }

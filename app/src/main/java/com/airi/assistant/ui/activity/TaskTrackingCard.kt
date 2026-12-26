@@ -243,7 +243,7 @@ fun TaskTrackingCard(
                         modifier = Modifier.testTag("task-control-pause"),
                         onClick = { onCommand(TaskControlCommand.Pause(task.id, task.stateVersion)) },
                     ) {
-                        Icon(Icons.Outlined.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(stringResource(R.string.task_tracking_pause))
                     }
@@ -253,7 +253,7 @@ fun TaskTrackingCard(
                         modifier = Modifier.testTag("task-control-resume"),
                         onClick = { onCommand(TaskControlCommand.Resume(task.id, task.stateVersion)) },
                     ) {
-                        Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(stringResource(R.string.task_tracking_resume))
                     }
@@ -263,7 +263,7 @@ fun TaskTrackingCard(
                         modifier = Modifier.testTag("task-control-cancel"),
                         onClick = { confirmCancel = true },
                     ) {
-                        Icon(Icons.Outlined.Cancel, contentDescription = null, tint = SemanticError, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.Cancel, contentDescription = null, tint = SemanticError, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(stringResource(R.string.task_tracking_cancel), color = SemanticError)
                     }

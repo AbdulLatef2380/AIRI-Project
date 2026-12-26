@@ -56,7 +56,8 @@ class GenerativeUiLayoutDecisionTest {
 
     @Test fun mismatchedComponentOrCorrelationFallsBack() {
         val wrongComponent = GenerativeUiLayoutDecisionPolicy.decide(composition(ResponseLane.DATA), ResponseEvidence(), compiled("cards"), correlation)
-        assertFalse(wrongComponent.accepted)
+        assertTrue(wrongComponent.accepted)
+        assertEquals(GenerativeUiLayoutMode.INLINE, wrongComponent.mode)
         val missingCorrelation = GenerativeUiLayoutDecisionPolicy.decide(composition(ResponseLane.DATA), ResponseEvidence(), compiled(), null)
         assertFalse(missingCorrelation.accepted)
     }

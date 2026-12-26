@@ -1,5 +1,7 @@
 package com.airi.assistant.ui
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -83,7 +85,6 @@ import com.airi.assistant.ui.screens.SkillCreationWizardScreen
 import com.airi.assistant.ui.screens.SkillManagerScreen
 import com.airi.assistant.ui.screens.SkillDetailsScreen
 import com.airi.assistant.ui.screens.ConnectorDetailsScreen
-import com.airi.assistant.ui.screens.TemplatesScreen
 import com.airi.assistant.ui.screens.AppInfoScreen
 import com.airi.assistant.ui.screens.CreditsScreen
 import com.airi.assistant.ui.screens.FreePlanScreen
@@ -134,7 +135,6 @@ object AiriRoute {
     const val SKILL_MANAGER      = "screen_skill_manager"
     const val SKILL_DETAILS      = "screen_skill_details"
     const val SKILL_BUILDER      = "screen_skill_builder"
-    const val TEMPLATES          = "screen_templates"   // : was unreachable
     const val APP_INFO           = "screen_app_info"    // : was unreachable
     const val PERFORMANCE        = "screen_performance"
     const val MODEL_PERFORMANCE  = "screen_model_performance"
@@ -153,7 +153,6 @@ object AiriRoute {
     const val SETTINGS_APP_ACCESS    = "screen_settings_app_access"
     const val SETTINGS_RESOURCES     = "screen_settings_resources"
     const val SETTINGS_ABOUT         = "screen_settings_about"
-    const val SETTINGS_CAPABILITIES  = "screen_settings_capabilities"
     const val AGENT_TASKS            = "screen_agent_tasks"
     const val MODEL_LIBRARY          = "screen_model_library"
     const val CREDITS                = "screen_credits"
@@ -164,6 +163,7 @@ object AiriRoute {
     const val VOICE_PERSONALIZATION  = "screen_voice_personalization"
     const val VOICE_HEALTH           = "screen_voice_health"
     const val LIBRARY                = "screen_library"
+    const val COMPUTER_USE           = "screen_computer_use"
 
     // ──  routes ────────────────────────────────────────────────────────
     const val ZAPIER_IFTTT           = "screen_zapier_ifttt"
@@ -302,6 +302,26 @@ fun AiriApp() {
     }
 
     AiriTheme {
+        // New users see this when they add a cloud key. This covers keys saved before that.
+        val termsContext = androidx.compose.ui.platform.LocalContext.current
+        val cloudConsent = remember { com.airi.assistant.execution.prefs.AttachmentCloudConsentPreferences(termsContext) }
+        var showCloudTerms by remember {
+            mutableStateOf(
+                !cloudConsent.termsAccepted() && runCatching {
+                    com.airi.assistant.core.ServiceLocator.secureApiKeyStore.keyPresenceMap()
+                        .any { (provider, present) -> present && provider != com.airi.assistant.execution.CloudProvider.BRAVE }
+                }.getOrDefault(false)
+            )
+        }
+        if (showCloudTerms && currentRoute == AiriRoute.CHAT) {
+            com.airi.assistant.ui.components.CloudNoticeDialog(
+                onAccept = {
+                    cloudConsent.acceptTerms()
+                    showCloudTerms = false
+                },
+                onDismiss = { showCloudTerms = false },
+            )
+        }
         Scaffold(
             containerColor = AiriTheme.background,
             bottomBar = {
@@ -608,7 +628,10 @@ fun AiriApp() {
                     }
 
                     composable(AiriRoute.SETTINGS_GENERAL) {
-                        GeneralSettingsScreen(onBack = { navController.popBackStack() })
+                        GeneralSettingsScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpenCustomization = { navController.navigate(AiriRoute.SETTINGS_CUSTOMIZATION) { launchSingleTop = true } },
+                        )
                     }
 
                     composable(AiriRoute.SETTINGS_AI_MODELS) {
@@ -645,6 +668,13 @@ fun AiriApp() {
                         )
                     }
 
+                    composable(AiriRoute.COMPUTER_USE) {
+                        com.airi.assistant.ui.screens.ComputerUseScreen(
+                            viewModel = chatViewModel,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+
                     composable(AiriRoute.SETTINGS_APP_ACCESS) {
                         com.airi.assistant.ui.screens.AppAccessSettingsScreen(
                             onBack = { navController.popBackStack() }
@@ -653,13 +683,6 @@ fun AiriApp() {
 
                     composable(AiriRoute.SETTINGS_RESOURCES) {
                         ResourceSettingsScreen(onBack = { navController.popBackStack() })
-                    }
-
-                    composable(AiriRoute.SETTINGS_CAPABILITIES) {
-                        com.airi.assistant.ui.screens.CapabilitiesScreen(
-                            viewModel = chatViewModel,
-                            onBack = { navController.popBackStack() },
-                        )
                     }
 
                     composable(AiriRoute.SETTINGS_ABOUT) {
@@ -675,7 +698,11 @@ fun AiriApp() {
                     }
 
                     composable(AiriRoute.INTEGRATIONS) {
-                        IntegrationsScreen(onBack = { navController.popBackStack() })
+                        IntegrationsScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpenConnectors = { navController.navigate(AiriRoute.CONNECTORS) { launchSingleTop = true } },
+                            onOpenRepositories = { navController.navigate(AiriRoute.GIT_REPOSITORY) { launchSingleTop = true } },
+                        )
                     }
                     composable(
                         route = AiriRoute.INTEGRATIONS_WITH_CONNECTOR,
@@ -683,6 +710,8 @@ fun AiriApp() {
                     ) { entry ->
                         IntegrationsScreen(
                             initialConnectorId = entry.arguments?.getString("connectorId"),
+                            onOpenConnectors = { navController.navigate(AiriRoute.CONNECTORS) { launchSingleTop = true } },
+                            onOpenRepositories = { navController.navigate(AiriRoute.GIT_REPOSITORY) { launchSingleTop = true } },
                             onBack = { navController.popBackStack() }
                         )
                     }
@@ -1037,13 +1066,6 @@ fun AiriApp() {
                     }
 
                     // : TemplatesScreen and AppInfoScreen — now reachable
-                    composable(AiriRoute.TEMPLATES) {
-                        TemplatesScreen(
-                            viewModel = chatViewModel,
-                            onBack    = { navController.popBackStack() }
-                        )
-                    }
-
                     composable(AiriRoute.APP_INFO) {
                         AppInfoScreen(onBack = { navController.popBackStack() })
                     }

@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -18,12 +20,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -104,7 +100,7 @@ fun PermissionsScreen(onBack: () -> Unit) {
                 permission  = Manifest.permission.RECORD_AUDIO,
                 label       = stringResource(R.string.permissions_microphone_label),
                 icon        = Icons.Outlined.Mic,
-                iconTint    = Color(0xFF4CAF50),
+                iconTint    = SemanticSuccess,
                 rationale   = stringResource(R.string.permissions_microphone_rationale),
                 whyNeeded   = stringResource(R.string.permissions_microphone_why_needed),
                 group       = stringResource(R.string.permissions_group_voice)
@@ -113,7 +109,7 @@ fun PermissionsScreen(onBack: () -> Unit) {
                 permission  = Manifest.permission.POST_NOTIFICATIONS,
                 label       = stringResource(R.string.permissions_notifications_label),
                 icon        = Icons.Outlined.Notifications,
-                iconTint    = Color(0xFF7B8DFF),
+                iconTint    = CosmicAccentAlt,
                 rationale   = stringResource(R.string.permissions_notifications_rationale),
                 whyNeeded   = stringResource(R.string.permissions_notifications_why_needed),
                 group       = stringResource(R.string.permissions_group_notifications),
@@ -123,7 +119,7 @@ fun PermissionsScreen(onBack: () -> Unit) {
                 permission  = Manifest.permission.CAMERA,
                 label       = stringResource(R.string.permissions_camera_label),
                 icon        = Icons.Outlined.CameraAlt,
-                iconTint    = Color(0xFFFF9800),
+                iconTint    = SemanticWarn,
                 rationale   = stringResource(R.string.permissions_camera_rationale),
                 whyNeeded   = stringResource(R.string.permissions_camera_why_needed),
                 group       = stringResource(R.string.permissions_group_camera),
@@ -150,7 +146,7 @@ fun PermissionsScreen(onBack: () -> Unit) {
                 permission  = Manifest.permission.READ_CONTACTS,
                 label       = stringResource(R.string.permissions_contacts_label),
                 icon        = Icons.Outlined.Contacts,
-                iconTint    = Color(0xFF9C27B0),
+                iconTint    = CosmicAccentAlt,
                 rationale   = stringResource(R.string.permissions_contacts_rationale),
                 whyNeeded   = stringResource(R.string.permissions_contacts_why_needed),
                 group       = stringResource(R.string.permissions_group_contacts),
@@ -168,7 +164,8 @@ fun PermissionsScreen(onBack: () -> Unit) {
         )
 
     // Service state is not a runtime permission; Android tracks it separately.
-    val specialPermissions = listOf(
+    // Only builds that ship the Accessibility service may ask the person to enable it.
+    val specialPermissions = if (!com.airi.assistant.core.DistributionProfile.accessibilityAutomationEnabled) emptyList() else listOf(
             PermissionInfo(
                 permission  = "android.permission.BIND_ACCESSIBILITY_SERVICE",
                 label       = stringResource(R.string.permissions_accessibility_label),
@@ -252,7 +249,7 @@ fun PermissionsScreen(onBack: () -> Unit) {
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
@@ -335,7 +332,7 @@ fun PermissionsScreen(onBack: () -> Unit) {
                         1.dp, androidx.compose.ui.graphics.SolidColor(CosmicAccent.copy(0.5f))
                     )
                 ) {
-                    Icon(Icons.Filled.OpenInNew, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.open_app_settings), color = CosmicAccent, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 }
@@ -377,8 +374,8 @@ fun PermissionsScreen(onBack: () -> Unit) {
                                     )
                                 }
                                 Icon(
-                                    if (groupName in expandedGroups) Icons.Filled.ExpandLess
-                                    else Icons.Filled.ExpandMore,
+                                    if (groupName in expandedGroups) Icons.Outlined.ExpandLess
+                                    else Icons.Outlined.ExpandMore,
                                     null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -531,8 +528,8 @@ private fun PermissionRow(
             } else {
                 Icon(
                     imageVector = when (status) {
-                        PermissionDisplayPolicy.Status.GRANTED -> Icons.Filled.CheckCircle
-                        PermissionDisplayPolicy.Status.NOT_GRANTED -> Icons.Filled.Error
+                        PermissionDisplayPolicy.Status.GRANTED -> Icons.Outlined.CheckCircle
+                        PermissionDisplayPolicy.Status.NOT_GRANTED -> Icons.Outlined.Error
                         PermissionDisplayPolicy.Status.NOT_REQUIRED,
                         PermissionDisplayPolicy.Status.DEVICE_UNAVAILABLE -> Icons.Outlined.Info
                     },

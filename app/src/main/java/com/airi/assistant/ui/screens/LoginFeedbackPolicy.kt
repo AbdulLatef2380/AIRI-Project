@@ -27,6 +27,7 @@ internal enum class LoginFeedback {
     GOOGLE_PLAY_SERVICES,
     GITHUB_CONTEXT_UNAVAILABLE,
     GITHUB_FAILED,
+    ACCOUNT_EXISTS,
     EMAIL_REQUIRED,
     EMAIL_INVALID,
     PASSWORD_TOO_SHORT,
@@ -57,6 +58,7 @@ internal object LoginFeedbackPolicy {
 
     /** Classifies raw provider/Firebase diagnostics without exposing them in UI. */
     fun googleAuthFailure(message: String?): LoginFeedback {
+        if (message == com.airi.assistant.domain.auth.AuthService.ACCOUNT_EXISTS) return LoginFeedback.ACCOUNT_EXISTS
         return feedbackFor(
             GoogleSignInFailureClassifier.classify(
                 IllegalStateException(message.orEmpty())

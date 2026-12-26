@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.screens
 
+import com.airi.assistant.BuildConfig
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import com.airi.assistant.ui.theme.*
 
 import android.content.Intent
@@ -12,7 +14,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -48,7 +49,7 @@ fun AppInfoScreenContent(onBack: () -> Unit) {
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
                     }
                 },
                 title = {
@@ -103,7 +104,7 @@ fun AppInfoScreenContent(onBack: () -> Unit) {
                             .border(1.dp, CosmicAccent.copy(alpha = 0.4f), AIRIShapes.xl)
                     ) {
                         Text(
-                            "Version 1.0",
+                            "${stringResource(R.string.version)} ${BuildConfig.VERSION_NAME}",
                             color    = CosmicAccent,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -114,7 +115,7 @@ fun AppInfoScreenContent(onBack: () -> Unit) {
             }
             AboutCard(icon = Icons.Outlined.Info, title = stringResource(R.string.app_info)) {
                 AboutRow(stringResource(R.string.name),   "com.airi.assistant")
-                AboutRow(stringResource(R.string.version),   "1.0")
+                AboutRow(stringResource(R.string.version),   BuildConfig.VERSION_NAME)
                 AboutRow(stringResource(R.string.engine),    "llama.cpp via JNI (local, on-device)")
                 AboutRow(stringResource(R.string.ui), "Kotlin · Jetpack Compose")
                 AboutRow(stringResource(R.string.database),  "Room (local SQLite)")
@@ -206,35 +207,6 @@ private fun AboutRow(label: String, value: String) {
     ) {
         Text(label, color = AiriTheme.onBackground.copy(alpha = 0.45f), fontSize = 13.sp)
         Text(value, color = AiriTheme.onBackground.copy(alpha = 0.78f), fontSize = 13.sp)
-    }
-}
-
-@Composable
-private fun TermsSection(heading: String, body: () -> String) {
-    Spacer(Modifier.height(8.dp))
-    Text(heading, color = CosmicAccent, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-    Spacer(Modifier.height(3.dp))
-    Text(body(), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp)
-}
-
-// Legacy composables kept for backward compatibility if any old route still references them.
-// The canonical entry point is now AboutScreen.
-@Composable
-fun AppInfoSectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp)
-            .clip(AIRIShapes.md)
-            .background(AiriTheme.onSurface.copy(alpha = 0.05f))
-            .border(1.dp, AiriTheme.outline, AIRIShapes.md)
-            .padding(16.dp)
-    ) {
-        Column {
-            Text(title, color = CosmicAccent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Spacer(Modifier.height(8.dp))
-            content()
-        }
     }
 }
 

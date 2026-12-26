@@ -11,6 +11,7 @@ import com.airi.assistant.memory.repository.MemoryManager
 import com.airi.assistant.tools.execution.AlarmTool
 import com.airi.assistant.tools.execution.CalendarTool
 import com.airi.assistant.tools.execution.NotesTool
+import com.airi.assistant.tools.execution.ProviderWebSearch
 import com.airi.assistant.tools.execution.SearchTool
 import com.airi.assistant.torch.TorchController
 import com.airi.assistant.torch.TorchResult
@@ -76,8 +77,11 @@ class ToolDispatcher(
         private const val TAG = "AIRI_ToolDispatcher"
         private const val TOOL_TIMEOUT_MS = 120_000L
         private const val MEDIA_GENERATION_TIMEOUT_MS = 600_000L
-        private val PROMPT_MEDIA_TOOLS = setOf("generate_music_from_prompt", "generate_video_from_prompt")
+        private val PROMPT_MEDIA_TOOLS = setOf("generate_image_from_prompt", "generate_music_from_prompt", "generate_video_from_prompt")
         private val NATIVE_DEVICE_RUNTIME_TOOLS = setOf("open_app", "prepare_message")
+
+        /** Tools whose approval is collected on screen and whose execution is a native user handoff. */
+        val NATIVE_HANDOFF_TOOLS: Set<String> = NATIVE_DEVICE_RUNTIME_TOOLS
     }
 
     sealed class ToolResult {
@@ -148,6 +152,13 @@ class ToolDispatcher(
                     arguments = mapOf("package" to packageName),
                 )
             }
+            // Not a model tool (absent from BuiltinTools); used by approved Computer Use proposals.
+            "open_url" -> NativeDeviceBinding(
+                capabilityId = "android_intent",
+                operation = "open_url",
+                target = args["url"].orEmpty(),
+                arguments = args.filterKeys { it == "url" },
+            )
             "prepare_message" -> NativeDeviceBinding(
                 capabilityId = "message_draft",
                 operation = "prepare_message",
@@ -182,6 +193,9 @@ class ToolDispatcher(
             ),
             agentId = agentId,
         )
+        if (result.success || result.status == DeviceActionResultStatus.USER_HANDOFF_REQUIRED) {
+            com.airi.assistant.computer.capture.ScreenCaptureService.captureStep(context, executionId, actionId)
+        }
         return if (result.status == DeviceActionResultStatus.USER_HANDOFF_REQUIRED) {
             ToolResult.Error(
                 result.redactedMessage,
@@ -205,6 +219,45 @@ class ToolDispatcher(
         } else {
             ToolResult.Error(result.redactedMessage, code = ToolErrorCodes.EXECUTION_FAILED)
         }
+    }
+
+    /** read_screen backed by a MediaProjection capture the person made themselves. */
+    private suspend fun readCapturedScreen(
+        observation: com.airi.assistant.computer.contracts.ComputerObservation,
+        context: Context,
+        execution: AgentLoopExecutionContext?,
+        actionId: String?,
+        sessionId: String?,
+        exposure: ScreenReadConsent.ModelExposure,
+    ): ToolResult {
+        val consented = ScreenReadConsent.request(
+            ScreenReadConsent.Request(
+                packageName = "captured.screen",
+                taskId = execution?.taskId.orEmpty(),
+                runId = execution?.runId.orEmpty(),
+                stepId = execution?.stepId.orEmpty(),
+                actionId = actionId.orEmpty(),
+                sessionId = sessionId.orEmpty(),
+                firstPartyPackage = context.packageName,
+                modelExposure = exposure,
+                sensitivity = if (observation.redactedCount > 0) {
+                    ScreenReadConsent.Sensitivity.SENSITIVE
+                } else {
+                    ScreenReadConsent.Sensitivity.UNKNOWN
+                },
+            ),
+        )
+        if (!consented) {
+            return ToolResult.Error(
+                "Screen privacy consent was not granted; no screen content was returned to the model.",
+                code = ToolErrorCodes.PERMISSION_DENIED,
+            )
+        }
+        val text = observation.elements.joinToString("\n") { it.text }.take(800)
+        return ToolResult.Success(
+            com.airi.assistant.accessibility.security.AccessibilityPolicyGuard
+                .wrapUntrustedToolOutput("read_screen", text),
+        )
     }
 
     private data class NativeDeviceBinding(
@@ -380,7 +433,14 @@ class ToolDispatcher(
 
             // ── Screen observation ─────────────────────────────────────────────
             "read_screen" -> {
+                val captured = com.airi.assistant.computer.session.ComputerUseSessions.shared.freshObservation()
+                if (captured != null) {
+                    return readCapturedScreen(
+                        captured, context, durableExecutionContext, actionId, sessionId, screenModelExposure,
+                    )
+                }
                 val service = ScreenContextHolder.serviceInstance
+                    .takeIf { com.airi.assistant.core.DistributionProfile.accessibilityAutomationEnabled }
                 if (service == null) {
                     ToolResult.Error(
                         "Accessibility service not connected. Enable AIRI in Accessibility settings.",
@@ -478,6 +538,12 @@ class ToolDispatcher(
                     LoggingService.warn(TAG, "WEB_SEARCH_FALLBACK from=brave to=duckduckgo")
                 }
 
+                // No search key needed: the chat model's own provider can search.
+                ProviderWebSearch.search(context, query)?.let { found ->
+                    LoggingService.info(TAG, "WEB_SEARCH_COMPLETE provider=chat_model queryChars=${query.length}")
+                    return ToolResult.Success(found)
+                }
+
                 // Fallback: DDG Instant Answers (~30% coverage but always free)
                 val ddg = searchTool.searchDuckDuckGo(query)
                 if (ddg.success) {
@@ -490,7 +556,7 @@ class ToolDispatcher(
                 LoggingService.warn(TAG, "WEB_SEARCH_FALLBACK from=duckduckgo to=browser queryChars=${query.length}")
                 val handoff = searchTool.searchViaIntent(query)
                 ToolResult.Error(
-                    "${handoff.summary} Configure Brave Search in Settings to enable in-agent results.",
+                    handoff.summary,
                     code = ToolErrorCodes.NETWORK_UNAVAILABLE,
                     retryable = false,
                 )
@@ -769,6 +835,21 @@ class ToolDispatcher(
                 when (val written = AgentFileWriter.write(directory, filename, content, overwrite)) {
                     is AgentFileWriter.Result.Written -> {
                         LoggingService.info(TAG, "FILE_WRITTEN chars=${written.chars}")
+                        // An unreadable old version is not shown as a new file.
+                        if (!executionId.isNullOrBlank() && !actionId.isNullOrBlank() &&
+                            (previousContent != null || !overwrite)
+                        ) {
+                            runCatching {
+                                val safe = { text: String ->
+                                    com.airi.assistant.execution.privacy.PrivacyGuard.redactForStorage(
+                                        text, com.airi.assistant.core.LiveStepStore.MAX_CHARS,
+                                    )
+                                }
+                                com.airi.assistant.core.LiveStepStore.putChange(
+                                    executionId, actionId, safe(previousContent.orEmpty()), safe(content),
+                                )
+                            }
+                        }
                         // Best effort: a failed snapshot never fails or delays the write itself.
                         if (!executionId.isNullOrBlank()) {
                             runCatching {

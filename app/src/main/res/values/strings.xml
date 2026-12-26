@@ -114,8 +114,6 @@
     <string name="performance_notice_message">AI models respond fastest and most accurately in English. Using other languages may result in slower responses or reduced quality.</string>
     <string name="voice">Voice</string>
     <string name="enable_voice_mode">Enable voice mode</string>
-    <string name="voice_engine_not_installed">Voice Engine Not Installed</string>
-    <string name="voice_recognition_ready">Speech recognition is ready</string>
     <string name="speech_engine">Speech engine</string>
     <string name="speech_engine_value">System STT</string>
     <string name="wake_word">Wake word</string>
@@ -134,14 +132,14 @@
     <string name="agent_telemetry_consent">Agent diagnostics</string>
     <string name="agent_telemetry_consent_summary">Share bounded execution metrics without prompts or tool arguments.</string>
     <string name="export_chats">Export Current Conversation</string>
-    <string name="download_chat_history">Save the current conversation as JSON to Downloads/AIRI/</string>
+    <string name="download_chat_history">Save the current conversation as a JSON file in a location you choose</string>
     <string name="export_success">Chat exported to Downloads/AIRI/</string>
     <string name="export_failed">Export failed — check storage permissions</string>
     <string name="import_chats">Import Chats</string>
     <string name="import_chat_history">Load a previously exported JSON chat file</string>
     <string name="import_success">Imported %1$d messages</string>
     <string name="import_failed">Import failed — file is empty or not valid JSON</string>
-    <string name="clear_chat_history">Clear Chat History</string>
+    <string name="clear_chat_history">Delete current conversation</string>
     <string name="remove_from_display">Delete this conversation and its private attachments from this device</string>
     <string name="delete_account">Delete Account</string>
     <string name="delete_account_sublabel">Permanently remove your Firebase account</string>
@@ -503,26 +501,14 @@
          Required by aapt2 strict-defaults check. -->
     <string name="dark_theme_always_on">Dark theme (always on)</string>
     <string name="light_theme_coming">Light theme coming in next update</string>
-    <string name="voice_mode_prepared">Voice mode is wired up for Vosk (speech-to-text) and Picovoice wake-word.</string>
     <string name="export_coming_next_update">Export coming in next update</string>
     <string name="image_selected_coming_soon">Image attachments are not enabled in this build</string>
 
     <!-- Voice & wake-word (Vosk + Porcupine, fully offline) -->
-    <string name="voice_and_wakeword">Voice &amp; Wake Word</string>
     <string name="voice_settings_title">Voice &amp; Wake Word</string>
-    <string name="voice_settings_subtitle">Manage offline speech recognition models and the \"Ok Airi\" wake word.</string>
     <string name="no_voice_model_installed">No speech model installed. Open Voice &amp; Wake Word to download one.</string>
     <string name="voice_model_load_failed">Could not load the selected speech model.</string>
-    <string name="vosk_section_title">Speech-to-text models (Vosk)</string>
-    <string name="vosk_section_subtitle">Models run 100%% on-device. Download once, then use forever — no internet needed.</string>
-    <string name="vosk_installed">Installed</string>
-    <string name="vosk_active">Active</string>
-    <string name="vosk_set_active">Set active</string>
     <string name="vosk_download">Download</string>
-    <string name="vosk_downloading">Downloading…</string>
-    <string name="vosk_delete">Delete</string>
-    <string name="vosk_no_models">No models installed yet. Pick one below.</string>
-    <string name="vosk_size_mb">~%1$d MB</string>
     <string name="vosk_download_failed">Download failed: %1$s</string>
     <string name="porcupine_section_title">Wake word (Porcupine)</string>
     <string name="porcupine_status_ready">Wake word ready (\"Ok Airi\").</string>
@@ -700,7 +686,6 @@
     <string name="password">Password</string>
 
     <!-- Voice Personalization -->
-    <string name="voice_personalization_title">Voice Personalization</string>
     <string name="pitch_low">Low</string>
     <string name="pitch_high">High</string>
     <string name="speed_slow">Slow</string>
@@ -903,17 +888,10 @@
     <string name="model_not_supported_device">Not supported on this device</string>
 
     <!-- Voice Settings sections -->
-    <string name="voice_system_section">Voice System</string>
-    <string name="voice_status_wake_word">Wake word</string>
-    <string name="voice_status_speech_recognition">Speech recognition</string>
-    <string name="voice_status_voice_activity_detection">Voice activity detection</string>
-    <string name="voice_status_live_duplex">Live duplex</string>
     <string name="voice_status_ready">Ready</string>
     <string name="voice_status_unavailable">Unavailable</string>
     <string name="vosk_download_failed_generic">The voice model could not be downloaded. Check your connection and try again.</string>
     <string name="installed_models_section">Installed Models</string>
-    <string name="vosk_active_badge">Active</string>
-    <string name="vosk_activate_button">Activate</string>
 
     <!-- History screen -->
     <string name="history_title">History</string>
@@ -996,9 +974,6 @@
     <string name="chat_on_device_label">On device</string>
 
     <!-- Voice Settings screen -->
-    <string name="vosk_no_model_card_title">No voice model</string>
-    <string name="vosk_download_small_desc">Download the small English model (~40 MB) to activate voice instantly. Works completely offline.</string>
-    <string name="vosk_download_small_btn">Download small model (English, ~40 MB)</string>
     <string name="vosk_downloading_progress">Downloading… %1$d%%</string>
     <string name="vosk_install_success"> Voice model installed</string>
 
@@ -1260,18 +1235,10 @@
     <string name="updates_release_information_body">The version and build number above describe this installed copy. AIRI does not include a verified release-note catalog in this build.</string>
 
     <!-- Voice Personalization screen -->
-    <string name="voice_pitch_low">Low</string>
-    <string name="voice_pitch_high">High</string>
-    <string name="voice_speed_slow">Slow</string>
-    <string name="voice_speed_fast">Fast</string>
     <string name="voice_preview_button">Preview Voice</string>
-    <string name="voice_save_preferences">Save Preferences</string>
 
     <!-- Voice Settings screen (additional) -->
     <string name="wake_word_porcupine_section">Wake Word (Porcupine)</string>
-    <string name="voice_save_key">Save key</string>
-    <string name="voice_installed_models">Installed Models</string>
-    <string name="voice_delete_model_cd">Delete model</string>
 
     <!-- Workspace screen -->
     <string name="workspace_title">Workspace</string>
@@ -1338,7 +1305,6 @@
     <!-- Content descriptions (icons) -->
     <string name="cd_premium_locked">Locked</string>
     <string name="cd_premium_badge">Premium</string>
-    <string name="cd_stop_voice">Stop voice</string>
     <string name="cd_reset_token_stats">Reset today\'s token stats</string>
     <string name="cd_delete">Delete</string>
     <string name="cd_remove_model">Remove</string>
@@ -1346,7 +1312,6 @@
 
     <!-- Format strings -->
     <string name="connect_label">Connect %1$s</string>
-    <string name="voice_personalization_shortcut_desc">Pitch, speed, personality presets &amp; voice selection</string>
 
     <!-- Community Skills import tab (additional) -->
     <string name="community_import_desc">Import skill.json from a URL or paste it directly.</string>
@@ -1382,6 +1347,7 @@
     <string name="login_google_exchange_failed">Google sign-in could not be completed. Check your connection and try again.</string>
     <string name="login_github_context_unavailable">GitHub sign-in cannot open from this screen. Try again from the AIRI app.</string>
     <string name="login_github_failed">GitHub sign-in could not be completed. Check your connection and try again.</string>
+    <string name="login_account_exists">This email already has an account with another sign-in method. Sign in with the method you used first.</string>
     <string name="login_email_required">Enter your email address.</string>
     <string name="login_email_invalid">Enter a valid email address.</string>
     <string name="login_password_too_short">Use at least 6 characters for your password.</string>
@@ -1547,8 +1513,6 @@
     <string name="auto_convert">Auto Convert</string>
 
     <!-- VoiceSettingsScreen -->
-    <string name="voice_cloud_provider_title">Cloud Voice Provider</string>
-    <string name="voice_cloud_provider_desc">Select a cloud realtime voice provider for low-latency audio streaming.</string>
 
     <!-- WelcomeScreen (update to use stringResource) -->
     <string name="welcome_setup_model_desc">Set up a local model</string>
@@ -1593,7 +1557,6 @@
     <string name="referral_copy_link">Copy link</string>
     <string name="referral_share_link">Share link</string>
     <!-- Voice settings -->
-    <string name="voice_delete_wake_word_cd">Delete wake word</string>
     <!-- Chat screen -->
     <string name="chat_edit_image_prefix">Edit this image:</string>
     <!-- Integrations screen -->
@@ -1836,18 +1799,11 @@
     <string name="theme_system">System</string>
 
     <!-- voice -->
-    <string name="voice_access_key_active">Access key active</string>
     <string name="voice_access_key_label">Picovoice access key</string>
     <string name="voice_activate">Activate</string>
     <string name="voice_clear_access_key">Clear access key</string>
-    <string name="voice_cloud_realtime_desc">Low-latency real-time transcription via Deepgram. Requires network.</string>
-    <string name="voice_cloud_realtime_title">Cloud real-time STT</string>
-    <string name="voice_listening_label">Listening…</string>
     <string name="voice_porcupine_legacy">Porcupine (legacy)</string>
-    <string name="voice_processing_label">Processing…</string>
     <string name="voice_save_access_key">Save access key</string>
-    <string name="voice_speaking_label">Speaking…</string>
-    <string name="voice_vosk_stt_models">Vosk STT models</string>
 
     <!-- welcome -->
     <string name="welcome_greeting">Hello, I\'m AIRI</string>
@@ -2117,7 +2073,7 @@
     <string name="attachment_dispatch_failed">The request was not accepted. Your attachments were kept so you can try again.</string>
     <string name="attachment_cloud_consent_required">Your approval is needed before this content can be sent to a cloud model.</string>
     <string name="attachment_cloud_consent_title">Allow this content to go to cloud AI?</string>
-    <string name="attachment_cloud_consent_message">Provider: %1$s\n\nThis request may share the following content with the cloud provider: %2$s. Choose “Allow for this provider” only if you want future attachment sends to this provider to skip this prompt.</string>
+    <string name="attachment_cloud_consent_message">Provider: %1$s\n\nWill be shared:\n%2$s\n\nNothing has been sent yet. Cancel keeps your draft.</string>
     <string name="attachment_cloud_long_text_label">long message draft (%1$d characters)</string>
     <string name="attachment_cloud_consent_send_once">Send once</string>
     <string name="attachment_cloud_consent_remember">Allow for this provider in the future</string>
@@ -2247,37 +2203,22 @@
     <string name="settings_security_scanner">Security scanner</string>
     <string name="settings_about_airi">About AIRI</string>
     <string name="voice_preview_text">Hello, I am AIRI. This is a voice preview.</string>
-    <string name="voice_preferences_saved">Voice preferences saved</string>
-    <string name="voice_personality_preset_title">Voice personality</string>
-    <string name="voice_personality_preset_description">Choose a preset to set the starting pitch and speech rate. You can fine-tune both below.</string>
     <string name="voice_preset_standard">Standard</string>
-    <string name="voice_preset_standard_description">Balanced pitch and speed for everyday use.</string>
     <string name="voice_preset_calm">Calm</string>
-    <string name="voice_preset_calm_description">Slower, measured speech for focused listening.</string>
     <string name="voice_preset_energetic">Energetic</string>
-    <string name="voice_preset_energetic_description">Brisker speech for short, active tasks.</string>
     <string name="voice_preset_formal">Formal</string>
-    <string name="voice_preset_formal_description">Clear, deliberate speech for professional use.</string>
     <string name="voice_preset_playful">Playful</string>
-    <string name="voice_preset_playful_description">Lighter, more expressive speech for casual use.</string>
     <string name="voice_pitch_title">Voice pitch</string>
     <string name="voice_speech_rate_title">Speech rate</string>
     <string name="voice_rate_multiplier">%1$.2fx</string>
-    <string name="voice_tts_voice_title">Text-to-speech voice</string>
     <string name="voice_tts_initializing">Preparing text-to-speech voices…</string>
     <string name="voice_tts_unavailable">Text-to-speech is unavailable on this device.</string>
     <string name="voice_no_offline_app_language">No offline voice is available for the current app language. Install a matching Android language pack, or use the system default voice.</string>
     <string name="voice_system_default">System default</string>
     <string name="voice_automatic_locale">Automatic</string>
-    <string name="voice_features_title">Voice features</string>
-    <string name="voice_enabled_title">Enable voice input and output</string>
-    <string name="voice_enabled_description">Allow AIRI to listen and speak when voice mode is used.</string>
     <string name="voice_wake_word_title">Wake-word detection</string>
-    <string name="voice_wake_word_description">Listen for the configured wake word while voice mode is enabled.</string>
     <string name="voice_wake_sensitivity_title">Wake-word sensitivity</string>
     <string name="voice_wake_sensitivity_description">Higher values detect the phrase more easily but may increase false activations.</string>
-    <string name="voice_wake_sensitivity_low">Fewer false activations</string>
-    <string name="voice_wake_sensitivity_high">Easier detection</string>
     <string name="input_plan">Plan</string>
     <string name="input_plan_active">Plan active</string>
     <string name="input_tools">Tools</string>
@@ -2342,32 +2283,33 @@
     <string name="archive_chat">Archive</string>
     <string name="history_no_messages">No messages yet</string>
     <string name="task_info_title">Task information</string>
-    <string name="task_info_open">Details</string>
-    <string name="task_info_running">Agent is working…</string>
-    <string name="task_info_status_running">Running</string>
-    <string name="task_info_status_finished">Latest execution</string>
-    <string name="task_info_what">What is happening?</string>
-    <string name="task_info_no_details">No execution details yet.</string>
-    <string name="task_info_when">When?</string>
-    <string name="task_info_when_value">Elapsed time: %1$s</string>
-    <string name="task_info_why">Why is this shown?</string>
-    <string name="task_info_why_value">This panel appears only for agent or plan conversations while execution events are available.</string>
-    <string name="task_info_conditions">Display conditions</string>
-    <string name="task_info_conditions_value">Agent execution or plan mode must be active; the panel uses only events from the current execution.</string>
-    <string name="task_info_has_errors">Some execution events reported an error.</string>
-    <string name="task_info_locked_hint">Requires two different activity signals</string>
-    <string name="task_info_signal_title">Execution signals</string>
-    <string name="task_info_understanding">What AIRI understood</string>
-    <string name="task_info_confidence">Confidence: %1$d%%</string>
-    <string name="task_info_missing">Needs clarification: %1$s</string>
-    <string name="task_info_plan">Task plan</string>
-    <string name="task_info_progress">Progress: %1$d/%2$d steps</string>
-    <string name="task_info_signal_value">Details unlock after two of pages, commands, API calls, or files are recorded.</string>
-    <string name="task_metric_pages">Pages viewed</string>
-    <string name="task_metric_tools">Tool calls</string>
-    <string name="task_metric_files">Workspace events</string>
-    <string name="task_metric_api">Connector calls</string>
-    <string name="task_metric_events">Execution events</string>
+    <string name="task_info_rate">Rate this task</string>
+    <string name="task_info_targets">Targets (%1$d)</string>
+    <string name="task_info_empty">No agent work in this conversation yet.</string>
+    <string name="task_info_section_empty">Nothing recorded here.</string>
+    <string name="task_info_runs">Runs (%1$d)</string>
+    <string name="task_info_back">Back</string>
+    <string name="task_info_working_time">Working time</string>
+    <string name="task_info_tokens">Tokens</string>
+    <string name="task_info_cost">Cost</string>
+    <string name="task_info_cost_unavailable">Not available</string>
+    <string name="task_info_cost_partial">partial</string>
+    <string name="task_info_created">Started</string>
+    <string name="task_info_truncated">Some older events were dropped, so these counts are a minimum.</string>
+    <string name="task_metric_web">Pages and searches</string>
+    <string name="task_metric_commands">Commands run</string>
+    <string name="task_metric_files">Files created</string>
+    <string name="task_metric_connectors">Connector calls</string>
+    <string name="task_metric_other_tools">Other tools</string>
+    <string name="task_state_running">Running</string>
+    <string name="task_state_completed">Completed</string>
+    <string name="task_state_completed_errors">Completed with errors</string>
+    <string name="task_state_failed">Failed</string>
+    <string name="task_state_cancelled">Cancelled</string>
+    <string name="task_state_timed_out">Timed out</string>
+    <string name="task_state_interrupted">Interrupted</string>
+    <string name="task_outcome_succeeded">Succeeded</string>
+    <string name="task_outcome_unknown">Unknown result</string>
     <string name="plan_free_title">Free plan</string>
     <string name="plan_free_badge">FREE</string>
     <string name="plan_free_chat">Chat and drafts</string>
@@ -2472,8 +2414,8 @@
     <string name="models_context">Context</string>
     <string name="models_size">Size</string>
     <string name="models_quant">Quant</string>
-    <string name="about_privacy_full">AIRI is designed with privacy first. Local inference stays on your device by default. Cloud requests are sent only after you configure a provider and grant permission. API keys are stored in encrypted local storage. Chat history remains on this device unless you explicitly use a cloud provider.</string>
-    <string name="about_terms_full">By using AIRI you accept these terms. AIRI is a local-first AI assistant and is not a medical, legal, or financial advisor. AI responses may be inaccurate; verify important information. You are responsible for your prompts and use of the results. Do not use AIRI for harmful, illegal, deceptive, or safety-critical purposes. Cloud providers process messages under their own privacy policies. Model files remain subject to their third-party licenses. AIRI is provided as-is without a guarantee of uptime or accuracy.</string>
+    <string name="about_privacy_full">AIRI is designed with privacy first. Local inference stays on your device by default. Cloud requests are sent only after you configure a provider and grant permission. API keys are stored in encrypted local storage. Chat history remains on this device unless you explicitly use a cloud provider. When you use a cloud model, AIRI sends your messages, attached files (including files that may hold secrets, such as keys or passwords) and media prompts to the provider you selected, without asking each time. Creating images, video or music and searching the web can use your quota or cost money. Local-only mode sends nothing. You can withdraw this in Privacy settings.</string>
+    <string name="about_terms_full">By using AIRI you accept these terms. AIRI is a local-first AI assistant and is not a medical, legal, or financial advisor. AI responses may be inaccurate; verify important information. You are responsible for your prompts and use of the results. Do not use AIRI for harmful, illegal, deceptive, or safety-critical purposes. Cloud providers process messages under their own privacy policies. Model files remain subject to their third-party licenses. AIRI is provided as-is without a guarantee of uptime or accuracy. When you use a cloud model, AIRI sends your messages, attached files (including files that may hold secrets, such as keys or passwords) and media prompts to the provider you selected, without asking each time. Creating images, video or music and searching the web can use your quota or cost money. Local-only mode sends nothing. You can withdraw this in Privacy settings.</string>
     <string name="about_acknowledgements_intro">AIRI is built on open-source projects including llama.cpp, Vosk, Silero VAD, Jetpack Compose, Firebase, Coil, and OkHttp.</string>
 
     <string name="model_update">Update</string>
@@ -2900,7 +2842,7 @@
     <string name="wake_sheet_prompt">How would you like me to help?</string>
     <string name="wake_sheet_chat">Chat with AIRI</string>
     <string name="wake_sheet_share_screen">Share screen with AIRI</string>
-    <string name="screen_share_started">Screen sharing is enabled for this session.</string>
+    <string name="screen_share_started">Screen sharing started. AIRI captures after its actions; stop it from the notification.</string>
     <string name="cd_airi_generating_response">AIRI is generating a response</string>
 
     <string name="chat_biometric_enroll_hint">Add a fingerprint or screen lock in Settings to enable this mode.</string>
@@ -2940,7 +2882,6 @@
 
     <string name="voice_ok_airi_title">Ok Airi</string>
     <string name="voice_ok_airi_description">Talk to AIRI without touching the device. Microphone access and a wake-word model are required.</string>
-    <string name="voice_set_default_assistant">Set AIRI as the device assistant</string>
 
     <string name="task_new_title">New schedule</string>
     <string name="task_title">Title</string>
@@ -3315,7 +3256,6 @@
     <string name="voice_alert_sounds_subtle">Subtle</string>
     <string name="voice_alert_sounds_distinct">Distinct</string>
     <string name="voice_health_title">Voice Health</string>
-    <string name="voice_health_open">Open Voice Health</string>
     <string name="voice_health_summary">Aggregate voice diagnostics from this device. Transcripts are never stored.</string>
     <string name="voice_health_sessions">Sessions</string>
     <string name="voice_health_completed">Completed</string>
@@ -3327,7 +3267,6 @@
     <string name="voice_health_reset">Reset diagnostics</string>
     <string name="voice_health_not_available">Not measured yet</string>
     <string name="voice_preset_serious">Serious</string>
-    <string name="voice_preset_serious_description">A measured, serious delivery for important answers.</string>
     <string name="voice_health_battery">Battery</string>
     <string name="skill_stage_registered">Registered</string>
     <string name="skill_stage_ready">Ready</string>
@@ -3372,7 +3311,7 @@
     <string name="media_kind_music">music</string>
     <string name="media_kind_video">video</string>
     <string name="media_generation_key_missing">No API key is saved for %1$s. Add it in Model Settings; AIRI will keep using the key stored securely on this device.</string>
-    <string name="media_generation_unsupported">Prompt-based %1$s generation is not available through %2$s. For music, select Google Gemini and add a Gemini API key. For video, select Google Gemini or OpenRouter and add that provider’s key. Your prompt has not been sent.</string>
+    <string name="media_generation_unsupported">Creating %1$s from a description is not available through %2$s. Images work with Google Gemini, OpenAI or OpenRouter; video with Gemini or OpenRouter; music with Gemini. Nothing was sent.</string>
     <string name="media_generation_cost_notice">This request is sent to %1$s and may incur provider charges or use your quota.</string>
     <string name="media_creation_settings_title">Music, video &amp; promo creation</string>
     <string name="media_creation_settings_gemini">Google Gemini is selected. AIRI can use Google’s dedicated music and video media models with this stored key, separately from your chat model. Provider charges may apply.</string>
@@ -3513,11 +3452,6 @@
     <string name="run_approval_alternative">Choose alternative</string>
     <string name="run_approval_note_title">Why are you denying this action?</string>
     <string name="run_approval_note_label">Reason (required)</string>
-    <string name="settings_capabilities">Capabilities</string>
-    <string name="capabilities_title">Capabilities</string>
-    <string name="capabilities_empty">No capability snapshot is available yet. Send a message to collect current runtime facts.</string>
-    <string name="capabilities_disclaimer">These are read-only runtime facts. They do not grant permissions or start network checks.</string>
-    <string name="capabilities_source">Source: %1$s</string>
     <string name="assistant_link_warning_title">You are leaving AIRI</string>
     <string name="assistant_link_warning_body">This link opens outside AIRI. Only continue if you trust the destination.</string>
     <string name="assistant_link_warning_destination">Destination: %1$s</string>
@@ -3600,4 +3534,343 @@
     <string name="run_report_kind_step">Plan steps</string>
     <string name="run_report_kind_tool">Tools</string>
     <string name="run_result_ui_in_chat">This answer has an interactive view. Open the message to use it.</string>
+    <string name="cloud_voice_title">Azure cloud voice</string>
+    <string name="cloud_voice_description">A more natural Arabic and English voice using your own Azure Speech key. Off by default.</string>
+    <string name="cloud_voice_local_only">The app is in local-only mode, so the device voice is used.</string>
+    <string name="cloud_voice_region">Azure region (for example eastus)</string>
+    <string name="cloud_voice_key">Azure Speech key</string>
+    <string name="cloud_voice_key_saved">Key saved (type to replace)</string>
+    <string name="cloud_voice_fallback_hint">If the network or key fails, the device voice is used.</string>
+    <string name="cloud_voice_consent_title">Send replies to Microsoft Azure?</string>
+    <string name="cloud_voice_consent_message">The text of each spoken reply, which may include personal information, is sent to Microsoft Azure to create audio. Usage counts against your Azure account and may be billed.</string>
+    <string name="cloud_voice_consent_accept">I agree</string>
+    <string name="cloud_voice_consent_decline">Cancel</string>
+    <string name="cloud_voice_test_failed">Cloud voice failed (%1$s); the device voice was used.</string>
+    <string name="local_voice_title">On-device neural voice</string>
+    <string name="local_voice_description">Supertonic 3 runs on this phone; spoken text is not sent anywhere. Download is about 129 MB and needs about 400 MB free while installing. Model licence: OpenRAIL-M.</string>
+    <string name="local_voice_unsupported">This build does not include the voice engine.</string>
+    <string name="local_voice_download">Download voice</string>
+    <string name="local_voice_cancel">Cancel download</string>
+    <string name="local_voice_delete">Delete voice</string>
+    <string name="local_voice_failed">Download failed: %1$s</string>
+    <string name="realtime_title">Live voice conversation</string>
+    <string name="realtime_description">Choose what the voice-chat button uses. Cloud conversations are faster to respond but are not saved to chat history and cannot use tools.</string>
+    <string name="realtime_on_device">On this device (default)</string>
+    <string name="realtime_consent">While a conversation is open, your microphone audio is streamed to the selected provider using your API key, and usage is billed to your account.</string>
+    <string name="realtime_connecting">Connecting…</string>
+    <string name="realtime_end">End conversation</string>
+    <string name="realtime_close">Close</string>
+    <string name="realtime_local_only">Local-only mode is on, so on-device voice is used.</string>
+    <string name="realtime_missing_key">No API key for the selected provider, so on-device voice is used.</string>
+    <string name="realtime_system_prompt">You are AIRI, a helpful voice assistant. Reply briefly and naturally in the language the user speaks.</string>
+    <string name="realtime_speaking_hint">AIRI is speaking. Talk to interrupt.</string>
+    <string name="realtime_muted">Microphone muted</string>
+    <string name="realtime_mute">Mute</string>
+    <string name="realtime_unmute">Unmute</string>
+    <string name="realtime_retry">Try again</string>
+    <string name="realtime_local_hint">Private, keeps history and tools</string>
+    <string name="realtime_cloud_hint">Faster replies, billed to your API key</string>
+    <string name="realtime_problem_microphone">The microphone is unavailable. Close other apps that use it, then try again.</string>
+    <string name="realtime_problem_key">The provider rejected your API key. Check it in settings.</string>
+    <string name="realtime_problem_quota">Your provider quota is used up. Check your account billing.</string>
+    <string name="realtime_problem_network">Could not stay connected. Check your internet, then try again.</string>
+    <string name="realtime_problem_interrupted">The conversation stopped because a call or another app took the audio.</string>
+    <string name="realtime_problem_setup">Choose a provider and add its API key in voice settings.</string>
+    <string name="realtime_problem_unknown">The conversation stopped unexpectedly. Try again.</string>
+    <string name="local_voice_progress">Downloading: %1$d%%</string>
+    <string name="computer_use_frame_hidden">Picture hidden: the screen may contain sensitive data.</string>
+    <string name="computer_use_frame_description">Screen after this step</string>
+    <string name="computer_use_title">Screen assistant</string>
+    <string name="computer_use_notification">AIRI captures the screen when you ask and after its actions</string>
+    <string name="computer_use_capture">Capture in 5 seconds</string>
+    <string name="computer_use_stop">Stop</string>
+    <string name="computer_use_disclosure">AIRI records your screen only during this session. It reads a frame when you tap Capture, and after each action it starts (such as opening an app or link). Text is recognised on this device; pictures stay in memory and are cleared when you stop. Sensitive-looking content is hidden, but the filter can miss things, so avoid password and banking screens. AIRI never taps or types in other apps.</string>
+    <string name="computer_use_allow_cloud">Allow a cloud model to receive the recognised screen text</string>
+    <string name="computer_use_task_hint">What do you want to do?</string>
+    <string name="computer_use_start">Start screen capture</string>
+    <string name="computer_use_analyze">Suggest next step</string>
+    <string name="computer_use_approve">Approve</string>
+    <string name="computer_use_reject">Reject</string>
+    <string name="computer_use_done_step">I did this step</string>
+    <string name="computer_use_handoff_disabled">Opening apps and links is turned off in this build.</string>
+    <string name="computer_use_redacted">%1$d sensitive lines were hidden</string>
+    <string name="computer_use_capture_hint">Tap Capture, then switch to the app you need.</string>
+    <string name="computer_use_thinking">Working…</string>
+    <string name="computer_use_proposal">Suggested step</string>
+    <string name="computer_use_error_no_frame">No frame yet. Try capturing again.</string>
+    <string name="computer_use_error_capture">The screen could not be captured.</string>
+    <string name="computer_use_error_no_proposal">No usable suggestion. Check that a model is available and try again.</string>
+    <string name="computer_use_error_expired">The suggestion expired. Ask again.</string>
+    <string name="computer_use_error_step_limit">The step limit was reached. Start a new session.</string>
+    <string name="computer_use_error_execution">The action could not be started.</string>
+    <string name="computer_use_open_app">Open app: %1$s</string>
+    <string name="computer_use_open_url">Open link</string>
+    <string name="computer_use_message">Prepare a message</string>
+    <string name="computer_use_save_edit">Save changes</string>
+    <string name="computer_use_recipient">Recipient</string>
+    <string name="computer_use_body">Message</string>
+    <string name="history_search_hint">Search conversations</string>
+    <string name="history_search_clear">Clear search</string>
+    <string name="history_no_results">No matching conversations</string>
+    <string name="history_archived">Archived (%1$d)</string>
+    <string name="history_archived_empty">No archived conversations</string>
+    <string name="history_unarchive">Restore from archive</string>
+    <string name="history_remove_favorite">Remove from favorites</string>
+    <string name="history_section_today">Today</string>
+    <string name="history_section_yesterday">Yesterday</string>
+    <string name="history_section_week">Previous 7 days</string>
+    <string name="history_section_month">Previous 30 days</string>
+    <string name="history_section_older">Older</string>
+    <string name="activity_step_search">Search the web</string>
+    <string name="activity_step_file_read">Read a file</string>
+    <string name="activity_step_file_write">Write a file</string>
+    <string name="activity_step_command">Run a command</string>
+    <string name="activity_step_memory">Use memory</string>
+    <string name="activity_step_tool">Use tool: %1$s</string>
+    <string name="activity_step_connector">Use connection: %1$s</string>
+    <string name="activity_step_interrupted">Did not finish</string>
+    <string name="activity_done_with_issues">Answered, but a step did not work</string>
+    <string name="activity_run_failed">The request could not be completed</string>
+    <string name="activity_seconds">%1$d s</string>
+    <string name="activity_run_partial">Partly done</string>
+    <string name="activity_problem_timeout">It took too long. Try again.</string>
+    <string name="activity_problem_network">No connection to the service. Check your internet.</string>
+    <string name="activity_problem_permission">A permission is missing. Allow it, then retry.</string>
+    <string name="activity_problem_input">The request to this tool was not valid. Try rephrasing.</string>
+    <string name="activity_problem_unconfirmed">The result could not be confirmed. Check before repeating.</string>
+    <string name="activity_problem_unavailable">This tool is not available. Check its setup.</string>
+    <string name="activity_problem_verification">The result did not pass verification.</string>
+    <string name="activity_problem_generic">This step did not work. You can retry it.</string>
+    <string name="activity_working_for">Working for %1$s</string>
+    <string name="activity_worked_for">Worked for %1$s</string>
+    <string name="activity_thinking">Thinking</string>
+    <string name="activity_failed_count">%1$d failed</string>
+    <string name="activity_computer_title">AIRI Computer</string>
+    <string name="activity_computer_empty">No details for this step. They are kept only while the app stays open.</string>
+    <string name="activity_previous">Previous</string>
+    <string name="activity_next">Next</string>
+    <string name="activity_group_command">Ran commands</string>
+    <string name="activity_group_read">Read files</string>
+    <string name="activity_group_write">Edited files</string>
+    <string name="activity_group_search">Searched</string>
+    <string name="activity_group_tools">Used tools</string>
+    <string name="activity_group_plan">Plan</string>
+    <string name="activity_completed_in">Completed in %1$s</string>
+    <string name="activity_working_bar">Working</string>
+    <string name="activity_computer_live">Jump to live</string>
+    <string name="delete_step_details">Delete tool step details</string>
+    <string name="delete_step_details_sublabel">Saved inputs and outputs of agent steps. The activity log stays.</string>
+    <string name="delete_step_details_done">Step details deleted</string>
+    <string name="run_menu_share_otel">Share as OpenTelemetry JSON</string>
+    <string name="run_share_too_large">This run is too large to share</string>
+    <string name="approval_review_required">This request needs your review</string>
+    <string name="attachment_cloud_provider_changed">The cloud provider changed. Nothing was sent; review and send again.</string>
+    <string name="cloud_terms_title">Data is sent to the cloud</string>
+    <string name="cloud_terms_body">Once you use a cloud model, processing is no longer on your device. Your messages, images, documents and other attachments (including any keys or passwords inside them), media prompts, and the text read aloud by cloud voices are sent to the provider you choose, without asking each time. Images, video, music and web search may use your quota or cost money. Local-only mode sends nothing. You can withdraw this in Privacy settings.</string>
+    <string name="cloud_terms_accept">Agree</string>
+    <string name="cloud_terms_later">Cancel</string>
+    <string name="media_kind_image">image</string>
+    <string name="model_freeze_hint">Both models are active. Freeze one to send your tasks to the other.</string>
+    <string name="model_freeze">Freeze</string>
+    <string name="model_unfreeze">Unfreeze</string>
+    <string name="model_frozen">Frozen</string>
+    <string name="model_frozen_fallback">Frozen · backup only if the cloud fails</string>
+    <string name="task_background_title">Background tasks</string>
+    <string name="task_background_count">%1$d background tasks</string>
+    <string name="task_background_failed">%1$d failed</string>
+    <string name="task_background_running">Running (%1$d)</string>
+    <string name="task_background_finished">Finished (%1$d)</string>
+    <string name="task_detail_worked">Worked for %1$s</string>
+    <string name="task_detail_result">Result</string>
+    <string name="task_detail_unavailable">Details for this task are no longer stored.</string>
+    <string name="task_detail_open_log">Open in run log</string>
+    <string name="task_info_created_at">Created %1$s</string>
+    <string name="task_state_waiting">Waiting for approval</string>
+    <string name="task_background_failed_only">Failed only</string>
+    <string name="task_detail_input">Input</string>
+    <string name="task_detail_before">Before the change</string>
+    <string name="task_detail_waiting">Waiting for your approval in the chat.</string>
+    <string name="task_detail_pending">The result appears when the task finishes.</string>
+    <string name="task_detail_copy">Copy</string>
+    <string name="task_tool_web_search">Web search</string>
+    <string name="task_tool_read_page">Read page</string>
+    <string name="task_tool_command">Command</string>
+    <string name="task_tool_write_file">Write file</string>
+    <string name="task_tool_read_screen">Read screen</string>
+    <string name="task_tool_open_app">Open app</string>
+    <string name="task_tool_memory">Memory recall</string>
+    <string name="task_tool_interface">Build interface</string>
+    <string name="task_tool_create_file">Create file</string>
+    <string name="task_detail_done">Subtask completed</string>
+    <string name="resource_device">Device</string>
+    <string name="resource_cpu">CPU</string>
+    <string name="resource_unknown_abi">unknown ABI</string>
+    <string name="resource_profile_eco">Eco</string>
+    <string name="resource_profile_balanced">Balanced</string>
+    <string name="resource_profile_performance">Performance</string>
+    <string name="resource_category_models">Models</string>
+    <string name="resource_category_media">Media</string>
+    <string name="resource_category_voice">Voice</string>
+    <string name="resource_category_memory">Memory</string>
+    <string name="resource_category_knowledge">Knowledge</string>
+    <string name="resource_category_skills">Skills</string>
+    <string name="resource_category_conversations">Conversations</string>
+    <string name="resource_category_cache">Cache</string>
+    <string name="resource_category_downloads">Downloads</string>
+    <string name="resource_category_logs">Logs</string>
+    <string name="resource_category_backup">Backup / Export</string>
+    <string name="resource_category_other">Other</string>
+    <string name="resource_alert_channel">AIRI resource alerts</string>
+    <string name="resource_alert_device_storage">Your device is running low on free storage.</string>
+    <string name="resource_alert_memory">AIRI is under memory pressure.</string>
+    <string name="resource_alert_app_storage">AIRI is running low on managed storage.</string>
+    <string name="confirm_action">Confirm</string>
+    <string name="confirm_done">Done</string>
+    <string name="confirm_failed">The operation failed.</string>
+    <string name="confirm_clear_chat_title">Delete this conversation?</string>
+    <string name="confirm_clear_chat_body">The conversation and its private attachments are removed from this device. This cannot be undone.</string>
+    <string name="confirm_step_details_title">Delete tool step details?</string>
+    <string name="confirm_step_details_body">Saved step inputs and outputs are removed. The activity log stays.</string>
+    <string name="confirm_clear_events_title">Clear the event log?</string>
+    <string name="confirm_clear_events_body">All recorded execution events are deleted.</string>
+    <string name="confirm_delete_skill_title">Delete this skill?</string>
+    <string name="confirm_delete_skill_body">The custom skill is permanently removed.</string>
+    <string name="confirm_delete_prompt_title">Delete this saved prompt?</string>
+    <string name="confirm_delete_prompt_body">This cannot be undone.</string>
+    <string name="confirm_cancel_task_title">Remove this scheduled task?</string>
+    <string name="confirm_cancel_task_body">The task is cancelled and will not run again.</string>
+    <string name="confirm_delete_artifact_title">Delete this file?</string>
+    <string name="confirm_delete_artifact_body">The generated file and its record are permanently deleted.</string>
+    <string name="confirm_purge_file_title">Delete permanently?</string>
+    <string name="confirm_purge_file_body">The file can no longer be restored.</string>
+    <string name="confirm_uninstall_skill_title">Remove this skill?</string>
+    <string name="confirm_uninstall_skill_body">You will need to install it again to use it.</string>
+    <string name="confirm_delete_voice_title">Delete the downloaded voice model?</string>
+    <string name="confirm_delete_voice_body">It must be downloaded again before it can be used.</string>
+    <string name="confirm_clear_key_title">Remove the access key?</string>
+    <string name="confirm_clear_key_body">Features that use this key stop working until you enter it again.</string>
+    <string name="confirm_clear_benchmarks_title">Clear performance results?</string>
+    <string name="confirm_clear_benchmarks_body">All saved model benchmarks are deleted.</string>
+    <string name="confirm_disconnect_title">Disconnect this service?</string>
+    <string name="confirm_disconnect_body">AIRI loses access until you authorize it again.</string>
+    <string name="confirm_reset_stats_title">Reset statistics?</string>
+    <string name="confirm_reset_stats_body">The collected counters return to zero.</string>
+    <string name="confirm_clear_memory_title">Clear all memory?</string>
+    <string name="confirm_clear_memory_body">Everything AIRI has stored in memory is deleted. This cannot be undone.</string>
+    <string name="confirm_clear_cache_title">Clear the cache?</string>
+    <string name="confirm_clear_cache_body">Temporary files are deleted. Conversations, attachments and models are kept.</string>
+    <string name="resource_cache_title">Cache</string>
+    <string name="resource_cache_size">Can be freed: %1$s</string>
+    <string name="resource_cache_note">Temporary files AIRI can recreate. Chat attachments and models are not touched.</string>
+    <string name="resource_cache_clear">Clear cache</string>
+    <string name="resource_cache_cleared">Freed %1$s</string>
+    <string name="integration_no_browser">No browser is available to open this link.</string>
+    <string name="integration_browse_repositories">Browse repositories</string>
+    <string name="integration_all_connectors">Browse all connectors</string>
+    <string name="integration_notion_token_label">Notion integration token</string>
+    <string name="integration_credential_hint">Paste credential</string>
+    <string-array name="integration_notion_steps">
+        <item>Create an internal integration in the official Notion settings</item>
+        <item>Copy the integration token without sharing it</item>
+        <item>Share the target pages with the integration</item>
+        <item>AIRI verifies the Notion identity before enabling tools</item>
+    </string-array>
+    <string-array name="integration_provider_steps">
+        <item>Create the credential in the official {provider} settings</item>
+        <item>Grant read-only access where the provider allows it</item>
+        <item>Paste the credential only into this encrypted AIRI form</item>
+        <item>AIRI verifies the identity before enabling read tools</item>
+    </string-array>
+    <string name="appearance_personalization_title">Appearance &amp; personalization</string>
+    <string name="theme_section_hint">Changes apply immediately.</string>
+    <string name="theme_amoled">Pure black</string>
+    <string name="responses_section_title">How AIRI replies</string>
+    <string name="about_you_section_title">About you</string>
+    <string name="language_app_title">App language</string>
+    <string name="language_app_hint">The app reloads after you switch.</string>
+    <string name="language_reply_title">Reply language</string>
+    <string name="language_reply_hint">Set a preferred reply language in your custom instructions.</string>
+    <string name="assistant_is_default">AIRI is your default assistant.</string>
+    <string name="assistant_set_default">Set as default</string>
+    <string name="assistant_open_settings">Open system settings</string>
+    <string name="credits_used_today">%1$d of %2$d credits used today</string>
+    <string name="credits_resets_utc">Resets at midnight UTC</string>
+    <string name="credits_exhausted_title">Daily limit reached</string>
+    <string name="credits_exhausted_body">All %1$d credits are used. They renew at midnight UTC.</string>
+    <string name="credits_low_title">Running low</string>
+    <string name="credits_healthy_title">You have enough credits</string>
+    <string name="credits_remaining_of">%1$d of %2$d credits left today</string>
+    <string name="credits_no_cloud_calls">No cloud API calls today.</string>
+    <string name="credits_daily_budget">Daily budget</string>
+    <string name="credits_action_messages">Messages</string>
+    <string name="credits_action_agent">Agent tasks</string>
+    <string name="credits_action_skill">Skills</string>
+    <string name="credits_action_image">Image generation</string>
+    <string name="credits_action_document">Documents</string>
+    <string name="credits_action_web">Web fetches</string>
+    <string name="credits_action_scheduled">Scheduled jobs</string>
+    <string name="credits_action_memory">Memory retrieval</string>
+    <string name="gen_reset">Reset</string>
+    <string name="gen_reset_body">All generation values return to their defaults. Your system prompt is kept.</string>
+    <string name="gen_section_reply">The reply</string>
+    <string name="gen_section_sampling">Word selection</string>
+    <string name="gen_section_repetition">Repetition</string>
+    <string name="gen_local_only">Applies to the on-device model.</string>
+    <string name="gen_help_temperature">Higher is more varied; lower is more consistent.</string>
+    <string name="gen_help_max_tokens">Upper limit on the length of a reply.</string>
+    <string name="gen_help_context">How much of the conversation the model sees. Larger uses more memory.</string>
+    <string name="gen_help_top_k">Picks from this many of the likeliest words.</string>
+    <string name="gen_help_top_p">Limits choices to this share of total probability.</string>
+    <string name="gen_help_min_p">Drops words far less likely than the top one.</string>
+    <string name="gen_help_repeat">Higher discourages repeating words. 1.00 is off.</string>
+    <string name="gen_help_last_n">How far back repetition is checked. 0 is off.</string>
+    <string name="gen_help_presence">Encourages new topics.</string>
+    <string name="gen_help_frequency">Penalises words the more often they appear.</string>
+    <string name="model_hub_choose">Choose model</string>
+    <string name="model_hub_search">Search models</string>
+    <string name="model_hub_free">Free</string>
+    <string name="model_hub_paid">Paid</string>
+    <string name="model_hub_needs_key">Add a key for this provider first.</string>
+    <string name="model_hub_add_key">Add key</string>
+    <string name="model_hub_change_key">Change key</string>
+    <string name="model_hub_locked">Add your key to activate</string>
+    <string name="model_hub_ready">Key saved. Choose a model</string>
+    <string name="model_hub_active">Active model: %1$s</string>
+    <string name="model_hub_local">Runs on your own server</string>
+    <string name="model_hub_get_key">Get a key</string>
+    <string name="model_hub_loading_models">Loading models…</string>
+    <string name="model_hub_refresh">Refresh models</string>
+    <string name="model_hub_empty">No matching models</string>
+    <string name="voice_bar_preparing">Preparing speech recognition…</string>
+    <string name="voice_bar_waiting_reply">Waiting for the reply</string>
+    <string name="voice_bar_stop">Stop</string>
+    <string name="voice_bar_end_chat">End chat</string>
+    <string name="voice_ready_section">Readiness</string>
+    <string name="voice_ready_mic">Microphone</string>
+    <string name="voice_ready_stt">Speech recognition</string>
+    <string name="voice_ready_chat">Voice chat</string>
+    <string name="voice_allow">Allow</string>
+    <string name="voice_state_needs_mic">Permission needed</string>
+    <string name="voice_state_needs_model">Download a model below</string>
+    <string name="voice_state_cloud">Ready, cloud</string>
+    <string name="voice_state_on_device">Ready, on device</string>
+    <string name="voice_models_title">Speech models</string>
+    <string name="voice_models_hint">Recognition runs on your phone. Download the language you speak.</string>
+    <string name="voice_model_arabic">Arabic</string>
+    <string name="voice_model_english_small">English, small</string>
+    <string name="voice_model_english_large">English, large</string>
+    <string name="voice_model_size">%1$d MB</string>
+    <string name="voice_model_download">Download</string>
+    <string name="voice_model_in_use">In use</string>
+    <string name="voice_replies_title">Spoken replies</string>
+    <string name="voice_read_aloud">Read replies aloud</string>
+    <string name="voice_read_aloud_desc">Speak the reply when you send a message by voice.</string>
+    <string name="voice_reading_voice">Reading voice</string>
+    <string name="voice_reading_voice_desc">Voice, speed and pitch</string>
+    <string name="voice_wake_unavailable">This version has no wake-word model, so hands-free listening can\'t run.</string>
+    <string name="voice_engine_use">Use this voice</string>
+    <string name="voice_delivery_title">Speed and pitch</string>
+    <string name="voice_device_voice_title">Device voice</string>
+    <string name="voice_device_voice_n">Voice %1$d</string>
+    <string name="voice_health_charging">%1$s, charging</string>
 </resources>

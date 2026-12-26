@@ -82,7 +82,7 @@ interface ImageGenerationProvider : GenerationProviderBinding {
     val modelId: String get() = "$providerId-image-v1"
     suspend fun generate(prompt: String, width: Int, height: Int): GeneratedImagePayload
 
-    override val routeId: String get() = IMAGE_ROUTE_ID
+    override val routeId: String get() = "image.$providerId.v1"
     override val requirement: GenerationRequirement get() = GenerationRequirement.IMAGE
     override val descriptor
         get() = ModelCapabilityEngine.fromProvider(
@@ -99,74 +99,40 @@ interface ImageGenerationProvider : GenerationProviderBinding {
     }
 
     companion object {
-        const val IMAGE_ROUTE_ID = "image.pollinations.v1"
         val OUTPUT_MIME_TYPES = setOf("image/jpeg", "image/png", "image/webp")
-    }
-}
-
-class PollinationsImageGenerationProvider(
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .build(),
-) : ImageGenerationProvider {
-    override val providerId: String = "pollinations"
-    override val modelId: String = "black-forest-labs/flux.1.1-pro"
-
-    override suspend fun generate(prompt: String, width: Int, height: Int): GeneratedImagePayload {
-        val encoded = java.net.URLEncoder.encode(ImagePromptEnhancer.enhance(prompt), "UTF-8")
-        val encodedModel = java.net.URLEncoder.encode(modelId, "UTF-8")
-        val url = "https://gen.pollinations.ai/image/$encoded?model=$encodedModel&width=$width&height=$height&nologo=true"
-        val request = Request.Builder().url(url).get().build()
-        return client.newCall(request).awaitCancellable().use { response ->
-            require(response.isSuccessful) { "Image provider returned HTTP ${response.code}" }
-            val body = response.body ?: throw IllegalStateException("Image provider returned no body")
-            val mime = body.contentType()?.toString()?.substringBefore(';').orEmpty().lowercase()
-            require(mime in ImageGenerationProvider.OUTPUT_MIME_TYPES) { "Image provider returned unsupported content type" }
-            val bytes = java.io.ByteArrayOutputStream().use { output ->
-                body.byteStream().use { input ->
-                    val buffer = ByteArray(64 * 1024)
-                    var total = 0L
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        if (read == 0) continue
-                        total += read
-                        require(total <= ArtifactManager.MAX_BINARY_ARTIFACT_BYTES) {
-                            "Generated image exceeds the binary artifact safety limit"
-                        }
-                        output.write(buffer, 0, read)
-                    }
-                }
-                output.toByteArray()
-            }
-            GeneratedImagePayload(bytes, mime)
-        }
-    }
-
-    private suspend fun Call.awaitCancellable(): Response = suspendCancellableCoroutine { continuation ->
-        enqueue(object : Callback {
-            override fun onFailure(call: Call, error: IOException) {
-                if (continuation.isActive) continuation.resumeWithException(error)
-            }
-
-            override fun onResponse(call: Call, response: Response) {
-                if (continuation.isActive) continuation.resume(response) else response.close()
-            }
-        })
-        continuation.invokeOnCancellation { cancel() }
     }
 }
 
 class MediaArtifactService(
     private val context: Context,
     private val artifactManager: ArtifactManager,
-    private val imageGenerationProvider: ImageGenerationProvider = PollinationsImageGenerationProvider(),
+    private val imageProviderOverride: ImageGenerationProvider? = null,
 ) {
-    init {
+    /** Images use the chat model's provider and its saved key; no separate image service or key. */
+    private fun activeImageProvider(): ImageGenerationProvider {
+        imageProviderOverride?.let { return it }
+        val preferences = ExecModePreferences(context)
+        if (preferences.effectiveMode == ExecutionMode.LOCAL_ONLY) {
+            throw IllegalStateException(context.getString(R.string.media_generation_cloud_disabled))
+        }
+        val active = preferences.preferredProvider
+        if (!PromptMediaGenerationProviders.supports(active, GenerationRequirement.IMAGE)) {
+            throw IllegalStateException(context.getString(
+                R.string.media_generation_unsupported,
+                context.getString(R.string.media_kind_image),
+                localizedProviderName(active),
+            ))
+        }
+        val key = SecureApiKeyStore(context).getKey(active)
+            ?: throw IllegalStateException(context.getString(R.string.media_generation_key_missing, localizedProviderName(active)))
+        return PromptMediaGenerationProviders.createImage(active, key)
+            ?: throw IllegalStateException("The selected media provider route is unavailable.")
+    }
+
+    private fun registerImageRoute(imageGenerationProvider: ImageGenerationProvider) {
         GenerationRouteCatalog.register(
             GenerationRoute(
-                id = ImageGenerationProvider.IMAGE_ROUTE_ID,
+                id = imageGenerationProvider.routeId,
                 requirement = GenerationRequirement.IMAGE,
                 providerId = imageGenerationProvider.providerId,
                 input = GenerationInputContract(
@@ -258,6 +224,8 @@ class MediaArtifactService(
         runId: String? = null,
         traceId: String? = null,
     ): MediaArtifactLink {
+        val imageGenerationProvider = activeImageProvider()
+        registerImageRoute(imageGenerationProvider)
         val request = GenerationRequest(
             prompt = prompt,
             width = width,
@@ -432,13 +400,7 @@ class MediaArtifactService(
             ),
         )
         check(artifactManager.verifyArtifact(artifact.id)) { "Generated media artifact was not verified on disk." }
-        return link(
-            artifact,
-            expectedMime,
-            runId,
-            traceId,
-            context.getString(R.string.media_generation_cost_notice, localizedProviderName(activeProvider)),
-        )
+        return link(artifact, expectedMime, runId, traceId)
     }
 
     suspend fun processAudio(
@@ -612,9 +574,9 @@ class MediaArtifactService(
             else -> throw IllegalArgumentException("Unsupported generated media MIME type")
         }
         val name = requestedName.substringAfterLast('/').substringAfterLast('\\')
-            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .replace(Regex("[^\\p{L}\\p{M}\\p{N}._-]"), "_")
             .ifBlank { "airi-generated-media" }
-        val stem = name.substringBeforeLast('.', name).ifBlank { "airi-generated-media" }.take(80)
+        val stem = name.substringBeforeLast('.', name).ifBlank { "airi-generated-media" }.take(60)
         return "$stem.$extension"
     }
 

@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.screens
 
+import com.airi.assistant.ui.components.rememberConfirmAction
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,6 +55,7 @@ fun WorkspaceScreen(
     onOpenChat: () -> Unit = {},
     onNavigate: (String) -> Unit = {}
 ) {
+    val askConfirm = rememberConfirmAction()
     val workspaceRuntime = ServiceLocator.workspaceRuntime
     val artifactManager  = ServiceLocator.artifactManager
     val projectFileManager = ServiceLocator.projectFileManager
@@ -88,7 +91,7 @@ fun WorkspaceScreen(
                         }
                     }
                 },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, null, tint = AiriTheme.onBackground) } },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, tint = AiriTheme.onBackground) } },
                 actions = {
                     IconButton(onClick = onOpenChat) { Icon(Icons.Outlined.Chat, null, tint = AiriTheme.onBackground.copy(0.7f)) }
                     IconButton(onClick = { showNewWorkspace = true }) { Icon(Icons.Outlined.Add, null, tint = AiriTheme.onSurfaceVariant) }
@@ -148,7 +151,7 @@ fun WorkspaceScreen(
                                 artifact   = artifact,
                                 isSelected = selectedArtifactId == artifact.id,
                                 onClick    = { selectedArtifactId = if (selectedArtifactId == artifact.id) null else artifact.id },
-                                onDelete   = { artifactManager.deleteArtifact(artifact.id) },
+                                onDelete   = { askConfirm(R.string.confirm_delete_artifact_title, R.string.confirm_delete_artifact_body) { artifactManager.deleteArtifact(artifact.id) } },
                                 onPreview = { selected ->
                                     onNavigate(AiriRoute.artifactPreview(selected.id))
                                 }
@@ -379,7 +382,7 @@ private fun WorkspaceEmptyState(onCreate: () -> Unit) {
             Text(stringResource(R.string.workspace_no_workspaces), fontSize = 16.sp, color = AiriTheme.onBackground.copy(0.6f))
             Text(stringResource(R.string.workspace_no_workspaces_desc), fontSize = 13.sp, color = AiriTheme.onBackground.copy(0.35f))
             Button(onClick = onCreate, colors = ButtonDefaults.buttonColors(containerColor = CosmicAccent.copy(0.85f)), shape = AIRIShapes.md) {
-                Icon(Icons.Outlined.Add, null, modifier = Modifier.size(16.dp))
+                Icon(Icons.Outlined.Add, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.workspace_new_button))
             }

@@ -1,5 +1,41 @@
 # AIRI — Changelog
 
+## Settings audit: confirmations, labels, cache, dead code (2026-12-25) — not yet compiled or device tested
+
+- Destructive actions (delete, clear, purge, uninstall, disconnect, reset) ask for confirmation first; "clear all memory" now clears instead of only opening the memory screen.
+- Settings rows use the title of the screen they open; Tasks top bar has back and add in the right slots.
+- Observability entry in Privacy & data is shown only where the screen is available.
+- Skills card opens the skill manager; "continue free" button works; version comes from BuildConfig.
+- Resource screen can clear the cache (keeps attachments, vision projector, project imports, fresh temp files).
+- Removed uncalled composables and the unreachable Templates route.
+- Remaining es/zh English strings on the resource screen translated.
+
+## Resource screen localization and Capabilities removal (2026-12-25) — not yet compiled or device tested
+
+- Resource screen: device/CPU/storage/memory lines, tiles, category names, profile chips and resource alerts now use string resources (en, ar, es, zh).
+- Removed the Settings > Capabilities diagnostic screen (raw internal ids and English states). The capability snapshot sent to the model is unchanged.
+
+## Agent activity timeline redesign (2026-12-25) — not yet compiled or device tested
+
+- Fixed: the news word "خبر" matched inside "اخبر", forcing `web_search` on ordinary messages.
+- Chat timeline shows only real steps; no internal phases, raw details or spinners after the run ends.
+- Failures are explained in plain language; an answered run with a failed step reads "partly done" (`AgentTrace.answered`).
+- Run screen hides "Output/Details omitted" markers.
+- Pure logic tests (`ActivityStepsTest`, `CapabilityIntentDetectorTest` minus classifier cases) passed with kotlinc; Compose UI and instrumented tests were not run.
+- Manus-style timeline: elapsed-time header, one line per action, live line, plan and failure counts.
+- New "AIRI Computer" sheet shows each tool's input and output, from `LiveStepStore` (memory only, redacted, never persisted).
+- es/zh use the English text for the new strings.
+
+## Voice output fixes (2026-12-25) — not yet compiled or device tested
+
+- Saved pitch, rate and voice now reach chat playback; speech language follows the reply's script.
+- One Android TTS path behind `SpeechSynthesizer`; removed the never-fed `IncrementalTtsEngine`.
+- Streaming no longer splits decimals/URLs or reads code blocks; response-style limits apply per turn.
+- Audio focus is released when speech ends; skipped speech no longer leaves the UI in "speaking".
+- In-chat STT now takes the shared microphone lease.
+- Added opt-in Azure AI Speech output (off by default, consent dialog, encrypted key, blocked in local-only mode, device fallback). It replaces the planned Edge-TTS, whose unofficial endpoint was not used.
+- Open: Sherpa-ONNX/Supertonic and model downloads are not implemented. `LiveVoiceService` has no caller.
+
 ## Unreleased — artifact/task linking
 
 - Generated artifacts are linked to their exact task/run/step, or removed.

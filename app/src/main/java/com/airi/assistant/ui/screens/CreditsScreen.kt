@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -9,8 +10,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -60,12 +59,12 @@ fun CreditsScreen(onBack: () -> Unit) {
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
                     }
                 },
                 actions = {
                     IconButton(onClick = ::refresh) {
-                        Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.cd_refresh), tint = AiriTheme.onBackground)
+                        Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.cd_refresh), tint = AiriTheme.onBackground)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
@@ -116,7 +115,7 @@ fun CreditsScreen(onBack: () -> Unit) {
                     val activeProviders = tokenStats.filter { it.value.totalTokens > 0 }
                     if (activeProviders.isEmpty()) {
                         Text(
-                            "No cloud API calls made today.",
+                            stringResource(R.string.credits_no_cloud_calls),
                             fontSize = 13.sp, color = AiriTheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 8.dp)
                         )
@@ -146,14 +145,7 @@ fun CreditsScreen(onBack: () -> Unit) {
                 CreditsCard(title = stringResource(R.string.credits_lifetime_stats), icon = Icons.Outlined.Timeline) {
                     StatRow(stringResource(R.string.credits_total_consumed), snapshot.lifetimeTotal.toString())
                     Divider(color = AiriTheme.outline, modifier = Modifier.padding(vertical = 8.dp))
-                    StatRow(
-                        "Subscription tier",
-                        if (snapshot.budget > 500) "Premium " else "Free"
-                    )
-                    Divider(color = AiriTheme.outline, modifier = Modifier.padding(vertical = 8.dp))
-                    StatRow("Daily budget", "${snapshot.budget} credits")
-                    Divider(color = AiriTheme.outline, modifier = Modifier.padding(vertical = 8.dp))
-                    StatRow("Credits remaining today", "${snapshot.remaining}")
+                    StatRow(stringResource(R.string.credits_daily_budget), "${snapshot.budget}")
                 }
             }
 
@@ -221,13 +213,13 @@ private fun CreditBalanceCard(snapshot: MeterSnapshot) {
 
             Spacer(Modifier.height(16.dp))
             Text(
-                "${snapshot.dailyTotal} / ${snapshot.budget} credits used today",
+                stringResource(R.string.credits_used_today, snapshot.dailyTotal, snapshot.budget),
                 fontSize = 14.sp, color = AiriTheme.onBackground, fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "Resets at midnight UTC",
+                stringResource(R.string.credits_resets_utc),
                 fontSize = 11.sp, color = AiriTheme.onSurfaceVariant
             )
         }
@@ -245,23 +237,23 @@ private fun UsageAlertsCard(snapshot: MeterSnapshot) {
     val (bgColor, borderColor, icon, title, message) = when (alertLevel) {
         "exhausted" -> listOf(
             SemanticError.copy(0.10f), SemanticError.copy(0.30f),
-            "", "Daily limit reached",
-            "All ${snapshot.budget} credits have been used. Upgrade to Premium for 10× more credits, or wait until midnight UTC."
+            "", stringResource(R.string.credits_exhausted_title),
+            stringResource(R.string.credits_exhausted_body, snapshot.budget)
         )
         "critical" -> listOf(
             SemanticError.copy(0.07f), SemanticError.copy(0.20f),
-            "!", "Almost out of credits",
-            "${snapshot.remaining} credits remain. Consider upgrading to Premium to avoid interruptions."
+            "!", stringResource(R.string.credits_low_title),
+            stringResource(R.string.credits_remaining_of, snapshot.remaining, snapshot.budget)
         )
         "warning" -> listOf(
             SemanticWarn.copy(0.07f), SemanticWarn.copy(0.20f),
-            "~", "75% of daily credits used",
-            "${snapshot.remaining} credits remain today. Usage is on track."
+            "~", stringResource(R.string.credits_low_title),
+            stringResource(R.string.credits_remaining_of, snapshot.remaining, snapshot.budget)
         )
         else -> listOf(
             SemanticSuccess.copy(0.07f), SemanticSuccess.copy(0.20f),
-            "", "Credits healthy",
-            "${snapshot.remaining} of ${snapshot.budget} credits remain. You're well within your daily limit."
+            "", stringResource(R.string.credits_healthy_title),
+            stringResource(R.string.credits_remaining_of, snapshot.remaining, snapshot.budget)
         )
     }
 
@@ -301,7 +293,7 @@ private fun ActionUsageRow(action: ActionType, credits: Int, maxValue: Float) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(actionInfo.second, fontSize = 12.sp, color = AiriTheme.onBackground)
+                Text(stringResource(actionInfo.second), fontSize = 12.sp, color = AiriTheme.onBackground)
                 Text(stringResource(R.string.credits_short, credits.toString()), fontSize = 12.sp, color = CosmicAccent, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.height(4.dp))
@@ -367,15 +359,15 @@ private fun StatRow(label: String, value: String) {
     }
 }
 
-private fun actionDisplayInfo(action: ActionType): Pair<String, String> = when (action) {
-    ActionType.MESSAGE          -> "" to "Messages"
-    ActionType.AGENT_EXECUTION  -> "◈" to "Agent execution"
-    ActionType.SKILL_USE        -> "◈" to "Skill use"
-    ActionType.IMAGE_GENERATION -> "" to "Image generation"
-    ActionType.DOCUMENT_PROCESS -> "" to "Document processing"
-    ActionType.BROWSER_FETCH    -> "⊕" to "Web fetch"
-    ActionType.SCHEDULED_JOB    -> "⏰" to "Scheduled jobs"
-    ActionType.RAG_RETRIEVAL    -> "◉" to "Memory retrieval"
+private fun actionDisplayInfo(action: ActionType): Pair<String, Int> = when (action) {
+    ActionType.MESSAGE          -> "" to R.string.credits_action_messages
+    ActionType.AGENT_EXECUTION  -> "◈" to R.string.credits_action_agent
+    ActionType.SKILL_USE        -> "◈" to R.string.credits_action_skill
+    ActionType.IMAGE_GENERATION -> "" to R.string.credits_action_image
+    ActionType.DOCUMENT_PROCESS -> "" to R.string.credits_action_document
+    ActionType.BROWSER_FETCH    -> "⊕" to R.string.credits_action_web
+    ActionType.SCHEDULED_JOB    -> "⏰" to R.string.credits_action_scheduled
+    ActionType.RAG_RETRIEVAL    -> "◉" to R.string.credits_action_memory
 }
 
 private fun formatTokens(n: Long): String = when {

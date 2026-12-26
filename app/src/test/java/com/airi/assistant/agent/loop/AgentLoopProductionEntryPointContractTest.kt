@@ -68,7 +68,6 @@ class AgentLoopProductionEntryPointContractTest {
         val locator = File(root, "app/src/main/java/com/airi/assistant/core/ServiceLocator.kt").readText()
         val chat = File(root, "app/src/main/java/com/airi/assistant/ui/viewmodel/ChatViewModel.kt").readText()
         val scheduled = File(root, "app/src/main/java/com/airi/assistant/agent/scheduler/ScheduledAgentWorker.kt").readText()
-        val voice = File(root, "app/src/main/java/com/airi/assistant/voice/LiveVoiceService.kt").readText()
         val dispatcher = File(root, "app/src/main/java/com/airi/assistant/agent/loop/tool/ToolDispatcher.kt").readText()
         val agentLoop = File(root, "app/src/main/java/com/airi/assistant/agent/loop/AgentLoop.kt").readText()
         val executor = File(root, "app/src/main/java/com/airi/assistant/ai/tools/ToolExecutor.kt").readText()
@@ -77,7 +76,6 @@ class AgentLoopProductionEntryPointContractTest {
 
         assertTrue("ServiceLocator owns one production orchestrator", locator.contains("val productionOrchestrator: ProductionAgentOrchestrator by lazy"))
         assertTrue("scheduled work must use the shared production orchestrator", scheduled.contains("ServiceLocator.productionOrchestrator"))
-        assertTrue("voice execution must use the shared production orchestrator", voice.contains("ServiceLocator.productionOrchestrator"))
         assertTrue("foreground chat must enter through AgentLoop", chat.contains("AgentLoop(\n"))
         assertTrue("foreground chat must inject the shared dispatcher into AgentLoop", chat.contains("dispatcher            = toolDispatcher"))
         assertTrue("dispatcher must reject or admit before entering the tool switch", dispatcher.indexOf("firewall.guard(agentId, toolName)") in 0 until dispatcher.indexOf("return when (toolName)"))

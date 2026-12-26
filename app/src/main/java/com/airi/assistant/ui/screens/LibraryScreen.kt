@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.screens
 
+import com.airi.assistant.ui.components.rememberConfirmAction
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import android.app.ActivityManager
 import android.os.Build
 import android.os.StatFs
@@ -23,7 +25,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
@@ -75,6 +76,7 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(onBack: () -> Unit) {
+    val askConfirm = rememberConfirmAction()
     val context = LocalContext.current
     val workspaceRuntime = ServiceLocator.workspaceRuntime
     val artifactManager = ServiceLocator.artifactManager
@@ -152,7 +154,7 @@ fun LibraryScreen(onBack: () -> Unit) {
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Outlined.ArrowBack, contentDescription = stringResource(R.string.back))
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 },
                 actions = {
@@ -270,7 +272,7 @@ fun LibraryScreen(onBack: () -> Unit) {
                                     onRestore = {
                                         scope.launch { projectFileManager.restore(file.id) }
                                     },
-                                    onPurge = { projectFileManager.purge(file.id) }
+                                    onPurge = { askConfirm(R.string.confirm_purge_file_title, R.string.confirm_purge_file_body) { projectFileManager.purge(file.id) } }
                                 )
                             }
                         }

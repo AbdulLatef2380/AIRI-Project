@@ -177,6 +177,25 @@ class DurableTaskRecoveryCoordinatorTest {
     }
 
     @Test
+    fun runningTaskWithPendingApprovalIsLeftUntouched() {
+        val running = task("approval").beginRun("run-1", nowMs = 1_000L)
+        val awaiting = running.requestApproval(
+            TaskApproval(
+                id = "approval-1",
+                action = "write",
+                description = "test",
+                riskLevel = "high",
+                expiresAtMs = 10_000L,
+            )
+        )
+
+        val plan = DurableTaskRecoveryCoordinator.plan(listOf(awaiting), nowMs = 2_000L)
+
+        assertTrue(plan.interruptedTasks.isEmpty())
+        assertEquals(listOf("approval"), plan.untouchedTaskIds)
+    }
+
+    @Test
     fun failedInterruptedStateCommitAbortsBeforeAnyQueuedWorkIsScheduled() {
         val running = task("running").beginRun("run-1", nowMs = 1_000L)
         val queued = task("queued")

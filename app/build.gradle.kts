@@ -39,6 +39,37 @@ val airiDebugAbis: List<String> = run {
     }
 }
 
+// On-device neural voice: compiled in only when the sherpa-onnx AAR (1.13.8+) is in app/libs.
+val sherpaAars = fileTree("libs") { include("sherpa-onnx*.aar") }.files
+check(sherpaAars.size <= 1) { "Keep a single sherpa-onnx AAR in app/libs, found: ${sherpaAars.map { it.name }}" }
+
+// Distribution profile: one decision for BuildConfig and for the manifest overlay.
+val airiDistribution = providers.gradleProperty("airiDistribution").orNull.orEmpty()
+    .ifBlank { System.getenv("AIRI_DISTRIBUTION").orEmpty() }
+    .trim()
+    .lowercase()
+    .ifBlank { "play" }
+require(airiDistribution == "play" || airiDistribution == "direct") {
+    "airiDistribution must be 'play' or 'direct'"
+}
+val accessibilityAutomationEnabled = (project.findProperty("accessibilityAutomationEnabled") as? String).orEmpty()
+    .ifBlank { System.getenv("ACCESSIBILITY_AUTOMATION_ENABLED").orEmpty() }
+    .equals("true", ignoreCase = true)
+// Play can never turn automation on: both the profile and the explicit flag are needed.
+val accessibilityAllowed = airiDistribution == "direct" && accessibilityAutomationEnabled
+
+// The Play manifest must not declare an AccessibilityService at all, so the
+// declaration lives in an overlay that only the opted-in Direct build merges.
+androidComponents {
+    onVariants { variant ->
+        if (accessibilityAllowed) {
+            variant.sources.manifests.addStaticManifestFile(
+                "src/accessibilityAutomation/AndroidManifest.xml"
+            )
+        }
+    }
+}
+
 android {
     namespace = "com.airi.assistant"
     compileSdk = 36
@@ -78,15 +109,12 @@ android {
             "GOOGLE_ANDROID_OAUTH_CERT_SHA1S",
             "\"${googleAndroidOAuthSha1s.joinToString(",")}\"",
         )
-        val airiDistribution = (project.findProperty("airiDistribution") as? String).orEmpty()
-            .ifBlank { System.getenv("AIRI_DISTRIBUTION").orEmpty() }
-            .ifBlank { "play" }
-            .replace("\"", "")
         buildConfigField("String", "AIRI_DISTRIBUTION", "\"$airiDistribution\"")
-        val accessibilityAutomationEnabled = (project.findProperty("accessibilityAutomationEnabled") as? String).orEmpty()
-            .ifBlank { System.getenv("ACCESSIBILITY_AUTOMATION_ENABLED").orEmpty() }
+        buildConfigField("boolean", "ACCESSIBILITY_AUTOMATION_ENABLED", accessibilityAllowed.toString())
+        // Native user-handoff actions stay closed unless the builder opts in.
+        val deviceActionRuntime = providers.gradleProperty("deviceActionRuntime").orNull
             .equals("true", ignoreCase = true)
-        buildConfigField("boolean", "ACCESSIBILITY_AUTOMATION_ENABLED", accessibilityAutomationEnabled.toString())
+        buildConfigField("boolean", "DEVICE_ACTION_RUNTIME_ENABLED", deviceActionRuntime.toString())
         // Never derive or guess this value. An empty value keeps the feature
         // explicitly unavailable until Play Console supplies the real number.
         val playIntegrityCloudProjectNumber =
@@ -175,9 +203,6 @@ android {
         // ".invalid" TLD can never match a real link.
         manifestPlaceholders["oauthAppLinkHost"] =
             oauthPublicValue("oauthAppLinkHost", "OAUTH_APP_LINK_HOST").ifBlank { "airi-oauth.invalid" }
-        // Accessibility is explicitly user-enabled in Android Settings; the
-        // manifest must still receive a concrete value in CI/debug variants.
-        manifestPlaceholders["accessibilityServiceEnabled"] = "false"
 
 
         // Native (llama.cpp + JNI bridge) is built from source — see
@@ -225,6 +250,10 @@ android {
             }
         }
     }
+
+    sourceSets.getByName("main").java.srcDir(
+        if (sherpaAars.isEmpty()) "src/nosherpa/java" else "src/sherpa/java"
+    )
 
     bundle {
         language {
@@ -384,6 +413,9 @@ dependencies {
     implementation(libs.androidx.camera.view)
     // Networking
     implementation(libs.okhttp)
+    // Unpacks the .tar.bz2 local voice model.
+    implementation(libs.commons.compress)
+    if (sherpaAars.isNotEmpty()) implementation(files(sherpaAars))
     implementation(libs.gson)
 
     // Firebase BOM — pins all Firebase / Crashlytics library versions together.

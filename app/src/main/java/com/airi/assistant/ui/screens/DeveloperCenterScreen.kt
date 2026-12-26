@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -62,7 +63,7 @@ fun DeveloperCenterScreen(onBack: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.developer_center_title), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = AiriTheme.onBackground) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, null, tint = AiriTheme.onBackground) } },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, tint = AiriTheme.onBackground) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
             )
         },
@@ -255,14 +256,14 @@ private fun DiagnosticsTab() {
             if (running) Text(stringResource(R.string.developer_running), fontSize = 11.sp, color = AiriTheme.onSurfaceVariant)
             else report?.let { r ->
                 Text(if (r.allPassed) stringResource(R.string.dev_all_passed) else stringResource(R.string.dev_failed_count, r.results.count { !it.passed }),
-                    fontSize = 11.sp, color = if (r.allPassed) Color(0xFF30D158) else Color(0xFFFF453A))
+                    fontSize = 11.sp, color = if (r.allPassed) SemanticSuccess else SemanticError)
             }
         }
         report?.results?.forEach { test ->
-            Surface(shape = AIRIShapes.xs, color = if (test.passed) Color(0xFF1A251A) else Color(0xFF251A1A), modifier = Modifier.fillMaxWidth()) {
+            Surface(shape = AIRIShapes.xs, color = if (test.passed) AiriCard else AiriCard, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (test.passed) "" else "", fontSize = 12.sp, color = if (test.passed) Color(0xFF30D158) else Color(0xFFFF453A), fontWeight = FontWeight.Bold)
+                        Text(if (test.passed) "" else "", fontSize = 12.sp, color = if (test.passed) SemanticSuccess else SemanticError, fontWeight = FontWeight.Bold)
                         Text(test.name, fontSize = 11.sp, color = AiriTheme.onBackground, fontWeight = FontWeight.Medium)
                     }
                     Text(test.detail, fontSize = 10.sp, color = AiriTheme.onSurfaceVariant, lineHeight = 13.sp, modifier = Modifier.padding(start = 18.dp))
@@ -281,7 +282,7 @@ private fun HealthTab() {
     ) {
         Surface(
             shape = AIRIShapes.md,
-            color = if (health.isHealthy) Color(0xFF1A251A) else Color(0xFF251A1A),
+            color = if (health.isHealthy) AiriCard else AiriCard,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically,

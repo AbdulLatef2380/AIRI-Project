@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.components
 
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.AttachFile
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
@@ -33,8 +35,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AttachFile
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -341,18 +341,6 @@ fun UnifiedAttachmentCollection(
     )
 }
 
-private fun AttachmentProcessingState.toPresentationStatus(): AttachmentPresentationStatus = when (this) {
-    AttachmentProcessingState.SELECTED -> AttachmentPresentationStatus.READY
-    AttachmentProcessingState.PREPARING,
-    AttachmentProcessingState.UPLOADING,
-    AttachmentProcessingState.PROCESSING -> AttachmentPresentationStatus.LOADING
-    AttachmentProcessingState.READY -> AttachmentPresentationStatus.READY
-    AttachmentProcessingState.FAILED,
-    AttachmentProcessingState.CANCELLED -> AttachmentPresentationStatus.ERROR
-    AttachmentProcessingState.MISSING -> AttachmentPresentationStatus.MISSING
-    AttachmentProcessingState.UNSUPPORTED -> AttachmentPresentationStatus.UNSUPPORTED
-}
-
 @Composable
 fun UnifiedAttachmentItemCollection(
     items: List<AttachmentPresentationItem>,
@@ -452,28 +440,6 @@ internal fun AttachmentPresentationItem.hasDrawableVisual(): Boolean = Attachmen
     kind,
     hasDrawableSource = previewData != null && previewData !is AttachmentPreviewData.TextSnippet,
 )
-
-@Composable
-fun UnifiedAttachmentCard(
-    attachment: ChatAttachment,
-    modifier: Modifier = Modifier,
-    compact: Boolean = false,
-    context: AttachmentPresentationContext = AttachmentPresentationContext.MESSAGE,
-    removable: Boolean = false,
-    status: AttachmentPresentationStatus = AttachmentPresentationStatus.READY,
-    onRemove: () -> Unit = {},
-    onOpen: () -> Unit = {},
-) {
-    UnifiedAttachmentItemCard(
-        item = attachment.toAttachmentPresentationItem(status = status),
-        modifier = modifier,
-        compact = compact,
-        context = context,
-        removable = removable,
-        onRemove = onRemove,
-        onOpen = onOpen,
-    )
-}
 
 @Composable
 fun UnifiedAttachmentItemCard(
@@ -773,7 +739,7 @@ fun UnifiedAttachmentItemCard(
                                     if (loading) {
                                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = AiriTheme.primary)
                                     } else {
-                                        Icon(item.icon(), null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+                                        Icon(item.icon(), null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
                                     }
                                 }
                             }
@@ -805,7 +771,7 @@ fun UnifiedAttachmentItemCard(
                                 AttachmentSecondaryActionMode.INLINE -> {
                                     val action = secondaryActions.first()
                                     IconButton(onClick = action.onClick, modifier = Modifier.size(AttachmentPresentationTokens.minTouchTarget)) {
-                                        Icon(action.icon, action.label, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                        Icon(action.icon, action.label, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                     }
                                 }
                                 AttachmentSecondaryActionMode.OVERFLOW -> Box {
@@ -813,13 +779,13 @@ fun UnifiedAttachmentItemCard(
                                         onClick = { actionsMenuOpen = true },
                                         modifier = Modifier.size(AttachmentPresentationTokens.minTouchTarget),
                                     ) {
-                                        Icon(Icons.Outlined.MoreVert, moreLabel, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                        Icon(Icons.Outlined.MoreVert, moreLabel, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                     }
                                     DropdownMenu(expanded = actionsMenuOpen, onDismissRequest = { actionsMenuOpen = false }) {
                                         secondaryActions.forEach { action ->
                                             DropdownMenuItem(
                                                 text = { Text(action.label) },
-                                                leadingIcon = { Icon(action.icon, null, modifier = Modifier.size(20.dp)) },
+                                                leadingIcon = { Icon(action.icon, null, modifier = Modifier.size(18.dp)) },
                                                 onClick = { actionsMenuOpen = false; action.onClick() },
                                             )
                                         }
@@ -1150,12 +1116,12 @@ private fun AttachmentPresentationItem.contentScaleFor(variant: AttachmentLayout
     else ContentScale.Fit
 
 private fun AttachmentPresentationItem.icon() = when (kind) {
-    AttachmentPresentationKind.IMAGE -> Icons.Default.Image
+    AttachmentPresentationKind.IMAGE -> Icons.Outlined.Image
     AttachmentPresentationKind.VIDEO -> Icons.Outlined.Videocam
     AttachmentPresentationKind.AUDIO -> Icons.Outlined.GraphicEq
     AttachmentPresentationKind.TEXT -> Icons.Outlined.Description
     AttachmentPresentationKind.DOCUMENT -> Icons.Outlined.Article
-    AttachmentPresentationKind.FILE -> Icons.Default.AttachFile
+    AttachmentPresentationKind.FILE -> Icons.Outlined.AttachFile
 }
 
 /** Collapses only projections that carry the same stable source identity. */

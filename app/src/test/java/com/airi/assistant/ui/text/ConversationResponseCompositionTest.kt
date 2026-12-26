@@ -214,15 +214,15 @@ class ConversationResponseCompositionTest {
     }
 
     @Test
-    fun generativeUiBlockMustBeRegisteredAndCompatibleWithCompositionLane() {
-        val unsupported = ConversationResponseCompositionPlanner.plan(
+    fun validatedGenerativeUiIsNeverHiddenByTheKeywordLane() {
+        val mismatched = ConversationResponseCompositionPlanner.plan(
             ResponseRequestProfile(
                 userText = "أنشئ كوداً",
                 answerText = uiAnswer("""{"version":1,"blocks":[{"type":"route","id":"r","stops":[{"id":"a","label":"Start","location":"A"},{"id":"b","label":"End","location":"B"}]}]}"""),
                 taskUnderstanding = StructuredTaskUnderstanding.understand("write code"),
             ),
         )
-        assertFalse(unsupported.allowGenerativeUi)
+        assertTrue(mismatched.allowGenerativeUi)
 
         val compatible = ConversationResponseCompositionPlanner.plan(
             ResponseRequestProfile(

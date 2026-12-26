@@ -54,4 +54,22 @@ class PromptMediaGenerationProvidersTest {
             GenerationRequirement.MUSIC,
         ))
     }
+
+    @Test fun imagesUseTheChatProviderAndOnlyWhereItCan() {
+        listOf(CloudProvider.GEMINI, CloudProvider.OPENAI, CloudProvider.OPENROUTER).forEach {
+            val image = PromptMediaGenerationProviders.createImage(it, "test-key")
+            assertNotNull(image)
+            assertEquals("image.${it.name.lowercase()}.v1", image?.routeId)
+        }
+        assertNull(PromptMediaGenerationProviders.createImage(CloudProvider.ANTHROPIC, "test-key"))
+        assertNull(PromptMediaGenerationProviders.createImage(CloudProvider.CUSTOM, "test-key"))
+    }
+
+    @Test fun imageSizeAndTypeFollowTheRequestAndBytes() {
+        assertEquals("1536x1024", PromptMediaGenerationProviders.openAiImageSize(1920, 1080))
+        assertEquals("9:16", PromptMediaGenerationProviders.imageAspectRatio(1080, 1920))
+        val png = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte()) + ByteArray(8)
+        assertEquals("image/png", PromptMediaGenerationProviders.imageMimeType(png))
+        assertNull(PromptMediaGenerationProviders.imageMimeType(ByteArray(12)))
+    }
 }

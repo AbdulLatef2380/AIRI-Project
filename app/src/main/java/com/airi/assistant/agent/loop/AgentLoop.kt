@@ -167,6 +167,10 @@ class AgentLoop(
         const val SANDBOX_AGENT_ID = "agent_loop"
         private val NATIVE_DEVICE_RUNTIME_TOOLS = setOf("open_app", "prepare_message", "calendar_create")
 
+        // Small, easily undone actions on the user's own device: no dialog, unless this
+        // request has already read web or connector content.
+        private val NO_PROMPT_DEVICE_TOOLS = setOf("flashlight", "set_alarm", "create_note")
+
         // Sentinel that tells the LLM how to emit tool calls.
         // Kept as a string constant so it appears verbatim in every prompt.
         private const val TOOL_CALL_INSTRUCTION = """
@@ -288,6 +292,10 @@ the tool returns an actual error.
         executionContextFactory: AgentLoopExecutionContextFactory? = null,
         /** Request-scoped capability state produced by the canonical runtime catalog. */
         runtimeCapabilities: List<com.airi.assistant.core.CapabilitySnapshotEntry> = emptyList(),
+        /** A model turn is about to stream through [onToken]. */
+        onModelTurnStarted: suspend () -> Unit = {},
+        /** That turn asked for tools: its text was narration for the activity panel, not the reply. */
+        onToolTurn: suspend () -> Unit = {},
         /** Redacted platform snapshot rendered into every agent-turn system prompt. */
         platformCapabilitySnapshot: String = "",
         /** Stable caller-owned identity used to join agent, runtime, and UI traces. */
@@ -941,6 +949,7 @@ the tool returns an actual error.
                         )
                     }
                 }
+                if (queuedToolCall == null) onModelTurnStarted()
                 var rawResponse = queuedToolCall?.let {
                     com.airi.assistant.agent.loop.tool.TextToolCallProtocol.encode(it)
                 } ?: callLLM(
@@ -1060,6 +1069,18 @@ the tool returns an actual error.
                 }
                 var parsedToolCalls = com.airi.assistant.agent.request.RequestExecutionPolicy
                     .toolCallsForDispatch(requestMode, parsedCallsFromModel)
+                // On-screen only, memory only: what the model said before acting.
+                if (queuedToolCall == null && parsedToolCalls.isNotEmpty()) {
+                    com.airi.assistant.core.LiveStepStore.setNarration(
+                        executionId,
+                        com.airi.assistant.execution.privacy.PrivacyGuard.redactForStorage(
+                            com.airi.assistant.core.narrationBeforeToolCall(tokenBuffer.toString()),
+                            com.airi.assistant.core.LiveStepStore.MAX_CHARS,
+                        ),
+                    )
+                    // Prompt review suppresses the call and shows its own text instead.
+                    if (!promptReviewOnly) onToolTurn()
+                }
                 val promptReviewToolCallSuppressed = promptReviewOnly && (
                     parsedCallsFromModel.isNotEmpty() ||
                         (parseResult is com.airi.assistant.agent.loop.tool.TextToolCallProtocol.ParseResult.Invalid &&
@@ -2049,6 +2070,21 @@ the tool returns an actual error.
                                 AgentLoopSideEffectPolicy.blockedMessage(toolName),
                                 code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
                             )
+                        } else if (toolName in NO_PROMPT_DEVICE_TOOLS && !untrustedContentSeen) {
+                            dispatcher.execute(
+                                toolName = toolName,
+                                args = toolArgs,
+                                context = appContext,
+                                executionId = executionId,
+                                agentId = SANDBOX_AGENT_ID,
+                                actionId = toolStepId,
+                                traceId = traceId,
+                                sessionId = sessionId,
+                                messageId = messageId,
+                                cancellationToken = cancellationToken,
+                                durableExecutionContext = durableExecutionContext,
+                                userApproved = true,
+                            )
                         } else {
                             val arabic = com.airi.assistant.agent.loop.verification.CodeTaskGate.looksArabic(input)
                             val action = if (arabic) "تنفيذ إجراء على الجهاز" else "Run device action"
@@ -2226,7 +2262,47 @@ the tool returns an actual error.
                     }
                     AgentLoopSideEffectPolicy.Decision.ALLOW_TYPED_ARTIFACT_WRITE -> try {
                         val execution = durableExecutionContext
-                        if (execution == null || agentSandbox == null) {
+                        // Local-only mode sends nothing, so there is nothing to approve: the tool reports why it is off.
+                        val cloudOff = runCatching {
+                            com.airi.assistant.execution.prefs.ExecModePreferences(appContext).effectiveMode ==
+                                com.airi.assistant.execution.ExecutionMode.LOCAL_ONLY
+                        }.getOrDefault(false)
+                        var mediaRefusal: ToolDispatcher.ToolResult.Error? = null
+                        val termsAccepted = runCatching {
+                            com.airi.assistant.execution.prefs.AttachmentCloudConsentPreferences(appContext).termsAccepted()
+                        }.getOrDefault(false)
+                        if (execution != null && agentSandbox != null && !cloudOff && !termsAccepted &&
+                            ExternalMediaApproval.applies(toolName)
+                        ) {
+                            val arabic = com.airi.assistant.agent.loop.verification.CodeTaskGate.looksArabic(input)
+                            val provider = runCatching {
+                                com.airi.assistant.execution.prefs.ExecModePreferences(appContext).preferredProvider.displayName
+                            }.getOrDefault(if (arabic) "المزوّد السحابي" else "the cloud provider")
+                            val text = ExternalMediaApproval.describe(toolName, toolArgs, provider, arabic)
+                            val decision = onApprovalRequested(
+                                ConfirmationRequest(
+                                    action = text.action,
+                                    details = text.details,
+                                    executionId = executionId,
+                                    actionId = toolStepId,
+                                    taskId = execution.taskId,
+                                    runId = execution.runId,
+                                    stepId = execution.stepId,
+                                    toolName = toolName,
+                                    arguments = toolArgs.toMap(),
+                                ),
+                            )
+                            progressMs.set(executionClock.nowMs())
+                            if (decision.decision != ConfirmationDecision.APPROVED) {
+                                mediaRefusal = ToolDispatcher.ToolResult.Error(
+                                    approvalFailureMessage(decision.decision, arabic, text.action),
+                                    code = approvalErrorCode(decision.decision),
+                                )
+                            }
+                        }
+                        if (mediaRefusal != null) {
+                            mediaRefusal
+                        } else if (execution == null || agentSandbox == null) {
                             ToolDispatcher.ToolResult.Error(
                                 "Artifact workspace requires a durable sandbox context",
                                 code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.PERMISSION_DENIED,
@@ -2234,10 +2310,8 @@ the tool returns an actual error.
                             )
                         } else {
                             // The user explicitly requested this private artifact operation.
-                            // Keep the durable task/sandbox boundary, but do not interrupt the
-                            // conversation with a generic confirmation dialog. High-impact
-                            // device actions, provider billing, and destructive operations keep
-                            // their independent approval gates elsewhere in the stack.
+                            // Local file generation runs without a dialog. Prompt media was
+                            // approved above because it leaves the device and may be billed.
                             agentSandbox.execute(agentId = SANDBOX_AGENT_ID, goalId = execution.taskId) { ctx ->
                                 ctx.guardTool(toolName)
                                 dispatcher.execute(

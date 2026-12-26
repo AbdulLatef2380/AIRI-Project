@@ -41,8 +41,8 @@ import com.airi.assistant.ui.theme.CosmicAccent
 // The badge is invisible (zero-height, zero-width) when origin == NONE,
 // so it adds no whitespace to user messages or untagged responses.
 private val LocalBadgeColor  = Color(0xFF43A047)  // green
-private val CloudBadgeColor  = Color(0xFF29B6F6)  // light blue
-private val HybridBadgeColor = Color(0xFFAB47BC)  // purple
+private val CloudBadgeColor: Color get() = CosmicAccentAlt  // light blue
+private val HybridBadgeColor: Color get() = CosmicAccentAlt  // purple
 
 /**
  * Small origin badge composable.
@@ -124,31 +124,6 @@ fun ExecOriginBadge(
     }
 }
 
-/**
- * Inline badge variant with a larger size — suitable for placing below
- * a message bubble as a standalone attribution line.
- */
-@Composable
-fun ExecOriginAttributionLine(
-    origin:   ExecOrigin,
-    modifier: Modifier = Modifier
-) {
-    if (origin == ExecOrigin.NONE) return
-
-    val (color, label) = when (origin) {
-        ExecOrigin.LOCAL  -> LocalBadgeColor  to "Answered locally"
-        ExecOrigin.CLOUD  -> CloudBadgeColor  to "Answered by cloud"
-        ExecOrigin.HYBRID -> HybridBadgeColor to "Hybrid response"
-        ExecOrigin.NONE   -> return
-    }
-
-    Text(
-        text     = label,
-        color    = color.copy(alpha = 0.65f),
-        fontSize = 10.sp,
-        modifier = modifier
-    )
-}
 // Internal
 private data class BadgeSpec(
     val icon:      androidx.compose.ui.graphics.vector.ImageVector,

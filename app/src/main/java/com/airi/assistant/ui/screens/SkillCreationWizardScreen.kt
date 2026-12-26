@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import com.airi.assistant.ui.theme.*
 
 import com.airi.assistant.R
@@ -163,7 +165,7 @@ fun SkillCreationWizardScreen(onBack: () -> Unit) {
                 navigationIcon = {
                     IconButton(onClick = { if (step > 0) step-- else onBack() }) {
                         Icon(
-                            if (step > 0) Icons.Default.ArrowBack else Icons.Default.Close,
+                            if (step > 0) Icons.AutoMirrored.Outlined.ArrowBack else Icons.Outlined.Close,
                             contentDescription = null, tint = AiriTheme.onBackground
                         )
                     }
@@ -182,7 +184,7 @@ fun SkillCreationWizardScreen(onBack: () -> Unit) {
                             }
                         ) {
                             Text(stringResource(if (step == 2) R.string.skill_preview else R.string.skill_next), color = CosmicAccent, fontWeight = FontWeight.Bold)
-                            Icon(Icons.Default.ArrowForward, null, Modifier.size(16.dp), tint = CosmicAccent)
+                            Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(18.dp), tint = CosmicAccent)
                         }
                     }
                 }
@@ -319,7 +321,7 @@ private fun IdentityStep(
             ) {
                 Text(stringResource(R.string.skill_wizard_next_tools), fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.width(8.dp))
-                Icon(Icons.Default.ArrowForward, null, Modifier.size(16.dp))
+                Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(18.dp))
             }
         }
     }
@@ -365,7 +367,7 @@ private fun ToolsStep(
                 border   = androidx.compose.foundation.BorderStroke(1.dp, CosmicAccent.copy(0.5f)),
                 shape    = AIRIShapes.md
             ) {
-                Icon(Icons.Default.Add, null, Modifier.size(18.dp), tint = CosmicAccent)
+                Icon(Icons.Outlined.Add, null, Modifier.size(18.dp), tint = CosmicAccent)
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.skill_wizard_add_tool), color = CosmicAccent)
             }
@@ -380,7 +382,7 @@ private fun ToolsStep(
             ) {
                 Text(stringResource(R.string.skill_wizard_next_permissions), fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.width(8.dp))
-                Icon(Icons.Default.ArrowForward, null, Modifier.size(16.dp))
+                Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(18.dp))
             }
         }
     }
@@ -420,10 +422,10 @@ private fun ToolCard(
                     }
                 }
                 IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Outlined.Delete, null, tint = SemanticError, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.Delete, null, tint = SemanticError, modifier = Modifier.size(18.dp))
                 }
                 Icon(
-                    if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
                     null, Modifier.size(20.dp), tint = AiriTheme.onSurfaceVariant
                 )
             }
@@ -444,7 +446,7 @@ private fun ToolCard(
                     TextButton(
                         onClick = { tool.params.add(WizardParam()) }
                     ) {
-                        Icon(Icons.Default.Add, null, Modifier.size(16.dp), tint = CosmicAccent)
+                        Icon(Icons.Outlined.Add, null, Modifier.size(18.dp), tint = CosmicAccent)
                         Spacer(Modifier.width(4.dp))
                         Text(stringResource(R.string.skill_wizard_add_parameter), color = CosmicAccent, fontSize = 13.sp)
                     }
@@ -472,7 +474,7 @@ private fun ParamRow(param: WizardParam, onRemove: () -> Unit) {
                         shape = AIRIShapes.xs
                     ) {
                         Text(param.type, color = AiriTheme.onBackground, fontSize = 12.sp)
-                        Icon(Icons.Default.ArrowDropDown, null, Modifier.size(16.dp), tint = AiriTheme.onBackground)
+                        Icon(Icons.Outlined.ArrowDropDown, null, Modifier.size(18.dp), tint = AiriTheme.onBackground)
                     }
                     DropdownMenu(expanded = typeExpanded, onDismissRequest = { typeExpanded = false }) {
                         PARAM_TYPES.forEach { t ->
@@ -484,7 +486,7 @@ private fun ParamRow(param: WizardParam, onRemove: () -> Unit) {
                     }
                 }
                 IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Outlined.Delete, null, tint = SemanticError, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.Delete, null, tint = SemanticError, modifier = Modifier.size(18.dp))
                 }
             }
             WizardField(param.description, { param.description = it }, "Description", "What this parameter does")
@@ -575,7 +577,7 @@ private fun PermissionsStep(
                 colors   = ButtonDefaults.buttonColors(containerColor = CosmicAccent),
                 shape    = AIRIShapes.md
             ) {
-                Icon(Icons.Default.Code, null, Modifier.size(18.dp))
+                Icon(Icons.Outlined.Code, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.skill_wizard_generate), fontWeight = FontWeight.SemiBold)
             }
@@ -633,9 +635,9 @@ private fun PreviewExportStep(
             )
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ExportButton(Icons.Default.ContentCopy, stringResource(R.string.skill_copy_action),  CosmicAccent,     onClick = onCopy,       Modifier.weight(1f))
-                ExportButton(Icons.Default.Share,       "Share", CosmicAccentAlt,  onClick = onShare,      Modifier.weight(1f))
-                ExportButton(Icons.Default.Edit,        stringResource(R.string.skill_edit_action),  AiriTheme.onSurfaceVariant, onClick = onEdit, Modifier.weight(1f))
+                ExportButton(Icons.Outlined.ContentCopy, stringResource(R.string.skill_copy_action),  CosmicAccent,     onClick = onCopy,       Modifier.weight(1f))
+                ExportButton(Icons.Outlined.Share,       "Share", CosmicAccentAlt,  onClick = onShare,      Modifier.weight(1f))
+                ExportButton(Icons.Outlined.Edit,        stringResource(R.string.skill_edit_action),  AiriTheme.onSurfaceVariant, onClick = onEdit, Modifier.weight(1f))
             }
         }
 
@@ -654,9 +656,9 @@ private fun PreviewExportStep(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("skill.json", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Color(0xFF8B949E))
+                Text("skill.json", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = AiriTextMuted)
                 IconButton(onClick = onRegenerate, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Default.Refresh, "Regenerate", tint = Color(0xFF8B949E), modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.Refresh, "Regenerate", tint = AiriTextMuted, modifier = Modifier.size(18.dp))
                 }
             }
             Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp)) {
@@ -664,7 +666,7 @@ private fun PreviewExportStep(
                     json,
                     fontFamily = FontFamily.Monospace,
                     fontSize   = 12.sp,
-                    color      = Color(0xFFE6EDF3),
+                    color      = AiriText,
                     lineHeight = 18.sp
                 )
             }
@@ -714,10 +716,10 @@ private fun WizardStepIndicator(currentStep: Int, totalSteps: Int, titles: List<
                 contentAlignment = Alignment.Center
             ) {
                 if (done) {
-                    Icon(Icons.Default.Check, null, Modifier.size(14.dp), tint = CosmicAccent)
+                    Icon(Icons.Outlined.Check, null, Modifier.size(14.dp), tint = CosmicAccent)
                 } else {
                     Text("${i + 1}", fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                        color = if (current) AiriTheme.onSurface else AiriTheme.onSurfaceVariant)
+                        color = if (current) CosmicOnAccent else AiriTheme.onSurfaceVariant)
                 }
             }
 

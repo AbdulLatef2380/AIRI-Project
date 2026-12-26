@@ -151,8 +151,8 @@ fun buildTimeline(trace: AgentTrace): List<StepRow> {
             durationMs = step.durationMs.takeIf { it > 0 },
             depth = depthOf(step),
             inputPreview = step.inputParams.entries.map { it.key to it.value.take(200) },
-            outputPreview = step.outputSummary.take(600),
-            errorMessage = step.error?.take(600),
+            outputPreview = readableTraceText(step.outputSummary)?.take(600).orEmpty(),
+            errorMessage = step.error?.let(::readableTraceText)?.take(600),
             errorCode = if (failed) step.error?.let { "tool_error" } ?: "tool_failed" else null,
             timestampMs = step.timestampMs,
         )
@@ -209,3 +209,9 @@ fun buildFeed(rows: List<StepRow>, modelItems: List<ModelRunItem>): List<FeedIte
 /** Short identification of a step for a retry request: the tool name plus its subject when known. */
 fun stepRetryLabel(row: StepRow): String =
     row.subject?.let { "${row.name} ($it)" } ?: row.name
+
+/** Privacy placeholders ("Output omitted (25 chars)") are log markers, not something to show a user. */
+private val OMITTED_MARKER = Regex("(code=[a-z0-9_]+; )?(Action: |Output: )?(Output|Details) omitted( \\(\\d+ chars\\))?")
+
+fun readableTraceText(value: String): String? =
+    value.replace(OMITTED_MARKER, "").trim().takeIf { it.isNotEmpty() }

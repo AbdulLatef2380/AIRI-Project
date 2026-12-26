@@ -127,6 +127,11 @@ interface RealtimeVoiceProvider {
      */
     val responseTextFlow: Flow<String>
 
+    /** Server-side turn boundaries, so playback can be flushed on barge-in. */
+    val turnEvents: Flow<TurnEvent> get() = kotlinx.coroutines.flow.emptyFlow()
+
+    enum class TurnEvent { INTERRUPTED, DONE }
+
     // ─────────────────────────────────────────────────────────────────────
     // Barge-in
     // ─────────────────────────────────────────────────────────────────────

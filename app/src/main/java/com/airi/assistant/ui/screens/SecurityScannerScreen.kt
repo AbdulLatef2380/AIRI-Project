@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import com.airi.assistant.ui.theme.*
 
 import com.airi.assistant.R
@@ -9,7 +10,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Error
 import androidx.compose.material.icons.outlined.Refresh
@@ -120,7 +120,7 @@ fun SecurityScannerScreen(onBack: () -> Unit) {
                 title = { Text(stringResource(R.string.security_scanner_title), color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, "Back", tint = AiriTheme.onBackground)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", tint = AiriTheme.onBackground)
                     }
                 },
                 actions = {
@@ -158,7 +158,7 @@ fun SecurityScannerScreen(onBack: () -> Unit) {
                     items(results) { r ->
                         Surface(
                             shape = AIRIShapes.md,
-                            color = (if (r.passed) Color(0xFF00C853) else Color(0xFFD50000)).copy(alpha = 0.08f),
+                            color = (if (r.passed) SemanticSuccess else Color(0xFFD50000)).copy(alpha = 0.08f),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(

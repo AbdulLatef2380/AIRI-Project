@@ -234,12 +234,19 @@ class LocalLlamaBackend(
             val started = request.cancellationToken.runIfActive {
                 coroutineJob?.ensureActive()
                 bridge.markStarted()
+                val sampling = llamaManager.samplingValues()
                 llamaManager.generateStream(
                 prompt         = request.localPrompt.ifBlank { request.prompt },
                 systemPrompt   = localSystemPrompt,
-                maxTokens      = request.maxTokens,
+                maxTokens      = minOf(request.maxTokens, llamaManager.maxTokensCap() ?: Int.MAX_VALUE),
                 temperature    = request.temperature,
-                repeatPenalty  = 1.1f,
+                repeatPenalty  = sampling.repeatPenalty,
+                topK           = sampling.topK,
+                topP           = sampling.topP,
+                minP           = sampling.minP,
+                presencePenalty  = sampling.presencePenalty,
+                frequencyPenalty = sampling.frequencyPenalty,
+                penaltyLastN   = sampling.penaltyLastN,
                 timeoutMs      = 120_000L,
                 onToken        = { token ->
                     if (!request.cancellationToken.isCancelled()) {
@@ -399,15 +406,22 @@ class LocalLlamaBackend(
             val started = request.cancellationToken.runIfActive {
               coroutineJob?.ensureActive()
               bridge.markStarted()
+              val sampling = llamaManager.samplingValues()
               llamaManager.generateStream(
                 prompt         = request.localPrompt.ifBlank { request.prompt },
                 systemPrompt   = LocalToolCallPromptContract.appendIfMissing(
                     request.systemPrompt,
                     request.toolDefinitions,
                 ),
-                maxTokens      = request.maxTokens,
+                maxTokens      = minOf(request.maxTokens, llamaManager.maxTokensCap() ?: Int.MAX_VALUE),
                 temperature    = request.temperature,
-                repeatPenalty  = 1.1f,
+                repeatPenalty  = sampling.repeatPenalty,
+                topK           = sampling.topK,
+                topP           = sampling.topP,
+                minP           = sampling.minP,
+                presencePenalty  = sampling.presencePenalty,
+                frequencyPenalty = sampling.frequencyPenalty,
+                penaltyLastN   = sampling.penaltyLastN,
                 timeoutMs      = 90_000L,
                 onToken        = { token -> if (!request.cancellationToken.isCancelled()) fullText.append(token) },
                 onComplete     = { _ ->

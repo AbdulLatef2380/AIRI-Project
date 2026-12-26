@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import com.airi.assistant.ui.theme.*
 
 import android.content.ActivityNotFoundException
@@ -12,11 +14,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.outlined.CardGiftcard
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Redeem
-import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -57,7 +57,7 @@ fun ReferralScreen(onBack: () -> Unit) {
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AiriTheme.background.copy(alpha = 0.75f)),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onBackground)
                     }
                 },
                 title = { Text(stringResource(R.string.invite_friends), color = AiriTheme.onBackground, fontWeight = FontWeight.Bold) }
@@ -67,7 +67,7 @@ fun ReferralScreen(onBack: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Brush.verticalGradient(listOf(Color(0xFF050816), Color(0xFF111733), Color(0xFF050816))))
+                .background(Brush.verticalGradient(listOf(AiriBg, AiriBg, AiriBg)))
                 .padding(padding)
                 .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -98,12 +98,12 @@ fun ReferralScreen(onBack: () -> Unit) {
                 Text(stringResource(R.string.referral_bonus_available, bonus), color = AiriTheme.onSurfaceVariant, fontSize = 13.sp)
             }
 
-            ReferralButton(Icons.Outlined.Send, stringResource(R.string.referral_share_whatsapp)) {
+            ReferralButton(Icons.AutoMirrored.Outlined.Send, stringResource(R.string.referral_share_whatsapp)) {
                 shareToPackage(context, "com.whatsapp", shareText)
                 ReferralManager.onReferralSent("whatsapp", userId)
                 bonus = ReferralManager.getBonusMessages()
             }
-            ReferralButton(Icons.Outlined.Send, stringResource(R.string.referral_share_telegram)) {
+            ReferralButton(Icons.AutoMirrored.Outlined.Send, stringResource(R.string.referral_share_telegram)) {
                 shareToPackage(context, "org.telegram.messenger", shareText)
                 ReferralManager.onReferralSent("telegram", userId)
                 bonus = ReferralManager.getBonusMessages()
@@ -157,7 +157,7 @@ private fun ReferralButton(
         shape = RoundedCornerShape(15.dp),
         colors = ButtonDefaults.buttonColors(containerColor = AiriTheme.outline, contentColor = AiriTheme.onBackground)
     ) {
-        Icon(icon, contentDescription = null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
+        Icon(icon, contentDescription = null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(10.dp))
         Text(label, fontWeight = FontWeight.SemiBold)
     }

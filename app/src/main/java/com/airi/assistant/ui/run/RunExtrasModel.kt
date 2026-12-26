@@ -225,7 +225,7 @@ fun buildFooter(trace: AgentTrace): RunFooter {
 
 // ── §1 Chat run card ───────────────────────────────────────────────────────────────────────
 
-enum class RunCardStatus { RUNNING, COMPLETED, FAILED }
+enum class RunCardStatus { RUNNING, COMPLETED, PARTIAL, FAILED }
 
 data class RunCardModel(
     val runId: String,
@@ -247,6 +247,7 @@ fun buildRunCardModel(trace: AgentTrace): RunCardModel? {
         status = when {
             trace.inProgress -> RunCardStatus.RUNNING
             trace.success -> RunCardStatus.COMPLETED
+            trace.answered -> RunCardStatus.PARTIAL
             else -> RunCardStatus.FAILED
         },
         stepCount = steps,

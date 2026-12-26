@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -40,15 +41,15 @@ import kotlinx.coroutines.isActive
 import java.text.SimpleDateFormat
 import java.util.*
 
-private val SandboxTermBg      = Color(0xFF090C18)
-private val SandboxLogBg       = Color(0xFF0C0F1C)
-private val SandboxBorder      = Color(0xFF1E2338)
-private val SandboxSuccessText = Color(0xFF4CAF50)
+private val SandboxTermBg: Color get() = AiriBg
+private val SandboxLogBg: Color get() = AiriSurfaceColor
+private val SandboxBorder: Color get() = AiriBorder
+private val SandboxSuccessText: Color get() = SemanticSuccess
 private val SandboxErrorText   = Color(0xFFFF6B6B)
-private val SandboxWarnText    = Color(0xFFFFD54F)
-private val SandboxInfoText    = Color(0xFFCDD5E0).copy(alpha = 0.75f)
-private val SandboxTimeColor   = Color(0xFF546E7A)
-private val SandboxTagColor    = Color(0xFF7C6FF0)
+private val SandboxWarnText: Color get() = SemanticWarn
+private val SandboxInfoText: Color get() = AiriText.copy(alpha = 0.75f)
+private val SandboxTimeColor: Color get() = AiriTextMuted
+private val SandboxTagColor: Color get() = CosmicAccentAlt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,24 +88,24 @@ fun SandboxWorkspaceScreen(onBack: () -> Unit) {
         containerColor = SandboxTermBg,
         snackbarHost   = { SnackbarHost(snackbar) },
         topBar = {
-            Surface(color = Color(0xFF0F1220), shadowElevation = 0.dp) {
+            Surface(color = AiriSurfaceColor, shadowElevation = 0.dp) {
                 Column {
                     TopAppBar(
-                        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0F1220)),
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = AiriSurfaceColor),
                         navigationIcon = {
                             IconButton(onClick = onBack) {
-                                Icon(Icons.Outlined.ArrowBack, null, tint = AiriTheme.onSurfaceVariant)
+                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, tint = AiriTheme.onSurfaceVariant)
                             }
                         },
                         title = {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.Outlined.Terminal, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Outlined.Terminal, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                 Text(
                                     stringResource(R.string.sandbox_title),
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Medium,
                                     fontFamily = FontFamily.Monospace,
-                                    color = Color(0xFFCDD5E0)
+                                    color = AiriText
                                 )
                                 if (activeSessions.isNotEmpty()) {
                                     Surface(shape = RoundedCornerShape(topStart = 4.dp, topEnd = 6.dp, bottomStart = 6.dp, bottomEnd = 6.dp), color = CosmicAccent.copy(0.18f)) {
@@ -129,12 +130,12 @@ fun SandboxWorkspaceScreen(onBack: () -> Unit) {
                                         selectedSession = null
                                     }
                                 }) {
-                                    Icon(Icons.Outlined.Refresh, stringResource(R.string.sandbox_restart_cd), tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                    Icon(Icons.Outlined.Refresh, stringResource(R.string.sandbox_restart_cd), tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                 }
                             }
                             // New session
                             IconButton(onClick = { scope.launch { sandboxManager.createSession("Session ${activeSessions.size + 1}") } }) {
-                                Icon(Icons.Outlined.Add, stringResource(R.string.sandbox_new_session_cd), tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Outlined.Add, stringResource(R.string.sandbox_new_session_cd), tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                             }
                         }
                     )
@@ -213,7 +214,7 @@ fun SandboxWorkspaceScreen(onBack: () -> Unit) {
                 }
 
                 // Command input
-                Box(modifier = Modifier.fillMaxWidth().background(Color(0xFF0F1220))) {
+                Box(modifier = Modifier.fillMaxWidth().background(AiriSurfaceColor)) {
                     Box(modifier = Modifier.fillMaxWidth().height(0.5.dp).background(SandboxBorder))
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -234,7 +235,7 @@ fun SandboxWorkspaceScreen(onBack: () -> Unit) {
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                             textStyle = androidx.compose.ui.text.TextStyle(
-                                color = Color(0xFF4FC3F7),
+                                color = CosmicAccentAlt,
                                 fontSize = 13.sp,
                                 fontFamily = FontFamily.Monospace
                             ),
@@ -381,7 +382,7 @@ private fun SessionTabBar(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .clip(AIRIShapes.xs)
-                    .background(if (isSelected) CosmicAccent.copy(0.18f) else Color(0xFF111525))
+                    .background(if (isSelected) CosmicAccent.copy(0.18f) else AiriSurfaceColor)
                     .border(0.5.dp, if (isSelected) CosmicAccent.copy(0.4f) else SandboxBorder, AIRIShapes.xs)
                     .clickable { onSelect(sess) }
                     .padding(horizontal = 10.dp, vertical = 5.dp)
@@ -411,7 +412,7 @@ private fun SessionTabBar(
 @Composable
 private fun SandboxInfoStrip(session: SandboxSession, isExecuting: Boolean) {
     Row(
-        modifier = Modifier.fillMaxWidth().background(Color(0xFF0C0F1C)).padding(horizontal = 12.dp, vertical = 5.dp),
+        modifier = Modifier.fillMaxWidth().background(AiriSurfaceColor).padding(horizontal = 12.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -467,7 +468,7 @@ private fun SandboxEmptyState(onCreate: () -> Unit) {
             ) {
                 Icon(Icons.Outlined.Terminal, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
             }
-            Text(stringResource(R.string.sandbox_no_sessions), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color(0xFFCDD5E0).copy(0.8f))
+            Text(stringResource(R.string.sandbox_no_sessions), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = AiriText.copy(0.8f))
             Text(stringResource(R.string.sandbox_no_sessions_desc), fontSize = 12.sp, color = SandboxTimeColor, fontFamily = FontFamily.Monospace)
             Button(
                 onClick = onCreate,
@@ -475,7 +476,7 @@ private fun SandboxEmptyState(onCreate: () -> Unit) {
                 colors  = ButtonDefaults.buttonColors(containerColor = CosmicAccent.copy(0.85f)),
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
             ) {
-                Icon(Icons.Outlined.Add, null, modifier = Modifier.size(16.dp))
+                Icon(Icons.Outlined.Add, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.sandbox_new_session_button), fontFamily = FontFamily.Monospace)
             }

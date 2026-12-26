@@ -8,8 +8,10 @@ import com.airi.assistant.domain.event.AppEvent
 import com.airi.assistant.domain.event.EventBus
 import com.airi.assistant.memory.entity.AuditLogEntity
 import com.airi.assistant.memory.repository.AuditRepository
+import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.OAuthProvider
@@ -117,9 +119,11 @@ class AuthService(
                     onResult(null)
                 } else {
                     val exception = task.exception
-                    val safeCode = (exception as? FirebaseAuthException)?.errorCode
-                        ?.takeIf(String::isNotBlank)
-                        ?: "unknown"
+                    // A lost connection is not a FirebaseAuthException and would read "unknown".
+                    val safeCode = if (exception is FirebaseNetworkException) "network"
+                        else (exception as? FirebaseAuthException)?.errorCode
+                            ?.takeIf(String::isNotBlank)
+                            ?: "unknown"
                     Log.w(TAG, "AIRI AUTH_SIGN_IN_FAILED provider=google code=$safeCode")
                     auditRepository?.warn("AUTH", "AUTH_SIGN_IN_FAILED provider=google code=$safeCode")
                     EventBus.emitSync(AppEvent.AuthFailed(safeCode))
@@ -154,6 +158,7 @@ class AuthService(
             }
             .addOnFailureListener { e ->
                 val msg = when {
+                    e is FirebaseAuthUserCollisionException -> ACCOUNT_EXISTS
                     e.message?.contains("cancelled", ignoreCase = true) == true ->
                         "GitHub sign-in cancelled"
                     e.message?.contains("network", ignoreCase = true) == true ->
@@ -170,6 +175,9 @@ class AuthService(
     // ── Sign-Out ──────────────────────────────────────────────────────────────
 
     fun signOut() {
+        com.airi.assistant.computer.capture.ScreenCaptureService.shutdown()
+        runCatching { com.airi.assistant.core.LiveStepStore.clear() }
+            .onFailure { Log.w(TAG, "AIRI AUTH_SIGN_OUT step details not deleted") }
         val uid = firebaseAuth.currentUser?.uid ?: "unknown"
         Log.i(TAG, "AIRI AUTH_SIGN_OUT uid=$uid")
         auditRepository?.info("AUTH", "AUTH_SIGN_OUT uid=$uid")
@@ -260,7 +268,9 @@ class AuthService(
 
     fun isEmailVerified(): Boolean = firebaseAuth.currentUser?.isEmailVerified == true
 
-    private companion object {
-        const val TAG = "AIRI_AuthService"
+    companion object {
+        /** The email already belongs to an account created with another sign-in method. */
+        const val ACCOUNT_EXISTS = "ERROR_ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL"
+        private const val TAG = "AIRI_AuthService"
     }
 }

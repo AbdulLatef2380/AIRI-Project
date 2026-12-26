@@ -33,6 +33,7 @@ import java.util.zip.ZipInputStream
 object VoskModelManager {
 
     private const val TAG = "AIRI_VOSK"
+    private const val CANCELLED = "cancelled"
     private const val PREFS = "vosk_model_prefs"
     private const val KEY_ACTIVE = "active_model_id"
     private const val ROOT_DIR = "vosk_models"
@@ -59,7 +60,6 @@ object VoskModelManager {
 
     /**
      * Curated list. URLs are pulled from https://alphacephei.com/vosk/models/.
-     * The user can also paste a custom URL via the Voice Settings screen.
      *
      * The small EN model SHA-256 is pinned (well-known stable artifact);
      * larger models change occasionally and are accepted unverified — the
@@ -84,9 +84,9 @@ object VoskModelManager {
         ),
         Preset(
             id          = "vosk-model-ar-mgb2-0.4",
-            displayName = "Arabic — MGB2 (~1.3 GB)",
+            displayName = "Arabic (MGB2, ~318 MB)",
             locale      = "ar",
-            sizeMb      = 1300,
+            sizeMb      = 318,
             url         = "https://alphacephei.com/vosk/models/vosk-model-ar-mgb2-0.4.zip",
             sha256      = null
         )
@@ -104,6 +104,23 @@ object VoskModelManager {
         .writeTimeout(30, TimeUnit.MINUTES)
         .callTimeout(60, TimeUnit.MINUTES)
         .build()
+
+    data class Download(val modelId: String, val percent: Int)
+
+    private val _download = MutableStateFlow<Download?>(null)
+    /** The one download in progress; survives leaving the settings screen. */
+    val download: StateFlow<Download?> = _download.asStateFlow()
+    @Volatile private var cancelRequested = false
+
+    @Volatile private var activeCall: okhttp3.Call? = null
+
+    fun cancelDownload() {
+        cancelRequested = true
+        // Interrupts a read that is stalled on the network.
+        activeCall?.cancel()
+    }
+
+    private var cachedModel: Pair<String, Model>? = null
 
     /**
      * Initialize the model catalogue.
@@ -257,6 +274,7 @@ object VoskModelManager {
     }
 
     fun delete(context: Context, modelId: String) {
+        dropCachedModel(modelId)
         rootDir(context).resolve(modelId).deleteRecursively()
         if (_activeModelId.value == modelId) setActive(context, null)
         refreshInstalled(context)
@@ -265,7 +283,9 @@ object VoskModelManager {
     /** Result type for downloads — keeps UI code branch-free. */
     sealed class DownloadResult {
         data class Ok(val installed: Installed) : DownloadResult()
-        data class Failed(val reason: String)   : DownloadResult()
+        data class Failed(val reason: String)   : DownloadResult() {
+            val cancelled: Boolean get() = reason == CANCELLED
+        }
     }
 
     /**
@@ -284,6 +304,15 @@ object VoskModelManager {
         onProgress: (Int) -> Unit = {}
     ): DownloadResult = withContext(Dispatchers.IO) {
         val targetId = customId ?: preset.id
+        synchronized(this@VoskModelManager) {
+            if (_download.value != null) return@withContext DownloadResult.Failed("busy")
+            _download.value = Download(targetId, 0)
+            cancelRequested = false
+        }
+        fun report(percent: Int) {
+            _download.value = Download(targetId, percent)
+            onProgress(percent)
+        }
         val root = rootDir(context).also { it.mkdirs() }
         val tmpZip = File(root, ".$targetId.tmp")
         val finalDir = File(root, targetId)
@@ -293,7 +322,9 @@ object VoskModelManager {
 
             // ── 1. Download ─────────────────────────────────────────────
             val req = Request.Builder().url(preset.url).build()
-            http.newCall(req).execute().use { resp ->
+            val call = http.newCall(req).also { activeCall = it }
+            if (cancelRequested) call.cancel()
+            call.execute().use { resp ->
                 if (!resp.isSuccessful) {
                     return@withContext DownloadResult.Failed("HTTP ${resp.code}")
                 }
@@ -306,13 +337,14 @@ object VoskModelManager {
                         var copied = 0L
                         var lastReported = -1
                         while (input.read(buf).also { read = it } != -1) {
+                            if (cancelRequested) throw kotlinx.coroutines.CancellationException("cancelled")
                             out.write(buf, 0, read)
                             copied += read
                             if (total > 0) {
                                 val pct = ((copied * 90) / total).toInt().coerceIn(0, 90)
                                 if (pct != lastReported) {
                                     lastReported = pct
-                                    onProgress(pct)
+                                    report(pct)
                                 }
                             }
                         }
@@ -322,7 +354,7 @@ object VoskModelManager {
 
             // ── 2. Checksum ─────────────────────────────────────────────
             if (!expectedSha256.isNullOrBlank()) {
-                onProgress(92)
+                report(92)
                 val actual = sha256Hex(tmpZip)
                 if (!actual.equals(expectedSha256, ignoreCase = true)) {
                     tmpZip.delete()
@@ -332,8 +364,10 @@ object VoskModelManager {
                 }
             }
 
+            if (cancelRequested) throw kotlinx.coroutines.CancellationException("cancelled")
+
             // ── 3. Extract ──────────────────────────────────────────────
-            onProgress(95)
+            report(95)
             extractZipFlattenTopDir(tmpZip, finalDir)
             tmpZip.delete()
 
@@ -343,7 +377,8 @@ object VoskModelManager {
                     "extracted folder is not a valid Vosk model (missing am/ or conf/)"
                 )
             }
-            onProgress(100)
+            if (cancelRequested) throw kotlinx.coroutines.CancellationException("cancelled")
+            report(100)
 
             refreshInstalled(context)
             val match = _installed.value.firstOrNull { it.id == targetId }
@@ -355,18 +390,38 @@ object VoskModelManager {
             tmpZip.delete()
             finalDir.deleteRecursively()
             Log.w(TAG, "Download failed: ${t.message}", t)
-            DownloadResult.Failed(t.message ?: t.javaClass.simpleName)
+            DownloadResult.Failed(if (cancelRequested) CANCELLED else t.message ?: t.javaClass.simpleName)
+        } finally {
+            activeCall = null
+            _download.value = null
         }
     }
 
-    /** Loads the currently-active Vosk [Model] off the main thread. */
+    /**
+     * The active Vosk [Model], loaded off the main thread once and reused:
+     * a large model takes seconds to load, too slow for every microphone tap.
+     */
     suspend fun loadActiveModel(context: Context): Model? = withContext(Dispatchers.IO) {
         val dir = activeModelDir(context) ?: return@withContext null
-        try {
-            Model(dir.absolutePath)
-        } catch (t: Throwable) {
-            Log.w(TAG, "Vosk Model() failed for ${dir.absolutePath}: ${t.message}", t)
-            null
+        synchronized(this@VoskModelManager) {
+            cachedModel?.takeIf { it.first == dir.name }?.let { return@withContext it.second }
+            try {
+                Model(dir.absolutePath).also {
+                    cachedModel?.second?.close()
+                    cachedModel = dir.name to it
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "Vosk Model() failed for ${dir.absolutePath}: ${t.message}", t)
+                null
+            }
+        }
+    }
+
+    // A live Recognizer keeps its own native reference, so closing here is safe.
+    private fun dropCachedModel(modelId: String) = synchronized(this) {
+        if (cachedModel?.first == modelId) {
+            cachedModel?.second?.close()
+            cachedModel = null
         }
     }
 

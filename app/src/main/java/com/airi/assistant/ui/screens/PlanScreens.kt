@@ -1,11 +1,11 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -38,7 +38,7 @@ fun FreePlanScreen(onBack: () -> Unit, onOpenPro: () -> Unit) {
         Button(onClick = onOpenPro, modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = CosmicAccent)) {
             Text(stringResource(R.string.plan_upgrade_pro), fontWeight = FontWeight.Bold)
         }
-        OutlinedButton(onClick = { }, enabled = false, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth().height(48.dp)) {
             Text(stringResource(R.string.plan_continue_free))
         }
         FrozenBillingNote()
@@ -73,7 +73,7 @@ fun ProPlanScreen(onBack: () -> Unit) {
 private fun PlanScaffold(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Scaffold(containerColor = AiriTheme.background, topBar = {
         TopAppBar(title = { Text(title, fontWeight = FontWeight.SemiBold) }, navigationIcon = {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, stringResource(R.string.back)) }
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) }
         }, colors = TopAppBarDefaults.topAppBarColors(containerColor = AiriTheme.background))
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp), content = content)

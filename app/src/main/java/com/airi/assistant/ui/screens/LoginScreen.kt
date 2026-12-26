@@ -84,9 +84,10 @@ fun LoginScreen(
                 AnalyticsService.login("github")
                 onGoogleLoginSuccess()
             },
-            onFailure = {
+            onFailure = { message ->
                 isLoading = false
-                feedback = LoginFeedback.GITHUB_FAILED
+                feedback = if (message == AuthService.ACCOUNT_EXISTS) LoginFeedback.ACCOUNT_EXISTS
+                    else LoginFeedback.GITHUB_FAILED
             }
         )
     }
@@ -131,12 +132,26 @@ fun LoginScreen(
             )
             Spacer(Modifier.height(24.dp))
             feedback?.let { LoginFeedbackBanner(it) }
+            // Shown so the fingerprint can be copied into Firebase from the phone itself.
+            if (feedback == LoginFeedback.GOOGLE_SHA_MISMATCH && activity != null) {
+                val fingerprints = remember(activity) { googleCredentialClient.installedFingerprints(activity) }
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(
+                        text = fingerprints.joinToString("\n") { "SHA-1: $it" },
+                        fontSize = 12.sp,
+                        color = AiriTheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            }
             Spacer(Modifier.height(if (feedback == null) 16.dp else 12.dp))
             LoginButton(
                 onClick  = { signInWithGitHub() },
                 enabled  = !isLoading,
                 bgColor  = buttonBg,
                 iconResId = R.drawable.ic_github,
+                iconTint = AiriTheme.onSurface,
                 text     = stringResource(R.string.continue_with_github)
             )
             Spacer(Modifier.height(12.dp))
@@ -337,6 +352,7 @@ private fun LoginFeedbackBanner(feedback: LoginFeedback) {
         LoginFeedback.GOOGLE_PLAY_SERVICES -> stringResource(R.string.login_google_play_services)
         LoginFeedback.GITHUB_CONTEXT_UNAVAILABLE -> stringResource(R.string.login_github_context_unavailable)
         LoginFeedback.GITHUB_FAILED -> stringResource(R.string.login_github_failed)
+        LoginFeedback.ACCOUNT_EXISTS -> stringResource(R.string.login_account_exists)
         LoginFeedback.EMAIL_REQUIRED -> stringResource(R.string.login_email_required)
         LoginFeedback.EMAIL_INVALID -> stringResource(R.string.login_email_invalid)
         LoginFeedback.PASSWORD_TOO_SHORT -> stringResource(R.string.login_password_too_short)
@@ -364,6 +380,7 @@ private fun LoginButton(
     enabled: Boolean,
     bgColor: Color,
     iconResId: Int? = null,
+    iconTint: Color = Color.Unspecified,
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     text: String
 ) {
@@ -393,7 +410,7 @@ private fun LoginButton(
                     painter            = painterResource(id = iconResId),
                     contentDescription = null,
                     modifier           = Modifier.size(20.dp),
-                    tint               = Color.Unspecified
+                    tint               = iconTint
                 )
             } else if (icon != null) {
                 Icon(

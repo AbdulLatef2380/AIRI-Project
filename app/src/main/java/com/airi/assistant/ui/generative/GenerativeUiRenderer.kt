@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.generative
 
+import com.airi.assistant.ui.theme.CosmicAccentAlt
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -309,9 +310,10 @@ private fun ApprovalBlock(
         ApprovalPhase.EXPIRED,
         ApprovalPhase.CANCELLED,
     )
+    // The phase is recorded by the approval authority after the preview is confirmed;
+    // setting it here would lock the card even when the person cancels the preview.
     fun submit(actionId: String, phase: ApprovalPhase, note: String = "") {
         if (terminal) return
-        stateStore.setApprovalPhase(stateKey, block.approvalId, phase)
         val fields = buildMap {
             put("approvalId", block.approvalId)
             put("phase", phase.name)
@@ -348,7 +350,7 @@ private fun ApprovalBlock(
     }
     Card(colors = CardDefaults.cardColors(containerColor = AiriTheme.surface.copy(alpha = 0.72f)), shape = AIRIShapes.md) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(block.title ?: stringResource(R.string.run_approval_title), color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.run_approval_title), color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold)
             Text("${block.actionId} · ${current.name}", color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
             Text(stringResource(R.string.run_approval_countdown, (((block.expiresAt - System.currentTimeMillis()).coerceAtLeast(0L)) / 1000L).toInt()), color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -856,7 +858,7 @@ private fun RouteBlock(block: GenerativeUiBlock.Route) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.Top,
             ) {
-                Text("${index + 1}", color = Color(0xFFB79BFF), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("${index + 1}", color = CosmicAccentAlt, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 Column {
                     Text(stop.label, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(stop.location, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)

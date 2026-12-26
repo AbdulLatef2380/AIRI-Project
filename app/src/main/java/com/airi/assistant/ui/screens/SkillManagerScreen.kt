@@ -1,5 +1,8 @@
 package com.airi.assistant.ui.screens
 
+import com.airi.assistant.ui.components.rememberConfirmAction
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import com.airi.assistant.ui.theme.*
 
 import android.net.Uri
@@ -18,8 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -68,7 +69,7 @@ private fun skillIconFor(id: String): ImageVector = when {
     id.contains("file") || id.contains("drive") -> Icons.Outlined.FolderOpen
     id.contains("media") || id.contains("ocr") -> Icons.Outlined.Image
     id.contains("gmail") -> Icons.Outlined.Email
-    id.contains("telegram") -> Icons.Outlined.Send
+    id.contains("telegram") -> Icons.AutoMirrored.Outlined.Send
     else -> Icons.Outlined.Extension
 }
 
@@ -80,6 +81,7 @@ fun SkillManagerScreen(
     onEdit:   (String) -> Unit,
     onOpenOfficial: (String) -> Unit = {}
 ) {
+    val askConfirm = rememberConfirmAction()
     val context       = LocalContext.current
     val presentationLocale = remember { Locale.getDefault() }
     val repository    = remember { CustomSkillRepository.shared(context) }
@@ -171,7 +173,7 @@ fun SkillManagerScreen(
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, stringResource(R.string.back), tint = AiriTheme.onBackground)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back), tint = AiriTheme.onBackground)
                     }
                 },
                 title = {
@@ -183,7 +185,7 @@ fun SkillManagerScreen(
                 actions = {
                     IconButton(onClick = { showAddMenu = true }) {
                         Surface(shape = AIRIShapes.pill, color = AiriTheme.onSurface.copy(alpha = 0.10f)) {
-                            Icon(Icons.Default.Add, stringResource(R.string.cd_add_skill), tint = AiriTheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+                            Icon(Icons.Outlined.Add, stringResource(R.string.cd_add_skill), tint = AiriTheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
                         }
                     }
                     DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
@@ -267,7 +269,7 @@ fun SkillManagerScreen(
                 SkillSectionHeader(stringResource(R.string.skill_custom_section), customSkills.size)
                 Spacer(Modifier.height(8.dp))
                 if (customSkills.isEmpty()) EmptySkillsCard(onCreate) else customSkills.forEach { skill ->
-                    SkillCard(skill, { onEdit(skill.id) }) { repository.deleteSkill(skill.id); reload() }
+                    SkillCard(skill, { onEdit(skill.id) }) { askConfirm(R.string.confirm_delete_skill_title, R.string.confirm_delete_skill_body) { repository.deleteSkill(skill.id); reload() } }
                     Spacer(Modifier.height(10.dp))
                 }
                 Spacer(Modifier.height(24.dp))
@@ -496,29 +498,7 @@ private fun GitHubImportDialog(
         }
     )
 }
-@Composable
-private fun SkillTextField(
-    label:         String,
-    value:         String,
-    keyboard:      KeyboardType = KeyboardType.Text,
-    onValueChange: (String) -> Unit
-) {
-    OutlinedTextField(
-        value         = value,
-        onValueChange = onValueChange,
-        label         = { Text(label, fontSize = 12.sp, color = AiriTheme.onBackground.copy(0.5f)) },
-        singleLine    = true,
-        modifier      = Modifier.fillMaxWidth(),
-        keyboardOptions = KeyboardOptions(keyboardType = keyboard),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor   = CosmicAccent,
-            unfocusedBorderColor = AiriTheme.onSurface.copy(0.15f),
-            focusedTextColor     = AiriTheme.onSurface,
-            unfocusedTextColor   = AiriTheme.onSurface,
-            focusedLabelColor    = CosmicAccent
-        )
-    )
-}
+
 /**
  * Parse a JSON skill definition exported from SkillBuilderScreen or the
  * AIRI skill repository format:

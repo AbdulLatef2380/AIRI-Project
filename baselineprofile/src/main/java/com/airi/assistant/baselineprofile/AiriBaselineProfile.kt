@@ -24,7 +24,7 @@ class AiriBaselineProfile {
         // This selector is locale-independent and intentionally does not assert
         // provider/model availability, which would make profile collection flaky.
         val editor = device.findObject(By.clazz("android.widget.EditText"))
-        if (editor.exists()) {
+        if (editor != null) {
             editor.click()
             editor.setText("baseline profile send")
             device.pressKeyCode(66) // IME_ACTION_SEND / Enter

@@ -6549,6 +6549,9 @@
          </artifact>
       </component>
       <component group="androidx.arch.core" name="core-common" version="2.1.0">
+         <artifact name="core-common-2.1.0.jar">
+            <sha256 value="fe1237bf029d063e7f29fe39aeaf73ef74c8b0a3658486fc29d3c54326653889" origin="SHA-256 of artifact fetched from dl.google.com"/>
+         </artifact>
          <artifact name="core-common-2.1.0.pom">
             <sha256 value="83bbb3960eaabc600ac366c94cb59414e441532a1d6aa9388b0b8bfface5cf01" origin="Fetched from dl.google.com"/>
          </artifact>
@@ -6695,11 +6698,17 @@
          </artifact>
       </component>
       <component group="androidx.tracing" name="tracing-perfetto-handshake" version="1.0.0">
+         <artifact name="tracing-perfetto-handshake-1.0.0.jar">
+            <sha256 value="2f2ee5c58561d72cabe9207c43669fe92d6c1386f8c1c2624489e6ab367b121e" origin="SHA-256 of artifact fetched from dl.google.com"/>
+         </artifact>
          <artifact name="tracing-perfetto-handshake-1.0.0.module">
             <sha256 value="baba97bfc2834fbd29275ce3e250ac814305bd0d4beb8b3594248424cc6ff385" origin="Fetched from dl.google.com"/>
          </artifact>
       </component>
       <component group="com.squareup.moshi" name="moshi" version="1.13.0">
+         <artifact name="moshi-1.13.0.jar">
+            <sha256 value="bd004dd9ba175e603ad44420bf605250291b9b7bc6b9d9e916f5741ac8663307" origin="SHA-256 of artifact fetched from repo.maven.apache.org"/>
+         </artifact>
          <artifact name="moshi-1.13.0.module">
             <sha256 value="dc5640e1a802012f7cf7171dab8a340d52e7714661a9d9dbb0b36788f1db04fc" origin="Fetched from repo.maven.apache.org"/>
          </artifact>
@@ -6764,6 +6773,9 @@
          </artifact>
       </component>
       <component group="org.jetbrains.kotlinx" name="kotlinx-coroutines-core-jvm" version="1.7.1">
+         <artifact name="kotlinx-coroutines-core-jvm-1.7.1.jar">
+            <sha256 value="7496cffdd3eb10109acdda1c3212f6ac7815789e09380dc9e2ccdec496dba3fc" origin="SHA-256 of artifact fetched from repo.maven.apache.org"/>
+         </artifact>
          <artifact name="kotlinx-coroutines-core-jvm-1.7.1.module">
             <sha256 value="db1fe0110fa82b565d332d39d3f3e62c1dc7eb6238333e3b15e4377fa56e39cb" origin="Fetched from repo.maven.apache.org"/>
          </artifact>

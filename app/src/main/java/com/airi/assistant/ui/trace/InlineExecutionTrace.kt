@@ -57,13 +57,22 @@ fun InlineExecutionTrace(
         }
         if (attachmentEvidence.isNotEmpty()) {
             UnifiedAttachmentItemCollection(
-                items = attachmentEvidence.map { it.toAttachmentPresentationItem() },
+                items = remember(attachmentEvidence) { attachmentEvidence.toTracePresentationItems() },
                 compact = true,
                 context = com.airi.assistant.ui.components.AttachmentPresentationContext.TRACE,
             )
         }
     }
 }
+
+/**
+ * Maps delivery evidence to presentation items outside composition.
+ * Keeping the `List.map` call here (not inside a @Composable) avoids the
+ * FlowOperatorInvokedInComposition lint error, which flags any `.map` call
+ * within composition when `kotlinx.coroutines.flow.map` is imported.
+ */
+private fun List<AttachmentDeliveryEvidence>.toTracePresentationItems() =
+    map { it.toAttachmentPresentationItem() }
 
 
 /** The newest generation tool call that has not reached a terminal event. */

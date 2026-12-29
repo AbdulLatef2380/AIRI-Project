@@ -36,6 +36,24 @@ class ConversationSummaryWindowPolicyTest {
         assertEquals(0, plan.coverageThrough)
     }
 
+    @Test
+    fun waitsForAFullBatchBeforeSummarizingAgain() {
+        val history = (0 until 26).map { message(it) }
+        val plan = ConversationSummaryWindowPolicy.select(history, "s", 8, minBatchMessages = 8)
+
+        assertTrue(!plan.shouldSummarize)
+        assertEquals("s", plan.previousSummary)
+    }
+
+    @Test
+    fun batchCharLimitAdvancesCoverageOnlyOverIncludedTurns() {
+        val history = (0 until 24).map { message(it) }
+        val plan = ConversationSummaryWindowPolicy.select(history, "", 0, maxBatchChars = 40)
+
+        assertEquals(plan.olderTurns.size, plan.coverageThrough)
+        assertTrue(plan.olderTurns.size in 1..11)
+    }
+
     private fun message(id: Int) = ChatMessage(
         id = id.toLong(), role = if (id % 2 == 0) "user" else "assistant", content = "turn-$id"
     )

@@ -331,6 +331,9 @@ private fun RunContent(
                 StatusBanner(waitingApproval, canRerun = footer.canRerun, onRerun = { actions.onRerun(trace) })
             }
             if (plan != null) item(key = "plan") { PlanStrip(plan) }
+            if (trace.executionId.isNotBlank()) item(key = "computer") {
+                RunComputerTrace(trace.executionId, trace.messageId, trace.inProgress)
+            }
             item(key = "targets") { com.airi.assistant.ui.activity.RunTargetsSection(trace.executionId) }
             if (feed.isNotEmpty()) item(key = "tools") {
                 Row(

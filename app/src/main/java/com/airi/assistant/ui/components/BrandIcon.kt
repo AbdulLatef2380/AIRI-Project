@@ -17,7 +17,7 @@ fun brandIconRes(connectorId: String): Int? = when {
     connectorId == "github" -> R.drawable.ic_integration_github
     connectorId == "telegram" -> R.drawable.ic_integration_telegram
     connectorId == "google" || connectorId.startsWith("google_") -> R.drawable.ic_integration_google
-    else -> null
+    else -> generatedBrandIconRes(connectorId)
 }
 
 /** Renders the bundled artwork untinted, so provider colors stay intact in both themes. */

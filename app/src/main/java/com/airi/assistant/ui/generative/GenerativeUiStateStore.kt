@@ -104,6 +104,29 @@ class GenerativeUiStateStore(context: Context? = null, ownerScopeId: String = "d
         _actionVersion.value = _actionVersion.value + 1
     }
 
+    /**
+     * Moves what the person did on the streaming draft (ticks, typed values, selected rows) to
+     * the finished message, then clears the draft.
+     */
+    @Synchronized
+    fun adoptDraft(messageId: String) {
+        if (messageId.isBlank()) return
+        val from = stateNamespace + messagePrefix(DRAFT_MESSAGE_ID)
+        val drafts = states.entries.filter { it.key.startsWith(from) }.map { it.key to it.value }
+        // A button already used on the draft stays used on the finished message.
+        actions.entries.filter { it.key.startsWith(from) }.map { it.key to it.value }.forEach { (key, phase) ->
+            val target = stateNamespace + messagePrefix(messageId) + key.removePrefix(from)
+            actions[target] = phase
+            persistActionPhase(target, phase)
+        }
+        drafts.forEach { (key, value) ->
+            val target = stateNamespace + messagePrefix(messageId) + key.removePrefix(from)
+            states[target] = value
+            persistSafeState(target, value)
+        }
+        removeMessage(DRAFT_MESSAGE_ID)
+    }
+
     /** Drops all state owned by one assistant message (used when it is deleted). */
     @Synchronized
     fun removeMessage(messageId: String) {
@@ -169,6 +192,9 @@ class GenerativeUiStateStore(context: Context? = null, ownerScopeId: String = "d
         stateNamespace + messagePrefix(messageId) + "action:" + actionId
 
     companion object {
+        /** State owner of the answer that is still streaming. */
+        const val DRAFT_MESSAGE_ID = "genui-draft"
+
         /**
          * The single source of state keys. Every stateful block of every message
          * must use it, so two messages that reuse a block id never share state.

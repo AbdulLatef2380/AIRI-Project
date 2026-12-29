@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Live conversation control over other apps; the person grants it in system settings. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission
         android:name="com.android.vending.BILLING"
@@ -42,6 +44,9 @@
 
     <!-- Audit 10.4: launcher apps stay visible without QUERY_ALL_PACKAGES (package visibility, Android 11+). -->
     <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -168,7 +173,18 @@
                     android:pathPrefix="/run/" />
             </intent-filter>
 
+
+            <!-- "Share to AIRI": shared text only fills the chat draft -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
+
+        <activity
+            android:name=".agent.browser.AiriBrowserActivity"
+            android:exported="false" />
 
 
         <!--
@@ -193,6 +209,19 @@
             android:foregroundServiceType="microphone"
             android:enabled="true" />
 
+        <!-- Live screen sharing into a voice conversation, started from the floating control. -->
+        <service
+            android:name=".voice.ScreenShareService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+        <activity
+            android:name=".voice.ScreenShareConsentActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- On-device wake-word listener ("Hey AIRI") — see HotwordService.kt -->
         <service
             android:name=".voice.HotwordService"
@@ -204,6 +233,18 @@
             android:name=".computer.capture.ScreenCaptureService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+
+        <!--
+            Holds the process at foreground priority for the duration of a local or
+            cloud LLM generation so the OS does not kill/deprioritize it when the
+            user backgrounds the app or locks the screen mid-reply. Started from
+            ChatViewModel.startOwnedGeneration(), stopped from finishGeneration().
+            See AIGenerationService.kt.
+        -->
+        <service
+            android:name=".ai.AIGenerationService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <!--
             AiriAccessibilityService is NOT declared here. Only the Direct build with
@@ -225,6 +266,31 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <service
+            android:name=".assistant.AiriInteractionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/airi_voice_interaction" />
+        </service>
+
+        <service
+            android:name=".assistant.AiriSessionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+
+        <service
+            android:name=".assistant.AiriRecognitionService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+            </intent-filter>
+        </service>
 
     </application>
 

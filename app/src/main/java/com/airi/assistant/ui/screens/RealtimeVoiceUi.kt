@@ -2,25 +2,48 @@ package com.airi.assistant.ui.screens
 
 import android.os.SystemClock
 import android.text.format.DateUtils
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.airi.assistant.voice.LiveVoiceChoice
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -41,11 +64,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airi.assistant.R
 import com.airi.assistant.ui.theme.AiriLive
@@ -59,95 +79,139 @@ import com.airi.assistant.voice.RealtimeSetup
 import com.airi.assistant.voice.VoicePreferencesStore
 import kotlinx.coroutines.delay
 
-/** Full-screen live conversation; visible while a session runs or has failed. */
+/** Live conversation docked under the chat, so spoken turns appear above it as messages. */
 @Composable
-internal fun RealtimeVoiceScreen() {
+internal fun RealtimeVoiceDock() {
     val context = LocalContext.current
     val ui by LiveVoiceService.realtime.collectAsStateWithLifecycle()
     val running = ui.phase != RealtimePhase.OFF
     val problem = ui.error?.let(RealtimeProblem::from)
+    var captions by rememberSaveable { mutableStateOf(true) }
+    var options by rememberSaveable { mutableStateOf(false) }
     if (!running && problem == null) return
 
     fun leave() {
         if (running) LiveVoiceService.stop(context) else LiveVoiceService.dismissError()
     }
+    BackHandler(onBack = ::leave)
 
-    Dialog(
-        // System back ends the conversation; there are no outside taps on a full screen.
-        onDismissRequest = ::leave,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    Surface(
+        Modifier.fillMaxWidth().padding(horizontal = AIRISpacing.md, vertical = 4.dp),
+        shape = RoundedCornerShape(28.dp),
+        color = AiriTheme.surface,
+        border = BorderStroke(1.dp, Brush.horizontalGradient(listOf(AiriLive.copy(alpha = .7f), AiriTheme.outline)))
     ) {
-        Surface(Modifier.fillMaxSize(), color = AiriTheme.background) {
-            Column(
-                Modifier.fillMaxSize().safeDrawingPadding().padding(AIRISpacing.xxl),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    stringResource(R.string.realtime_title),
-                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AiriTheme.onBackground
-                )
-                if (ui.connectedAtMs > 0L) ElapsedTime(ui.connectedAtMs)
-
-                Spacer(Modifier.weight(1f))
-
-                val status = when {
-                    problem != null -> problemText(problem)
-                    ui.phase == RealtimePhase.CONNECTING -> R.string.realtime_connecting
-                    ui.phase == RealtimePhase.SPEAKING -> R.string.realtime_speaking_hint
-                    ui.muted -> R.string.realtime_muted
-                    else -> R.string.voice_service_notification_listening
-                }
-                Text(
-                    stringResource(status),
-                    fontSize = 18.sp, textAlign = TextAlign.Center, color = AiriTheme.onBackground,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                )
-
-                Spacer(Modifier.height(AIRISpacing.lg))
-                VoiceActivityLine(ui.phase, ui.muted, failed = problem != null)
-
-                // Newest words stay in view as the reply grows.
-                val scroll = rememberScrollState()
-                LaunchedEffect(ui.transcript, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
-                Box(Modifier.fillMaxWidth().weight(2f).padding(top = AIRISpacing.md)) {
+        Column(Modifier.padding(AIRISpacing.md)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AiriHalo(ui.phase, ui.muted)
+                Column(Modifier.weight(1f).padding(horizontal = AIRISpacing.md)) {
+                    Text("AIRI", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = AiriTheme.onBackground) // i18n-ok: brand name
+                    val status = when {
+                        problem != null -> problemText(problem)
+                        ui.phase == RealtimePhase.CONNECTING -> R.string.realtime_connecting
+                        ui.phase == RealtimePhase.SPEAKING -> R.string.realtime_speaking_hint
+                        ui.muted -> R.string.realtime_muted
+                        else -> R.string.voice_service_notification_listening
+                    }
                     Text(
-                        ui.transcript,
-                        fontSize = 14.sp, lineHeight = 22.sp, textAlign = TextAlign.Center,
-                        color = AiriTheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().verticalScroll(scroll)
+                        stringResource(status), fontSize = 12.sp, color = AiriTheme.onSurfaceVariant,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                     )
                 }
+                if (ui.connectedAtMs > 0L) ElapsedTime(ui.connectedAtMs)
+            }
 
+            val live = ui.transcript.ifBlank { ui.userText }
+            if (captions && live.isNotBlank()) {
+                Text(
+                    live.takeLast(160), maxLines = 3, fontSize = 14.sp, lineHeight = 21.sp,
+                    color = AiriTheme.onBackground, modifier = Modifier.padding(top = AIRISpacing.md)
+                )
+            }
+
+            if (options && running) {
+                val gemini = VoicePreferencesStore.current(context).cloudVoiceProvider.equals("GEMINI", true)
+                val voices = if (gemini) listOf("Puck", "Kore", "Aoede", "Charon") else listOf("marin", "cedar", "alloy", "sage")
+                var voice by remember { mutableStateOf(LiveVoiceChoice.get(context).ifBlank { voices.first() }) }
                 Row(
-                    Modifier.fillMaxWidth().padding(top = AIRISpacing.lg),
-                    horizontalArrangement = Arrangement.spacedBy(AIRISpacing.md)
+                    Modifier.padding(top = AIRISpacing.md).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val button = Modifier.weight(1f).heightIn(min = 56.dp)
-                    if (running) {
-                        OutlinedButton(
-                            onClick = { LiveVoiceService.toggleMute(context) },
-                            enabled = ui.phase != RealtimePhase.CONNECTING,
-                            modifier = button
-                        ) {
-                            Text(stringResource(if (ui.muted) R.string.realtime_unmute else R.string.realtime_mute))
-                        }
-                        Button(
-                            onClick = ::leave,
-                            colors = ButtonDefaults.buttonColors(containerColor = AiriTheme.error),
-                            modifier = button
-                        ) { Text(stringResource(R.string.realtime_end)) }
-                    } else {
-                        OutlinedButton(onClick = ::leave, modifier = button) {
-                            Text(stringResource(R.string.realtime_close))
-                        }
-                        if (problem?.canRetry == true) {
-                            Button(onClick = { LiveVoiceService.startRealtime(context) }, modifier = button) {
-                                Text(stringResource(R.string.realtime_retry))
-                            }
-                        }
+                    voices.forEach { name ->
+                        FilterChip(
+                            selected = name == voice,
+                            onClick = { voice = name; LiveVoiceChoice.set(context, name) },
+                            label = { Text(name) }
+                        )
                     }
                 }
+                Text(stringResource(R.string.realtime_voice_next), fontSize = 11.sp, color = AiriTheme.onSurfaceVariant)
             }
+
+            Row(
+                Modifier.fillMaxWidth().padding(top = AIRISpacing.md),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                if (running) {
+                    DockButton(
+                        if (ui.muted) Icons.Default.MicOff else Icons.Default.Mic,
+                        if (ui.muted) R.string.realtime_unmute else R.string.realtime_mute,
+                        active = ui.muted
+                    ) { LiveVoiceService.toggleMute(context) }
+                    DockButton(Icons.Default.Subtitles, R.string.realtime_captions, captions) { captions = !captions }
+                    DockButton(Icons.Default.Tune, R.string.realtime_voice, options) { options = !options }
+                } else if (problem?.canRetry == true) {
+                    DockButton(Icons.Default.Refresh, R.string.realtime_retry) { LiveVoiceService.startRealtime(context) }
+                }
+                DockButton(
+                    Icons.Default.Close,
+                    if (running) R.string.realtime_end else R.string.realtime_close,
+                    tint = AiriTheme.error, onClick = ::leave
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DockButton(
+    icon: ImageVector,
+    label: Int,
+    active: Boolean = false,
+    tint: Color = AiriTheme.onBackground,
+    onClick: () -> Unit,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(52.dp).background(
+            if (active) AiriLive.copy(alpha = .22f) else AiriTheme.background, CircleShape
+        )
+    ) { Icon(icon, contentDescription = stringResource(label), tint = tint) }
+}
+
+/** AIRI's mark: a core ringed by voice rays that follow whoever has the floor. */
+@Composable
+private fun AiriHalo(phase: RealtimePhase, muted: Boolean) {
+    val level by LiveVoiceService.microphoneLevel.collectAsStateWithLifecycle()
+    val turn by rememberInfiniteTransition(label = "halo").animateFloat(
+        0f, (2 * PI).toFloat(), infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "wave"
+    )
+    val color = if (muted) AiriTheme.onSurfaceVariant else AiriLive
+    Canvas(Modifier.size(64.dp)) {
+        val core = size.minDimension * .2f
+        drawCircle(Brush.radialGradient(listOf(Color.White, color), center, core * 1.4f), core)
+        repeat(28) { i ->
+            val angle = i * (2 * PI).toFloat() / 28
+            val wave = (sin(angle * 3 + turn) + 1) / 2
+            val energy = when {
+                muted -> 0f
+                phase == RealtimePhase.LISTENING -> level * (.5f + wave / 2)
+                else -> wave * .7f
+            }
+            val from = core + 4.dp.toPx()
+            val to = from + 3.dp.toPx() + energy.coerceIn(0f, 1f) * (size.minDimension / 2 - from - 3.dp.toPx())
+            val dir = Offset(cos(angle), sin(angle))
+            drawLine(color.copy(alpha = .45f + energy.coerceIn(0f, 1f) * .55f), center + dir * from, center + dir * to, 2.dp.toPx(), StrokeCap.Round)
         }
     }
 }
@@ -172,26 +236,6 @@ private fun ElapsedTime(sinceMs: Long) {
         }
     }
     Text(DateUtils.formatElapsedTime(seconds), fontSize = 13.sp, color = AiriTheme.onSurfaceVariant)
-}
-
-/**
- * A level line that says who has the floor: it follows the real microphone while
- * listening, is indeterminate while connecting or speaking, and rests otherwise.
- */
-@Composable
-private fun VoiceActivityLine(phase: RealtimePhase, muted: Boolean, failed: Boolean) {
-    val level by LiveVoiceService.microphoneLevel.collectAsStateWithLifecycle()
-    val line = Modifier.fillMaxWidth().height(2.dp)
-    when {
-        !failed && (phase == RealtimePhase.CONNECTING || phase == RealtimePhase.SPEAKING) ->
-            LinearProgressIndicator(modifier = line, color = AiriLive, trackColor = AiriTheme.outline)
-        else -> LinearProgressIndicator(
-            progress = { if (failed || muted) 0f else level },
-            modifier = line,
-            color = AiriLive,
-            trackColor = AiriTheme.outline
-        )
-    }
 }
 
 /** Picks what the voice-chat button uses. Choosing a cloud provider requires consent. */

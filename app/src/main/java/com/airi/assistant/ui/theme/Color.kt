@@ -26,13 +26,19 @@ private fun pick(dark: Long, amoled: Long, light: Long): Color = Color(
 // ── Accent: white on dark, near-black on light ───────────────────────────────
 val CosmicAccent: Color get() = pick(0xFFFFFFFF, 0xFFFFFFFF, 0xFF171717)
 val CosmicOnAccent: Color get() = pick(0xFF151515, 0xFF000000, 0xFFFFFFFF)
-val CosmicAccentAlt: Color get() = pick(0xFFACACAC, 0xFFACACAC, 0xFF5F5F5F)
-val CosmicAccentDark: Color get() = pick(0xFFDADADA, 0xFFDADADA, 0xFF333333)
+val CosmicAccentAlt: Color get() = pick(0xFFD4D4D6, 0xFFD4D4D6, 0xFF5F5F5F)
+val CosmicAccentDark: Color get() = pick(0xFFF4F4F5, 0xFFF4F4F5, 0xFF333333)
 val CosmicGlow: Color get() = CosmicAccent
 
 // ── Blue is reserved for links and the live work indicator ───────────────────
 val AiriLink: Color get() = pick(0xFF5AA9FF, 0xFF5AA9FF, 0xFF0B5FC0)
 val AiriLive: Color get() = pick(0xFF0082F2, 0xFF0082F2, 0xFF006BC7)
+
+// ── AIRI Computer: one hue per kind of work, on the rail and in achievements ─
+val AiriKindWeb: Color get() = pick(0xFF5AA9FF, 0xFF5AA9FF, 0xFF0B5FC0)
+val AiriKindFile: Color get() = pick(0xFF4FD1B5, 0xFF4FD1B5, 0xFF0A7A63)
+val AiriKindCommand: Color get() = pick(0xFFB69CFF, 0xFFB69CFF, 0xFF6541C4)
+val AiriKindMemory: Color get() = pick(0xFFF29AC1, 0xFFF29AC1, 0xFFAD2F6B)
 
 // ── Neutral surfaces and text ────────────────────────────────────────────────
 val AiriBg: Color get() = pick(0xFF151515, 0xFF000000, 0xFFFFFFFF)
@@ -40,8 +46,8 @@ val AiriSurfaceColor: Color get() = pick(0xFF1C1C1C, 0xFF0E0E0E, 0xFFF7F7F6)
 val AiriCard: Color get() = pick(0xFF262626, 0xFF1C1C1C, 0xFFF0F0EF)
 val AiriUserBubble: Color get() = pick(0xFF363636, 0xFF262626, 0xFFECECEB)
 val AiriBorder: Color get() = pick(0xFF303030, 0xFF262626, 0xFFDEDEDC)
-val AiriText: Color get() = pick(0xFFDADADA, 0xFFDADADA, 0xFF171717)
-val AiriTextMuted: Color get() = pick(0xFFACACAC, 0xFFACACAC, 0xFF5F5F5F)
+val AiriText: Color get() = pick(0xFFF4F4F5, 0xFFF4F4F5, 0xFF171717)
+val AiriTextMuted: Color get() = pick(0xFFD4D4D6, 0xFFD4D4D6, 0xFF5F5F5F)
 val AiriCode = Color(0xFF282C35)
 val AiriCodeHeader = Color(0xFF30343D)
 val AiriCodeText = Color(0xFFABB2BF)

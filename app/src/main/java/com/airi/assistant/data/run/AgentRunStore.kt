@@ -2,6 +2,7 @@ package com.airi.assistant.data.run
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.RoomDatabase
 import com.airi.assistant.ai.agent.trace.AgentTrace
 import com.airi.assistant.core.AgentEvent
 import com.airi.assistant.core.CanonicalEventType
@@ -39,6 +40,8 @@ object AgentRunStore {
                     )
                     // This database contains derived data only; the canonical journal is recoverable.
                     .fallbackToDestructiveMigration(true)
+                    .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+                    .addCallback(com.airi.assistant.memory.SqlitePragmas)
                     .build()
             }
         }

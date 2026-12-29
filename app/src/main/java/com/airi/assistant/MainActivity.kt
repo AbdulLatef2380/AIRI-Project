@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
         // "invalid state" failure.
         if (savedInstanceState == null && !launchedFromHistory(intent)) {
             intent?.let { dispatchOAuthCallback(it) }
+            com.airi.assistant.core.SharedTextInbox.capture(intent)
         }
         com.airi.assistant.ui.run.AgentRunDeepLink.offer(intent?.dataString)
 
@@ -146,6 +147,7 @@ class MainActivity : ComponentActivity() {
             WakeWordDispatcher.fireTriggered()
         }
         dispatchOAuthCallback(intent)
+        com.airi.assistant.core.SharedTextInbox.capture(intent)
         com.airi.assistant.ui.run.AgentRunDeepLink.offer(intent.dataString)
     }
 

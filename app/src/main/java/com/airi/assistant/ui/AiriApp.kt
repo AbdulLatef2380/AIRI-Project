@@ -1016,7 +1016,8 @@ fun AiriApp() {
                                 }
                             },
                             onEdit    = { skillId -> navController.navigate(AiriRoute.skillBuilder(skillId)) },
-                            onOpenOfficial = { skillId -> navController.navigate(AiriRoute.skillDetails(skillId)) }
+                            onOpenOfficial = { skillId -> navController.navigate(AiriRoute.skillDetails(skillId)) },
+                            onOpenCommunity = { navController.navigate(AiriRoute.COMMUNITY_SKILLS) }
                         )
                     }
 
@@ -1121,7 +1122,11 @@ fun AiriApp() {
                     ) { backStack ->
                         ArtifactPreviewScreen(
                             artifactId = backStack.arguments?.getString("artifactId").orEmpty(),
-                            onBack = { navController.popBackStack() }
+                            onBack = { navController.popBackStack() },
+                            onEdit = { prompt ->
+                                chatViewModel.prefillInput(prompt)
+                                navController.navigate(AiriRoute.CHAT) { launchSingleTop = true }
+                            }
                         )
                     }
 

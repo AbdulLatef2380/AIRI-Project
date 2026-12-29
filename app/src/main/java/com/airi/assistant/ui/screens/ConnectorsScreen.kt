@@ -67,31 +67,7 @@ private val TABS = listOf(
     ConnectorTab(ConnectorType.MCP,    labelText = "MCP",    icon = Icons.Outlined.Extension),
     ConnectorTab(ConnectorType.SYSTEM, labelResId = R.string.connectors_tab_system, icon = Icons.Outlined.SettingsSuggest),
 )
-private fun iconForId(id: String): ImageVector = when {
-    id.contains("llm")       -> Icons.Outlined.AccountTree
-    id.contains("intent")    -> Icons.Outlined.Android
-    id.contains("voice")     -> Icons.Outlined.Mic
-    id.contains("clipboard") -> Icons.Outlined.ContentCopy
-    id.contains("apps")      -> Icons.Outlined.Apps
-    id.contains("contacts")  -> Icons.Outlined.Contacts
-    id.contains("system")    -> Icons.Outlined.Memory
-    id.contains("mcp")       -> Icons.Outlined.Extension
-    id.contains("github")    -> Icons.Outlined.Code
-    id.contains("telegram")  -> Icons.AutoMirrored.Outlined.Send
-    id.contains("slack") || id.contains("discord") -> Icons.Outlined.Forum
-    id.contains("google")    -> Icons.Outlined.Event
-    id.contains("gmail") || id.contains("mail") -> Icons.Outlined.Email
-    id.contains("drive") || id.contains("storage") -> Icons.Outlined.Cloud
-    id.contains("zapier")    -> Icons.Outlined.AutoAwesome
-    id.contains("ifttt")     -> Icons.Outlined.Bolt
-    id.contains("n8n")       -> Icons.Outlined.AccountTree
-    id.contains("notion")    -> Icons.Outlined.Description
-    id.contains("jira") || id.contains("linear") || id.contains("trello") -> Icons.Outlined.TaskAlt
-    id.contains("youtube") || id.contains("spotify") -> Icons.Outlined.PlayCircle
-    id.contains("maps") || id.contains("location") || id.contains("weather") -> Icons.Outlined.LocationOn
-    id.contains("web") || id.contains("browser") || id.contains("http") -> Icons.Outlined.Public
-    else                     -> Icons.Outlined.Hub
-}
+
 
 private fun readinessLabel(readiness: ConnectorReadiness, arabic: Boolean): String = when (readiness) {
     ConnectorReadiness.NOT_REGISTERED -> if (arabic) "غير مسجل" else "Not registered"
@@ -485,7 +461,7 @@ private fun ConnectorCard(
                             )
                         } else {
                             Icon(
-                                iconForId(row.meta.id),
+                                com.airi.assistant.ui.components.connectorGlyph(row.meta.id),
                                 contentDescription = presentation.name,
                                 tint = AiriTheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp)

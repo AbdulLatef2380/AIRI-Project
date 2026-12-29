@@ -201,6 +201,7 @@ open class OpenAIAdapter(
                             argumentsJson = current?.argumentsJson.orEmpty() + delta.arguments,
                             id = delta.id.ifBlank { current?.id.orEmpty() },
                         )
+                        nativeCalls[delta.index]?.let { request.onToolDraft?.invoke(it.name, it.argumentsJson) }
                     }
 
                     // Usage (present in the final chunk when stream_options.include_usage=true)
@@ -349,6 +350,9 @@ open class OpenAIAdapter(
                     if (payload.isBlank()) continue
                     val eventType = jsonStringField(payload, "type")
                     nativeCalls.accept(payload)
+                    if (eventType == "response.function_call_arguments.delta") {
+                        nativeCalls.latest()?.let { request.onToolDraft?.invoke(it.name, it.argumentsJson) }
+                    }
                     when (eventType) {
                         "response.output_text.delta" -> {
                             val token = jsonStringField(payload, "delta").orEmpty()

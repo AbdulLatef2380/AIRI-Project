@@ -119,15 +119,6 @@ private fun detailConnectionState(
     else -> DetailConnectionState.DISCONNECTED
 }
 
-private fun connectorIcon(id: String) = when {
-    id.contains("github") -> Icons.Outlined.Code
-    id.contains("google") || id.contains("calendar") -> Icons.Outlined.Link
-    id.contains("mcp") || id.contains("n8n") -> Icons.Outlined.Extension
-    id.contains("telegram") -> Icons.Outlined.Link
-    id.contains("system") -> Icons.Outlined.Settings
-    else -> Icons.Outlined.Security
-}
-
 private fun safeHttpsUri(value: String?): Uri? = value?.let { raw ->
     runCatching { Uri.parse(raw) }.getOrNull()?.takeIf {
         it.scheme.equals("https", ignoreCase = true) && !it.host.isNullOrBlank() && it.userInfo == null
@@ -333,7 +324,7 @@ fun ConnectorDetailsScreen(
 
 @Composable
 private fun ConnectorHero(meta: ConnectorMeta, iconUrl: String?, description: String, state: DetailConnectionState) {
-    val icon = connectorIcon(meta.id)
+    val icon = com.airi.assistant.ui.components.connectorGlyph(meta.id)
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         Surface(modifier = Modifier.size(92.dp), shape = AIRIShapes.xl, color = AiriTheme.onSurface.copy(alpha = 0.10f)) {
             Box(contentAlignment = Alignment.Center) {

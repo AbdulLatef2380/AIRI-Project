@@ -35,7 +35,7 @@ function fail(error) {
   throw new HttpsError('internal', 'internal');
 }
 function managed(handler) {
-  return onCall({ enforceAppCheck: true }, async (request) => {
+  return onCall({ enforceAppCheck: true, cors: false }, async (request) => {
     try { return await handler(request); } catch (error) { return fail(error); }
   });
 }

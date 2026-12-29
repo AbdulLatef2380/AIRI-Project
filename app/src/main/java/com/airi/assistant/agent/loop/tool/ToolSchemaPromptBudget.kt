@@ -38,9 +38,15 @@ object ToolSchemaPromptBudget {
             // Required tools remain visible even when their verbose schema would consume
             // the budget. The compact form is still truthful; dispatch validates the full
             // contract independently before execution.
-            val effectiveChunk = if (required && length + chunk.length > budget) {
-                renderRequiredToolCompact(tool, budget - length)
-            } else chunk
+            // A small on-device window cannot hold full schemas: keep the tool with a
+            // one-line signature instead of hiding it from the model.
+            val overflows = length + chunk.length + OMITTED_SUFFIX_RESERVE > budget
+            val signature = if (overflows && budget < SMALL_WINDOW_CHARS) renderSignature(tool) else null
+            val effectiveChunk = when {
+                signature != null && length + signature.length + OMITTED_SUFFIX_RESERVE <= budget -> signature
+                required && length + chunk.length > budget -> renderRequiredToolCompact(tool, budget - length)
+                else -> chunk
+            }
             val reserve = if (required) 0
                 else if (hasLaterCandidate) footerReserve else 0
             if (effectiveChunk.contains(tool.name) && length + effectiveChunk.length + reserve <= budget) {
@@ -98,6 +104,14 @@ object ToolSchemaPromptBudget {
         }
     }
 
+    /** `name(required*, optional)`: enough to call the tool; dispatch validates the rest. */
+    private fun renderSignature(tool: ToolSchema): String {
+        val arguments = tool.parameters.entries.joinToString(", ") { (name, parameter) ->
+            if (parameter.required) "$name*" else name
+        }
+        return "• ${tool.name}($arguments): ${tool.description.substringBefore('.').take(60)}\n"
+    }
+
     private fun renderRequiredToolCompact(tool: ToolSchema, remaining: Int): String {
         if (remaining <= 0) return ""
         val minimal = "• ${tool.name} [required for this request]\n"
@@ -106,4 +120,5 @@ object ToolSchemaPromptBudget {
     }
 
     private const val OMITTED_SUFFIX_RESERVE = 110
+    private const val SMALL_WINDOW_CHARS = 4_000
 }

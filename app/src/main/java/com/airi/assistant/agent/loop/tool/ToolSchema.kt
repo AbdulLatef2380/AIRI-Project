@@ -278,7 +278,7 @@ object BuiltinTools {
     )
     val GENERATE_APP = ToolSchema(
         name = "generate_app",
-        description = "Create and register a verified app project ZIP. Pass content as a JSON object mapping safe relative file paths to UTF-8 text contents; this is not silently presented as a compiled APK.",
+        description = "Create and register a verified app project ZIP. Pass content as a JSON object mapping safe relative file paths to UTF-8 text contents; this is not silently presented as a compiled APK. A build guide is added automatically; after creation, suggest next steps (Android Studio, or optionally GitHub Actions) without promising a build.",
         parameters = mapOf("filename" to ARTIFACT_NAME, "content" to ARTIFACT_CONTENT), category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
     )
@@ -352,7 +352,7 @@ object BuiltinTools {
         description = "Render a validated AIRI UI document (chart, table, checklist, diagram, form, quick actions) for the user when a visual surface clearly beats prose. Pass only the JSON document as a string; do not include an airi-ui fence. If the tool reports the document was rejected, fix exactly what it names and call it again once.",
         parameters = mapOf(
             "document" to ToolSchema.Param("string", com.airi.assistant.ui.generative.GenerativeUiPromptContract.compactSchema(), minLength = 2, maxLength = 32_000),
-            "text" to ToolSchema.Param("string", "Optional short text shown before the UI", required = false, maxLength = 2_000),
+            "text" to ToolSchema.Param("string", "Optional answer prose. Put [[ui:<blockId>]] on its own line to draw that block at that spot, between paragraphs; blocks without a marker follow the text.", required = false, maxLength = 8_000),
         ),
         category = ToolSchema.Category.SYSTEM,
     )
@@ -363,6 +363,19 @@ object BuiltinTools {
         parameters  = mapOf("url" to ToolSchema.Param("url", "Full URL to fetch (must start with https://", minLength = 1, maxLength = 4_096, allowedSchemes = setOf("https"))),
         category    = ToolSchema.Category.SEARCH,
         dangerous   = false
+    )
+
+    val BROWSER_AGENT = ToolSchema(
+        name = "browser_agent",
+        description = "Drive AIRI's visible in-app browser: open an https page, read it, click a link or type in a field by ref. Payment, sign-in and submitting are done by the user.",
+        parameters = mapOf(
+            "action" to ToolSchema.Param("string", "open, read, click or type", allowedValues = setOf("open", "read", "click", "type")),
+            "url" to ToolSchema.Param("url", "https URL for open", required = false, maxLength = 4_096, allowedSchemes = setOf("https")),
+            "ref" to ToolSchema.Param("string", "Element number from the last read", required = false, maxLength = 4),
+            "text" to ToolSchema.Param("string", "Text for type", required = false, maxLength = 2_000),
+        ),
+        category = ToolSchema.Category.SEARCH,
+        dangerous = false,
     )
 
     val CREATE_SKILL_PROPOSAL = ToolSchema(
@@ -408,7 +421,7 @@ object BuiltinTools {
         /** Full set of tools for an ACTION-capable session. */
     val ALL: List<ToolSchema> = listOf(
         READ_SCREEN, OPEN_APP, PREPARE_MESSAGE, TAP, TYPE_TEXT, SCROLL_DOWN, GO_BACK,
-        WEB_SEARCH, FETCH_URL, MEMORY_RECALL,
+        WEB_SEARCH, FETCH_URL, BROWSER_AGENT, MEMORY_RECALL,
         CALENDAR_READ, CURRENT_TIME, FLASHLIGHT, CALENDAR_CREATE, SET_ALARM, CREATE_NOTE, TERMINAL_EXECUTE, WRITE_FILE,
         RENDER_UI, CREATE_SKILL_PROPOSAL, IMPORT_SKILL_PROPOSAL, LOAD_SKILL,
         GENERATE_PRESENTATION, GENERATE_DOCUMENT, GENERATE_TEXT_ARTIFACT, GENERATE_SPREADSHEET, GENERATE_PDF, GENERATE_WEBSITE, GENERATE_APP, PROCESS_IMAGE, GENERATE_IMAGE_FROM_PROMPT,
@@ -417,7 +430,7 @@ object BuiltinTools {
 
     /** Minimal set for plain chat (no accessibility, no calendar write). */
     val CHAT_ONLY: List<ToolSchema> = listOf(
-        WEB_SEARCH, FETCH_URL, MEMORY_RECALL, CALENDAR_READ, CURRENT_TIME, CREATE_NOTE, TERMINAL_EXECUTE, WRITE_FILE,
+        WEB_SEARCH, FETCH_URL, BROWSER_AGENT, MEMORY_RECALL, CALENDAR_READ, CURRENT_TIME, CREATE_NOTE, TERMINAL_EXECUTE, WRITE_FILE,
         RENDER_UI, CREATE_SKILL_PROPOSAL, IMPORT_SKILL_PROPOSAL, LOAD_SKILL,
         GENERATE_PRESENTATION, GENERATE_DOCUMENT, GENERATE_TEXT_ARTIFACT, GENERATE_SPREADSHEET, GENERATE_PDF, GENERATE_WEBSITE, GENERATE_APP, PROCESS_IMAGE, GENERATE_IMAGE_FROM_PROMPT,
         PROCESS_AUDIO, GENERATE_MUSIC_FROM_PROMPT, PROCESS_VIDEO, GENERATE_VIDEO_FROM_PROMPT, COMPRESS_FILES

@@ -487,6 +487,10 @@ object ExecutionStatusBus {
             if (!isOpenExecution(executionId) ||
                 toolTraceLifecycles[executionId]?.admitRequest(executionId, actionId, toolName) != true
             ) return
+            LiveStepStore.putInputs(
+                executionId, actionId,
+                inputParams.mapValues { PrivacyGuard.redactTraceField(it.key, it.value) },
+            )
             val redactedParams = inputParams.mapValues { "[OMITTED]" }
             toolTraceContexts[executionId]?.set(
                 actionId,
@@ -1139,6 +1143,15 @@ object ExecutionStatusBus {
                 return
             }
             val context = toolTraceContexts[executionId]?.get(actionId)
+            // Why it failed, for the AIRI Computer: a step refused before it ran has no output of its own.
+            if (kind == ExecutionTraceKind.TOOL_FAILED && !detail.isNullOrBlank() &&
+                LiveStepStore.get(executionId, actionId)?.output.isNullOrBlank()
+            ) {
+                LiveStepStore.putOutput(
+                    executionId, actionId,
+                    PrivacyGuard.redactForStorage(detail, LiveStepStore.MAX_OUTPUT_CHARS),
+                )
+            }
             if (context != null && traceSnapshot(executionId).none {
                     it.actionId == actionId && it.kind == ExecutionTraceKind.TOOL_OUTPUT
                 }) {

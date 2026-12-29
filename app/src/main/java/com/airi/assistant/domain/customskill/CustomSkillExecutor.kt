@@ -109,9 +109,18 @@ class CustomSkillExecutor(
             is SkillPermissionEnforcer.PermissionCheckResult.Allowed -> Unit
         }
 
+        // Community skills: the "allow cloud" model setting is the consent, read at execution
+        // time so switching to local-only takes effect at once. Unknown counts as not allowed.
+        val community = skill.origin == com.airi.assistant.community.CommunitySkillBridge.ORIGIN
+        if (community && !runCatching { com.airi.assistant.assistant.ActiveModelRoute.cloudAllowed() }.getOrDefault(false)) {
+            val msg = "Skill '${skill.name}' sends data to an external server. Allow cloud use in the model settings first."
+            runtime.skillFailed(skill.name, "cloud_disabled")
+            return@withContext SkillResult(false, SkillExecutionOutput.failure(msg).toJsonString(), msg, skill.name)
+        }
+
         // Final execution-time consent check. Tool schemas and earlier routing
         // approvals are not authorization to transmit this request.
-        if (CustomSkillApprovalPolicy.requiresExplicitApproval(permission)) {
+        if (!community && CustomSkillApprovalPolicy.requiresExplicitApproval(permission)) {
             val host = runCatching { java.net.URI(skill.config.endpoint).host }.getOrNull()
                 ?.take(253).orEmpty()
             val gate = runCatching { com.airi.assistant.core.ServiceLocator.skillApprovalGate }.getOrNull()

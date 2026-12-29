@@ -47,6 +47,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.BorderStroke
@@ -277,7 +282,13 @@ fun ChatScreen(
     val lastExecutionError by viewModel.lastExecutionError.collectAsStateWithLifecycle()
     val modelState    by viewModel.modelState.collectAsStateWithLifecycle()
     val voiceCapability by viewModel.voiceCapability.collectAsStateWithLifecycle()
-    val capabilityDescriptor = remember(modelState) { viewModel.currentCapabilityDescriptor() }
+    val executionModeForModel by viewModel.executionMode.collectAsState()
+    val imageInputAvailable = remember(modelState, executionModeForModel) { viewModel.canAttachImages() }
+    val localModelActive = ChatPresentationPolicy.localIsActive(
+        localFrozen = executionModeForModel == com.airi.assistant.execution.ExecutionMode.CLOUD_ONLY,
+        localReady = modelState.isModelReady,
+        cloudReady = modelState.isCloudReady,
+    )
     val agentMode     by viewModel.agentMode.collectAsStateWithLifecycle()
     val smartReplies  by viewModel.smartReplies.collectAsStateWithLifecycle()
     val attachmentDispatchInFlight by viewModel.attachmentDispatchInFlight.collectAsStateWithLifecycle()
@@ -291,7 +302,6 @@ fun ChatScreen(
     val paywallTrigger        by viewModel.paywallTrigger.collectAsStateWithLifecycle()
     val upgradePrompt         by viewModel.upgradePrompt.collectAsStateWithLifecycle()
     val contextResetWarning   by viewModel.contextResetWarning.collectAsStateWithLifecycle()
-    val isSummarizing         by viewModel.isSummarizing.collectAsStateWithLifecycle()
     val pendingSummary        by viewModel.pendingSummary.collectAsStateWithLifecycle()
     val currentSessionId      by viewModel.currentSessionId.collectAsStateWithLifecycle()
     val computerSheetHost = remember(currentSessionId) { com.airi.assistant.ui.activity.ComputerSheetHost() }
@@ -706,7 +716,6 @@ fun ChatScreen(
     val realtimePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) com.airi.assistant.voice.LiveVoiceService.startRealtime(context)
     }
-    RealtimeVoiceScreen()
 
     var speakNextResponse  by rememberSaveable { mutableStateOf(false) }
     var lastSpokenMsgId    by rememberSaveable { mutableStateOf(-1L) }
@@ -1085,6 +1094,14 @@ fun ChatScreen(
         }
     }
 
+    val sharedText by com.airi.assistant.core.SharedTextInbox.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(sharedText) {
+        sharedText?.let {
+            viewModel.prefillInput(it)
+            com.airi.assistant.core.SharedTextInbox.pending.value = null
+        }
+    }
+
     // History panel state (replaces drawer for RTL history side panel)
     var showHistoryPanel by remember { mutableStateOf(false) }
     var showTaskInfo by remember { mutableStateOf(false) }
@@ -1111,6 +1128,7 @@ fun ChatScreen(
         topBar = {
             AiriChatTopBar(
                 modelState             = modelState,
+                localModelActive       = localModelActive,
                 agentState             = agentState,
                 agentMode              = agentMode,
                 showMenu               = showMenu,
@@ -1145,6 +1163,7 @@ fun ChatScreen(
         },
             bottomBar = {
                 Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
+                    RealtimeVoiceDock()
                     // Fallback plan dock for executions without an inline trace.
                     // When the assistant turn owns the live trace, showing this
                     // surface too would duplicate the same execution above the
@@ -1173,40 +1192,6 @@ fun ChatScreen(
                     // turn below; do not render a second bottom-bar feed.
                 // A compact AgentStatusChip is shown here for 1–2 step executions.
                 // Attachment chips are now rendered inside the input pill (AiriChatInputBar).
-                // : stringResource(R.string.chat_compressing_history) chip shown while ConversationSummarizer runs.
-                // Non-blocking: chat remains usable. Chip auto-dismisses when done.
-                if (isSummarizing) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Surface(
-                            shape = AIRIShapes.xl,
-                            color = AiriTheme.surfaceVariant,
-                            modifier = Modifier
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(12.dp),
-                                    color = CosmicAccent,
-                                    strokeWidth = 1.5.dp
-                                )
-                                Text(
-                                    stringResource(R.string.chat_compressing_history),
-                                    fontSize = 11.sp,
-                                    color = AiriTheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-
                 // Memory acceptance banner
                 if (pendingSummary != null) {
                     pendingSummary?.let { summary ->
@@ -1231,6 +1216,7 @@ fun ChatScreen(
                     agentCompletedSteps = agentState.nodesCompleted,
                     agentTotalSteps = agentState.nodesTotal,
                     agentTaskCompleted = agentState.executionStage == ExecutionStage.COMPLETED,
+                    sessionKey = currentSessionId.toString(),
                     onSend        = { text, onAccepted ->
                             val toSend = pendingAttachments
                             if (toSend.isNotEmpty()) {
@@ -1423,6 +1409,7 @@ fun ChatScreen(
                     activeSkillCount  = activeSkillCount,
                     onWebClick        = { viewModel.prefillInput("/skill:web_search ") },
                     onCodeClick       = { viewModel.prefillInput("/skill:code_assistant ") },
+                    onPrefillInput    = viewModel::prefillInput,
                     skillSuggestions = skillSuggestions,
                     knowledgeSuggestions = knowledgeSuggestions,
                     onSkillQueryChanged = { query ->
@@ -1448,7 +1435,7 @@ fun ChatScreen(
                     onRemoveAttachment  = { uid -> removeAttachment(uid) },
                     bottomNavVisible = bottomNavVisible,
                     onBottomNavToggle = onBottomNavToggle,
-                    imageInputEnabled = capabilityDescriptor.isReady(com.airi.assistant.execution.Capability.IMAGE_UNDERSTANDING)
+                    imageInputEnabled = imageInputAvailable
                 )
             }
         }
@@ -1531,7 +1518,7 @@ fun ChatScreen(
                 finalAnswerVerification = agentState.finalAnswerVerification.takeIf { generationBelongsToCurrentSession || !agentState.isWorking },
                 sessionLoadState = sessionLoadState,
                 onRetrySession = { id -> id?.let(viewModel::loadSession) },
-                onRetryMessage = { text -> viewModel.sendMessage(text) },
+                onRetryMessage = viewModel::retryMessage,
                 onLoadOlderMessages = viewModel::loadOlderMessages,
                 focusRequest = messageFocus,
                 onFocusHandled = { request -> viewModel.consumeMessageFocus(request) },
@@ -1566,7 +1553,10 @@ fun ChatScreen(
                     .padding(top = if (showChatSearch) 72.dp else 0.dp)
             )
             }
-            com.airi.assistant.ui.activity.ComputerSheetOutlet(computerSheetHost)
+            com.airi.assistant.ui.activity.ComputerSheetOutlet(
+                computerSheetHost,
+                onOpenArtifact = { id -> onNavigate(AiriRoute.artifactPreview(id)) },
+            )
             if (showChatSearch && chatSearchQuery.isNotBlank() && filteredChatMessages.isEmpty()) {
                 Surface(
                     modifier = Modifier.align(Alignment.Center).padding(24.dp),
@@ -1901,6 +1891,7 @@ private fun MemoryAcceptanceBanner(
 @Composable
 private fun AiriChatTopBar(
     modelState: ModelUiState,
+    localModelActive: Boolean,
     agentState: AgentState,
     agentMode: AgentMode,
     showMenu: Boolean,
@@ -1980,7 +1971,7 @@ private fun AiriChatTopBar(
                             .background(
                                 when {
                                     agentState.isWorking     -> CosmicAccent
-                                    modelState.isModelReady  -> SemanticSuccess
+                                    localModelActive          -> SemanticSuccess
                                     modelState.isCloudReady  -> CosmicAccentAlt
                                     modelState.isModelLoading -> SemanticWarn
                                     else                     -> AiriTheme.outline
@@ -1992,8 +1983,8 @@ private fun AiriChatTopBar(
                             modelState.isModelLoading -> stringResource(R.string.loading_model)
                             modelState.isModelReady || modelState.isCloudReady ->
                                 ChatPresentationPolicy.humanModelLabel(
-                                    rawId = if (modelState.isModelReady) modelState.selectedModelId else modelState.cloudModelName,
-                                    isLocal = modelState.isModelReady,
+                                    rawId = if (localModelActive) modelState.selectedModelId else modelState.cloudModelName,
+                                    isLocal = localModelActive,
                                     isCloud = modelState.isCloudReady,
                                 )
                             else -> stringResource(R.string.no_model_active)
@@ -2181,7 +2172,24 @@ private fun AiriModelPickerSheet(
     // "Freeze" is the existing execution mode seen per model, so routing is unchanged:
     // cloud frozen = LOCAL_ONLY, on-device frozen = CLOUD_ONLY, neither = HYBRID.
     val mode by viewModel.executionMode.collectAsState()
-    val cloudFrozen = mode == com.airi.assistant.execution.ExecutionMode.LOCAL_ONLY && activeProv.value != null
+    // The model that is really active; it can differ from every built-in default below.
+    val activeModelName = remember(modelState, mode, activeProv.value) {
+        com.airi.assistant.ai.remote.RemoteModelRegistry.getActive()?.name
+    }
+    val center by viewModel.modelCenter.state.collectAsState()
+    val pickedModels = remember(center.models, activeModelName) {
+        val byIdentity = center.models.associateBy { it.identity }
+        val active = center.models.firstOrNull {
+            it.modelId == activeModelName &&
+                (modelState.activeCloudProvider == null || it.provider == modelState.activeCloudProvider)
+        }
+        val history = com.airi.assistant.execution.modelcenter.PickedModelHistory.read(context)
+            .mapNotNull { byIdentity[it] }
+        (listOfNotNull(active) + history).distinctBy { it.identity }.filter { picked ->
+            builtinCloud.none { it.provider == picked.provider && it.defaultModel == picked.modelId }
+        }
+    }
+    val cloudFrozen = mode == com.airi.assistant.execution.ExecutionMode.LOCAL_ONLY && activeModelName != null
     val localFrozen = mode == com.airi.assistant.execution.ExecutionMode.CLOUD_ONLY
     val bothActive = modelState.isModelReady && modelState.isCloudReady && !cloudFrozen && !localFrozen
     val localFallback = remember {
@@ -2276,10 +2284,33 @@ private fun AiriModelPickerSheet(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 textAlign = TextAlign.End
             )
+            pickedModels.forEach { picked ->
+                val isActive = picked.modelId == activeModelName &&
+                    (modelState.activeCloudProvider == null || picked.provider == modelState.activeCloudProvider)
+                val frozen = isActive && cloudFrozen
+                ModelPickerRow(
+                    name      = prettyModelName(picked.displayName, picked.modelId),
+                    subtitle  = if (frozen) stringResource(R.string.model_frozen) else picked.modelId,
+                    frozen    = frozen,
+                    onToggleFreeze = when {
+                        frozen -> unfreeze
+                        isActive && bothActive -> {
+                            { viewModel.requestSetExecutionMode(com.airi.assistant.execution.ExecutionMode.LOCAL_ONLY) }
+                        }
+                        else -> null
+                    },
+                    icon      = Icons.Outlined.Cloud,
+                    isSelected = isActive && modelState.isCloudReady,
+                    onClick   = {
+                        if (!viewModel.activateCatalogModel(picked)) onNavigateToModels()
+                        onDismiss()
+                    }
+                )
+                Divider(color = AiriTheme.outline.copy(alpha = 0.3f))
+            }
             builtinCloud.forEach { prov ->
-                val isSelected = modelState.isCloudReady &&
-                    activeProv.value?.id == prov.id
-                val isActive = activeProv.value?.id == prov.id
+                val isActive = activeProv.value?.id == prov.id && activeModelName == prov.defaultModel
+                val isSelected = modelState.isCloudReady && isActive
                 val frozen = isActive && cloudFrozen
                 ModelPickerRow(
                     name      = prov.displayLabel,
@@ -2471,7 +2502,7 @@ fun ChatMessageList(
     onApproval: (approved: Boolean, rememberForRun: Boolean) -> Unit = { _, _ -> },
     sessionLoadState: com.airi.assistant.ui.viewmodel.SessionLoadState = com.airi.assistant.ui.viewmodel.SessionLoadState.NotStarted,
     onRetrySession: (String?) -> Unit = {},
-    onRetryMessage: (String) -> Unit = {},
+    onRetryMessage: (Long, String) -> Unit = { _, _ -> },
     onLoadOlderMessages: () -> Unit = {},
     focusRequest: com.airi.assistant.ui.viewmodel.MessageFocusRequest? = null,
     onFocusHandled: (com.airi.assistant.ui.viewmodel.MessageFocusRequest) -> Unit = {},
@@ -2496,6 +2527,7 @@ fun ChatMessageList(
     val listState = rememberLazyListState()
     val scope     = rememberCoroutineScope()
     val streamingText by streamingTextFlow.collectAsStateWithLifecycle()
+    val toolDrafts by com.airi.assistant.core.LiveToolDraftStore.drafts.collectAsStateWithLifecycle()
     val reversedMessages = remember(messages) { messages.reversed() }
     val messageKeys = remember(reversedMessages) { ChatUiPolicy.messageKeys(reversedMessages) }
     // P0 (audit 5.3): project the evidence list once per `messages` change, and cache the
@@ -2710,6 +2742,13 @@ fun ChatMessageList(
                         )
                     }
                 }
+                if (isGenerating && inlineTraceExecutionId in toolDrafts) {
+                    item(key = "tool-draft", contentType = "tool-draft") {
+                        toolDrafts[inlineTraceExecutionId]?.let {
+                            com.airi.assistant.ui.activity.ToolDraftCard(it)
+                        }
+                    }
+                }
                 if (streamingText.isNotEmpty() && isGenerating) {
                     item(key = "streaming", contentType = "streaming") {
                         Box(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
@@ -2723,6 +2762,8 @@ fun ChatMessageList(
                                         text = streamingText,
                                         messageId = "streaming-${messages.lastOrNull { it.isUser }?.uid ?: "active"}",
                                         conversationContext = conversationContext,
+                                        generativeUiStateStore = generativeUiStateStore,
+                                        generativeUiEnabled = generativeUiEnabled,
                                         onShare = onShareAiResponse,
                                     )
                                 },
@@ -2741,7 +2782,14 @@ fun ChatMessageList(
                                     activityEvents = inlineActivityEvents(),
                                 )
                             }
-                            AiriThinkingRow(label = stringResource(R.string.chat_airi_thinking))
+                            val lastAsk = reversedMessages.firstOrNull { it.isUser }?.text.orEmpty()
+                            if (EXPLAIN_REQUEST.containsMatchIn(lastAsk)) {
+                                com.airi.assistant.ui.components.AiriGenerationCanvas(
+                                    com.airi.assistant.ui.components.AiriGenerationKind.EXPLANATION,
+                                )
+                            } else {
+                                AiriThinkingRow(label = stringResource(R.string.chat_airi_thinking))
+                            }
                         }
                     }
                 }
@@ -2775,7 +2823,7 @@ fun ChatMessageList(
                                 }
                                 if (failure != null) ExecutionErrorBubble(
                                     error = failure,
-                                    onRetry = { onRetryMessage(msg.text) },
+                                    onRetry = { onRetryMessage(msg.id, msg.text) },
                                 )
                             }
                         } else {
@@ -2841,6 +2889,8 @@ fun ChatMessageList(
                                 onLocalInteractiveAction = onLocalInteractiveAction,
                                 onPreviewArtifact = { artifactId -> onNavigate(AiriRoute.artifactPreview(artifactId)) },
                                 unresolvedArtifactReferenceCount = unresolvedArtifactReferences,
+                                onRegenerate = prevMsg?.takeIf { index == 0 && it.isUser }
+                                    ?.let { asked -> { onRetryMessage(asked.id, asked.text) } },
                             )
                         }
                     }
@@ -3191,9 +3241,11 @@ fun UserBubble(
                             .widthIn(max = bubbleMaxWidth)
                             .wrapContentWidth()
                             .clip(AIRIShapes.userBubble)
-                            .background(AiriUserBubble)
-                            .then(bubbleGesture)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .then(
+                                if (displayText.isBlank()) Modifier
+                                else Modifier.background(AiriUserBubble).then(bubbleGesture)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                            ),
                         horizontalAlignment = Alignment.End
                     ) {
                     if (displayText.isNotBlank()) {
@@ -3399,9 +3451,10 @@ fun UserBubble(
             }
         }
         previewAttachment?.let { attachment ->
-            AttachmentPreviewDialog(
+            AiriAttachmentViewer(
                 attachment = attachment,
                 onDismiss = { previewAttachment = null },
+                siblings = attachments,
             )
         }
         if (showDeleteConfirmation) {
@@ -3454,12 +3507,57 @@ private fun AiResponseTurn(
 }
 
 @OptIn(ExperimentalFoundationApi::class)
+/** Full-screen reader for a finished code/content block (opened by double-tapping it). */
+@Composable
+private fun FullscreenContentDialog(source: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = AiriTheme.background) {
+            Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
+                    TextButton(
+                        onClick = {
+                            val copied = ContentPlatformActions.copyPlainText(context, "AIRI", source)
+                            android.widget.Toast.makeText(
+                                context,
+                                if (copied) R.string.artifact_copied else R.string.artifact_copy_failed,
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        },
+                    ) { Text(stringResource(R.string.copy)) }
+                }
+                androidx.compose.foundation.text.selection.SelectionContainer(
+                    modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        text = source,
+                        color = AiriTheme.onBackground,
+                        style = androidx.compose.ui.text.TextStyle(
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            lineHeight = 20.sp,
+                            textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun rememberContentUnitActionHandler(
     onShare: (String) -> Unit,
-    onFullscreen: (String) -> Unit = {},
 ): (ContentTarget, ContentUnitAction) -> Unit {
     val context = LocalContext.current
+    var fullscreenSource by remember { mutableStateOf<String?>(null) }
+    fullscreenSource?.let { source ->
+        FullscreenContentDialog(source = source, onDismiss = { fullscreenSource = null })
+    }
     var pendingSaveTarget by remember { mutableStateOf<ContentTarget.Block?>(null) }
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         val target = pendingSaveTarget
@@ -3475,7 +3573,7 @@ private fun rememberContentUnitActionHandler(
             }
         }
     }
-    return remember(context, onShare, onFullscreen, saveLauncher) {
+    return remember(context, onShare, saveLauncher) {
         { target, action ->
             if (target.canPerform(action)) {
                 when (action) {
@@ -3496,7 +3594,7 @@ private fun rememberContentUnitActionHandler(
                         }
                     }
                     ContentUnitAction.EXPAND -> Unit
-                    ContentUnitAction.FULLSCREEN -> onFullscreen(target.source)
+                    ContentUnitAction.FULLSCREEN -> fullscreenSource = target.source
                     ContentUnitAction.SPEAK,
                     ContentUnitAction.EXPORT_PDF,
                     ContentUnitAction.EXPORT_MARKDOWN -> Unit
@@ -3599,6 +3697,8 @@ fun AiBubble(
     onPreviewArtifact: (String) -> Unit = {},
     /** Opens the run screen for a trace id. When null, the legacy expandable badge is shown. */
     onOpenRun: ((String) -> Unit)? = null,
+    /** Asks for another answer; set only on the latest reply. */
+    onRegenerate: (() -> Unit)? = null,
 ) {
     val context   = LocalContext.current
     val haptic    = LocalHapticFeedback.current
@@ -3637,10 +3737,7 @@ fun AiBubble(
             }
         }
     }
-    val handleContentAction = rememberContentUnitActionHandler(
-        onShare = onShare,
-        onFullscreen = {},
-    )
+    val handleContentAction = rememberContentUnitActionHandler(onShare = onShare)
     val adaptivePlan = remember(text) { AdaptiveContentPolicy.plan(text) }
     val messageTarget = remember(messageId, text, adaptivePlan.messageActions) {
         ContentTarget.Message(messageId = messageId, source = text, actions = adaptivePlan.messageActions)
@@ -3673,13 +3770,23 @@ fun AiBubble(
     val responseGesture = if (isSelectingText) {
         Modifier
     } else {
-        Modifier.combinedClickable(
-            onClick = { },
-            onLongClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                showContextMenu = true
+        Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val ended = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                    waitForUpOrCancellation(PointerEventPass.Initial)
+                    true
+                }
+                if (ended == null) {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    showContextMenu = true
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        event.changes.forEach { it.consume() }
+                    } while (event.changes.any { it.pressed })
+                }
             }
-        )
+        }
     }
 
     Column(
@@ -3804,46 +3911,31 @@ fun AiBubble(
                         }
                     }
 
-                    DropdownMenu(
-                        expanded = showContextMenu,
-                        onDismissRequest = { showContextMenu = false },
-                        modifier = Modifier.background(AiriTheme.surfaceVariant)
-                    ) {
-                        if (messageTarget.canPerform(ContentUnitAction.COPY)) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.copy), color = AiriTheme.onBackground) },
-                                leadingIcon = { Icon(Icons.Outlined.ContentCopy, null, tint = AiriTheme.onBackground.copy(0.7f), modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    showContextMenu = false
-                                    performMessageAction(ContentUnitAction.COPY)
-                                }
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.select_text), color = AiriTheme.onBackground) },
-                            leadingIcon = { Icon(Icons.Outlined.TextFields, null, tint = AiriTheme.onBackground.copy(0.7f), modifier = Modifier.size(18.dp)) },
-                            onClick = {
-                                showContextMenu = false
-                                isSelectingText = true
-                            }
+                    if (showContextMenu) {
+                        val canCopy = messageTarget.canPerform(ContentUnitAction.COPY)
+                        AiriReplySheet(
+                            preview = text.take(140),
+                            quick = listOfNotNull(
+                                ReplyAction(Icons.Outlined.ContentCopy, R.string.copy) { performMessageAction(ContentUnitAction.COPY) }.takeIf { canCopy },
+                                ReplyAction(Icons.Outlined.VolumeUp, R.string.reply_read_aloud) { performMessageAction(ContentUnitAction.SPEAK) }
+                                    .takeIf { messageTarget.canPerform(ContentUnitAction.SPEAK) },
+                                ReplyAction(Icons.Outlined.Share, R.string.reply_share) { onShare(text) },
+                                onRegenerate?.let { ReplyAction(Icons.Outlined.Refresh, R.string.reply_again, it) },
+                            ),
+                            rows = listOfNotNull(
+                                ReplyAction(Icons.Outlined.TextFields, R.string.select_text) { isSelectingText = true },
+                                ReplyAction(Icons.Outlined.PictureAsPdf, R.string.chat_export_pdf) { performMessageAction(ContentUnitAction.EXPORT_PDF) }
+                                    .takeIf { messageTarget.canPerform(ContentUnitAction.EXPORT_PDF) },
+                                ReplyAction(Icons.Outlined.Description, R.string.chat_export_markdown) { performMessageAction(ContentUnitAction.EXPORT_MARKDOWN) }
+                                    .takeIf { messageTarget.canPerform(ContentUnitAction.EXPORT_MARKDOWN) },
+                            ),
+                            feedback = initialFeedback,
+                            onFeedback = onFeedback,
+                            onDismiss = { showContextMenu = false },
                         )
-                        Divider(color = AiriTheme.onBackground.copy(alpha = 0.08f))
-                        if (messageTarget.canPerform(ContentUnitAction.EXPORT_PDF)) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.chat_export_pdf), color = AiriTheme.onBackground) },
-                                leadingIcon = { Icon(Icons.Outlined.PictureAsPdf, null, tint = AiriTheme.onBackground.copy(0.7f), modifier = Modifier.size(18.dp)) },
-                                onClick = { showContextMenu = false; performMessageAction(ContentUnitAction.EXPORT_PDF) }
-                            )
-                        }
-                        if (messageTarget.canPerform(ContentUnitAction.EXPORT_MARKDOWN)) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.chat_export_markdown), color = AiriTheme.onBackground) },
-                                leadingIcon = { Icon(Icons.Outlined.Description, null, tint = AiriTheme.onBackground.copy(0.7f), modifier = Modifier.size(18.dp)) },
-                                onClick = { showContextMenu = false; performMessageAction(ContentUnitAction.EXPORT_MARKDOWN) }
-                            )
-                        }
                     }
                 }
+        }
 
                 // Item 7: files the agent wrote this turn, with Save / Share / Open.
                 if (fileCards.isNotEmpty()) {
@@ -3960,7 +4052,6 @@ fun AiBubble(
                     Spacer(Modifier.height(3.dp))
                     ExecOriginBadge(origin = execOrigin, source = executionSource)
                 }
-            }
         }
     pendingExternalLink?.let { link ->
         ExternalLinkWarningDialog(
@@ -4183,19 +4274,25 @@ private fun ExecutionErrorBubble(
                         lineHeight = 19.sp
                     )
                 }
-                Text(
-                    text = stageSummary,
-                    color = AiriTheme.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp
-                )
                 val code = error.failureCode ?: error.failureType?.name ?: "INTERNAL_ERROR"
-                Text(
-                    text = stringResource(R.string.chat_execution_error_code, code),
-                    color = AiriTheme.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
-                )
+                // Internal codes mean nothing to the user; they stay available through "copy details".
+                val internal = error.messageResId == R.string.err_agent_loop_failed ||
+                    error.messageResId == R.string.err_generation_failed ||
+                    error.messageResId == R.string.err_empty_response
+                if (!internal) {
+                    Text(
+                        text = stageSummary,
+                        color = AiriTheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp
+                    )
+                    Text(
+                        text = stringResource(R.string.chat_execution_error_code, code),
+                        color = AiriTheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                    )
+                }
                 if (error.detail.isNotBlank()) {
                     // Sanitized provider reason (no keys/URLs), e.g. "HTTP 400: ...".
                     Text(
@@ -4259,6 +4356,8 @@ fun AiStreamingBubble(
     conversationContext: AssistantConversationContext = AssistantConversationContext(),
     onShare: (String) -> Unit = {},
     onLinkClick: ((AssistantLink) -> Unit)? = null,
+    generativeUiStateStore: com.airi.assistant.ui.generative.GenerativeUiStateStore? = null,
+    generativeUiEnabled: Boolean = true,
 ) {
     val handleContentAction = rememberContentUnitActionHandler(onShare)
     Row(
@@ -4287,6 +4386,8 @@ fun AiStreamingBubble(
                             conversationContext = conversationContext,
                             onContentAction = handleContentAction,
                             onLinkClick = onLinkClick,
+                            generativeUiStateStore = generativeUiStateStore,
+                            generativeUiEnabled = generativeUiEnabled,
                         )
                     }
                     BlinkingCursor()
@@ -4294,6 +4395,9 @@ fun AiStreamingBubble(
             }
         }
     }
+/** Requests that ask for an explanation get the explanation canvas while waiting. */
+private val EXPLAIN_REQUEST = Regex("(اشرح|إشرح|شرح|وضّح|وضح لي|\\bexplain\\b)", RegexOption.IGNORE_CASE)
+
 @Composable
 private fun AiriThinkingRow(label: String) {
     val animationsEnabled = ValueAnimator.areAnimatorsEnabled()
@@ -4332,119 +4436,6 @@ private fun formatAttachmentBytes(bytes: Long?): String? = bytes?.takeIf { it >=
         it >= 1024L * 1024L -> "${"%.1f".format(it / (1024.0 * 1024.0))} MB"
         it >= 1024L -> "${it / 1024L} KB"
         else -> "$it B"
-    }
-}
-
-@Composable
-private fun AttachmentPreviewDialog(attachment: ChatAttachment, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val typeLabel = when (attachment.contentType) {
-        AttachmentPolicy.ContentType.IMAGE -> stringResource(R.string.attachment_type_image)
-        AttachmentPolicy.ContentType.VIDEO -> stringResource(R.string.attachment_type_video)
-        AttachmentPolicy.ContentType.TEXT -> stringResource(R.string.attachment_type_text)
-        AttachmentPolicy.ContentType.DOCUMENT -> stringResource(R.string.attachment_type_document)
-        AttachmentPolicy.ContentType.FILE -> stringResource(R.string.attachment_type_file)
-    }
-    val extension = attachment.safeDisplayName.substringAfterLast('.', "")
-        .takeIf { it.isNotBlank() }?.uppercase()
-    val detailType = listOfNotNull(typeLabel, extension).distinct().joinToString(" • ")
-    val exactSizeBytes by produceState<Long?>(attachment.sizeBytes, attachment.persistedPath) {
-        value = attachment.sizeBytes ?: attachment.persistedPath?.let { path ->
-            runCatching { java.io.File(path).length().takeIf { it > 0L } }.getOrNull()
-        }
-    }
-    val thumbModel: Any? = attachment.uri ?: attachment.bitmap
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().padding(18.dp),
-            shape = AIRIShapes.lg,
-            color = AiriTheme.surface,
-            tonalElevation = 8.dp
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.attachment_preview_title), color = AiriTheme.onSurface, fontWeight = FontWeight.SemiBold)
-                        Text(detailType, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, stringResource(R.string.close), tint = AiriTheme.onSurface) }
-                }
-                Spacer(Modifier.height(10.dp))
-                Box(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 150.dp, max = 420.dp).clip(AIRIShapes.md).background(AiriTheme.background),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (attachment.isVisualImage && thumbModel != null) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(context).data(thumbModel).crossfade(true).build(),
-                            contentDescription = stringResource(
-                                R.string.attachment_content_description,
-                                attachment.safeDisplayName,
-                                typeLabel,
-                                "",
-                            ),
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = androidx.compose.ui.layout.ContentScale.Fit
-                        )
-                    } else {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Outlined.InsertDriveFile, typeLabel, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(52.dp))
-                            Spacer(Modifier.height(8.dp))
-                            Text(typeLabel, color = AiriTheme.onSurfaceVariant, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            formatAttachmentBytes(exactSizeBytes)?.let { Text(it, color = AiriTheme.onSurfaceVariant, fontSize = 11.sp) }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = AIRIShapes.md,
-                    color = AiriTheme.surfaceVariant.copy(alpha = 0.58f),
-                    border = BorderStroke(1.dp, AiriTheme.outline.copy(alpha = 0.45f))
-                ) {
-                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                        AttachmentDetailRow(stringResource(R.string.attachment_detail_name), attachment.safeDisplayName)
-                        AttachmentDetailRow(stringResource(R.string.attachment_detail_type), detailType)
-                        AttachmentDetailRow(stringResource(R.string.attachment_detail_mime), attachment.normalizedMimeType.ifBlank { "*/*" })
-                        AttachmentDetailRow(stringResource(R.string.attachment_detail_size), formatAttachmentBytes(exactSizeBytes) ?: stringResource(R.string.attachment_size_unknown))
-                    }
-                }
-                if (attachment.uri != null) {
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedButton(
-                        onClick = {
-                            val intent = Intent(Intent.ACTION_VIEW, attachment.uri).apply {
-                                setDataAndType(attachment.uri, attachment.normalizedMimeType.ifBlank { "*/*" })
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            runCatching { context.startActivity(intent) }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.open_attachment))
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AttachmentDetailRow(label: String, value: String) {
-    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.weight(0.38f))
-        Text(
-            value,
-            color = AiriTheme.onSurface,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
-            modifier = Modifier.weight(0.62f),
-        )
     }
 }
 
@@ -4563,6 +4554,11 @@ fun AiriChatInputBar(
     ,agentCompletedSteps: Int = 0
     ,agentTotalSteps: Int = 0
     ,agentTaskCompleted: Boolean = false
+    ,modePlaceholder: String? = null
+    // A creation mode holds enough to send without typed words.
+    ,modeReady: Boolean = false
+    // Takes a CreationMode name.
+    ,onOpenCreationMode: (String) -> Unit = {}
 ) {
     val context          = LocalContext.current
     val focusManager      = LocalFocusManager.current
@@ -4611,7 +4607,7 @@ fun AiriChatInputBar(
     val isTextEditingEnabled = isGenerating ||
         (isInferenceReady && !isDispatchingAttachment && !isLongTextConversionInFlight)
     val isTyping = text.isNotBlank()
-    val hasComposerOverride = isTyping || attachments.isNotEmpty()
+    val hasComposerOverride = isTyping || attachments.isNotEmpty() || modeReady
     val canSend = hasComposerOverride && isInferenceReady && !modelState.isModelLoading &&
         !isDispatchingAttachment && !isLongTextConversionInFlight
     val shortcutInput = text.trimStart()
@@ -4651,7 +4647,7 @@ fun AiriChatInputBar(
             onExternalInputConsumed()
         }
     }
-    val showSend = isTyping || attachments.isNotEmpty() || isInteractionLocked
+    val showSend = hasComposerOverride || isInteractionLocked
     val mainAction = ChatMainActionPolicy.resolve(
         showSend = showSend,
         isGenerating = isGenerating,
@@ -5231,7 +5227,7 @@ fun AiriChatInputBar(
                                     text = when {
                                         isDispatchingAttachment   -> stringResource(R.string.attachment_preparing)
                                         modelState.isModelLoading -> stringResource(R.string.model_is_loading)
-                                        else                      -> stringResource(R.string.chat_assign_task_hint)
+                                        else                      -> modePlaceholder ?: stringResource(R.string.chat_assign_task_hint)
                                     },
                                     color = AiriTheme.onSurfaceVariant.copy(0.82f),
                                     fontSize = 15.sp,
@@ -5412,7 +5408,7 @@ fun AiriChatInputBar(
 
     }
     previewAttachment?.let { attachment ->
-        AttachmentPreviewDialog(
+        AiriAttachmentViewer(
             attachment = attachment,
             onDismiss = { previewAttachment = null }
         )
@@ -5551,17 +5547,17 @@ fun AiriChatInputBar(
                     Icons.Outlined.Slideshow,
                     stringResource(R.string.attach_slides),
                     stringResource(R.string.attach_slides_desc)
-                ) { showAttachPopup = false; applyAttachmentPrompt(R.string.attach_slides_prompt, "slides") }
+                ) { showAttachPopup = false; prepareRawAttachmentSelection(); onOpenCreationMode(CreationMode.SLIDES.name) }
                 AttachListRow(
                     Icons.Outlined.Language,
                     stringResource(R.string.attach_website),
                     stringResource(R.string.attach_website_desc)
-                ) { showAttachPopup = false; applyAttachmentPrompt(R.string.attach_website_prompt, "website") }
+                ) { showAttachPopup = false; prepareRawAttachmentSelection(); onOpenCreationMode(CreationMode.WEBSITE.name) }
                 AttachListRow(
                     Icons.Outlined.PhoneAndroid,
                     stringResource(R.string.attach_app),
                     stringResource(R.string.attach_app_desc)
-                ) { showAttachPopup = false; applyAttachmentPrompt(R.string.attach_app_prompt, "app") }
+                ) { showAttachPopup = false; prepareRawAttachmentSelection(); onOpenCreationMode(CreationMode.APP.name) }
                 AttachListRow(
                     icon = Icons.Outlined.Storage,
                     label = stringResource(R.string.attach_spreadsheet),

@@ -16,6 +16,8 @@ data class LiveStepDetail(
     /** A written file before and after; [before] is empty for a new file. */
     val before: String? = null,
     val after: String? = null,
+    /** What the model says this step is for. Shown as its title; the tool and inputs stay visible. */
+    val label: String? = null,
 )
 
 /** Where [LiveStepStore] keeps its entries between process starts. All calls may throw. */
@@ -106,7 +108,7 @@ object LiveStepStore {
 
     private fun LiveStepDetail.size(): Int =
         inputs.entries.sumOf { it.key.length + it.value.length } + output.length +
-            (narration?.length ?: 0) + (before?.length ?: 0) + (after?.length ?: 0)
+            (narration?.length ?: 0) + (label?.length ?: 0) + (before?.length ?: 0) + (after?.length ?: 0)
 
     /** Held until the next step of this execution starts. A blank text drops an unclaimed one. */
     @Synchronized
@@ -114,6 +116,11 @@ object LiveStepStore {
         if (text.isBlank()) pendingNarration.remove(executionId)
         else pendingNarration[executionId] = text.take(MAX_CHARS)
         while (pendingNarration.size > MAX_STEPS) pendingNarration.remove(pendingNarration.keys.first())
+    }
+
+    fun putLabel(executionId: String, actionId: String, label: String?) {
+        if (label.isNullOrBlank()) return
+        update(executionId, actionId) { it.copy(label = label.take(MAX_CHARS)) }
     }
 
     fun putChange(executionId: String, actionId: String, before: String, after: String) {
@@ -137,6 +144,12 @@ object LiveStepStore {
     @Synchronized
     fun get(executionId: String, actionId: String?): LiveStepDetail? =
         actionId?.let { entries["$executionId|$it"] }
+
+    /** Every saved step of one run, as (action id, detail). */
+    @Synchronized
+    fun steps(executionId: String): List<Pair<String, LiveStepDetail>> = entries
+        .filterKeys { it.substringBefore('|') == executionId }
+        .map { (key, detail) -> key.substringAfter('|') to detail }
 
     /** Drops the details of deleted runs, in memory and in the saved copy. */
     fun remove(executionIds: Set<String>) {

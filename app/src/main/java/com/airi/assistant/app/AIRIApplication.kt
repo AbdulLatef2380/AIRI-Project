@@ -84,6 +84,7 @@ class AIRIApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.airi.assistant.core.MainThreadStallMonitor.install(this)
         ServiceLocator.deviceActionRuntimeEnabled = com.airi.assistant.BuildConfig.DEVICE_ACTION_RUNTIME_ENABLED
         // Encrypted step details survive a restart; loading happens off the main thread.
         com.airi.assistant.core.LiveStepStore.attach(com.airi.assistant.core.EncryptedLiveStepFile(this))
@@ -376,7 +377,7 @@ class AIRIApplication : Application() {
 
             // ── : Non-critical startup — deferred to background thread ──
             // RAGRetriever, CreditMeteringEngine, ScheduledJobOrchestrator,
-            // ChatSharingService, SkillManagerBackend, ReinforcementMemory, and
+            // ChatSharingService, ReinforcementMemory, and
             // ConnectorHealthMonitor do not need to be ready before the first frame.
             // Moving them to IO reduces cold-start main-thread time by ~60–120 ms
             // on mid-range devices (each lazy init touches SharedPreferences / DB /
@@ -432,10 +433,6 @@ class AIRIApplication : Application() {
                 runDeferredStage("chat_sharing") {
                     ServiceLocator.chatSharingService
                     LoggingService.info(TAG, " ChatSharingService initialized (deferred)")
-                }
-                runDeferredStage("skill_manager") {
-                    ServiceLocator.skillManagerBackend
-                    LoggingService.info(TAG, " SkillManagerBackend initialized (deferred)")
                 }
                 runDeferredStage("reinforcement_memory") {
                     ReinforcementMemory.init(applicationContext)

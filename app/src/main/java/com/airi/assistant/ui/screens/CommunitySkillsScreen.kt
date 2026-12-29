@@ -229,6 +229,7 @@ private fun CommunitySkillCard(
 }
 @Composable
 private fun ImportTab(hub: CommunitySkillHub, onImported: (CommunitySkill) -> Unit) {
+    val notUsable = stringResource(R.string.community_not_usable)
     val scope = rememberCoroutineScope()
     var importUrl   by remember { mutableStateOf("") }
     var jsonPaste   by remember { mutableStateOf("") }
@@ -278,7 +279,7 @@ private fun ImportTab(hub: CommunitySkillHub, onImported: (CommunitySkill) -> Un
                             isLoading = true
                             result    = "Importing…"
                             when (val r = hub.importFromUrl(importUrl.trim())) {
-                                is CommunitySkillHub.ImportResult.Success -> { result = " ${r.skill.name} imported!"; onImported(r.skill) }
+                                is CommunitySkillHub.ImportResult.Success -> { result = " ${r.skill.name} imported!" + if (r.usableInChat) "" else "\n$notUsable"; onImported(r.skill) }
                                 is CommunitySkillHub.ImportResult.Error   -> result = " ${r.message}"
                                 is CommunitySkillHub.ImportResult.SecurityBlocked -> result = " ${r.reason}"
                             }
@@ -312,7 +313,7 @@ private fun ImportTab(hub: CommunitySkillHub, onImported: (CommunitySkill) -> Un
                             isLoading = true
                             result    = "Parsing…"
                             when (val r = hub.importFromJson(jsonPaste.trim())) {
-                                is CommunitySkillHub.ImportResult.Success -> { result = " ${r.skill.name} imported!"; onImported(r.skill) }
+                                is CommunitySkillHub.ImportResult.Success -> { result = " ${r.skill.name} imported!" + if (r.usableInChat) "" else "\n$notUsable"; onImported(r.skill) }
                                 is CommunitySkillHub.ImportResult.Error   -> result = " ${r.message}"
                                 is CommunitySkillHub.ImportResult.SecurityBlocked -> result = " ${r.reason}"
                             }

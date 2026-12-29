@@ -26,6 +26,7 @@ internal object ToolPermissionPolicy {
         "search_web" to ScopedPermissionRegistry.AgentPermission.SEARCH_WEB,
         "web_search" to ScopedPermissionRegistry.AgentPermission.SEARCH_WEB,
         "fetch_url" to ScopedPermissionRegistry.AgentPermission.SEARCH_WEB,
+        "browser_agent" to ScopedPermissionRegistry.AgentPermission.OPEN_BROWSER,
         "browser_open" to ScopedPermissionRegistry.AgentPermission.OPEN_BROWSER,
         "notes_create" to ScopedPermissionRegistry.AgentPermission.WRITE_NOTES,
         "notes_read" to ScopedPermissionRegistry.AgentPermission.READ_FILES,

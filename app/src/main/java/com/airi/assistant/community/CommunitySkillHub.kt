@@ -16,7 +16,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -28,11 +27,9 @@ import java.util.concurrent.TimeUnit
  * ── IMPORT PATHS ─────────────────────────────────────────────────────────────
  *  - [importFromUrl] — fetch skill.json from a raw URL (GitHub, CDN, etc.)
  *  - [importFromJson] — import a skill.json pasted directly as a string
- *  - [importFromFile] — import a local skill.json file from the device
  *
  * ── EXPORT ───────────────────────────────────────────────────────────────────
  *  - [exportToJson] — serialize an installed skill to sharable JSON
- *  - [exportToFile] — write the JSON to a file in the app's Downloads directory
  *
  * ── VERIFICATION & SANDBOX ───────────────────────────────────────────────────
  *  - [verify] — runs static analysis: schema check + security pattern scan
@@ -130,36 +127,15 @@ class CommunitySkillHub(private val context: Context) {
             val updated = (_skills.value + skill).distinctBy { it.id }
             saveAll(updated)
             _skills.value = updated
-            ImportResult.Success(skill)
+            ImportResult.Success(skill, usableInChat = linkToChat(skill))
         } catch (e: Exception) {
             ImportResult.Error("Parse error: ${e.message}")
-        }
-    }
-
-    suspend fun importFromFile(file: File): ImportResult = withContext(Dispatchers.IO) {
-        try {
-            val content = file.readText(Charsets.UTF_8)
-            importFromJson(content, sourceUrl = null)
-        } catch (e: Exception) {
-            ImportResult.Error("File read error: ${e.message}")
         }
     }
 
     // ── Export ────────────────────────────────────────────────────────────────
 
     fun exportToJson(skill: CommunitySkill): String = skill.rawJson
-
-    fun exportToFile(skill: CommunitySkill): File? {
-        return try {
-            val dir  = File(context.getExternalFilesDir(null), "skills").also { it.mkdirs() }
-            val file = File(dir, "${skill.name.replace(" ","_").lowercase()}_${skill.version}.json")
-            file.writeText(skill.rawJson, Charsets.UTF_8)
-            file
-        } catch (e: Exception) {
-            Log.e(TAG, "exportToFile failed: ${e.message}")
-            null
-        }
-    }
 
     // ── Verification ─────────────────────────────────────────────────────────
 
@@ -197,6 +173,12 @@ class CommunitySkillHub(private val context: Context) {
         val json     = runCatching { JSONObject(skill.rawJson) }.getOrNull()
             ?: return@withContext SandboxTestResult(false, "Invalid JSON")
         val endpoint = json.optString("endpoint")
+
+        if (endpoint.isNotBlank() &&
+            !runCatching { com.airi.assistant.assistant.ActiveModelRoute.cloudAllowed() }.getOrDefault(false)
+        ) {
+            return@withContext SandboxTestResult(false, context.getString(com.airi.assistant.R.string.community_needs_cloud))
+        }
 
         if (endpoint.isBlank()) {
             return@withContext SandboxTestResult(true, "No endpoint — prompt-only skill, auto-passed.")
@@ -236,6 +218,16 @@ class CommunitySkillHub(private val context: Context) {
         val updated = _skills.value.filter { it.id != skillId }
         saveAll(updated)
         _skills.value = updated
+        com.airi.assistant.domain.customskill.CustomSkillRepository.shared(context)
+            .deleteSkill(CommunitySkillBridge.storedId(skillId))
+    }
+
+    /** Registers the skill where the agent loop looks for tools. False: nothing executable. */
+    private fun linkToChat(skill: CommunitySkill): Boolean {
+        val runnable = CommunitySkillBridge.toCustomSkill(skill) ?: return false
+        com.airi.assistant.domain.customskill.CustomSkillRepository.shared(context).saveSkill(runnable)
+        com.airi.assistant.ai.skills.SkillRegistry.shared(context).setSkillEnabled(runnable.id, true)
+        return true
     }
 
     fun getById(id: String): CommunitySkill? = _skills.value.firstOrNull { it.id == id }
@@ -299,7 +291,7 @@ class CommunitySkillHub(private val context: Context) {
     // ── Result types ──────────────────────────────────────────────────────────
 
     sealed class ImportResult {
-        data class Success(val skill: CommunitySkill)           : ImportResult()
+        data class Success(val skill: CommunitySkill, val usableInChat: Boolean = false) : ImportResult()
         data class Error(val message: String)                   : ImportResult()
         data class SecurityBlocked(val reason: String)          : ImportResult()
     }

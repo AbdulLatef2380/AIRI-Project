@@ -52,6 +52,11 @@ class GenerativeUiComponentCatalogTest {
             """{"type":"approval","id":"ap","approvalId":"approval-1","taskId":"task-1","executionId":"execution-1","runId":"run-1","stepId":"step-1","actionId":"action-1","phase":"WAITING","expiresAt":1700000000000,"approveActionId":"approve-1","denyActionId":"deny-1","denyWithNoteActionId":"deny-note-1","alternativeActionId":"alternative-1"}""",
             """{"type":"diff_viewer","id":"diff","beforeArtifactId":"a1","afterArtifactId":"a2"}""",
             """{"type":"data_workspace","id":"data","artifactId":"a1","format":"csv"}""",
+            """{"type":"calculator","id":"ca","inputs":[{"id":"n","label":"N","min":0,"max":10}],"outputs":[{"id":"r","label":"R","expression":"n*2"}]}""",
+            """{"type":"sandbox","id":"sb","html":"<b>x</b>"}""",
+            """{"type":"badges","id":"bd","items":[{"id":"bdi","label":"New","tone":"positive"}]}""",
+            """{"type":"link_card","id":"lk","label":"Docs","url":"https://example.com/docs"}""",
+            """{"type":"columns","id":"co","items":[{"id":"c1","title":"A"},{"id":"c2","title":"B","points":["x"]}]}""",
         )
         val compiledIds = examples.map { example ->
             val document = GenerativeUiCompiler.compile(

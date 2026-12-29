@@ -263,18 +263,13 @@ private fun HistorySessionItem(
     onArchive: () -> Unit,
     onShare: () -> Unit,
 ) {
-    val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
-    // The section header already says the day, so recent rows only need the time.
-    val stamp = remember(session.updatedAt, section) {
-        val date = Date(session.updatedAt)
-        when (section) {
-            HistoryListPolicy.Section.TODAY, HistoryListPolicy.Section.YESTERDAY ->
-                android.text.format.DateFormat.getTimeFormat(context).format(date)
-            else -> android.text.format.DateFormat.getMediumDateFormat(context).format(date)
-        }
-    }
     val preview = remember(session.lastMessage) { HistoryListPolicy.preview(session.lastMessage.orEmpty()) }
+    val unnamed = session.title.isBlank() || session.title in setOf("New Chat", "New chat", "Chat", "محادثة جديدة")
+    val title = if (!unnamed) session.title else {
+        preview.takeUnless { it.startsWith("[Attachment") }.orEmpty()
+            .ifBlank { stringResource(R.string.history_new_chat) }
+    }
     // Each line follows its own first strong character, so mixed Arabic/English truncates correctly.
     val contentDirection = LocalTextStyle.current.copy(textDirection = TextDirection.Content)
 
@@ -282,34 +277,28 @@ private fun HistorySessionItem(
         Modifier.fillMaxWidth()
             .clip(AIRIShapes.md)
             .background(if (isCurrent) CosmicAccent.copy(alpha = 0.14f) else Color.Transparent)
-            .combinedClickable(onClick = onSelect, onLongClick = { menu = true })
+            .combinedClickable(
+                onClick = onSelect,
+                onLongClickLabel = stringResource(R.string.history_actions),
+                onLongClick = { menu = true },
+            )
             .semantics { selected = isCurrent }
-            .padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = if (isCurrent) CosmicAccent else AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        Icon(icon, null, tint = if (isCurrent) CosmicAccent else AiriTheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(
-                session.title.ifBlank { stringResource(R.string.history_new_chat) },
+                title,
                 style = contentDirection, color = AiriTheme.onBackground, fontSize = 15.sp,
                 fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Text(
-                preview.ifBlank { stringResource(R.string.history_no_messages) },
-                style = contentDirection, color = AiriTheme.onSurfaceVariant.copy(.65f), fontSize = 13.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(),
-            )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (session.isPinned) Icon(Icons.Outlined.PushPin, stringResource(R.string.history_pinned), tint = CosmicAccent, modifier = Modifier.size(14.dp))
-                if (isFavorite) Icon(Icons.Filled.Star, stringResource(R.string.history_favorite), tint = CosmicAccent, modifier = Modifier.size(14.dp))
-                Text(stamp, color = AiriTheme.onSurfaceVariant.copy(.55f), fontSize = 11.sp)
-            }
         }
+        if (session.isPinned) Icon(Icons.Outlined.PushPin, stringResource(R.string.history_pinned), tint = CosmicAccent, modifier = Modifier.size(14.dp))
+        if (isFavorite) Icon(Icons.Filled.Star, stringResource(R.string.history_favorite), tint = CosmicAccent, modifier = Modifier.size(14.dp))
         Box {
-            IconButton(onClick = { menu = true }) {
-                Icon(Icons.Outlined.MoreVert, stringResource(R.string.history_actions), tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-            }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 HistoryMenuItem(Icons.Outlined.PushPin, stringResource(if (session.isPinned) R.string.unpin_chat else R.string.pin_chat)) { menu = false; onPin() }
                 HistoryMenuItem(Icons.Outlined.Edit, stringResource(R.string.history_label)) { menu = false; onRename() }

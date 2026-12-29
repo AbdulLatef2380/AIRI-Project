@@ -197,4 +197,21 @@ class P1ArtifactFixesTest {
         while (true) { val e = z.nextEntry ?: break; if (e.name == name) return@use z.readBytes().toString(Charsets.UTF_8) }
         error("missing $name")
     }
+
+    @Test
+    fun airiThemeLineColoursTheDeckAndNeverShowsAsText() {
+        val content = "@airi-theme: night\nCover\n---\nNext"
+        org.junit.Assert.assertEquals(PptxGenerator.Pack.NIGHT, PptxGenerator.packOf(content))
+        org.junit.Assert.assertEquals("Cover", PptxGenerator.splitSlides(content).first().title)
+        val bytes = PptxGenerator.generate("deck.pptx", content).bytes
+        assertTrue(ArtifactFormatVerifier.verify("deck.pptx", PptxGenerator.MIME, bytes).ok)
+    }
+
+    @Test
+    fun previewReadsBackTheSlidesAndColours() {
+        val bytes = PptxGenerator.generate("deck.pptx", "@airi-theme: night\nA & B\n- one\n---\nNext").bytes
+        val deck = com.airi.assistant.ui.screens.readDeck(bytes.inputStream())!!
+        org.junit.Assert.assertEquals(listOf(listOf("A & B", "one"), listOf("Next")), deck.slides)
+        org.junit.Assert.assertEquals(0xFF10131FL, deck.background)
+    }
 }

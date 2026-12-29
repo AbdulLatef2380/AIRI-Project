@@ -179,6 +179,7 @@ class AnthropicAdapter(
                                                     delta.optString("partial_json", "")
                                                 } else current.argumentsJson + delta.optString("partial_json", "")
                                             )
+                                            nativeCalls[id]?.let { request.onToolDraft?.invoke(it.name, it.argumentsJson) }
                                         }
                                     } else {
                                         val token = extractDeltaText(payload)

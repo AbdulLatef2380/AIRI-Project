@@ -46,6 +46,7 @@ class ScheduledJobOrchestrator(private val context: Context) {
         private const val PREFS_NAME   = "airi_scheduled_jobs"
         private const val KEY_JOBS     = "jobs_v1"
         private const val MIN_PERIODIC_MINUTES = 15L
+        private val STORE_LOCK = Any()
     }
 
     private val prefs      = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -140,7 +141,11 @@ class ScheduledJobOrchestrator(private val context: Context) {
         timeOfDay: String? = null,
         approvalMode: ApprovalMode = ApprovalMode.CONFIRM,
         connectorId: String? = null,
-        modelId: String? = null
+        modelId: String? = null,
+        firstRunAtMs: Long? = null,
+        endAtMs: Long? = null,
+        /** Day of month a monthly task was asked for; may exceed the first run's day. */
+        monthAnchorDay: Int? = null
     ): ScheduledJob {
         ScheduledJobInputPolicy.requireValid(agentId, payload, label)
         stableJobId?.let { id ->
@@ -150,14 +155,23 @@ class ScheduledJobOrchestrator(private val context: Context) {
             }
         }
 
-        val safeInterval = intervalMinutes.coerceAtLeast(MIN_PERIODIC_MINUTES)
+        var safeInterval = intervalMinutes.coerceAtLeast(MIN_PERIODIC_MINUTES)
+        val now = System.currentTimeMillis()
+        // With a chosen time the first run waits for it; other callers keep the previous behaviour.
+        val firstRunAt = firstRunAtMs ?: ScheduleTime.nextRunMs(timeOfDay, now)
+        // A calendar month has no fixed length: wake daily and let the worker pick the day.
+        val monthDay = firstRunAt?.takeIf { recurrence == ScheduleRecurrence.MONTHLY }
+            ?.let { monthAnchorDay ?: ScheduleTime.dayOfMonth(it) } ?: 0
+        if (monthDay > 0) safeInterval = 24L * 60
         val job = ScheduledJob(
             id          = stableJobId ?: UUID.randomUUID().toString(),
             agentId     = agentId,
             payload     = payload,
             label       = label,
             type        = ScheduleType.PERIODIC,
-            triggerAtMs = System.currentTimeMillis() + safeInterval * 60_000L,
+            triggerAtMs = firstRunAt ?: (now + safeInterval * 60_000L),
+            endAtMs = endAtMs,
+            monthDay = monthDay.takeIf { it > 0 },
             intervalMs  = safeInterval * 60_000L,
             requiresNetwork = requiresNet,
             projectId = projectId,
@@ -181,10 +195,13 @@ class ScheduledJobOrchestrator(private val context: Context) {
             .putString(ScheduledAgentWorker.KEY_CONNECTOR_ID, connectorId)
             .putString(ScheduledAgentWorker.KEY_MODEL_ID, modelId)
             .putString(ScheduledAgentWorker.KEY_APPROVAL_MODE, approvalMode.name)
+            .putInt(ScheduledAgentWorker.KEY_MONTH_DAY, monthDay)
+            .putLong(ScheduledAgentWorker.KEY_END_AT, endAtMs ?: 0L)
             .build()
         val request = PeriodicWorkRequestBuilder<ScheduledAgentWorker>(
             safeInterval, TimeUnit.MINUTES
         )
+            .apply { firstRunAt?.let { setInitialDelay(it - now, TimeUnit.MILLISECONDS) } }
             .setInputData(data)
             .setConstraints(constraints)
             .addTag("airi_job_${job.id}")
@@ -273,7 +290,8 @@ class ScheduledJobOrchestrator(private val context: Context) {
         val raw = prefs.getString(KEY_JOBS, "[]") ?: "[]"
         return runCatching {
             val arr = JSONArray(raw)
-            (0 until arr.length()).map { parseJob(arr.getJSONObject(it)) }
+            (0 until arr.length())
+                .mapNotNull { runCatching { parseJob(arr.getJSONObject(it)) }.getOrNull() }
                 .sortedBy { it.triggerAtMs }
         }.getOrDefault(emptyList())
     }
@@ -289,7 +307,7 @@ class ScheduledJobOrchestrator(private val context: Context) {
         outcome: ScheduledJobOutcome,
         durableTaskId: String? = null,
         completedManualRunRequestId: String? = null
-    ) {
+    ): Unit = synchronized(STORE_LOCK) {
         val current = listJobs().toMutableList()
         val index = current.indexOfFirst { it.id == jobId }
         if (index >= 0) {
@@ -341,22 +359,25 @@ class ScheduledJobOrchestrator(private val context: Context) {
         .putString(ScheduledAgentWorker.KEY_PROJECT_ID, job.projectId)
         .putString(ScheduledAgentWorker.KEY_OWNER_ID, job.ownerId)
         .putInt(ScheduledAgentWorker.KEY_PRIVACY_LEVEL, job.privacyLevel)
+        .putString(ScheduledAgentWorker.KEY_CONNECTOR_ID, job.connectorId)
+        .putString(ScheduledAgentWorker.KEY_MODEL_ID, job.modelId)
+        .putString(ScheduledAgentWorker.KEY_APPROVAL_MODE, job.approvalMode.name)
         .putBoolean(ScheduledAgentWorker.KEY_MANUAL_RUN, manualRun)
         .build()
 
-    private fun persistJob(job: ScheduledJob) {
+    private fun persistJob(job: ScheduledJob): Unit = synchronized(STORE_LOCK) {
         val current = listJobs().toMutableList()
         current.removeAll { it.id == job.id }
         current.add(job)
         persistAllJobs(current)
     }
 
-    private fun removePersistedJob(jobId: String): Boolean {
+    private fun removePersistedJob(jobId: String): Boolean = synchronized(STORE_LOCK) {
         val current = listJobs().toMutableList()
         val before  = current.size
         current.removeAll { it.id == jobId }
         persistAllJobs(current)
-        return current.size < before
+        current.size < before
     }
 
     private fun persistAllJobs(jobs: List<ScheduledJob>) {
@@ -372,6 +393,8 @@ class ScheduledJobOrchestrator(private val context: Context) {
         put("label",        job.label)
         put("type",         job.type.name)
         put("trigger_at",   job.triggerAtMs)
+        job.endAtMs?.let { put("end_at", it) }
+        job.monthDay?.let { put("month_day", it) }
         put("interval_ms",  job.intervalMs ?: JSONObject.NULL)
         put("requires_network", job.requiresNetwork)
         put("work_request_id", job.workRequestId ?: JSONObject.NULL)
@@ -396,6 +419,8 @@ class ScheduledJobOrchestrator(private val context: Context) {
         label       = json.getString("label"),
         type        = ScheduleType.valueOf(json.getString("type")),
         triggerAtMs = json.getLong("trigger_at"),
+        endAtMs = json.optLong("end_at").takeIf { it > 0 },
+        monthDay = json.optInt("month_day").takeIf { it > 0 },
         intervalMs  = if (json.isNull("interval_ms")) null else json.getLong("interval_ms"),
         requiresNetwork = json.optBoolean("requires_network", false),
         workRequestId = json.optString("work_request_id").takeUnless { it.isBlank() || it == "null" },
@@ -442,7 +467,11 @@ data class ScheduledJob(
     val timeOfDay: String? = null,
     val approvalMode: ApprovalMode = ApprovalMode.CONFIRM,
     val connectorId: String? = null,
-    val modelId: String? = null
+    val modelId: String? = null,
+    /** Periodic jobs stop after this moment; null means they never end. */
+    val endAtMs: Long? = null,
+    /** Anchor day of a monthly task. */
+    val monthDay: Int? = null
 )
 
 enum class ScheduleType { ONE_TIME, PERIODIC }

@@ -31,7 +31,7 @@ function broker() {
   return instance;
 }
 const secretList = Object.values(SECRETS);
-const baseOptions = { enforceAppCheck: true, secrets: secretList, timeoutSeconds: 30, memory: '256MiB', maxInstances: 20 };
+const baseOptions = { enforceAppCheck: true, cors: false, secrets: secretList, timeoutSeconds: 30, memory: '256MiB', maxInstances: 20 };
 function actionFor(method) { return ['brokerRevoke', 'brokerAck'].includes(method) ? 'delete' : 'read'; }
 function guarded(method) {
   return async (request) => {

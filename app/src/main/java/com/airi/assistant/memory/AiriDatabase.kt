@@ -629,6 +629,8 @@ abstract class AiriDatabase : RoomDatabase() {
                 "airi_memory_db"
             )
                 .addMigrations(*migrations())
+                .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+                .addCallback(SqlitePragmas)
                 .build()
 
         // ── Database backup ──────────────────────────────────────────
@@ -653,7 +655,15 @@ abstract class AiriDatabase : RoomDatabase() {
             }
             return try {
                 // Checkpoint WAL to ensure the main db file is up-to-date.
-                db.openHelper.writableDatabase.execSQL("PRAGMA wal_checkpoint(TRUNCATE)")
+                // wal_checkpoint returns a row, so it must go through query(), not execSQL().
+                // Column 0 is non-zero when the checkpoint could not complete.
+                val busy = db.openHelper.writableDatabase
+                    .query("PRAGMA wal_checkpoint(TRUNCATE)")
+                    .use { cursor -> !cursor.moveToFirst() || cursor.getInt(0) != 0 }
+                if (busy) {
+                    Log.w(TAG, "exportBackup: WAL checkpoint incomplete")
+                    return false
+                }
 
                 val dbFile = context.getDatabasePath("airi_memory_db")
                 if (!dbFile.exists()) {

@@ -21,7 +21,7 @@ reminder = read("app/src/main/java/com/airi/assistant/ai/skills/impl/ReminderPla
 terminal = read("app/src/main/java/com/airi/assistant/terminal/IsolatedTerminalClient.kt")
 profile = read("baselineprofile/src/main/java/com/airi/assistant/baselineprofile/AiriBaselineProfile.kt")
 
-require("attachment generation does not inherit Main", "generationJob = viewModelScope.launch(Dispatchers.Default, start = CoroutineStart.LAZY)" in chat)
+require("attachment generation does not inherit Main", "generationJob = AppScope.scope.launch(Dispatchers.Default, start = CoroutineStart.LAZY)" in chat)
 require("initial/session page reads use IO", "withContext(Dispatchers.IO) { runCatching" in chat and "loadSessionPage(sessionId, CHAT_HISTORY_PAGE_SIZE, requestedOffset)\n            } }.onSuccess" in chat)
 require("refresh sessions uses IO", "val sessions = withContext(Dispatchers.IO) { memoryManager.getAllSessions() }" in chat)
 require("chat import persistence uses IO", "val (added, newUiMessages) = withContext(Dispatchers.IO)" in chat)

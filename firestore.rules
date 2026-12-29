@@ -223,6 +223,21 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Sync operation ledger (CloudSyncCoordinator.operationMarker). It sits one level below
+    // sync_meta, so the sync_meta rule above does not cover it.
+    match /users/{userId}/sync_meta/operations/entries/{entryId} {
+      allow read: if activeUser(userId);
+      allow create, update: if activeUser(userId)
+        && entryId.size() == 64
+        && request.resource.data.keys().hasOnly(['operationId', 'kind', 'committedAtMs'])
+        && request.resource.data.keys().hasAll(['operationId', 'kind', 'committedAtMs'])
+        && request.resource.data.operationId is string
+        && request.resource.data.operationId.size() <= 16384
+        && request.resource.data.kind in ['profile', 'memory', 'task_continuity']
+        && request.resource.data.committedAtMs is int;
+      allow delete: if false;
+    }
+
     match /users/{userId}/memory/{memoryId} {
       allow read: if activeUser(userId);
       allow create, update: if activeUser(userId) && validMemory(memoryId);

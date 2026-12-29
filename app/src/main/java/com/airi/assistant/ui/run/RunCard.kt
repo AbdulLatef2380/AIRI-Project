@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.PriorityHigh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -86,24 +88,38 @@ fun RunCard(model: RunCardModel, onOpen: () -> Unit, modifier: Modifier = Modifi
     val steps = pluralStringResource(R.plurals.run_card_steps, model.stepCount, model.stepCount)
     val description = stringResource(R.string.run_card_cd, model.title, "$statusText, $steps")
 
+    // A card while it runs; once finished, one quiet closing line under the reply.
+    val running = model.status == RunCardStatus.RUNNING
+    val surface = if (running) {
+        Modifier.background(traceCardSurface()).border(0.5.dp, AiriTheme.onSurface.copy(alpha = 0.10f), shape)
+    } else {
+        Modifier
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(traceCardSurface())
-            .border(0.5.dp, AiriTheme.onSurface.copy(alpha = 0.10f), shape)
+            .then(surface)
             .clickable(onClick = onOpen)
             .semantics(mergeDescendants = true) { contentDescription = description }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = if (running) 12.dp else 4.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Outlined.AutoAwesome, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        val mark = when (model.status) {
+            RunCardStatus.RUNNING -> Icons.Outlined.AutoAwesome
+            RunCardStatus.COMPLETED -> Icons.Outlined.Check
+            RunCardStatus.PARTIAL, RunCardStatus.FAILED -> Icons.Outlined.PriorityHigh
+        }
+        Icon(mark, null, tint = statusColor, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f).clearAndSetSemantics { }, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-                model.title, color = AiriTheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            if (running) {
+                Text(
+                    model.title, color = AiriTheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (model.status == RunCardStatus.RUNNING) {
                     CircularProgressIndicator(Modifier.size(11.dp), strokeWidth = 1.5.dp, color = AiriTheme.onSurface)

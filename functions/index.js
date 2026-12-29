@@ -36,7 +36,7 @@ async function pairedDevice(uid, deviceId, platform) {
 }
 
 // Creates a short-lived session binding one paired Android controller to one paired desktop.
-exports.createRemoteSession = onCall({ enforceAppCheck: true }, async (request) => {
+exports.createRemoteSession = onCall({ enforceAppCheck: true, cors: false }, async (request) => {
   const uid = request.auth && request.auth.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'Sign in first');
 
@@ -72,7 +72,7 @@ exports.createRemoteSession = onCall({ enforceAppCheck: true }, async (request) 
 });
 
 // Revokes a session. Only the owning account can do it.
-exports.revokeRemoteSession = onCall({ enforceAppCheck: true }, async (request) => {
+exports.revokeRemoteSession = onCall({ enforceAppCheck: true, cors: false }, async (request) => {
   const uid = request.auth && request.auth.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'Sign in first');
   const desktopDeviceId = requireString(request.data && request.data.desktopDeviceId, 'desktopDeviceId');

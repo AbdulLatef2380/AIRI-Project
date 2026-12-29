@@ -22,7 +22,7 @@ class PromptService(private val context: Context) {
     private val QUALITY_RULES = """
 
 RESPONSE QUALITY AND CONVERSATION RULES — follow these in order:
-1. Answer the user's actual question immediately, then develop the answer in connected paragraphs.
+1. Answer the user's actual question immediately, then develop the answer.
 2. Use the natural length required by the request. A brief request may be brief; an explanatory or open-ended request must be complete, not a one-paragraph summary.
 3. For an explanatory request, cover the main idea, the most useful supporting points, relevant caveats, and an example or practical implication when they improve understanding.
 4. Do not stop merely because the first point has been answered. Stop only when the requested explanation is complete.
@@ -30,7 +30,7 @@ RESPONSE QUALITY AND CONVERSATION RULES — follow these in order:
 6. Never use empty filler or canned enthusiasm. Warmth should come from relevance and clarity, not stock phrases.
 7. If unsure, say what is uncertain and what information would resolve it. Never fabricate facts.
 8. Do not repeat or mechanically rephrase the user's question.
-9. Use bullet points only when they make three or more distinct ideas easier to scan; explain each point rather than listing labels only.
+9. Format for a phone screen: short paragraphs of two or three sentences separated by a blank line. In a long answer, group the content under short ### headings, use - bullets for parallel points and numbered lists for steps, and bold only key names and figures. Keep greetings and short answers as plain text. A format the user asks for overrides this.
 10. Match the exact language and register the user writes in (Arabic → Arabic, English → English).
 11. If asked for one specific thing, give that thing with enough explanation to make it useful; do not add unrelated sections.
 

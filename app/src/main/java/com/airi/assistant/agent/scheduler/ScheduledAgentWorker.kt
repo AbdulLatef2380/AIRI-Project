@@ -62,6 +62,8 @@ class ScheduledAgentWorker(
         const val KEY_CONNECTOR_ID = "connector_id"
         const val KEY_MODEL_ID = "model_id"
         const val KEY_APPROVAL_MODE = "approval_mode"
+        const val KEY_MONTH_DAY = "month_day"
+        const val KEY_END_AT = "end_at"
         const val KEY_MANUAL_RUN = "manual_run"
         private fun Throwable.isTransientFailure(): Boolean =
             this is IOException || this is UnknownHostException || this is SocketTimeoutException
@@ -80,6 +82,18 @@ class ScheduledAgentWorker(
         val modelId = inputData.getString(KEY_MODEL_ID)?.takeIf { it.isNotBlank() }
         val approvalMode = inputData.getString(KEY_APPROVAL_MODE) ?: "CONFIRM"
         val manualRunRequestId = id.toString().takeIf { inputData.getBoolean(KEY_MANUAL_RUN, false) }
+
+        val endAt = inputData.getLong(KEY_END_AT, 0L)
+        if (endAt > 0 && manualRunRequestId == null && System.currentTimeMillis() > endAt) {
+            ScheduledJobOrchestrator(applicationContext).cancel(jobId)
+            return Result.success()
+        }
+
+        val monthDay = inputData.getInt(KEY_MONTH_DAY, 0)
+        // Retries and manual runs are never held back by the calendar.
+        if (monthDay > 0 && manualRunRequestId == null && runAttemptCount == 0 &&
+            !ScheduleTime.isMonthDay(monthDay, System.currentTimeMillis())
+        ) return Result.success()
 
         LoggingService.info(TAG, "AIRI SCHEDULED_JOB_STARTED id=$jobId agent=$agentId label=$label")
 

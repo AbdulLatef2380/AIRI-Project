@@ -7,6 +7,11 @@ import org.json.JSONObject
 internal class OpenAIResponsesToolCallAccumulator {
     private val callsByItemId = linkedMapOf<String, NativeToolCallWire.Call>()
 
+    private var latestItemId: String? = null
+
+    /** The call whose arguments grew last. */
+    fun latest(): NativeToolCallWire.Call? = latestItemId?.let(callsByItemId::get)
+
     fun accept(payload: String) {
         val root = runCatching { JSONObject(payload) }.getOrNull() ?: return
         when (root.optString("type")) {
@@ -19,6 +24,7 @@ internal class OpenAIResponsesToolCallAccumulator {
                 callsByItemId[itemId] = current.copy(
                     argumentsJson = current.argumentsJson + root.optString("delta"),
                 )
+                latestItemId = itemId
             }
             "response.function_call_arguments.done" -> {
                 val itemId = root.optString("item_id")

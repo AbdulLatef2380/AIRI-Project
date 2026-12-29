@@ -4,6 +4,13 @@ import com.airi.assistant.execution.ExecutionRequest
 
 /** Provider-neutral tool declaration serializer helpers. */
 internal object ToolDefinitionJson {
+    private val stepLabel = ExecutionRequest.ToolParameter(
+        name = com.airi.assistant.agent.loop.tool.TextToolCallProtocol.STEP_LABEL,
+        type = "string",
+        description = "A few words in the user's language saying what this call does, shown in the activity log.",
+        required = false,
+    )
+
     fun openAiFunction(definition: ExecutionRequest.ToolDefinition): String = buildString {
         append("{\"type\":\"function\",\"function\":{")
         append("\"name\":").append(q(definition.name))
@@ -36,7 +43,12 @@ internal object ToolDefinitionJson {
     private fun parameters(definition: ExecutionRequest.ToolDefinition, uppercaseType: Boolean): String = buildString {
         append("{\"type\":").append(q(if (uppercaseType) "OBJECT" else "object"))
         append(",\"properties\":{")
-        definition.parameters.forEachIndexed { index, parameter ->
+        // Offered on every tool so the activity log can say what a call does. Local models do not
+        // get it: their contract is text and every line costs context.
+        val offered = if (definition.parameters.any { it.name == stepLabel.name }) {
+            definition.parameters
+        } else definition.parameters + stepLabel
+        offered.forEachIndexed { index, parameter ->
             if (index > 0) append(",")
             append(q(parameter.name)).append(":").append(parameterSchema(parameter, uppercaseType))
         }

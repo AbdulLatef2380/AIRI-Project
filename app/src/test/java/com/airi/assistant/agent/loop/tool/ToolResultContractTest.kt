@@ -109,14 +109,14 @@ class ToolResultContractTest {
     }
 
     @Test
-    fun imageProviderFailureIsTerminalAndNotRetryable() {
+    fun imageProviderFailureBlocksASecondBilledCall() {
         val result = ToolDispatcher.ToolResult.Error(
             message = "Image provider returned HTTP 503",
             code = ToolErrorCodes.IMAGE_GENERATION_FAILED,
             retryable = false,
         )
 
-        assertTrue(ArtifactToolFailurePolicy.shouldStopExecution("generate_image_from_prompt", result))
+        assertTrue(ArtifactToolFailurePolicy.shouldBlockRetry("generate_image_from_prompt", result, failures = 1))
         assertTrue(!result.retryable)
     }
 
@@ -144,13 +144,13 @@ class ToolResultContractTest {
     }
 
     @Test
-    fun artifactPermissionFailureIsTerminalForThisExecution() {
+    fun artifactPermissionFailureBlocksTheToolForThisExecution() {
         val result = ToolDispatcher.ToolResult.Error(
             message = "This artifact operation requires a task-owned context.",
             code = ToolErrorCodes.PERMISSION_DENIED,
         )
 
-        assertTrue(ArtifactToolFailurePolicy.shouldStopExecution("generate_image_from_prompt", result))
+        assertTrue(ArtifactToolFailurePolicy.shouldBlockRetry("generate_image_from_prompt", result, failures = 1))
         assertTrue(result.message.contains("task-owned context"))
     }
 
@@ -165,13 +165,13 @@ class ToolResultContractTest {
     }
 
     @Test
-    fun websiteAndAppArtifactFailuresAreTerminal() {
+    fun localArtifactFailureAllowsOneMoreAttempt() {
         val result = ToolDispatcher.ToolResult.Error(
             message = "Artifact generation failed",
             code = ToolErrorCodes.FILE_GENERATION_FAILED,
         )
-        assertTrue(ArtifactToolFailurePolicy.shouldStopExecution("generate_website", result))
-        assertTrue(ArtifactToolFailurePolicy.shouldStopExecution("generate_app", result))
+        assertTrue(!ArtifactToolFailurePolicy.shouldBlockRetry("generate_website", result, failures = 1))
+        assertTrue(ArtifactToolFailurePolicy.shouldBlockRetry("generate_app", result, failures = 2))
     }
 
     @Test

@@ -116,7 +116,7 @@ object RuntimeToolCatalog {
                     (contract.schema.actionClass == ToolSchema.ActionClass.READ ||
                         contract.schema.name in deviceTargetedBuiltins ||
                         contract.schema.name in generationTargetedBuiltins ||
-                        contract.schema.name in setOf("terminal_execute", "write_file")) -> exposed += contract
+                        contract.schema.name in setOf("terminal_execute", "write_file", "browser_agent")) -> exposed += contract
                 else -> filtered += FilteredTool(contract.schema.name, Reason.NOT_READY)
             }
         }
@@ -128,6 +128,9 @@ object RuntimeToolCatalog {
             if (intent.requires(CapabilityIntentDetector.Capability.WEB_SEARCH)) {
                 add("web_search")
                 add("fetch_url")
+            }
+            if (listOf("المتصفح", "افتح موقع", "افتح الموقع", "browser", "website").any { requestText.contains(it, ignoreCase = true) }) {
+                add("browser_agent")
             }
             if (intent.requires(CapabilityIntentDetector.Capability.DEVICE_STATE) &&
                 (requestText.contains("screen", ignoreCase = true) || requestText.contains("الشاشة"))) add("read_screen")

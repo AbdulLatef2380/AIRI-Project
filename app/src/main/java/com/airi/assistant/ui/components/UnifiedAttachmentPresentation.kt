@@ -107,7 +107,7 @@ import kotlinx.coroutines.withContext
 object AttachmentPresentationTokens {
     val minTouchTarget = 48.dp
     val collectionSpacing = 8.dp
-    val cardRadius = 12.dp
+    val cardRadius = 20.dp
     /** Room reserved around a composer preview so its 48dp remove target sits on the corner. */
     val badgeGutter = 8.dp
 }

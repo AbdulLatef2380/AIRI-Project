@@ -86,5 +86,10 @@ class LoginFeedbackPolicyTest {
             LoginFeedbackPolicy.emailValidation(email = "airi@example.com", password = "12345"),
         )
         assertNull(LoginFeedbackPolicy.emailValidation(email = "airi@example.com", password = "123456"))
+        assertEquals(
+            LoginFeedback.NEW_PASSWORD_TOO_SHORT,
+            LoginFeedbackPolicy.emailValidation("airi@example.com", "1234567", isNewAccount = true),
+        )
+        assertNull(LoginFeedbackPolicy.emailValidation("airi@example.com", "12345678", isNewAccount = true))
     }
 }

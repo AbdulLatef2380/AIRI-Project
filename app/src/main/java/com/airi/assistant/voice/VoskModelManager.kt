@@ -192,7 +192,7 @@ object VoskModelManager {
                         if (rel.isNotEmpty()) {
                             val outFile = File(finalDir, rel)
                             // ZipSlip protection
-                            if (!outFile.canonicalPath.startsWith(finalDir.canonicalPath)) {
+                            if (!outFile.canonicalPath.isInside(finalDir.canonicalPath)) {
                                 throw SecurityException("Zip entry escapes destination: $name")
                             }
                             if (entry.isDirectory) outFile.mkdirs()
@@ -470,7 +470,7 @@ object VoskModelManager {
                     val outFile = File(dest, rel)
                     // ZipSlip protection
                     val canonical = outFile.canonicalPath
-                    if (!canonical.startsWith(dest.canonicalPath)) {
+                    if (!canonical.isInside(dest.canonicalPath)) {
                         throw SecurityException("Zip entry escapes destination: $name")
                     }
                     if (entry.isDirectory) {
@@ -488,3 +488,6 @@ object VoskModelManager {
         }
     }
 }
+
+/** A bare prefix test would also accept a sibling such as `model-evil` next to `model`. */
+private fun String.isInside(root: String): Boolean = this == root || startsWith(root + java.io.File.separator)

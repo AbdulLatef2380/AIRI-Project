@@ -37,10 +37,45 @@ object PptxGenerator {
     /** One slide's worth of text; shared with the ODP writer so both formats split content identically. */
     internal class SlideModel(val title: String, val lines: List<String>)
 
+    /** AIRI colour packs. Without the directive line the deck is exactly the plain one. */
+    internal enum class Pack(val id: String, val background: String, val text: String, val accent: String) {
+        NIGHT("night", "10131F", "F2F3F8", "8B78F0"),
+        CLOUD("cloud", "F4F6FB", "1B1F33", "4F46E5"),
+        PALM("palm", "0F2A24", "EEF5F1", "E0B354"),
+    }
+
+    private val PACK_LINE = Regex("\\A\\s*@airi-theme:[ \\t]*([A-Za-z]*)[^\\n]*\\n?")
+
+    internal fun packOf(content: String): Pack? =
+        PACK_LINE.find(content)?.groupValues?.get(1)?.let { id -> Pack.entries.firstOrNull { it.id == id.lowercase() } }
+
+    private fun themeXml(pack: Pack?): String {
+        if (pack == null) return THEME_XML
+        return listOf("dk1" to pack.text, "lt1" to pack.background, "accent1" to pack.accent)
+            .fold(THEME_XML) { xml, (slot, colour) ->
+                xml.replace(Regex("<a:$slot>.*?</a:$slot>", RegexOption.DOT_MATCHES_ALL), "<a:$slot><a:srgbClr val=\"$colour\"/></a:$slot>")
+            }
+    }
+
+    /** AIRI's thread: a hairline with a dot marking how far the deck has come; mirrored for RTL. */
+    private fun thread(number: Int, total: Int, rtl: Boolean): String {
+        val start = 838200L
+        val width = 10515600L
+        val dot = 137160L
+        val progress = if (total < 2) 0L else (width - dot) * (number - 1) / (total - 1)
+        val x = if (rtl) start + width - dot - progress else start + progress
+        return shape(90, "rect", start, 6492240L, width, 12700L) + shape(91, "ellipse", x, 6430010L, dot, dot)
+    }
+
+    private fun shape(id: Int, geometry: String, x: Long, y: Long, cx: Long, cy: Long) =
+        "<p:sp><p:nvSpPr><p:cNvPr id=\"$id\" name=\"Thread $id\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>" +
+            "<a:xfrm><a:off x=\"$x\" y=\"$y\"/><a:ext cx=\"$cx\" cy=\"$cy\"/></a:xfrm><a:prstGeom prst=\"$geometry\"><a:avLst/></a:prstGeom>" +
+            "<a:solidFill><a:schemeClr val=\"accent1\"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>"
+
     /** Splits `---`-separated content into slides, continuing long bodies on numbered slides. */
     internal fun splitSlides(content: String): List<SlideModel> {
         require(content.length <= MAX_CONTENT_CHARS) { "Presentation content is too large" }
-        val slides = content.split(SLIDE_SEPARATOR)
+        val slides = content.replaceFirst(PACK_LINE, "").split(SLIDE_SEPARATOR)
             .filter { it.isNotBlank() }
             .flatMap(::toSlides)
         require(slides.isNotEmpty()) { "Presentation must contain at least one slide" }
@@ -54,6 +89,7 @@ object PptxGenerator {
         val safeName = fileName.trim().substringAfterLast('/').substringAfterLast('\\')
         require(safeName.isNotBlank()) { "A file name is required" }
         val slides = splitSlides(content)
+        val pack = packOf(content)
         val modified = XmlText.nowW3c()
         val bytes = zipBytes { zip ->
             entry(zip, "[Content_Types].xml", contentTypes(slides.size))
@@ -66,13 +102,13 @@ object PptxGenerator {
             entry(zip, "ppt/slideMasters/_rels/slideMaster1.xml.rels", slideMasterRelationships())
             entry(zip, "ppt/slideLayouts/slideLayout1.xml", SLIDE_LAYOUT_XML)
             entry(zip, "ppt/slideLayouts/_rels/slideLayout1.xml.rels", relationships(listOf(Triple("rId1", "$REL/slideMaster", "../slideMasters/slideMaster1.xml"))))
-            entry(zip, "ppt/theme/theme1.xml", THEME_XML)
+            entry(zip, "ppt/theme/theme1.xml", themeXml(pack))
             entry(zip, "ppt/presProps.xml", "$DECL<p:presentationPr xmlns:a=\"$DML\" xmlns:r=\"$REL\" xmlns:p=\"$PML\"/>")
             entry(zip, "ppt/viewProps.xml", viewProps())
             entry(zip, "ppt/tableStyles.xml", "$DECL<a:tblStyleLst xmlns:a=\"$DML\" def=\"{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}\"/>")
             slides.forEachIndexed { index, model ->
                 val number = index + 1
-                entry(zip, "ppt/slides/slide$number.xml", slide(model, number))
+                entry(zip, "ppt/slides/slide$number.xml", slide(model, number, pack?.let { thread(number, slides.size, XmlText.isRtl(slides.first().title)) }.orEmpty()))
                 entry(zip, "ppt/slides/_rels/slide$number.xml.rels", relationships(listOf(Triple("rId1", "$REL/slideLayout", "../slideLayouts/slideLayout1.xml"))))
             }
         }
@@ -152,7 +188,7 @@ object PptxGenerator {
     private fun viewProps() = "$DECL<p:viewPr xmlns:a=\"$DML\" xmlns:r=\"$REL\" xmlns:p=\"$PML\"><p:normalViewPr>" +
         "<p:restoredLeft sz=\"15620\"/><p:restoredTop sz=\"94660\"/></p:normalViewPr><p:gridSpacing cx=\"76200\" cy=\"76200\"/></p:viewPr>"
 
-    private fun slide(model: SlideModel, number: Int): String {
+    private fun slide(model: SlideModel, number: Int, decoration: String): String {
         val count = model.lines.size
         val bodySize = when {
             count <= 6 -> 2800
@@ -164,7 +200,7 @@ object PptxGenerator {
         val bodyParagraphs = if (model.lines.isEmpty()) "<a:p><a:endParaRPr lang=\"en-US\"/></a:p>"
         else model.lines.joinToString("") { paragraph(it, bodySize) }
         val body = placeholder(3, "Content $number", "idx=\"1\"", bodyParagraphs)
-        return "$DECL<p:sld xmlns:a=\"$DML\" xmlns:r=\"$REL\" xmlns:p=\"$PML\"><p:cSld><p:spTree>$GROUP_PROPS$title$body</p:spTree></p:cSld>" +
+        return "$DECL<p:sld xmlns:a=\"$DML\" xmlns:r=\"$REL\" xmlns:p=\"$PML\"><p:cSld><p:spTree>$GROUP_PROPS$title$body$decoration</p:spTree></p:cSld>" +
             "<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"
     }
 

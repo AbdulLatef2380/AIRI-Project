@@ -79,6 +79,13 @@ try {
   await verify('owner paired-device creation is denied', assertFails(setDoc(doc(alice, 'users/alice/devices/android-3'), validDevice('android-3', 'ANDROID', 'PAIRED'))));
   await verify('other user device creation is denied', assertFails(setDoc(doc(bob, 'users/alice/devices/desktop-3'), validDevice('desktop-3', 'DESKTOP'))));
 
+  const marker = 'users/alice/sync_meta/operations/entries/' + 'a'.repeat(64);
+  const markerData = { operationId: 'profile:alice:1', kind: 'profile', committedAtMs: now };
+  await verify('owner reads a missing sync marker', assertSucceeds(getDoc(doc(alice, marker))));
+  await verify('owner writes a sync marker', assertSucceeds(setDoc(doc(alice, marker), markerData)));
+  await verify('other user cannot read a sync marker', assertFails(getDoc(doc(bob, marker))));
+  await verify('sync marker with extra fields is denied', assertFails(setDoc(doc(alice, marker), { ...markerData, extra: 1 })));
+
   await verify('active-session allowlisted command is allowed', assertSucceeds(setDoc(doc(alice, 'users/alice/devices/desktop-1/commands/command-1'), validCommand())));
   await verify('unknown command is denied', assertFails(setDoc(doc(alice, 'users/alice/devices/desktop-1/commands/command-2'), validCommand({ commandId: 'command-2', commandType: 'UNKNOWN' }))));
   await verify('oversized text payload is denied', assertFails(setDoc(doc(alice, 'users/alice/devices/desktop-1/commands/command-3'), validCommand({ commandId: 'command-3', commandType: 'SUBMIT_TEXT_REQUEST', payload: { text: 'x'.repeat(8_001) } }))));

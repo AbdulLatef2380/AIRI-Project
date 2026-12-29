@@ -45,7 +45,6 @@ import com.airi.assistant.agent.durable.DurableTaskManager
 import com.airi.assistant.agent.learning.SkillOutcomeScorer
 import com.airi.assistant.agent.workspace.WorkspaceRegistry
 import com.airi.assistant.domain.policy.UnifiedPolicyGate
-import com.airi.assistant.domain.skill.SkillManagerBackend
 import com.airi.assistant.domain.skill.SkillService
 import com.airi.assistant.domain.auth.DataDeletionCoordinator
 import com.airi.assistant.domain.customskill.CustomSkillRuntimePort
@@ -953,12 +952,6 @@ object ServiceLocator {
     // Singleton object — exposes the stateless dynamic prompt assembler.
     val dynamicPromptEngine get() = com.airi.assistant.ai.prompt.DynamicPromptEngine
 
-    // ── Skill Manager Backend ─────────────────────────────────────────────────
-
-    val skillManagerBackend: SkillManagerBackend by lazy {
-        SkillManagerBackend(requireContext())
-    }
-
     /**
      * Initialize the sub-agent system with real tool-injected agents and
      * install the default permission set into the ScopedPermissionRegistry.
@@ -992,7 +985,6 @@ object ServiceLocator {
         _androidAgent = androidAgent
         scopedPermissionRegistry.installDefaults()
         observabilityHub.refreshRegistrySnapshot()
-        runCatching { skillManagerBackend.reload() }
     }
 
     /** AdaptiveIntelligenceEngine — records outcomes for RL-style adaptation. */

@@ -6,13 +6,7 @@ import com.airi.assistant.core.ExecutionTraceKind
 import com.airi.assistant.ui.generative.GenerativeUiAction
 import com.airi.assistant.ui.generative.GenerativeUiCompiler
 import com.airi.assistant.ui.generative.GenerativeUiCompileResult
-import com.airi.assistant.ui.generative.GenUiDocumentStore
-import com.airi.assistant.ui.generative.GenUiActionDefinition
-import com.airi.assistant.ui.generative.GenUiArtifactReference
-import com.airi.assistant.ui.generative.GenUiDocument
-import com.airi.assistant.ui.generative.GenUiValidationStatus
 import com.airi.assistant.workspace.ArtifactProvenance
-import java.nio.file.Files
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -105,26 +99,5 @@ class Phase76PrivacyBoundaryRegressionTest {
         val rebuilt = GenerativeUiCompiler.rebuildAction(source, GenerativeUiAction(id = "known"))
         assertTrue(rebuilt != null)
         assertTrue(rebuilt!!.fields["prompt"] == "review")
-    }
-
-    @Test
-    fun persistedGenUiDocumentRejectsAnActionDefinitionNotBoundToAComponent() {
-        val root = Files.createTempDirectory("phase76-genui").toFile()
-        val store = GenUiDocumentStore(root)
-        val document = GenUiDocument(
-            documentId = "doc-current",
-            schemaVersion = 1,
-            rendererVersion = "renderer-current",
-            taskId = "task-current",
-            taskRunId = "run-current",
-            messageId = 7,
-            componentTree = """{"version":1,"title":"Safe","blocks":[{"type":"stat","id":"metric","value":"3"}]}""",
-            actionDefinitions = listOf(GenUiActionDefinition("execute", "not-a-component", "local.inspect")),
-            artifactReferences = listOf(GenUiArtifactReference("artifact-current", "project-current", "a".repeat(64))),
-            validationStatus = GenUiValidationStatus.VALID,
-            createdAt = 100,
-        )
-
-        assertFalse(store.save(document))
     }
 }

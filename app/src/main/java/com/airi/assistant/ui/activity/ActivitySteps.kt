@@ -160,3 +160,21 @@ fun groupSteps(steps: List<ActivityStep>, introduced: Set<String>): List<StepGro
     }
     return groups.map { StepGroup(it.first().id, it) }
 }
+
+/** What a group header counts. Several kinds read as "tools" to the user. */
+enum class GroupKind { SEARCH, READ, WRITE, COMMAND, TOOL, PLAN }
+
+/** How many steps of each kind a group holds, in the order the kinds first happened. */
+fun groupCounts(steps: List<ActivityStep>): List<Pair<GroupKind, Int>> = steps
+    .groupingBy {
+        when (it.kind) {
+            StepKind.SEARCH -> GroupKind.SEARCH
+            StepKind.FILE_READ -> GroupKind.READ
+            StepKind.FILE_WRITE -> GroupKind.WRITE
+            StepKind.COMMAND -> GroupKind.COMMAND
+            StepKind.PLAN_STEP -> GroupKind.PLAN
+            StepKind.TOOL, StepKind.CONNECTOR, StepKind.MEMORY, StepKind.INTERFACE -> GroupKind.TOOL
+        }
+    }
+    .eachCount()
+    .toList()

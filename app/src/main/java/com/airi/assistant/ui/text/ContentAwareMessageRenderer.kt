@@ -34,9 +34,11 @@ import com.airi.assistant.ui.theme.AIRIShapes
 import com.airi.assistant.ui.theme.AiriTheme
 import com.airi.assistant.ui.generative.GenerativeUiAction
 import com.airi.assistant.ui.generative.GenerativeUiCompiler
+import com.airi.assistant.ui.generative.CompiledGenerativeUi
 import com.airi.assistant.ui.generative.GenerativeUiRenderer
 import com.airi.assistant.ui.generative.GenerativeUiValidationFailure
 import com.airi.assistant.ui.generative.GenerativeUiStateStore
+import com.airi.assistant.ui.generative.GenerativeUiStreamParser
 import com.airi.assistant.ui.generative.GenerativeUiMessageProjectionPolicy
 import com.airi.assistant.ui.generative.GenerativeUiCorrelation
 import com.airi.assistant.ui.generative.GenerativeUiLayoutDecision
@@ -80,12 +82,39 @@ fun ContentAwareMessageRenderer(
     // re-planned or re-parsed per token. Only the tail is re-rendered while streaming. The final
     // message is rendered normally once isStreaming becomes false.
     if (isStreaming) {
+        // Blocks that are already complete are drawn while the rest of the answer is written.
+        val draft = remember(text, generativeUiEnabled, suppressInteractiveUi) {
+            if (generativeUiEnabled && !suppressInteractiveUi) GenerativeUiStreamParser.preview(text) else null
+        }
+        if (draft != null) {
+            Column(modifier = modifier.fillMaxWidth()) {
+                draft.surfaces.forEachIndexed { index, surface ->
+                    key(index) {
+                        surface.leadingText.takeIf(String::isNotBlank)?.let { prose ->
+                            BidiAwareMarkdownRenderer(text = prose, modifier = Modifier.fillMaxWidth(), isStreaming = true, onLinkClick = onLinkClick)
+                        }
+                        GenerativeUiRenderer(
+                            // Only the surface, so prose arriving after it does not reset what was opened.
+                            compiled = CompiledGenerativeUi(surface.document, ""),
+                            sourceMessageId = GenerativeUiStateStore.DRAFT_MESSAGE_ID,
+                            stateStore = generativeUiStateStore,
+                            allowExpand = false,
+                            interactive = false,
+                        )
+                    }
+                }
+                draft.trailingText.takeIf(String::isNotBlank)?.let { trailing ->
+                    BidiAwareMarkdownRenderer(text = trailing, modifier = Modifier.fillMaxWidth(), isStreaming = true, onLinkClick = onLinkClick)
+                }
+            }
+            return
+        }
         // An airi-ui block that is still being written is a half-finished JSON document. Showing it
         // as a code card exposes raw payload to the person; it is withheld until the fence closes,
         // and the finished message then renders it as a validated surface.
-        val split = remember(text) {
+        val split = remember(text, generativeUiEnabled) {
             StreamingTextSplitter.split(
-                if (GenerativeUiCompiler.hasOpenFence(text)) GenerativeUiCompiler.withoutGenerativeUi(text) else text,
+                if (generativeUiEnabled) GenerativeUiCompiler.withoutGenerativeUi(text) else text,
             )
         }
         Column(modifier = modifier.fillMaxWidth()) {
@@ -153,8 +182,12 @@ fun ContentAwareMessageRenderer(
         toolOutputs.flatMap { AssistantLinkPolicy.verifiedExternalLinksFromToolText(it.text) }.toSet()
     }
     val contentSession = remember(resolvedMessageId) { AdaptiveContentSession(resolvedMessageId) }
-    val plan = remember(rendererText, isStreaming, resolvedMessageId, toolOutputs) {
-        contentSession.plan(rendererText, isStreaming, toolOutputs)
+    // The raw airi-ui payload is interface data: it is never shown as a code card.
+    val visibleText = remember(rendererText, generativeUiEnabled) {
+        if (generativeUiEnabled) GenerativeUiCompiler.withoutGenerativeUi(rendererText) else rendererText
+    }
+    val plan = remember(visibleText, isStreaming, resolvedMessageId, toolOutputs) {
+        contentSession.plan(visibleText, isStreaming, toolOutputs)
     }
     val presentation = remember(rendererText, isStreaming, conversationContext) {
         AssistantResponsePresentationPolicy.plan(rendererText, isStreaming, conversationContext)
@@ -257,32 +290,49 @@ fun ContentAwareMessageRenderer(
     }
     Column(modifier = modifier.fillMaxWidth()) {
         if (compiledUi != null) {
-            compiledUi.surroundingText.takeIf(String::isNotBlank)?.let { surrounding ->
+            compiledUi.surfaces.forEachIndexed { index, surface ->
+                key(index) {
+                    surface.leadingText.takeIf(String::isNotBlank)?.let { prose ->
+                        BidiAwareMarkdownRenderer(
+                            text = prose,
+                            modifier = Modifier.fillMaxWidth(),
+                            isStreaming = isStreaming,
+                            onLinkClick = onLinkClick,
+                            verifiedExternalLinks = verifiedExternalLinks,
+                        )
+                    }
+                    GenerativeUiRenderer(
+                        compiled = compiledUi.copy(document = surface.document),
+                        onAction = onGenerativeUiAction,
+                        onLocalAction = onLocalGenerativeUiAction,
+                        sourceExecutionId = effectiveGenerativeUiExecutionId,
+                        sourceMessageId = resolvedMessageId,
+                        sourceTaskId = effectiveGenerativeUiTaskId,
+                        sourceRunId = effectiveGenerativeUiRunId,
+                        stateStore = generativeUiStateStore,
+                        layoutDecision = layoutDecision,
+                        artifactProjectId = artifactProjectId,
+                        artifactManager = artifactManager,
+                        onOpenArtifact = onOpenArtifact,
+                        artifactReferences = if (index == compiledUi.surfaces.lastIndex) genUiArtifactReferences else emptyList(),
+                    )
+                }
+            }
+            compiledUi.trailingText.takeIf(String::isNotBlank)?.let { trailing ->
                 BidiAwareMarkdownRenderer(
-                    text = surrounding,
+                    text = trailing,
                     modifier = Modifier.fillMaxWidth(),
                     isStreaming = isStreaming,
                     onLinkClick = onLinkClick,
                     verifiedExternalLinks = verifiedExternalLinks,
                 )
             }
-            GenerativeUiRenderer(
-                compiled = compiledUi,
-                onAction = onGenerativeUiAction,
-                onLocalAction = onLocalGenerativeUiAction,
-                sourceExecutionId = effectiveGenerativeUiExecutionId,
-                sourceMessageId = resolvedMessageId,
-                sourceTaskId = effectiveGenerativeUiTaskId,
-                sourceRunId = effectiveGenerativeUiRunId,
-                stateStore = generativeUiStateStore,
-                layoutDecision = layoutDecision,
-                artifactProjectId = artifactProjectId,
-                artifactManager = artifactManager,
-                onOpenArtifact = onOpenArtifact,
-                artifactReferences = genUiArtifactReferences,
-            )
         } else {
-            if (generativeUiEnabled && rendererText.contains("```airi-ui", ignoreCase = true)) {
+            // A valid block that is only waiting for run metadata is not an error.
+            if (generativeUiEnabled && !suppressInteractiveUi &&
+                rendererText.contains("```airi-ui", ignoreCase = true) &&
+                (visibleText.isBlank() || GenerativeUiCompiler.compile(rendererText) == null)
+            ) {
                 GenerativeUiValidationFailure(modifier = Modifier.fillMaxWidth())
             }
             plan.units.forEach { unit ->

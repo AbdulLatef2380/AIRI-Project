@@ -43,6 +43,35 @@ async function reserveQuota(uid, dateKey) {
   });
 }
 
+// Gives back a reserved request. Never goes below zero.
+async function releaseQuota(uid, dateKey) {
+  const db = getFirestore();
+  const ref = db.doc(`users/${uid}/generationQuota/${dateKey}`);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const used = Number(snap.exists ? snap.data().imageRequests : 0);
+    if (!Number.isInteger(used) || used <= 0) return;
+    tx.set(ref, { imageRequests: used - 1, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  });
+}
+
+// A failed generation is not charged, unless the provider rejected the request itself
+// (keepCharge), so that a bad prompt cannot be retried without limit.
+async function refundOnFailure(generate, release) {
+  try {
+    return await generate();
+  } catch (error) {
+    if (!error?.keepCharge) {
+      try {
+        await release();
+      } catch (releaseError) {
+        console.error('image_quota_refund_failed', { code: releaseError?.code || 'unknown' });
+      }
+    }
+    throw error;
+  }
+}
+
 function pollinationsUrl({ prompt, width, height }) {
   const encoded = encodeURIComponent(prompt);
   return `https://gen.pollinations.ai/image/${encoded}?model=black-forest-labs%2Fflux.1-schnell&width=${width}&height=${height}&nologo=true`;
@@ -60,7 +89,9 @@ async function fetchImage(request, apiKey) {
     throw new HttpsError('resource-exhausted', 'Image provider quota is exhausted.');
   }
   if (!response.ok) {
-    throw new HttpsError('failed-precondition', `Image provider returned HTTP ${response.status}.`);
+    const error = new HttpsError('failed-precondition', `Image provider returned HTTP ${response.status}.`);
+    error.keepCharge = response.status >= 400 && response.status < 500 && response.status !== 408;
+    throw error;
   }
   const mime = (response.headers.get('content-type') || '').split(';')[0].toLowerCase();
   if (!ALLOWED_MIME_TYPES.has(mime)) {
@@ -75,6 +106,7 @@ async function fetchImage(request, apiKey) {
 
 exports.generateImageArtifact = onCall({
   enforceAppCheck: true,
+  cors: false,
   timeoutSeconds: 180,
   memory: '512MiB',
   secrets: [POLLINATIONS_API_KEY],
@@ -87,7 +119,10 @@ exports.generateImageArtifact = onCall({
     throw new HttpsError('resource-exhausted', 'AIRI image quota is exhausted for today.');
   }
   try {
-    return await fetchImage(input, POLLINATIONS_API_KEY.value());
+    return await refundOnFailure(
+      () => fetchImage(input, POLLINATIONS_API_KEY.value()),
+      () => releaseQuota(uid, dateKey),
+    );
   } catch (error) {
     if (error instanceof HttpsError) throw error;
     if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
@@ -98,4 +133,4 @@ exports.generateImageArtifact = onCall({
   }
 });
 
-exports._test = { utcDateKey, validateRequest, pollinationsUrl, MAX_DAILY_IMAGE_REQUESTS };
+exports._test = { refundOnFailure, utcDateKey, validateRequest, pollinationsUrl, MAX_DAILY_IMAGE_REQUESTS };

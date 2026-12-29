@@ -3,6 +3,16 @@ package com.airi.assistant.ui.screens
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ScrollState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -107,6 +117,7 @@ fun AdvancedChatInputBar(
     attachments:            List<com.airi.assistant.domain.ChatAttachment> = emptyList(),
     onRemoveAttachment:     (String) -> Unit        = {},
     onDropFiles:            (List<android.net.Uri>) -> Unit = {}
+    ,onPrefillInput:        (String) -> Unit        = {}
     ,bottomNavVisible:      Boolean                 = false
     ,onBottomNavToggle:     () -> Unit              = {}
     ,imageInputEnabled:     Boolean                 = true
@@ -114,10 +125,12 @@ fun AdvancedChatInputBar(
     ,agentCompletedSteps:   Int                     = 0
     ,agentTotalSteps:       Int                     = 0
     ,agentTaskCompleted:    Boolean                 = false
+    // A creation mode belongs to one conversation.
+    ,sessionKey:            String                  = ""
 ) {
     // Track focus state to collapse toolbar when idle
     var hasFocus by remember { mutableStateOf(false) }
-    var toolbarDismissed by remember { mutableStateOf(false) }
+    var toolbarDismissed by rememberSaveable { mutableStateOf(false) }
     val bottomNavDescription = stringResource(
         if (bottomNavVisible) R.string.cd_collapse_input else R.string.cd_expand_input
     )
@@ -131,7 +144,45 @@ fun AdvancedChatInputBar(
                 }
             }
     ) {
-        if (bottomNavVisible && !hasUserSentMessage) {
+        var modeName by rememberSaveable(sessionKey) { mutableStateOf<String?>(null) }
+        val mode = CreationMode.entries.firstOrNull { it.name == modeName }
+        val selection = rememberSaveable(sessionKey, modeName, saver = CreationSelection.Saver) { CreationSelection() }
+        val creationLead = mode?.let { stringResource(it.lead) }
+        val extras = mode?.let { creationExtras(it, selection) }.orEmpty()
+        val readyWords = mode?.let { templateWords(it, selection) }
+        // The mode ends once its request is accepted; a rejected send keeps every chip.
+        val sendWithMode: (String, () -> Unit) -> Unit = { text, accepted ->
+            val words = text.ifBlank { readyWords.orEmpty() }
+            if (creationLead == null || !CreationRequest.applies(words)) {
+                onSend(text, accepted)
+            } else {
+                val wanted = com.airi.assistant.ai.CapabilityIntentDetector.Capability.PRESENTATION_GENERATE
+                    .takeIf { mode == CreationMode.SLIDES }
+                onSend(CreationRequest.compose(creationLead, words, extras, wanted)) {
+                    modeName = null
+                    accepted()
+                }
+            }
+        }
+        if (mode != null) {
+            CreationModeDrawer(
+                mode = mode,
+                selection = selection,
+                draftBlank = draftText.isBlank(),
+                onPrefill = onPrefillInput,
+                onClose = { modeName = null },
+            )
+        } else if (bottomNavVisible && !hasUserSentMessage && toolbarDismissed) {
+            // Closing the shortcuts must stay reversible: leave one small handle behind.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                ShortcutChip(
+                    label = stringResource(R.string.input_show_shortcuts),
+                    icon = Icons.Outlined.AutoAwesome,
+                    onClick = { toolbarDismissed = false },
+                )
+            }
+        } else if (bottomNavVisible && !hasUserSentMessage) {
+            CreationModePicker(onSelect = { modeName = it.name })
             InputActionToolbar(
                 isPlanModeActive  = isPlanModeActive,
                 onPlanModeToggle  = onPlanModeToggle,
@@ -162,7 +213,12 @@ fun AdvancedChatInputBar(
             voiceLevel              = voiceLevel,
             onEndVoice              = onEndVoice,
             smartReplies            = smartReplies,
-            onSend                  = onSend,
+            onSend                  = sendWithMode,
+            modePlaceholder         = mode?.let {
+                stringResource(if (readyWords == null) it.placeholder else R.string.creation_ready_placeholder)
+            },
+            modeReady               = readyWords != null,
+            onOpenCreationMode      = { modeName = it },
             onCancel                = onCancel,
             onSmartReply            = onSmartReply,
             onSmartReplyEdit        = onSmartReplyEdit,
@@ -291,8 +347,9 @@ private fun InputActionToolbar(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        val scroll = rememberScrollState()
         Row(
-            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            modifier = Modifier.weight(1f).fadingEdges(scroll).horizontalScroll(scroll),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -300,51 +357,41 @@ private fun InputActionToolbar(
         PlanModeChip(isActive = isPlanModeActive, onClick = onPlanModeToggle)
 
         // Tool Picker
-        ActionChip(
+        ShortcutChip(
             label      = if (activeToolCount > 0) stringResource(R.string.input_tools_count, activeToolCount) else stringResource(R.string.input_tools),
-            icon       = Icons.Outlined.Build,
-            iconTint   = Color(0xFF06B6D4),
-            isActive   = activeToolCount > 0,
+            icon = Icons.Outlined.Build,
             onClick    = onOpenToolPicker
         )
 
         // Skill Picker
-        ActionChip(
+        ShortcutChip(
             label      = if (activeSkillCount > 0) stringResource(R.string.input_skills_count, activeSkillCount) else stringResource(R.string.input_skills),
-            icon       = Icons.Outlined.AutoAwesome,
-            iconTint   = CosmicAccentAlt,
-            isActive   = activeSkillCount > 0,
+            icon = Icons.Outlined.AutoAwesome,
             onClick    = onOpenSkillPicker
         )
 
-        ActionChip(
+        ShortcutChip(
             label      = stringResource(R.string.prompt_builder_shortcut),
-            icon       = Icons.Outlined.EditNote,
-            iconTint   = CosmicAccent,
-            isActive   = false,
+            icon = Icons.Outlined.EditNote,
             onClick    = onOpenPromptBuilder
         )
 
-        QuickToolChip(label = stringResource(R.string.input_web), onClick = onWebClick)
-        QuickToolChip(label = stringResource(R.string.input_code), onClick = onCodeClick)
+        ShortcutChip(label = stringResource(R.string.input_web), icon = Icons.Outlined.Language, onClick = onWebClick)
+        ShortcutChip(label = stringResource(R.string.input_code), icon = Icons.Outlined.Code, onClick = onCodeClick)
 
         // Divider
-        Box(modifier = Modifier.width(1.dp).height(20.dp).background(AiriTheme.outline))
+        Box(Modifier.size(4.dp).clip(AIRIShapes.pill).background(AiriTheme.outline))
 
         // Attachment shortcuts
-        ActionChip(
+        ShortcutChip(
             label = stringResource(R.string.attach_camera),
             icon = Icons.Outlined.PhotoCamera,
-            iconTint = AiriTheme.onSurfaceVariant,
-            isActive = false,
             onClick = onTakePhoto
         )
 
-        ActionChip(
+        ShortcutChip(
             label = stringResource(R.string.attach_files),
             icon = Icons.Outlined.AttachFile,
-            iconTint = AiriTheme.onSurfaceVariant,
-            isActive = false,
             onClick = onPickFile
         )
         }
@@ -356,97 +403,67 @@ private fun InputActionToolbar(
 
 @Composable
 private fun PlanModeChip(isActive: Boolean, onClick: () -> Unit) {
-    val planDescription = stringResource(if (isActive) R.string.input_plan_active else R.string.input_plan)
-    val bg = if (isActive) CosmicAccent.copy(0.20f) else AiriTheme.onSurface.copy(0.04f)
-    val border = if (isActive) CosmicAccent.copy(0.60f) else AiriTheme.outline
-    Row(
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .clip(AIRIShapes.xs)
-            .background(bg)
-            .border(1.dp, border, AIRIShapes.xs)
-            .semantics {
-                contentDescription = planDescription
-                role = Role.Button
-            }
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
-        verticalAlignment     = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ShortcutChip(
+        label = stringResource(if (isActive) R.string.input_plan_active else R.string.input_plan),
+        icon = Icons.Outlined.Checklist,
+        onClick = onClick,
+        isActive = isActive,
+        modifier = Modifier.semantics { selected = isActive },
+    )
+}
+
+/** Echoes the user bubble's tight corner: a shortcut is a message about to be written. */
+internal val AiriTightShape =
+    RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 5.dp, bottomEnd = 18.dp)
+
+@Composable
+internal fun ShortcutChip(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    isActive: Boolean = false,
+) {
+    val content = if (isActive) AiriTheme.colorScheme.surface else AiriTheme.onSurface
+    // Surface(onClick) keeps a 48dp touch target around the lighter 40dp chip.
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = AiriTightShape,
+        color = if (isActive) AiriTheme.onSurface else AiriTheme.onSurface.copy(alpha = 0.06f),
     ) {
-        Text("", fontSize = 12.sp)
-        Text(
-            stringResource(if (isActive) R.string.input_plan_active else R.string.input_plan),
-            fontSize    = 11.sp,
-            fontWeight  = if (isActive) FontWeight.Bold else FontWeight.Medium,
-            color       = if (isActive) CosmicAccent else AiriTheme.onSurfaceVariant
-        )
-        if (isActive) {
+        Row(
+            modifier = Modifier.heightIn(min = 40.dp).padding(start = 6.dp, end = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(CosmicAccent)
-            )
+                modifier = Modifier.size(28.dp).clip(AIRIShapes.pill).background(content.copy(alpha = 0.10f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(16.dp))
+            }
+            Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = content, maxLines = 1)
         }
     }
 }
 
+/** Fades whichever side still has chips to scroll to, so they never end in a hard cut. */
 @Composable
-private fun ActionChip(
-    label:    String,
-    icon:     ImageVector,
-    iconTint: Color,
-    isActive: Boolean,
-    onClick:  () -> Unit
-) {
-    val bg = if (isActive) iconTint.copy(0.15f) else AiriTheme.onSurface.copy(0.04f)
-    Row(
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .clip(AIRIShapes.xs)
-            .background(bg)
-            .border(
-                1.dp,
-                if (isActive) iconTint.copy(0.50f) else AiriTheme.outline,
-                AIRIShapes.xs
-            )
-            .semantics {
-                contentDescription = label
-                role = Role.Button
-            }
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
-        verticalAlignment     = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Icon(icon, null, tint = if (isActive) iconTint else AiriTheme.onSurfaceVariant,
-            modifier = Modifier.size(13.dp))
-        Text(
-            label, fontSize = 11.sp,
-            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (isActive) iconTint else AiriTheme.onSurfaceVariant
+internal fun Modifier.fadingEdges(scroll: ScrollState): Modifier {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    return graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+        drawContent()
+        val fade = 28.dp.toPx()
+        val left = if (rtl) scroll.canScrollForward else scroll.canScrollBackward
+        val right = if (rtl) scroll.canScrollBackward else scroll.canScrollForward
+        if (left) drawRect(
+            Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), 0f, fade),
+            blendMode = BlendMode.DstIn,
         )
-    }
-}
-
-@Composable
-private fun QuickToolChip(label: String, onClick: () -> Unit = {}) {
-    Row(
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .clip(AIRIShapes.xs)
-            .background(AiriTheme.onSurface.copy(0.03f))
-            .border(0.5.dp, AiriTheme.outline, AIRIShapes.xs)
-            .semantics {
-                contentDescription = label
-                role = Role.Button
-            }
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
-        verticalAlignment     = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Text(label, fontSize = 11.sp, color = AiriTheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
+        if (right) drawRect(
+            Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), size.width - fade, size.width),
+            blendMode = BlendMode.DstIn,
+        )
     }
 }

@@ -42,6 +42,7 @@ object AgentActivityBus {
 
     fun emit(event: ActivityEvent) {
         val safeEvent = sanitizeActivityEventForDisplay(event)
+        com.airi.assistant.core.AiriTrace.activity(safeEvent)
         // Ownership is explicit. Never attach an unscoped background event to
         // whichever execution happens to be active when it is emitted; that can
         // leak stale events into a different chat turn.

@@ -43,7 +43,9 @@ class BillingManager(
 
     private val billingClient: BillingClient = BillingClient.newBuilder(context)
         .setListener(this)
-        .enablePendingPurchases()
+        .enablePendingPurchases(
+            PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()
+        )
         .build()
 
     // ── Connect ───────────────────────────────────────────────────────────────
@@ -256,6 +258,11 @@ class BillingManager(
             .build()
 
         val result = billingClient.queryPurchasesAsync(params)
+        // A failed query returns an empty list; that must not revoke a paid tier.
+        if (result.billingResult.responseCode != BillingClient.BillingResponseCode.OK) {
+            Log.w(TAG, "Purchase restore failed: ${result.billingResult.debugMessage}")
+            return
+        }
         val activePurchase = result.purchasesList.firstOrNull { purchase ->
             purchase.products.any { it == PRODUCT_PREMIUM_MONTHLY || it == PRODUCT_PRO_ANNUAL } &&
             purchase.purchaseState == Purchase.PurchaseState.PURCHASED

@@ -82,6 +82,8 @@ class GeminiLiveProvider(
     @Volatile private var setupResult: CompletableDeferred<SetupResult>? = null
     @Volatile private var apiKey: String = ""
     @Volatile private var turnText = StringBuilder()
+    /** Lets a new socket continue this conversation. Memory only, forgotten by [disconnect]. */
+    @Volatile private var resumeHandle: String? = null
 
     // Reconnect state (audit 10.7 / P1 "Gemini reconnect"). The key and prompt stay in memory only
     // for the life of the session and are cleared by an explicit disconnect().
@@ -98,6 +100,10 @@ class GeminiLiveProvider(
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
+
+    private companion object {
+        const val MAX_QUEUED_BYTES = 1_000_000L
+    }
 
     private sealed class SetupResult {
         data object Success : SetupResult()
@@ -136,6 +142,8 @@ class GeminiLiveProvider(
             SetupResult.Success -> RealtimeVoiceProvider.ConnectResult.Success
             is SetupResult.Failure -> {
                 phaseState.value = GeminiPhase.ERROR
+                // A refused handle must not block every later attempt.
+                resumeHandle = null
                 socket.close(1000, "setup failed")
                 webSocket = null
                 RealtimeVoiceProvider.ConnectResult.Failure(result.reason, result.code)
@@ -146,6 +154,7 @@ class GeminiLiveProvider(
     /** Explicit stop: cancels any pending reconnect and forgets the session credentials. */
     override suspend fun disconnect() = withContext(Dispatchers.IO) {
         userDisconnected = true
+        resumeHandle = null
         reconnectJob?.cancel()
         reconnectJob = null
         sessionPrompt = ""
@@ -199,6 +208,24 @@ class GeminiLiveProvider(
         if (!(webSocket?.send(payload.toString()) ?: false)) {
             Log.w(tag, "GEMINI_AUDIO_SEND_FAILED")
         }
+    }
+
+    override val supportsScreenInput: Boolean = true
+
+    override suspend fun sendScreenFrame(jpeg: ByteArray): Boolean {
+        if (jpeg.isEmpty() || !connected.get()) return false
+        val socket = webSocket ?: return false
+        // On a slow link a picture is dropped rather than queued in front of the voice.
+        if (socket.queueSize() > MAX_QUEUED_BYTES) return false
+        val payload = JSONObject().apply {
+            put("realtimeInput", JSONObject().apply {
+                put("video", JSONObject().apply {
+                    put("mimeType", "image/jpeg")
+                    put("data", Base64.encodeToString(jpeg, Base64.NO_WRAP))
+                })
+            })
+        }
+        return socket.send(payload.toString())
     }
 
     /**
@@ -304,6 +331,10 @@ class GeminiLiveProvider(
             // These are independent server streams and may arrive out of order.
             put("inputAudioTranscription", JSONObject())
             put("outputAudioTranscription", JSONObject())
+            // Without compression a session with pictures ends after two minutes.
+            put("contextWindowCompression", JSONObject().put("slidingWindow", JSONObject()))
+            // One connection lasts about ten minutes; the handle carries the conversation over.
+            put("sessionResumption", JSONObject().apply { resumeHandle?.let { put("handle", it) } })
         })
     }
 
@@ -330,10 +361,13 @@ class GeminiLiveProvider(
             return
         }
 
+        json.optJSONObject("sessionResumptionUpdate")?.let { update ->
+            val handle = update.optString("newHandle")
+            if (update.optBoolean("resumable", false) && handle.isNotBlank()) resumeHandle = handle
+        }
+
         val serverContent = json.optJSONObject("serverContent") ?: return
         serverContent.optJSONObject("inputTranscription")?.optString("text")
-            ?.takeIf { it.isNotBlank() }?.let { transcriptChannel.trySend(it) }
-        serverContent.optJSONObject("interimInputTranscription")?.optString("text")
             ?.takeIf { it.isNotBlank() }?.let { transcriptChannel.trySend(it) }
         serverContent.optJSONObject("outputTranscription")?.optString("text")
             ?.takeIf { it.isNotBlank() }?.let {

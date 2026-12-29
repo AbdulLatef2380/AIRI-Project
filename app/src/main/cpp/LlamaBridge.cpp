@@ -68,6 +68,8 @@
 #include <algorithm>
 #include <stdexcept>
 #include <sys/stat.h>
+#include <malloc.h>   // mallopt — bionic has no malloc_trim()
+#include <chrono>
 
 #include "llama/include/llama.h"
 #include "llama/ggml/include/ggml.h"
@@ -214,6 +216,33 @@ static std::mutex g_emb_mutex;
 
 #define LLAMA_LOCK() std::lock_guard<std::mutex> _llama_lock(g_llama_mutex)
 #define EMB_LOCK()   std::lock_guard<std::mutex> _emb_lock(g_emb_mutex)
+
+// ─── native heap trim ────────────────────────────────────────────────────────
+// bionic does not provide glibc's malloc_trim(); mallopt(M_PURGE) is the
+// equivalent (Android 9 / API 28+, a no-op returning 0 on older releases).
+// It only returns memory that is already free. Live model weights, KV cache and
+// compute buffers are unaffected.
+#ifndef M_PURGE
+#define M_PURGE (-101)
+#endif
+
+// Scope guard: declare AFTER the lock so the purge runs on every exit path,
+// after local buffers declared below it are destroyed and before unlock.
+struct AiriHeapTrim {
+    const char* reason;
+    explicit AiriHeapTrim(const char* r) : reason(r) {}
+    ~AiriHeapTrim() {
+        const auto t0 = std::chrono::steady_clock::now();
+        const int rc = mallopt(M_PURGE, 0);
+        const auto us = std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now() - t0).count();
+        PROOF("HEAP_TRIM reason=%s rc=%d elapsed_us=%lld", reason, rc, (long long)us);
+    }
+};
+
+// Frees the vision projector. Caller MUST hold g_llama_mutex: the mtmd context
+// keeps a pointer to g_model, so it has to die before the model does.
+extern "C" { static void airi_release_mmproj_locked(); }
 
 // Session state — persists across messages.
 static int               g_n_past      = 0;       // absolute KV position
@@ -1154,6 +1183,8 @@ Java_com_airi_assistant_ai_LlamaNative_loadModel(
         return env->NewStringUTF(out.c_str());
     }
 
+    AiriHeapTrim _heap_trim("model_swap");
+    airi_release_mmproj_locked();
     if (g_ctx)   { llama_free(g_ctx);          g_ctx   = nullptr; }
     if (g_model) { llama_model_free(g_model);  g_model = nullptr; }
     g_n_past = 0;
@@ -1268,6 +1299,8 @@ Java_com_airi_assistant_ai_LlamaNative_loadModelWithProgress(
 
     if (onProg) env->CallVoidMethod(callback, onProg, 10);
 
+    AiriHeapTrim _heap_trim("model_swap");
+    airi_release_mmproj_locked();
     if (g_ctx)   { llama_free(g_ctx);          g_ctx   = nullptr; }
     if (g_model) { llama_model_free(g_model);  g_model = nullptr; }
     g_n_past = 0;
@@ -1389,8 +1422,10 @@ Java_com_airi_assistant_ai_LlamaNative_resetSession(JNIEnv* /*env*/, jobject /*t
 JNIEXPORT void JNICALL
 Java_com_airi_assistant_ai_LlamaNative_unloadModel(JNIEnv* /*env*/, jobject /*this*/) {
     LLAMA_LOCK();
+    AiriHeapTrim _heap_trim("unload_model");
     g_phase = "unloadModel";
     g_cancel.store(true);
+    airi_release_mmproj_locked();
     if (g_draft_ctx) {
         llama_free(g_draft_ctx);
         g_draft_ctx = nullptr;
@@ -1472,6 +1507,7 @@ Java_com_airi_assistant_ai_LlamaNative_generateNextTokens(
     JNIEnv* env, jobject /*this*/, jint maxTokens, jobject callback)
 {
     LLAMA_LOCK();
+    AiriHeapTrim _heap_trim("generate");
     if (!g_model || !g_ctx) {
         env->ThrowNew(env->FindClass("java/lang/RuntimeException"), "MODEL_NOT_LOADED");
         return;
@@ -1520,6 +1556,7 @@ Java_com_airi_assistant_ai_LlamaNative_generateResponse(
     JNIEnv* env, jobject /*this*/, jstring jPrompt)
 {
     LLAMA_LOCK();
+    AiriHeapTrim _heap_trim("generate_response");
     if (!g_model || !g_ctx) {
         LOGE("generateResponse: no model loaded");
         return env->NewStringUTF("");
@@ -1549,6 +1586,7 @@ Java_com_airi_assistant_ai_LlamaNative_generateStream(
     JNIEnv* env, jobject /*this*/, jstring jPrompt, jobject callback)
 {
     LLAMA_LOCK();
+    AiriHeapTrim _heap_trim("generate_stream");
     if (!g_model || !g_ctx) {
         LOGE("generateStream: no model loaded");
         env->ThrowNew(env->FindClass("java/lang/RuntimeException"), "MODEL_NOT_LOADED");
@@ -2041,6 +2079,7 @@ Java_com_airi_assistant_ai_LlamaNative_loadDraftModel(
 JNIEXPORT void JNICALL
 Java_com_airi_assistant_ai_LlamaNative_unloadDraftModel(JNIEnv* /*env*/, jobject /*this*/) {
     LLAMA_LOCK();
+    AiriHeapTrim _heap_trim("unload_draft");
     if (g_draft_ctx)   { llama_free(g_draft_ctx);         g_draft_ctx   = nullptr; }
     if (g_draft_model) { llama_model_free(g_draft_model); g_draft_model = nullptr; }
     g_draft_n_past = 0;
@@ -2081,6 +2120,7 @@ Java_com_airi_assistant_ai_LlamaNative_generateNextTokensSpeculative(
     JNIEnv* env, jobject /*this*/, jint maxTokens, jint draftN, jobject callback)
 {
     LLAMA_LOCK();
+    AiriHeapTrim _heap_trim("generate_spec");
     if (!g_model || !g_ctx) {
         env->ThrowNew(env->FindClass("java/lang/RuntimeException"), "MODEL_NOT_LOADED");
         return;
@@ -2135,34 +2175,28 @@ Java_com_airi_assistant_ai_LlamaNative_generateNextTokensSpeculative(
     g_last_gen_status.store(0);
     g_phase = "spec_generate";
 
-    // OMEGA CORE — bump the generation id so the Kotlin stale-callback guard
-    // can track this speculative generation.  airi_generate_next() does the
-    // same bump at its own entry; without it every Main-dispatched onToken
-    // from the speculative loop is dropped by the genIdExpected check
-    // (genIdOnMain == genIdAtStart, but genIdExpected == genIdAtStart+1).
-    const int64_t this_spec_gen_id = g_generation_id.fetch_add(1) + 1;
-    PROOF("GENERATION_ID_BUMP gen_id=%lld session_id=%lld via=speculative",
-          (long long)this_spec_gen_id, (long long)g_session_id.load());
-
     const llama_vocab* vocab_main = llama_model_get_vocab(g_model);
     const uint32_t     n_ctx      = llama_n_ctx(g_ctx);
     const int K       = std::max(1, std::min((int)draftN > 0 ? (int)draftN : 4, 8));
-    const int max_new = std::min((int)maxTokens > 0 ? (int)maxTokens : 256, 1024);
 
-    // Reserve headroom on BOTH KVs. If main needs to slide its window we
-    // simply bail to the standard path because the draft can no longer mirror
-    // the same prefix without a full re-prefill.
-    airi_kv_trim_if_needed(max_new + K + 8);
-    if (g_n_past == 0 || g_draft_n_past != g_n_past) {
-        g_draft_in_sync.store(false);
-        PROOF("SPEC_FALLBACK reason=trim_desync main_past=%d draft_past=%d",
-              g_n_past, g_draft_n_past);
-        try { airi_generate_next(env, max_new, callback, invoke); }
+    // Clamp to the remaining room instead of sliding the KV window: trimming here desynced the
+    // draft (and silently dropped conversation tokens) whenever max_new exceeded the free space.
+    const int headroom = (int)n_ctx - g_n_past - K - 2;
+    if (headroom <= 0) {
+        PROOF("SPEC_FALLBACK reason=low_headroom n_past=%d n_ctx=%u", g_n_past, n_ctx);
+        try { airi_generate_next(env, (int)maxTokens, callback, invoke); }
         catch (const std::exception& e) {
             env->ThrowNew(env->FindClass("java/lang/RuntimeException"), e.what());
         }
         return;
     }
+    const int max_new = std::min({(int)maxTokens > 0 ? (int)maxTokens : 256, 1024, headroom});
+
+    // Bumped only once we know this path will generate: airi_generate_next() bumps its own id, and
+    // two bumps made the Kotlin stale-callback guard drop every token.
+    const int64_t this_spec_gen_id = g_generation_id.fetch_add(1) + 1;
+    PROOF("GENERATION_ID_BUMP gen_id=%lld session_id=%lld via=speculative",
+          (long long)this_spec_gen_id, (long long)g_session_id.load());
 
     g_t_first_token_ms.store(0);
     g_t_decode_ms.store(0);
@@ -2252,7 +2286,7 @@ Java_com_airi_assistant_ai_LlamaNative_generateNextTokensSpeculative(
             airi_batch_add(mb, m_first, g_n_past, {0}, /*logits=*/true);
             int rc = llama_decode(g_ctx, mb);
             llama_batch_free(mb);
-            if (rc != 0) { PROOF("SPEC_BAIL_MAIN_DECODE_FAILED rc=%d", rc); break; }
+            if (rc != 0) { PROOF("SPEC_BAIL_MAIN_DECODE_FAILED rc=%d", rc); g_last_gen_status.store(-1); break; }
             g_n_past++;
     airi_publish_kv_position();
             emit_token(m_first);
@@ -2278,6 +2312,7 @@ Java_com_airi_assistant_ai_LlamaNative_generateNextTokensSpeculative(
             g_draft_n_past -= (int)drafts.size();
             g_draft_in_sync.store(false);
             PROOF("SPEC_VERIFY_DECODE_FAILED rc=%d K=%zu", rcv, drafts.size());
+            g_last_gen_status.store(-1);
             break;
         }
 
@@ -2316,6 +2351,7 @@ Java_com_airi_assistant_ai_LlamaNative_generateNextTokensSpeculative(
             llama_batch_free(mb);
             if (rcm != 0) {
                 PROOF("SPEC_COMMIT_MAIN_FAILED rc=%d", rcm);
+            g_last_gen_status.store(-1);
                 g_n_past += A;
     airi_publish_kv_position();
                 g_draft_in_sync.store(false);
@@ -2332,6 +2368,7 @@ Java_com_airi_assistant_ai_LlamaNative_generateNextTokensSpeculative(
             llama_batch_free(mb);
             if (rcm != 0) {
                 PROOF("SPEC_COMMIT_BONUS_FAILED rc=%d", rcm);
+            g_last_gen_status.store(-1);
                 g_n_past += (int)drafts.size();
     airi_publish_kv_position();
                 g_draft_in_sync.store(false);
@@ -2383,6 +2420,9 @@ Java_com_airi_assistant_ai_LlamaNative_generateNextTokensSpeculative(
         LOGW("spec_generate: dropping %d trailing bytes (incomplete UTF-8)",
              (int)utf8_pending.size());
     }
+
+    // Report how the loop ended, like airi_generate_next does; 0 would mean "completed normally".
+    if (g_cancel_requested.load()) g_last_gen_status.store(-2);
 
     llama_sampler_free(smpl_main);
     llama_sampler_free(smpl_draft);
@@ -2574,6 +2614,7 @@ Java_com_airi_assistant_ai_LlamaNative_unloadEmbeddingModel(
     JNIEnv* /*env*/, jobject /*this*/)
 {
     EMB_LOCK();
+    AiriHeapTrim _heap_trim("unload_embedding");
     airi_free_embedding_state();
     PROOF("EMBEDDING_MODEL_UNLOADED");
 }
@@ -2636,6 +2677,17 @@ static mtmd_context*   g_mtmd_ctx = nullptr;
 static std::mutex      g_mtmd_mutex;
 static std::string     g_mmproj_path;
 
+static void airi_release_mmproj_locked() {
+    std::lock_guard<std::mutex> lock(g_mtmd_mutex);
+    if (g_mtmd_ctx) {
+        mtmd_free(g_mtmd_ctx);
+        g_mtmd_ctx = nullptr;
+        PROOF("MMPROJ_RELEASED path=%s", g_mmproj_path.c_str());
+        g_mmproj_path.clear();
+    }
+    g_mmproj_loaded_snapshot.store(false, std::memory_order_release);
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_airi_assistant_ai_LlamaNative_loadMmproj(
     JNIEnv* env, jobject /*this*/, jstring jPath)
@@ -2680,6 +2732,7 @@ Java_com_airi_assistant_ai_LlamaNative_unloadMmproj(
     JNIEnv* /*env*/, jobject /*this*/)
 {
     LLAMA_LOCK();
+    AiriHeapTrim _heap_trim("unload_mmproj");
     std::lock_guard<std::mutex> lock(g_mtmd_mutex);
     if (g_mtmd_ctx) {
         mtmd_free(g_mtmd_ctx);
@@ -2704,6 +2757,7 @@ Java_com_airi_assistant_ai_LlamaNative_evalImageAndGenerate(
     jint width, jint height, jint maxNewTokens)
 {
     LLAMA_LOCK();
+    AiriHeapTrim _heap_trim("vision");
     std::lock_guard<std::mutex> lock(g_mtmd_mutex);
     if (g_mtmd_ctx == nullptr || g_model == nullptr || g_ctx == nullptr) {
         PROOF("MMPROJ_EVAL_FAILED reason=not_ready");
@@ -2826,6 +2880,8 @@ Java_com_airi_assistant_ai_LlamaNative_evalImageAndGenerate(
     return env->NewStringUTF(out.c_str());
 }
 #else  // AIRI_HAS_MTMD
+
+static void airi_release_mmproj_locked() {}
 // Honest no-op stubs so the Java side links even when mtmd is disabled at
 // build time. Each one logs an explicit AIRI_PROOF disabled-tag so log
 // readers can immediately tell that the build flavour does not include

@@ -1,5 +1,123 @@
 # AIRI — Changelog
 
+## إصلاحات المزامنة والجدولة — لم تُترجم بـ Gradle ولم تُختبر على محاكي Firebase
+- قواعد Firestore: السماح لصاحب الحساب بسجل عمليات المزامنة `sync_meta/operations/entries`. يلزم نشر القواعد.
+- الأسبوعية تحتفظ بيوم الأسبوع المختار، والشهرية بيوم الشهر (31 لا يتحول إلى 1 أو 28).
+- التشغيل اليدوي يمرر الموصل والنموذج ووضع الموافقة.
+- نصوص نافذة المهمة (التكرار، الموافقة، المتقدمة) صارت مترجمة للغات الأربع.
+- المساعد: فشل الرد يوقف مراقبة المقاطعة ويحرر الميكروفون.
+- أمان: وكيل التصفح يرفض الأسماء التي تُحلّ إلى عناوين خاصة، ويحد حجم الصفحة بـ 2 ميغابايت.
+- أمان: فك ضغط نماذج Vosk لا يقبل الكتابة في مجلد مجاور.
+- مهمة محفوظة تالفة لا تُفرغ القائمة، وحفظ القائمة متزامن.
+
+## مساعد النظام
+- VoiceInteractionService بشريط فوق التطبيقات، وخدمة تعرّف تمرّر الطلب لمحرك الجهاز. الإجابة داخل الشريط مع سؤال صوتي. لم يُجرَّب على جهاز.
+- رد صوتي على السؤال الصوتي، وأسئلة متابعة تُمسح بإغلاق الشريط، ووضع «محادثة» يستمع بعد كل رد. لا مقاطعة بالصوت أثناء الكلام. لم يُترجم بـ Gradle ولم يُجرَّب على جهاز.
+- زر «محادثة» في الشريط: جلسة حية عبر LiveVoiceService إذا كان مزود الصوت المختار يدعمها وله مفتاح، وإلا محادثة بالأدوار مع مقاطعة بالصوت (FullDuplexVadEngine). محادثة الشريط الحية لا تُحفظ في سجل المحادثات، وتنتهي بإغلاق الشريط إلا إذا ظهرت الدائرة العائمة.
+- دائرة عائمة للمحادثة الحية فقط (إذن الظهور فوق التطبيقات): سحب وكتم وإنهاء. المحادثة بالأدوار ما زالت تنتهي بإغلاق الشريط. لم يُترجم بـ Gradle ولم يُجرَّب على جهاز.
+
+## مساعد الشاشة
+- بدء المشاركة بلمسة دون اشتراط هدف، والعودة إلى الشاشة بعد الموافقة.
+
+## سجل المحادثات
+- سطر واحد لكل محادثة: أيقونة وعنوان. الخيارات بالضغط المطوّل.
+
+## شكل الردود
+- مسافة بين الفقرات في العارض، وقاعدة تنسيق (فقرات قصيرة وعناوين ونقاط) في تعليمات المحادثة.
+
+## وضع العرض التقديمي (المرحلة 1)
+- وضع SLIDES مع «خيط العرض»، مخرجه PowerPoint عبر المولّد الحالي. لم يُبنَ بـ Gradle بعد.
+- المرحلة 2: أطقم ألوان (ليل، سحاب، نخيل) وخيط تقدّم داخل PowerPoint عبر السطر @airi-theme.
+- المرحلة 3: معاينة شرائح PPTX داخل التطبيق (نص وألوان).
+
+## جدولة المهام
+- وقت التشغيل صار مُستخدماً، مع منتقي وقت وعرض موعد أول تشغيل.
+- التعديل يحتفظ بالإعدادات ولا يحذف المهمة القديمة إلا بعد نجاح الجديدة.
+- تاريخ بدء يحدد يوم الأسبوع أو الشهر، والشهرية شهر تقويمي.
+- تاريخ انتهاء.
+- أُخفي حقلا الموصل والنموذج لأن المنفّذ لا يقرؤهما (القيم المحفوظة تبقى).
+
+
+## Creation modes: own templates, shelf and on-device customizing (2026-12-28) — UI not compiled or device tested
+
+- Template pages redesigned: four layouts (price menu, tiles, numbered services, steps), AIRI's tight-corner shape, fixed WhatsApp action. Gallery miniatures follow the same layouts.
+- Website mode shows a shelf of templates while the box is empty (hidden with the keyboard up or on short screens). It replaces that mode's starter chips.
+- The preview can be customized without a model or network: accent color, site name, WhatsApp number (international digits only). Save writes exactly that page.
+- An attached template can be sent with an empty box; picking one no longer types its name into the box.
+- A number entered there is part of the request when the template is sent to a model.
+- Checked: 11 JVM tests on the pure logic, screenshots of the 12 generated pages, resource parity, hard-coded text lint. Compose code is not type-checked.
+
+## Creation modes: finished and simplified (2026-12-28) — not yet compiled or device tested
+
+- The input box holds only the user's words. Template, style and add-ons are chips, attached once at send time (`CreationRequest`). Before, a mode did nothing to text typed and sent directly.
+- Commands and questions are sent as typed; words that already ask for a generation get no second lead; a mode ends when its request is accepted and resets per conversation.
+- One tool line above the composer instead of up to five chip rows; mode-specific placeholder.
+- Website and app rows in the "+" sheet now open the creation mode.
+- Website add-ons sheet (WhatsApp, email contact form, map, dark mode, SEO, design reference).
+- Template gallery: native miniature blueprints with category filter; app projects as described cards. Templates stay Arabic-only. Two purple template colors replaced.
+- File trees read left to right in RTL.
+- Fixed: the Arabic starter "حاسبة مصاريف" and the event template's "البرنامج" section were read as coding tasks, so no generation tool was offered.
+- Checked: 54 JVM tests on the pure logic, resource/placeholder parity, hard-coded text lint. Compose code is not type-checked.
+
+## Live trace: the file while it is written (2026-12-28) — not yet compiled or device tested
+
+- While `write_file` arguments arrive, the chat shows the file name, line count and last lines; a tap shows up to 8,000 characters.
+- Sources: OpenAI-compatible chat and Responses streams, Anthropic, and calls a model types as text. Gemini's native calls arrive whole, so nothing shows early.
+- Memory only, redacted for display. Arriving arguments now count as progress for the stall guard.
+- Not covered: the AIRI Computer sheet and the run screen; other file-producing tools.
+
+## Live trace: step descriptions (2026-12-28) — not yet compiled or device tested
+
+- Cloud tool declarations offer an optional `step_label`; the chat rows, live line, working bar and AIRI Computer use it as the step title.
+- It is removed in `TextToolCallProtocol` before validation, fingerprints, approval and handlers; redacted and stored with the other on-device step details.
+- It is the model's claim, not a verified fact. The icon, state, command and output still come from the real call.
+- Without it (local models, or a model that skips it) rows read as before. Approval dialogs do not show it.
+
+## Live trace: chat layout (2026-12-28) — not yet compiled or device tested
+
+- The timeline is part of the reply in the chat; only the docked plan host still bounds and scrolls it.
+- Only the newest group is open by default; a tap opens or closes any group.
+- Group headers count their steps per kind (ar, en, es, zh).
+- A finished run shows one closing line (status, steps, time, open) instead of a card. A running one keeps the card.
+
+## GenUI phases 1–5 and trace actions (2026-12-28) — not yet compiled or device tested
+
+Checked: 145 JVM tests on the pure GenUI logic (custom lane with Android stand-ins) and a syntax-only pass on changed files. UI code is not type-checked; no Gradle build, instrumented test or device run.
+
+- `render_ui` places several components between paragraphs with `[[ui:<blockId>]]` markers; the local contract allows up to three.
+- Components draw while the reply is streaming (read-only); choices carry over to the saved message.
+- New blocks: badges, link card, columns, calculator, sandbox; stat delta and tone; image search phrase.
+- Image search uses Wikimedia Commons after a tap (the phrase leaves the device); off in local-only mode. Not tried against the live API.
+- Calculator formulas are evaluated by a closed parser, without a model request.
+- HTML sandbox runs on tap with no network or app bridge. WebRTC via a child frame is not proven blocked.
+- Task ids moved behind "Source"; it lists saved step outputs containing the same figures. A match is not proof the figure means the same thing.
+- Regenerate asks for one block again as a new reply.
+- Fixed: `ChatScreen.kt` had unbalanced braces in the uploaded project, so it could not compile.
+- Fixed: the component column scrolled inside the chat list without a height bound; only the expanded dialog scrolls now.
+
+## GenUI stage 1: several surfaces per answer (2026-12-28) — not yet compiled or device tested
+
+- Every `airi-ui` fence is compiled and drawn between its own paragraphs (8 blocks per answer in total).
+- Duplicate block and action ids across fences get a suffix, so state and taps stay separate.
+- An invalid fence no longer hides the valid ones. The silent repair retry now runs only when none is valid.
+- The `render_ui` tool still produces a single surface.
+
+## GenUI: cloud/local delivery and display (2026-12-28) — not yet compiled or device tested
+
+- Cloud: balanced privacy cut the system prompt at 4000 chars, which truncated the GenUI contract. The contract is now kept whole.
+- Local: on-device models get a short contract instead of the full one.
+- Near-miss output (json fence, bare JSON, missing close/version/id) is repaired before saving; model-authored approval blocks are dropped there.
+- Prose before and after the block keeps its position; the raw payload is no longer shown, and no false validation error while streaming.
+- Removed the unused `GenUiDocumentStore`, factory, document and compatibility check with their tests; message text is the single source.
+
+## GenUI P0: contract parity and image loader hardening (2026-12-28) — not yet compiled or device tested
+
+- `render_ui` schema now describes `rating`, `diff_viewer` and `data_workspace`; fence contract now describes `rating` and no longer forbids the `image.source` URL.
+- `render_ui` rejects model-authored `approval` blocks. The fence route does not yet.
+- Image loader: each redirect hop passes the URL policy (IP literals skip DNS); 8 MB cap also applies without Content-Length.
+- Added `GenUiP0ContractTest` (not run).
+- Open: `GenUiDocumentStore` has no production caller; `nativeGenerativeUi` is still false.
+
 ## Settings audit: confirmations, labels, cache, dead code (2026-12-25) — not yet compiled or device tested
 
 - Destructive actions (delete, clear, purge, uninstall, disconnect, reset) ask for confirmation first; "clear all memory" now clears instead of only opening the memory screen.

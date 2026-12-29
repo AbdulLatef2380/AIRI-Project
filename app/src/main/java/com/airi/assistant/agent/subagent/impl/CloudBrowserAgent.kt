@@ -44,6 +44,7 @@ class CloudBrowserAgent(
         private const val MAX_BODY_CHARS = 4_000
         private const val TIMEOUT_SEC    = 12L
         private const val MAX_REDIRECTS   = 3
+        private const val MAX_DOWNLOAD_BYTES = 2L * 1024 * 1024
         private val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
@@ -55,6 +56,8 @@ class CloudBrowserAgent(
             .readTimeout(TIMEOUT_SEC, TimeUnit.SECONDS)
             .followRedirects(false)
             .followSslRedirects(false)
+            // A public name can resolve to a private address (DNS rebinding); check what it resolves to.
+            .dns(com.airi.assistant.agent.browser.HostAddressPolicy.PublicOnlyDns)
             .build()
     }
 
@@ -204,7 +207,8 @@ class CloudBrowserAgent(
                     Log.w(TAG, "CLOUD_BROWSER_HTTP_FAILURE code=${response.code}")
                     return ""
                 }
-                val html = response.body?.string() ?: return ""
+                // Bounded: an arbitrary page must not be able to exhaust memory.
+                val html = response.peekBody(MAX_DOWNLOAD_BYTES).string()
                 return extractText(html).take(MAX_BODY_CHARS)
             }
         }

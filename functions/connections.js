@@ -88,7 +88,7 @@ function mapError(error) {
   }
   console.error('connection_manager_callable_failed', { code: error && error.code }); throw new HttpsError('internal', 'internal');
 }
-function managed(handler, options = {}) { return onCall({ enforceAppCheck: true, secrets: Object.values(clientSecrets), timeoutSeconds: 30, memory: '256MiB', maxInstances: 20, ...options }, async (request) => {
+function managed(handler, options = {}) { return onCall({ enforceAppCheck: true, cors: false, secrets: Object.values(clientSecrets), timeoutSeconds: 30, memory: '256MiB', maxInstances: 20, ...options }, async (request) => {
   let lease;
   try {
     const uid = requireAuth(request);

@@ -30,6 +30,8 @@ import com.airi.assistant.ai.DeviceTier
 import com.airi.assistant.ai.LlamaManager
 import com.airi.assistant.ai.LlamaNative
 import com.airi.assistant.ai.RuntimeSupervisor
+import com.airi.assistant.ai.AIGenerationService
+import com.airi.assistant.core.AppScope
 import android.app.ActivityManager
 import android.os.PowerManager
 import com.airi.assistant.core.debug.EventSeverity
@@ -1104,6 +1106,31 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         VoicePreferencesStore.load(appContext)
         chatLifecycleCoordinator.startOnce()
         recoverInterruptedReply()
+        collectVoiceTurns()
+    }
+
+    /** Saves each live-voice exchange as ordinary messages of the open conversation. */
+    private fun collectVoiceTurns() {
+        viewModelScope.launch {
+            com.airi.assistant.voice.LiveVoiceService.turns.collect { turn ->
+                val sessionId = _currentSessionId.value
+                if (sessionId.isBlank()) return@collect
+                runCatching {
+                    listOf("user" to turn.user, "assistant" to turn.assistant)
+                        .filter { it.second.isNotBlank() }
+                        .forEach { (role, text) ->
+                            memoryManager.recordChatMessage(
+                                sessionId = sessionId,
+                                role = role,
+                                content = text,
+                                projectId = ServiceLocator.workspaceRuntime.activeSession.value?.sessionId.orEmpty(),
+                            )
+                        }
+                    // Reload so the bubbles and the model history both include the turn.
+                    if (_currentSessionId.value == sessionId) loadSession(sessionId)
+                }.onFailure { Log.w("AIRI_VOICE", "Voice turn not saved type=${it.javaClass.simpleName}") }
+            }
+        }
     }
 
     /**
@@ -1516,12 +1543,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             if (cause is CancellationException && isCurrentGeneration(generationId)) {
                 viewModelScope.launch { finishGeneration(generationId) }
             }
+            // Safety net independent of the branch above: whatever this job's
+            // completion cause ends up being — including an unexpected exception
+            // that bypassed every explicit finishGeneration() call inside the job
+            // body — never leave AIGenerationService's foreground notification
+            // stuck showing "generating a response" once the job is actually done.
+            // Guarded on reference identity (not isCurrentGeneration/generationId)
+            // so a late-firing completion from a superseded job can never stop the
+            // service out from under a newer generation that has already started.
+            if (activeGenerationJob === job) AIGenerationService.stop(appContext)
         }
+        // Holds the process at foreground priority for the lifetime of this
+        // generation — see AIGenerationService.
+        AIGenerationService.start(appContext)
         job.start()
     }
 
     private fun finishGeneration(generationId: Long) {
         if (!isCurrentGeneration(generationId)) return
+        AIGenerationService.stop(appContext)
         com.airi.assistant.execution.cloud.CustomEndpointPin.clear()
         val completedSessionId = activeGenerationSessionId
         val queuedRequest = queuedComposerRequest
@@ -1985,24 +2025,37 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    /** Set when memory pressure unloaded the local model; the next send reloads it. */
+    private var releasedForMemoryPressure = false
+
     /**
      * Subscribe to [AppEvent.LowMemoryPressure] fired by
      * [AIRIApplication.onTrimMemory].
      *
-     * At CRITICAL severity we proactively unload the native LlamaManager
+     * When [MemoryPressurePolicy] asks for a release (CRITICAL or COMPLETE) we unload the native LlamaManager
      * model to free JNI heap before Android kills the process. This gives
      * the OS ~100-500 MB back without a crash.
      *
-     * The model will be reloaded automatically on the next send via
-     * [loadModel] (the last-used model path is persisted in [ModelRegistry]).
+     * The next send starts reloading the model and asks the user to resend.
      */
     private fun observeMemoryPressureBus() {
         viewModelScope.launch {
             com.airi.assistant.domain.event.EventBus.events.collect { event ->
                 if (event is com.airi.assistant.domain.event.AppEvent.LowMemoryPressure) {
-                    if (event.severity == "CRITICAL") {
-                        Log.w("AIRI_MEMORY", "Critical memory pressure: releasing native models")
+                    if (com.airi.assistant.runtime.recovery.MemoryPressurePolicy
+                            .classify(event.level)?.shouldReleaseNativeMemory == true &&
+                        // unloadModel() cancels the running generation.
+                        !_isGenerating.value
+                    ) {
+                        Log.w("AIRI_MEMORY", "Memory pressure severity=${event.severity}: releasing native models")
+                        val hadLocalModel = ModelManager.getCurrent() != null
                         runCatching { modelLifecycleCoordinator.unloadModel() }
+                            .onSuccess {
+                                if (hadLocalModel) {
+                                    releasedForMemoryPressure = true
+                                    _modelState.value = _modelState.value.copy(isModelReady = false)
+                                }
+                            }
                             .onSuccess { Log.i("AIRI_MEMORY", "Inference model released under memory pressure") }
                             .onFailure { error ->
                                 Log.w("AIRI_MEMORY", "Inference release failed: ${error.javaClass.simpleName}")
@@ -2150,6 +2203,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             rejectSummary()
             _smartReplies.value = emptyList()
             pendingGenerativeUiActions.clear()
+            _lastExecutionError.value = null
+            _generationStoppedNotice.value = false
             createTransientSession()
             _messages.value = emptyList()
             clearStreamingText()
@@ -2709,12 +2764,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun archiveSession(sessionId: String) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { runCatching { memoryManager.setSessionArchived(sessionId, true) } }
-            refreshSessions()
-            if (_currentSessionId.value == sessionId) {
-                val next = _sessions.value.firstOrNull()?.id
-                if (next != null) loadSession(next) else createTransientSession()
+            val archived = withContext(Dispatchers.IO) {
+                runCatching { memoryManager.setSessionArchived(sessionId, true) }.isSuccess
             }
+            // Leaving the open conversation goes through the same reset as "new chat", so no
+            // messages, streaming text, running reply or status from it stays on screen.
+            if (archived && _currentSessionId.value == sessionId) createNewSessionNow() else refreshSessions()
         }
     }
 
@@ -2808,6 +2863,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      * preflight work on the Compose/Main callback. The Boolean means accepted for dispatch;
      * user-visible rejection is still projected by sendMessageInternal on the ViewModel state.
      */
+    private var retryUserMessageId: Long? = null
+
+    /** Runs a failed request again on the same user message instead of sending a copy. */
+    fun retryMessage(messageId: Long, text: String) {
+        retryUserMessageId = messageId
+        if (!sendMessage(text)) retryUserMessageId = null
+    }
+
     fun sendMessage(input: String, cloudAttachmentConsent: Boolean = false): Boolean {
         val dispatchAt = SystemClock.elapsedRealtime()
         if (!sendDispatchInFlight.compareAndSet(false, true)) {
@@ -3271,6 +3334,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             )
             return false
         }
+        val retryId = retryUserMessageId
+        retryUserMessageId = null
         _generationStoppedNotice.value = false
         _generationStoppedReplyToMessageId.value = null
         // The composer stays disabled while an execution owns the stream. This
@@ -3445,8 +3510,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val activeRemote = if (execModePrefs.effectiveMode == ExecutionMode.LOCAL_ONLY) null
                            else RemoteModelRegistry.getActive()
         if ((ModelManager.getCurrent() == null || !_modelState.value.isModelReady) && activeRemote == null) {
+            val released = if (releasedForMemoryPressure) {
+                ModelRegistry.getById(_modelState.value.selectedModelId)
+            } else null
+            val reloading = released != null || _modelState.value.isModelLoading
+            if (released != null) {
+                releasedForMemoryPressure = false
+                modelLifecycleCoordinator.loadModel(released)
+            }
+            val notice = if (reloading) R.string.err_model_reloading else R.string.err_select_model_first
             _messages.update {
-                it + ChatMessage(appContext.getString(R.string.err_select_model_first), isUser = false)
+                it + ChatMessage(appContext.getString(notice), isUser = false)
             }
             // The credit was consumed above, but nothing will run: give it back.
             refundCreditIfNothingDelivered("model_not_ready")
@@ -3468,9 +3542,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         activeGenerationSessionId = generationSessionId
         _isCancelled.set(false)
         cancellationRequested.set(false)
-        // A lazy child of viewModelScope otherwise inherits Main. Persistence, durable-task
+        // Launched on AppScope (process lifetime), not viewModelScope: viewModelScope is
+        // cancelled the instant ChatViewModel.onCleared() runs, which used to silently
+        // kill an in-progress generation if the Activity finished while replying (app
+        // swiped from Recents, locked screen reclaimed under memory pressure, etc). See
+        // AppScope.kt. A lazy child otherwise inherits Main. Persistence, durable-task
         // setup, and first-prompt preparation are not frame work and caused the post-tap stall.
-        val generationJob = viewModelScope.launch(Dispatchers.Default, start = CoroutineStart.LAZY) {
+        val generationJob = AppScope.scope.launch(Dispatchers.Default, start = CoroutineStart.LAZY) {
             if (!isCurrentGeneration(generationId)) return@launch
             val generationDispatchAt = SystemClock.elapsedRealtime()
             Log.i("AIRI_SEND_TRACE", "generation_start elapsed_ms=0 thread=${Thread.currentThread().name}")
@@ -3494,7 +3572,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val stagedForSession = pendingAttachmentSessionId == sessionId
             val attachedForBubble = pendingImageUriForNextSend.takeIf { stagedForSession }
             val attachmentJson = pendingAttachmentJsonForNextSend.takeIf { stagedForSession }
-            val rawHistory = memoryManager.loadSession(sessionId)
+            val storedHistory = memoryManager.loadSession(sessionId)
+            val reused = storedHistory.lastOrNull { it.id == retryId && it.role == "user" }
+            val rawHistory = if (reused == null) storedHistory else storedHistory.takeWhile { it.id != reused.id }
             val priorUserInputsForGenUi = rawHistory.asReversed()
                 .asSequence()
                 .filter { it.role.equals("user", ignoreCase = true) }
@@ -3517,6 +3597,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 } else "",
                 coveredThrough = if (summaryCoverageIsValid) storedSummaryCoverage else 0,
+                minBatchMessages = com.airi.assistant.ai.prompt.ConversationSummaryWindowPolicy.MIN_BATCH_MESSAGES,
+                // The summarizer runs on the local model: keep its prompt inside n_ctx
+                // (minus 256 output and ~200 instruction tokens, ~2 chars/token for Arabic).
+                maxBatchChars = (llamaManager.contextBudget.nCtx - 456).coerceAtLeast(256) * 2,
             )
             val history    = ResponseOptimizer.smartTrim(rawHistory, isAgentMode = true)
             Log.d("AIRI_TRIM", "before=${rawHistory.size} after=${history.size}")
@@ -3537,7 +3621,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val chatTaskId = resumableProviderTask?.id ?: java.util.UUID.randomUUID().toString()
             val chatRunId = java.util.UUID.randomUUID().toString()
             val persistStartedAt = SystemClock.elapsedRealtime()
-            val userMessage = memoryManager.recordChatMessage(
+            val userMessage = reused ?: memoryManager.recordChatMessage(
                 sessionId = sessionId,
                 role = "user",
                 content = trimmedInput,
@@ -3618,7 +3702,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val paywallLevel = PaywallTriggerEngine.onMessageSent(subscriptionManager.isPremium())
             val triggerPaywallAfterSend = paywallLevel != UpsellLevel.NONE
             refreshPowerLevel()
-            if (SessionGenerationPolicy.mayPublishToVisibleSession(sessionId, _currentSessionId.value)) {
+            if (reused == null && SessionGenerationPolicy.mayPublishToVisibleSession(sessionId, _currentSessionId.value)) {
                 val messageAttachments = attachmentPreviews(attachmentJson)
                 _messages.update {
                     it + ChatMessage(
@@ -3845,8 +3929,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
             val runtimeInventory = capabilityPreparation.runtimeInventory
             val platformSnapshotBlock = capabilityPreparation.platformSnapshotBlock
+            // A turn without tools must not make the model deny what the app can do.
+            val appCapabilities = if (activeTools.isEmpty()) {
+                "\n\n[APP CAPABILITIES] AIRI can create files and reports, show interactive UI, and " +
+                    "keeps an agent activity trace. No tool is attached to this particular turn. If asked " +
+                    "whether you can do these, say yes and ask for the specific task. Never claim something " +
+                    "was created unless a tool result confirms it."
+            } else ""
             val fullSystemPrompt = if (durableTaskStarted || activeTools.size == availableTools.size) {
-                capabilityPreparation.fullSystemPrompt
+                capabilityPreparation.fullSystemPrompt + appCapabilities
             } else {
                 capabilityPreparation.fullSystemPrompt +
                     "\n\n[EXECUTION CAPABILITY BLOCKED] Task-owned execution could not be established. " +
@@ -3862,6 +3953,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val fileCards = mutableListOf<AgentFileCard>()
             val artifactReceipts = mutableListOf<com.airi.assistant.attachments.GeneratedArtifactReceipt>()
             val requestStart = System.currentTimeMillis()
+            generativeUiStateStore.removeMessage(GenerativeUiStateStore.DRAFT_MESSAGE_ID)
             val uiAction = pendingGenerativeUiActions.claim(trimmedInput)
             var durableUiActionClaim: com.airi.assistant.agent.durable.DurableUiActionState? = null
             uiAction?.let { action ->
@@ -4022,6 +4114,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             )
 
             fun publishAssistantMessage(message: ChatMessage) {
+                generativeUiStateStore.adoptDraft(message.id.toString())
                 _messages.update { current ->
                     if (current.any { it.id == message.id }) current else current + message
                 }
@@ -4103,9 +4196,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             suspend fun persistAssistantResponse(content: String): Boolean {
-                val safeContent = withArtifactLinks(
-                    ReasoningStreamParser.extractAnswer(content).ifBlank { content }.trim(),
-                    artifactReceipts,
+                val safeContent = com.airi.assistant.ui.generative.GenerativeUiAnswerRepair.normalize(
+                    withArtifactLinks(
+                        ReasoningStreamParser.extractAnswer(content).ifBlank { content }.trim(),
+                        artifactReceipts,
+                    ),
                 )
                 if (safeContent.isBlank()) return false
                 return try {
@@ -4200,7 +4295,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
             try {
                 ExecutionStatusBus.responseLifecycle.onModelRequest(traceExecutionId)
-                val loopResult = runChatAgentLoop(
+                // Transient failures are retried silently, but only while nothing has happened yet:
+                // no visible text and no tool run, so no action can be repeated.
+                var attempt = 0
+                var loopResult: com.airi.assistant.agent.loop.AgentLoop.LoopResult
+                while (true) {
+                    loopResult =
+                runChatAgentLoop(
                     input = trimmedInput,
                     systemPrompt = fullSystemPrompt,
                     tools = activeTools,
@@ -4214,7 +4315,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     attachmentParts = attachmentParts,
                     attachmentTrace = attachmentTrace,
                     platformCapabilitySnapshot = platformSnapshotBlock,
-                    requestedExecutionId = traceExecutionId,
+                    requestedExecutionId = if (attempt == 0) traceExecutionId else "$traceExecutionId-r$attempt",
                     messageId = userMessage.id.toString(),
                     planMode = _isPlanModeActive.value,
                     requireToolOnFirstStep = requestPlan.kind == com.airi.assistant.agent.request.RequestPlan.Kind.CODE_TASK,
@@ -4435,6 +4536,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     },
                     runtimeCapabilities = runtimeInventory.traceEntries(),
                 )
+                    val transient = loopResult.executionFailure?.let(ExecutionFailurePolicy::classify)?.kind in setOf(
+                        ExecutionFailureKind.INTERNAL_ERROR, ExecutionFailureKind.AGENT_LOOP_FAILED,
+                        ExecutionFailureKind.RESPONSE_FAILED, ExecutionFailureKind.EMPTY_RESPONSE,
+                        ExecutionFailureKind.LOCAL_MODEL_ERROR, ExecutionFailureKind.NETWORK_INTERRUPTED,
+                        ExecutionFailureKind.PROVIDER_UNAVAILABLE, ExecutionFailureKind.PROVIDER_OVERLOADED,
+                    )
+                    val failed = loopResult.terminalState == com.airi.assistant.agent.loop.AgentLoop.TerminalState.NO_RESPONSE ||
+                        (loopResult.terminalState == com.airi.assistant.agent.loop.AgentLoop.TerminalState.FAILURE && transient)
+                    if (!failed || attempt >= 2 || loopResult.toolsInvoked.isNotEmpty() ||
+                        streamAccumulator.isNotEmpty() || !isCurrentGeneration(generationId)
+                    ) break
+                    attempt++
+                    Log.w("AIRI_LOOP", "AUTO_RETRY attempt=$attempt code=${loopResult.failureCode} cause=${loopResult.failureCause}")
+                    kotlinx.coroutines.delay(800L * attempt)
+                }
                 completionMetadata = loopResult.completionMetadata
                 universalRuntimeTrace.memoryContext(
                     executionId = traceExecutionId,
@@ -4472,7 +4588,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val responseStatus = GenerationResponsePolicy.classify(loopResult.terminalState, streamedAnswer, loopResult.completionMetadata)
                 val initialAnswer = if (responseStatus == GenerationResponseStatus.SUCCESS) {
-                    ReasoningStreamParser.extractAnswer(loopResult.finalAnswer).ifBlank { streamedAnswer }
+                    com.airi.assistant.ui.generative.GenerativeUiAnswerRepair.normalize(
+                        ReasoningStreamParser.extractAnswer(loopResult.finalAnswer).ifBlank { streamedAnswer },
+                    )
                 } else streamedAnswer
                 val repairedAnswer = if (responseStatus == GenerationResponseStatus.SUCCESS) {
                     repairRejectedGenerativeUi(
@@ -4484,7 +4602,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 } else initialAnswer
                 val normalizedAnswer = if (responseStatus == GenerationResponseStatus.SUCCESS) {
-                    withArtifactLinks(repairedAnswer, artifactReceipts)
+                    com.airi.assistant.ui.generative.GenerativeUiAnswerRepair.normalize(
+                        withArtifactLinks(repairedAnswer, artifactReceipts),
+                    )
                 } else repairedAnswer
                 when (responseStatus) {
                     GenerationResponseStatus.CANCELLED -> {
@@ -4996,13 +5116,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         }.getOrNull()
 
+                        // Persist right away. Waiting for a banner tap left coverage unmoved,
+                        // so the same history was summarized again after every reply.
                         if (result != null && _currentSessionId.value == sessionId && summarySequence.get() == summaryToken) {
-                            pendingSummaryToken = summaryToken
-                            pendingSummarySessionId = sessionId
-                            pendingSummaryProjectId = activeProjectId
-                            pendingSummaryPrivacyLevel = ragPrivacyLevel
-                            pendingSummaryCoverage = summaryPlan.coverageThrough
-                            _pendingSummary.value = result
+                            runCatching {
+                                com.airi.assistant.ai.prompt.MemoryStore.setSummaryAndCoverage(
+                                    appContext, sessionId, activeProjectId, ragPrivacyLevel,
+                                    result, summaryPlan.coverageThrough,
+                                )
+                            }.onFailure { Log.w("AIRI", "SUMMARY_PERSIST_FAILED type=${it.javaClass.simpleName}") }
                         }
                         _isSummarizing.value = false
                     }
@@ -5253,6 +5375,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     val allActiveTools = catalog.schemas
                     // Compute semantic intent once. Downstream permission, sandbox and context-budget
                     // filters remain safety gates, but they must not reclassify the request.
+                    // Community skills named by the request join the user-picked ones.
+                    val requestSkillIds = selectedSkillIds + com.airi.assistant.community.CommunitySkillBridge.matchingIds(
+                        com.airi.assistant.domain.customskill.CustomSkillRepository.shared(appContext).getAllSkills(),
+                        trimmedInput,
+                        com.airi.assistant.assistant.ActiveModelRoute.cloudAllowed(),
+                    )
                     val requestPlan = requestPlanningService.plan(
                         text = trimmedInput,
                         providerId = requestedProviderIdAtDispatch,
@@ -5260,7 +5388,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         requestedSkillToolNames = allActiveTools
                             .asSequence()
                             .filter { tool ->
-                                selectedSkillIds.any { skillId ->
+                                requestSkillIds.any { skillId ->
                                     tool.name == "skill_$skillId" || tool.name.startsWith("skill_${skillId}_")
                                 }
                             }
@@ -5268,28 +5396,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             .toSet(),
                         catalogRequiredToolNames = catalog.requiredToolNames,
                     )
+                    // An unavailable tool or connector does not end the turn: AgentLoop tells the
+                    // model, states it to the user, and lets the model help another way.
                     if (requestPlan.unfulfillable != null) {
-                        val reason = requestPlan.unfulfillable.name.lowercase().replace('_', ' ')
-                        val writeFileRequired = "write_file" in requestPlan.requiredTools
-                        val message = if (writeFileRequired) {
-                            when (requestPlan.unfulfillable) {
-                                com.airi.assistant.agent.request.RequestPlan.Unfulfillable.MODEL_HAS_NO_TOOLS ->
-                                    "لم أُنشئ الملف: النموذج الحالي لا يدعم استدعاء الأدوات المطلوبة. اختر نموذجًا يدعم الأدوات ثم أعد المحاولة؛ الكود في المحادثة ليس ملفًا محفوظًا."
-                                com.airi.assistant.agent.request.RequestPlan.Unfulfillable.REQUIRED_TOOL_MISSING ->
-                                    "لم أُنشئ الملف: أداة write_file غير متاحة في جلسة التنفيذ الحالية. أعد المحاولة بعد تفعيل مسار إنشاء الملفات؛ الكود في المحادثة ليس ملفًا محفوظًا."
-                            }
-                        } else {
-                            "لا أستطيع تنفيذ هذا الطلب بالأدوات المتاحة حالياً ($reason). اختر نموذجاً يدعم الأدوات أو فعّل القدرة المطلوبة ثم أعد المحاولة."
-                        }
-                        Log.w("AIRI", "REQUEST_PLAN_UNFULFILLABLE reason=$reason required=${requestPlan.requiredTools}")
-                        abortBeforeModel(
-                            generationId = generationId,
-                            sessionId = sessionId,
-                            projectId = activeProjectId,
-                            text = message,
-                            reason = "plan_unfulfillable_$reason",
-                        )
-                        return null
+                        Log.w("AIRI", "REQUEST_PLAN_UNFULFILLABLE reason=${requestPlan.unfulfillable} required=${requestPlan.requiredTools}")
                     }
                     val plannerTools = allActiveTools.filter { it.name in requestPlan.exposedTools }
                     // QueryType describes answer shape; CapabilityIntent describes live
@@ -5369,14 +5479,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     val omittedRequiredTools = toolSelection.requiredButOmittedToolNames
                     if (omittedRequiredTools.isNotEmpty()) {
                         Log.w("AIRI", "CAPABILITY_CONTEXT_BUDGET_BLOCKED tools=${omittedRequiredTools.joinToString()}")
-                        abortBeforeModel(
-                            generationId = generationId,
-                            sessionId = sessionId,
-                            projectId = activeProjectId,
-                            text = "لا أستطيع تنفيذ هذا الطلب بأمان لأن أدواته الأساسية (${omittedRequiredTools.joinToString(", ")}) لا تتسع في ميزانية السياق الحالية. اختصر الطلب أو أعد المحاولة بنموذج ذي سياق أكبر.",
-                            reason = "context_budget_blocked",
-                        )
-                        return null
                     }
                     val dispatcherAdmittedNames = activeTools.mapTo(mutableSetOf()) { it.name }
                     val runtimeInventory = com.airi.assistant.agent.loop.tool.RuntimeCapabilityInventory.from(
@@ -6429,6 +6531,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 descriptor.modelId,
             )
         )
+        com.airi.assistant.execution.modelcenter.PickedModelHistory.record(appContext, descriptor.identity)
         markProviderConfigurationChanged()
         refreshCloudReadiness()
         return true
@@ -7264,7 +7367,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun currentCapabilityDescriptor(): ModelCapabilityDescriptor {
         val state = _modelState.value
         val local = ModelRegistry.getById(state.selectedModelId)
-        return if (state.isModelReady && local != null) {
+        val localActive = com.airi.assistant.ui.screens.ChatPresentationPolicy.localIsActive(
+            localFrozen = execModePrefs.effectiveMode == ExecutionMode.CLOUD_ONLY,
+            localReady = state.isModelReady,
+            cloudReady = state.isCloudReady && state.activeCloudProvider != null,
+        )
+        return if (localActive && local != null) {
             ModelCapabilityEngine.fromLocal(
                 model = local,
                 capabilities = state.capabilities,
@@ -7297,6 +7405,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             ModelCapabilityEngine.fromCloud(CloudProvider.CUSTOM, "")
         }
+    }
+
+    /**
+     * True when any route allowed by the execution mode can read images. In hybrid mode the
+     * dispatcher may send an image to the cloud even though the on-device model is text-only.
+     */
+    fun canAttachImages(): Boolean {
+        val needed = com.airi.assistant.execution.Capability.IMAGE_UNDERSTANDING
+        if (currentCapabilityDescriptor().isReady(needed)) return true
+        val state = _modelState.value
+        val provider = state.activeCloudProvider ?: return false
+        return execModePrefs.effectiveMode != ExecutionMode.LOCAL_ONLY && state.isCloudReady &&
+            ModelCapabilityEngine.fromCloud(provider, state.cloudModelName).isReady(needed)
     }
 
     private fun visionImagePart(attachment: ChatAttachment): ExecutionRequest.ImagePart? {
@@ -7405,7 +7526,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // Attachment/vision preparation is CPU-heavy and must not inherit Main.
         // UI callbacks below explicitly hop back to viewModelScope when they
         // publish terminal state or user-visible messages.
-        val generationJob = viewModelScope.launch(Dispatchers.Default, start = CoroutineStart.LAZY) {
+        // Launched on AppScope (process lifetime), not viewModelScope — see the
+        // identical rationale on the text-generation job above and AppScope.kt.
+        val generationJob = AppScope.scope.launch(Dispatchers.Default, start = CoroutineStart.LAZY) {
             if (!isCurrentGeneration(generationId)) return@launch
             if (ModelManager.getCurrent()?.id != modelIdAtDispatch) {
                 finishGeneration(generationId)

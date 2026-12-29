@@ -68,4 +68,16 @@ class ActivityStepsTest {
         org.junit.Assert.assertEquals(listOf(listOf("a", "b"), listOf("c")), groups.map { g -> g.steps.map { it.id } })
         org.junit.Assert.assertTrue(groupSteps(emptyList(), emptySet()).isEmpty())
     }
+
+    @org.junit.Test
+    fun groupHeaderCountsEachKindInOrder() {
+        fun of(id: String, kind: StepKind) = ActivityStep(id, kind, StepState.DONE, id, null, null)
+        val counts = groupCounts(
+            listOf(of("a", StepKind.FILE_WRITE), of("b", StepKind.COMMAND), of("c", StepKind.COMMAND),
+                of("d", StepKind.MEMORY), of("e", StepKind.CONNECTOR)),
+        )
+        org.junit.Assert.assertEquals(
+            listOf(GroupKind.WRITE to 1, GroupKind.COMMAND to 2, GroupKind.TOOL to 2), counts,
+        )
+    }
 }

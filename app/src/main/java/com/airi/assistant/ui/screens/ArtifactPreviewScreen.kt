@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import com.airi.assistant.ui.theme.AiriText
 import com.airi.assistant.ui.theme.AiriCard
@@ -91,7 +93,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun ArtifactPreviewScreen(
     artifactId: String,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onEdit: (String) -> Unit = {}
 ) {
     val artifactManager = remember { ServiceLocator.artifactManager }
     val activeSession by ServiceLocator.workspaceRuntime.activeSession.collectAsState()
@@ -211,7 +214,7 @@ fun ArtifactPreviewScreen(
                 .padding(padding)
         ) {
             when (artifactType.uppercase()) {
-                "HTML", "CODE_HTML", "WEBSITE" -> HtmlArtifactView(html = artifactContent.orEmpty())
+                "HTML", "CODE_HTML", "WEBSITE" -> WebsitePreview(artifactContent.orEmpty(), onEdit)
                 "MARKDOWN", "PRESENTATION", "REPORT" -> MarkdownArtifactView(markdown = artifactContent.orEmpty())
                 "CODE", "CODE_KOTLIN", "CODE_PYTHON", "CODE_JS", "SHELL_SCRIPT", "TEXT", "JSON" -> CodeArtifactView(code = artifactContent.orEmpty())
                 "IMAGE" -> {
@@ -251,6 +254,32 @@ fun ArtifactPreviewScreen(
                             ),
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
                         )
+                    }
+                }
+                "ARCHIVE" -> {
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    val source = artifact?.let { artifactManager.downloadUriForProject(it.id, activeProjectId) }
+                    val names by androidx.compose.runtime.produceState<List<String>?>(null, source) {
+                        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching {
+                                java.util.zip.ZipInputStream(context.contentResolver.openInputStream(source!!)!!).use { zip ->
+                                    generateSequence { zip.nextEntry }.take(500).map { it.name }.toList()
+                                }
+                            }.getOrNull()
+                        }
+                    }
+                    names?.let {
+                        FileTree(it, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp))
+                    } ?: Text(stringResource(R.string.artifact_load_failed), color = AiriTheme.onBackground)
+                }
+                "PPTX" -> {
+                    val source = artifact?.let { artifactManager.downloadUriForProject(it.id, activeProjectId) }
+                    if (source == null) {
+                        Text(stringResource(R.string.artifact_load_failed), color = AiriTheme.onBackground)
+                    } else {
+                        SlideDeckPreview(source) {
+                            UnsupportedArtifactView(artifactType, source, artifact?.let(::artifactMimeType).orEmpty())
+                        }
                     }
                 }
                 else -> UnsupportedArtifactView(
@@ -317,9 +346,12 @@ private const val HTML_TAG = "AIRI_ArtifactPreview"
  *  - CSP meta tag:       injected into the HTML wrapper
  */
 @Composable
-private fun HtmlArtifactView(html: String) {
+private fun HtmlArtifactView(html: String, desktop: Boolean = false) {
     // Wrap the raw HTML in a full document with the Content-Security-Policy meta tag.
-    val sandboxedHtml = buildSandboxedHtmlDocument(html)
+    val sandboxedHtml = buildSandboxedHtmlDocument(html).let {
+        // Desktop width: lay the page out at 1100px, then zoom out to fit.
+        if (desktop) it.replace(Regex("width\\s*=\\s*device-width(,\\s*initial-scale=1(\\.0)?)?"), "width=1100") else it
+    }
 
     AndroidView(
         modifier = Modifier.fillMaxSize(),
@@ -336,6 +368,10 @@ private fun HtmlArtifactView(html: String) {
                     domStorageEnabled      = false
                     databaseEnabled        = false
                     setGeolocationEnabled(false)
+                    useWideViewPort        = desktop
+                    loadWithOverviewMode   = desktop
+                    builtInZoomControls    = desktop
+                    displayZoomControls    = false
                 }
 
                 webViewClient = object : WebViewClient() {
@@ -502,4 +538,39 @@ private fun UnsupportedArtifactView(type: String, uri: android.net.Uri?, mimeTyp
             }
         }
     }
+}
+
+/** A generated site with its width switch, one-tap edit requests and publishing steps. */
+@Composable
+private fun WebsitePreview(html: String, onEdit: (String) -> Unit) {
+    var desktop by rememberSaveable { mutableStateOf(false) }
+    var publishing by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = desktop,
+                onClick = { desktop = !desktop },
+                label = { Text(stringResource(R.string.site_desktop)) },
+            )
+            listOf(R.string.site_edit_colors, R.string.site_edit_section, R.string.site_edit_text).forEach { id ->
+                val request = stringResource(R.string.site_edit_request, stringResource(id))
+                AssistChip(onClick = { onEdit(request) }, label = { Text(stringResource(id)) })
+            }
+            AssistChip(onClick = { publishing = true }, label = { Text(stringResource(R.string.site_publish)) })
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            key(desktop) { HtmlArtifactView(html = html, desktop = desktop) }
+        }
+    }
+    if (publishing) AlertDialog(
+        onDismissRequest = { publishing = false },
+        title = { Text(stringResource(R.string.site_publish)) },
+        text = { Text(stringResource(R.string.site_publish_steps)) },
+        confirmButton = {
+            TextButton(onClick = { publishing = false }) { Text(stringResource(android.R.string.ok)) }
+        },
+    )
 }

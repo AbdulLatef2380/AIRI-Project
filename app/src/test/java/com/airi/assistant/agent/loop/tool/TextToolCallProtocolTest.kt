@@ -153,4 +153,13 @@ class TextToolCallProtocolTest {
         val result = TextToolCallProtocol.parse("```\n{\"tool_call\":{\"name\":\"current_time\",\"args\":{}}}\n```")
         assertTrue(result is TextToolCallProtocol.ParseResult.Call)
     }
+
+    @Test
+    fun stepLabelIsShownButNeverAnArgument() {
+        val call = TextToolCallProtocol.parse(
+            """{"tool_call":{"name":"web_search","args":{"query":"kivy","step_label":"Looking up Kivy\nsecond line"}}}""",
+        ) as TextToolCallProtocol.ParseResult.Call
+        assertEquals(mapOf("query" to "kivy"), call.args)
+        assertEquals("Looking up Kivy", call.toolCall.label)
+    }
 }

@@ -31,6 +31,7 @@ internal enum class LoginFeedback {
     EMAIL_REQUIRED,
     EMAIL_INVALID,
     PASSWORD_TOO_SHORT,
+    NEW_PASSWORD_TOO_SHORT,
     EMAIL_AUTH_FAILED,
 }
 
@@ -84,12 +85,15 @@ internal object LoginFeedbackPolicy {
         GoogleSignInFailureReason.UNKNOWN -> LoginFeedback.GOOGLE_UNKNOWN_FAILURE
     }
 
-    fun emailValidation(email: String, password: String): LoginFeedback? = when {
+    fun emailValidation(email: String, password: String, isNewAccount: Boolean = false): LoginFeedback? = when {
         email.isBlank() -> LoginFeedback.EMAIL_REQUIRED
         !email.contains("@") -> LoginFeedback.EMAIL_INVALID
+        // Stricter for new accounts only, so existing shorter passwords can still sign in.
+        isNewAccount && password.length < MINIMUM_NEW_PASSWORD_LENGTH -> LoginFeedback.NEW_PASSWORD_TOO_SHORT
         password.length < MINIMUM_PASSWORD_LENGTH -> LoginFeedback.PASSWORD_TOO_SHORT
         else -> null
     }
 
     const val MINIMUM_PASSWORD_LENGTH = 6
+    const val MINIMUM_NEW_PASSWORD_LENGTH = 8
 }

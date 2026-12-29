@@ -93,6 +93,12 @@ interface RealtimeVoiceProvider {
      */
     suspend fun sendAudioChunk(pcm16: ShortArray)
 
+    /** Whether [sendScreenFrame] reaches the model. */
+    val supportsScreenInput: Boolean get() = false
+
+    /** Sends one JPEG picture of the person's screen. False when it was not sent. */
+    suspend fun sendScreenFrame(jpeg: ByteArray): Boolean = false
+
     /**
      * Signal end of user audio input (commit the turn).
      *

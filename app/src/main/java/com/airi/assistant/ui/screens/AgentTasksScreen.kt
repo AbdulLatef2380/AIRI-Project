@@ -1,5 +1,8 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import com.airi.assistant.ui.components.rememberConfirmAction
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import com.airi.assistant.ui.theme.*
@@ -371,13 +374,13 @@ fun AgentTasksScreen(
         AddTaskDialog(
             initial = editingJob,
             onDismiss = { showAddDialog = false; editingJob = null },
-            onAdd = { label, prompt, recurrence, time, requiresNetwork, approvalMode, connector, model, project ->
+            onAdd = { label, prompt, recurrence, time, requiresNetwork, approvalMode, connector, model, project, startAt, endAt, monthAnchorDay ->
                 if (label.isBlank() || prompt.isBlank()) {
                     errorMessage = context.getString(R.string.agent_task_name_required)
                     return@AddTaskDialog
                 }
                 runCatching {
-                    editingJob?.let { orchestrator.cancel(it.id) }
+                    val replaced = editingJob
                     val periodic = recurrence != ScheduleRecurrence.ONCE
                     val interval = when (recurrence) {
                         ScheduleRecurrence.DAILY -> 24L * 60
@@ -390,16 +393,20 @@ fun AgentTasksScreen(
                             agentId = "productivity", payload = prompt, label = label,
                             intervalMinutes = interval, requiresNet = requiresNetwork,
                             recurrence = recurrence, timeOfDay = time, approvalMode = approvalMode,
-                            connectorId = connector, modelId = model, projectId = project
+                            connectorId = connector, modelId = model, projectId = project,
+                            firstRunAtMs = startAt, endAtMs = endAt,
+                            monthAnchorDay = monthAnchorDay
                         )
                     } else {
                         orchestrator.scheduleOnce(
                             agentId = "productivity", payload = prompt, label = label,
-                            delayMs = 60_000L, requiresNet = requiresNetwork,
+                            delayMs = startAt?.minus(System.currentTimeMillis()) ?: 60_000L,
+                            requiresNet = requiresNetwork,
                             recurrence = recurrence, timeOfDay = time, approvalMode = approvalMode,
                             connectorId = connector, modelId = model, projectId = project
                         )
                     }
+                    replaced?.let { orchestrator.cancel(it.id) }
                 }.onSuccess { reload(); showAddDialog = false; editingJob = null }
                     .onFailure { errorMessage = context.getString(R.string.agent_task_schedule_failed, it.message ?: "") }
             }
@@ -754,7 +761,10 @@ private fun RealTaskItem(
         .format(Date(job.triggerAtMs))
     val typeLabel = when (job.type) {
         ScheduleType.ONE_TIME -> stringResource(R.string.agent_task_type_once)
-        ScheduleType.PERIODIC -> stringResource(R.string.agent_task_type_periodic, (job.intervalMs ?: 0) / 60_000)
+        ScheduleType.PERIODIC -> when (job.recurrence) {
+            ScheduleRecurrence.MONTHLY -> stringResource(R.string.task_every_month)
+            else -> stringResource(R.string.agent_task_type_periodic, (job.intervalMs ?: 0) / 60_000)
+        }
     }
     val isCancellable = job.type == ScheduleType.PERIODIC ||
         job.lastOutcome == ScheduledJobOutcome.PENDING ||
@@ -878,17 +888,32 @@ private fun AddTaskDialog(
     initial: ScheduledJob? = null,
     onDismiss: () -> Unit,
     onAdd: (label: String, prompt: String, recurrence: ScheduleRecurrence, time: String,
-            requiresNetwork: Boolean, approvalMode: ApprovalMode, connector: String?, model: String?, project: String?) -> Unit
+            requiresNetwork: Boolean, approvalMode: ApprovalMode, connector: String?, model: String?, project: String?, startAt: Long?, endAt: Long?, monthAnchorDay: Int) -> Unit
 ) {
     var title by remember(initial) { mutableStateOf(initial?.label ?: "") }
     var prompt by remember(initial) { mutableStateOf(initial?.payload ?: "") }
     var recurrence by remember(initial) { mutableStateOf(initial?.recurrence ?: ScheduleRecurrence.ONCE) }
     var time by remember(initial) { mutableStateOf(initial?.timeOfDay ?: "09:00") }
-    var requiresNetwork by remember { mutableStateOf(false) }
-    var approval by remember { mutableStateOf(ApprovalMode.CONFIRM) }
-    var connector by remember { mutableStateOf("") }
-    var model by remember { mutableStateOf("") }
-    var project by remember { mutableStateOf("") }
+    var startDay by remember(initial) {
+        val now = System.currentTimeMillis()
+        mutableStateOf(initial?.let { com.airi.assistant.agent.scheduler.ScheduleTime.rollForward(it.triggerAtMs, it.recurrence, now) } ?: now)
+    }
+    // A saved monthly task keeps its own day until another date is picked.
+    var dayPicked by remember(initial) { mutableStateOf(false) }
+    val monthAnchorDay = initial?.monthDay?.takeIf { !dayPicked }
+        ?: com.airi.assistant.agent.scheduler.ScheduleTime.dayOfMonth(startDay)
+    // The first chosen time on or after the chosen day, never in the past.
+    val startAt = com.airi.assistant.agent.scheduler.ScheduleTime.firstRunMs(
+        startDay, time, recurrence, System.currentTimeMillis(), monthAnchorDay,
+    )
+    var endDay by remember(initial) { mutableStateOf(initial?.endAtMs) }
+    // An end that falls before the first run would delete the task unrun, so it is ignored.
+    val endAt = endDay?.takeIf { startAt != null && it >= startAt }
+    var requiresNetwork by remember(initial) { mutableStateOf(initial?.requiresNetwork ?: false) }
+    var approval by remember(initial) { mutableStateOf(initial?.approvalMode ?: ApprovalMode.CONFIRM) }
+    var connector by remember(initial) { mutableStateOf(initial?.connectorId.orEmpty()) }
+    var model by remember(initial) { mutableStateOf(initial?.modelId.orEmpty()) }
+    var project by remember(initial) { mutableStateOf(initial?.projectId.orEmpty()) }
     var advanced by remember { mutableStateOf(false) }
 
     AlertDialog(
@@ -899,25 +924,74 @@ private fun AddTaskDialog(
         shape = AIRIShapes.xl,
         title = { Text(stringResource(R.string.task_new_title), fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(stringResource(R.string.task_title)) },
                     placeholder = { Text(stringResource(R.string.task_title_hint)) }, modifier = Modifier.fillMaxWidth(), minLines = 1)
                 OutlinedTextField(value = prompt, onValueChange = { prompt = it }, label = { Text(stringResource(R.string.task_prompt)) },
                     placeholder = { Text(stringResource(R.string.task_prompt_hint)) }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 5)
                 Text(stringResource(R.string.task_scheduling), fontWeight = FontWeight.SemiBold, color = AiriTheme.onSurface)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf(ScheduleRecurrence.ONCE to "بلا تكرار", ScheduleRecurrence.DAILY to "يومياً", ScheduleRecurrence.WEEKLY to "أسبوعياً", ScheduleRecurrence.MONTHLY to "شهرياً").forEach { (value, label) ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    listOf(ScheduleRecurrence.ONCE to stringResource(R.string.task_repeat_once), ScheduleRecurrence.DAILY to stringResource(R.string.task_repeat_daily), ScheduleRecurrence.WEEKLY to stringResource(R.string.task_repeat_weekly), ScheduleRecurrence.MONTHLY to stringResource(R.string.task_repeat_monthly)).forEach { (value, label) ->
                         FilterChip(selected = recurrence == value, onClick = { recurrence = value }, label = { Text(label, fontSize = 11.sp) })
                     }
                 }
+                val context = LocalContext.current
+                OutlinedButton(
+                    onClick = {
+                        val parts = time.split(':').mapNotNull(String::toIntOrNull)
+                        android.app.TimePickerDialog(
+                            context,
+                            { _, hour, minute -> time = String.format(java.util.Locale.US, "%02d:%02d", hour, minute) },
+                            parts.getOrElse(0) { 9 }, parts.getOrElse(1) { 0 },
+                            android.text.format.DateFormat.is24HourFormat(context),
+                        ).show()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("${stringResource(R.string.task_time_24h)}: $time") }
+                OutlinedButton(
+                    onClick = {
+                        val day = java.util.Calendar.getInstance().apply { timeInMillis = startDay }
+                        android.app.DatePickerDialog(
+                            context,
+                            { _, year, month, date -> startDay = java.util.Calendar.getInstance().apply { set(year, month, date) }.timeInMillis; dayPicked = true },
+                            day.get(java.util.Calendar.YEAR), day.get(java.util.Calendar.MONTH), day.get(java.util.Calendar.DAY_OF_MONTH),
+                        ).apply { datePicker.minDate = System.currentTimeMillis() - 1000 }.show()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("${stringResource(R.string.task_start_date)}: ${DateFormat.getDateInstance(DateFormat.FULL).format(Date(startDay))}") }
                 if (recurrence != ScheduleRecurrence.ONCE) {
-                    OutlinedTextField(value = time, onValueChange = { if (it.length <= 5) time = it }, label = { Text(stringResource(R.string.task_time_24h)) },
-                        placeholder = { Text("09:00") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedButton(
+                        onClick = {
+                            val day = java.util.Calendar.getInstance().apply { timeInMillis = endDay ?: startDay }
+                            android.app.DatePickerDialog(
+                                context,
+                                { _, year, month, date ->
+                                    endDay = java.util.Calendar.getInstance().apply { set(year, month, date, 23, 59, 59) }.timeInMillis
+                                },
+                                day.get(java.util.Calendar.YEAR), day.get(java.util.Calendar.MONTH), day.get(java.util.Calendar.DAY_OF_MONTH),
+                            ).apply { datePicker.minDate = startDay - 1000 }.show()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            endAt?.let { "${stringResource(R.string.task_end_date)}: ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it))}" }
+                                ?: stringResource(R.string.task_never_ends),
+                        )
+                    }
+                    if (endDay != null) TextButton(onClick = { endDay = null }) { Text(stringResource(R.string.task_never_ends)) }
+                }
+                // Says exactly when it will first run, before anything is saved.
+                startAt?.let {
+                    Text(
+                        stringResource(R.string.task_first_run, DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it))),
+                        fontSize = 12.sp,
+                        color = AiriTheme.onSurfaceVariant,
+                    )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.task_approvals), color = AiriTheme.onSurface)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (approval == ApprovalMode.CONFIRM) "تأكيد" else "تخطي", fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
+                        Text(stringResource(if (approval == ApprovalMode.CONFIRM) R.string.task_approval_confirm else R.string.task_approval_skip), fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
                         Switch(checked = approval == ApprovalMode.CONFIRM, onCheckedChange = { approval = if (it) ApprovalMode.CONFIRM else ApprovalMode.SKIP })
                     }
                 }
@@ -926,11 +1000,9 @@ private fun AddTaskDialog(
                     Switch(checked = requiresNetwork, onCheckedChange = { requiresNetwork = it })
                 }
                 TextButton(onClick = { advanced = !advanced }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (advanced) "إخفاء الإعدادات المتقدمة" else "الإعدادات المتقدمة")
+                    Text(stringResource(if (advanced) R.string.task_advanced_hide else R.string.task_advanced_show))
                 }
                 if (advanced) {
-                    OutlinedTextField(value = connector, onValueChange = { connector = it }, label = { Text(stringResource(R.string.task_connector_optional)) }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text(stringResource(R.string.task_model_optional)) }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = project, onValueChange = { project = it }, label = { Text(stringResource(R.string.task_project_optional)) }, modifier = Modifier.fillMaxWidth())
                     Text(stringResource(R.string.task_context_saved), fontSize = 11.sp, color = AiriTheme.onSurfaceVariant)
                 }
@@ -939,7 +1011,7 @@ private fun AddTaskDialog(
         confirmButton = {
             Button(enabled = title.isNotBlank() && prompt.isNotBlank(), onClick = {
                 onAdd(title.trim(), prompt.trim(), recurrence, time.trim(), requiresNetwork, approval,
-                    connector.trim().takeIf { it.isNotBlank() }, model.trim().takeIf { it.isNotBlank() }, project.trim().takeIf { it.isNotBlank() })
+                    connector.trim().takeIf { it.isNotBlank() }, model.trim().takeIf { it.isNotBlank() }, project.trim().takeIf { it.isNotBlank() }, startAt, endAt, monthAnchorDay)
             }, colors = ButtonDefaults.buttonColors(containerColor = CosmicAccent), shape = AIRIShapes.md) { Text(stringResource(R.string.task_save_schedule)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel), color = AiriTheme.onSurfaceVariant) } }

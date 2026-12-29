@@ -53,4 +53,11 @@ class ChatPresentationPolicyTest {
         assertEquals("Local", ChatPresentationPolicy.humanModelLabel("", true, false))
         assertEquals("Auto", ChatPresentationPolicy.humanModelLabel("", false, false))
     }
+
+    @Test
+    fun frozenLocalModelIsNotActive() {
+        assertEquals(false, ChatPresentationPolicy.localIsActive(localFrozen = true, localReady = true, cloudReady = true))
+        assertEquals(true, ChatPresentationPolicy.localIsActive(localFrozen = true, localReady = true, cloudReady = false))
+        assertEquals("Llama", ChatPresentationPolicy.humanModelLabel("llama-3.3-70b-versatile", false, true))
+    }
 }

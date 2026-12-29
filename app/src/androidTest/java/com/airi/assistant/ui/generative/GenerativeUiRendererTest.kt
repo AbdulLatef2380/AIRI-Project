@@ -184,7 +184,7 @@ class GenerativeUiRendererTest {
         val compiled = requireNotNull(GenerativeUiCompiler.compile(rtlSource))
         composeRule.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                AiriTheme { GenerativeUiRenderer(compiled = compiled) }
+                AiriTheme { GenerativeUiRenderer(compiled = compiled, scrollable = true) }
             }
         }
         composeRule.onNodeWithText("لوحة RTL").assertIsDisplayed()
@@ -208,7 +208,7 @@ class GenerativeUiRendererTest {
         val compiled = requireNotNull(GenerativeUiCompiler.compile(rtlSource))
         composeRule.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                AiriTheme { GenerativeUiRenderer(compiled = compiled) }
+                AiriTheme { GenerativeUiRenderer(compiled = compiled, scrollable = true) }
             }
         }
         composeRule.onNodeWithText("س").assertIsDisplayed()

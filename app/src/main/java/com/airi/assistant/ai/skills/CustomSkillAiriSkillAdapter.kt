@@ -34,6 +34,7 @@ internal class CustomSkillAiriSkillAdapter(
     override val iconEmoji:   String  = ""
     override val requiredPermissions: List<String> = customSkill.requiredPermissions.orEmpty()
     override val requiresConfirmation: Boolean = customSkill.type != SkillType.LOCAL &&
+        customSkill.origin != com.airi.assistant.community.CommunitySkillBridge.ORIGIN &&
         com.airi.assistant.domain.customskill.CustomSkillApprovalPolicy
             .requiresExplicitApproval(customSkill.effectivePermission())
     override val riskLevel: SkillRiskLevel =

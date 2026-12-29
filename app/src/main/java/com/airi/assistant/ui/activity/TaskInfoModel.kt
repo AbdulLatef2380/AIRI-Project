@@ -128,7 +128,7 @@ data class TaskSummary(
 }
 
 // Skills reach the loop as "skill_<id>" tools, so the web and connector ones are listed here.
-private val WEB_TOOLS = setOf("web_search", "fetch_url", "open_url", "skill_web_search", "skill_website_reader")
+private val WEB_TOOLS = setOf("web_search", "fetch_url", "open_url", "browser_agent", "skill_web_search", "skill_website_reader")
 private val CONNECTOR_SKILL_TOOLS = setOf(
     "skill_gmail_assistant", "skill_drive_search", "skill_github_guardian", "skill_calendar_events",
     "skill_telegram_messenger",

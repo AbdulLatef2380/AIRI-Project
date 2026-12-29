@@ -3,6 +3,8 @@ package com.airi.assistant.attachments
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.ExifInterface
+import com.airi.assistant.ai.VisionImage
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -183,9 +185,24 @@ class MediaArtifactService(
     ): MediaArtifactLink {
         require(maxDimension in 64..4096)
         require(quality in 1..100)
-        val bitmap = context.contentResolver.openInputStream(source).use { input ->
-            BitmapFactory.decodeStream(input) ?: throw IllegalArgumentException("Image could not be decoded")
+        // Read the bounds first so a camera-sized source is never decoded at full
+        // resolution (bitmap pixels live on the native heap).
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(source).use { input ->
+            BitmapFactory.decodeStream(input, null, bounds)
         }
+        val sampleSize = ImageSampling.sampleSize(maxOf(bounds.outWidth, bounds.outHeight), maxDimension)
+        // Re-encoding drops EXIF, so the rotation must be applied to the pixels.
+        val orientation = runCatching {
+            context.contentResolver.openInputStream(source)?.use { input ->
+                ExifInterface(input).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            }
+        }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
+        val decodedSource = context.contentResolver.openInputStream(source).use { input ->
+            BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply { inSampleSize = sampleSize })
+                ?: throw IllegalArgumentException("Image could not be decoded")
+        }
+        val bitmap = VisionImage.rotateToUpright(decodedSource, orientation)
         return try {
             val scaled = scale(bitmap, maxDimension)
             try {
@@ -224,6 +241,7 @@ class MediaArtifactService(
         runId: String? = null,
         traceId: String? = null,
     ): MediaArtifactLink {
+        return com.airi.assistant.core.AiriTrace.span("image_generation", runId) {
         val imageGenerationProvider = activeImageProvider()
         registerImageRoute(imageGenerationProvider)
         val request = GenerationRequest(
@@ -290,7 +308,8 @@ class MediaArtifactService(
             ),
         )
         check(artifactManager.verifyArtifact(artifact.id)) { "Generated image artifact was not verified on disk" }
-        return link(artifact, mime, runId, traceId)
+        link(artifact, mime, runId, traceId)
+        }
     }
 
     /** Creates a music file only through the currently selected, credentialed cloud provider. */
@@ -341,6 +360,7 @@ class MediaArtifactService(
         runId: String?,
         traceId: String?,
     ): MediaArtifactLink {
+        return com.airi.assistant.core.AiriTrace.span("media_generation_${requirement.name}", runId) {
         val preferences = ExecModePreferences(context)
         if (preferences.effectiveMode == ExecutionMode.LOCAL_ONLY) {
             throw IllegalStateException(context.getString(R.string.media_generation_cloud_disabled))
@@ -400,7 +420,8 @@ class MediaArtifactService(
             ),
         )
         check(artifactManager.verifyArtifact(artifact.id)) { "Generated media artifact was not verified on disk." }
-        return link(artifact, expectedMime, runId, traceId)
+        link(artifact, expectedMime, runId, traceId)
+        }
     }
 
     suspend fun processAudio(

@@ -35,6 +35,7 @@ class EncryptedLiveStepFile(context: Context) : LiveStepPersistence {
                 narration = item.optionalString("narration"),
                 before = item.optionalString("before"),
                 after = item.optionalString("after"),
+                label = item.optionalString("label"),
             )
         }
         return result
@@ -50,7 +51,8 @@ class EncryptedLiveStepFile(context: Context) : LiveStepPersistence {
                     .put("output", detail.output)
                     .putOpt("narration", detail.narration)
                     .putOpt("before", detail.before)
-                    .putOpt("after", detail.after),
+                    .putOpt("after", detail.after)
+                    .putOpt("label", detail.label),
             )
         }
         val cipher = Cipher.getInstance(TRANSFORMATION)

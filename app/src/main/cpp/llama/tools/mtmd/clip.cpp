@@ -25,6 +25,15 @@
 #include <array>
 #include <functional>
 #include <float.h>
+#include <memory>
+
+#if defined(__unix__) || defined(__APPLE__)
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#define CLIP_HAS_MMAP 1
+#endif
 
 struct clip_logger_state g_logger_state = {clip_log_callback_default, NULL};
 
@@ -152,6 +161,9 @@ struct clip_ctx {
 
     ggml_backend_t backend = nullptr;
     ggml_backend_t backend_cpu = nullptr;
+    // File mapping behind `buf` when weights are memory-mapped. Declared before
+    // `buf` so that it is destroyed after it.
+    std::shared_ptr<void> weights_map;
     ggml_backend_buffer_ptr buf;
 
 
@@ -1218,6 +1230,62 @@ struct clip_model_loader {
         }
     }
 
+    // Points the weights at a private mapping of the GGUF instead of copying them
+    // to the heap, so clean pages can be dropped and re-read rather than swapped.
+    // CPU only. Returns false, leaving every tensor untouched, when not possible.
+    bool map_tensors(clip_ctx & ctx_clip, const std::map<std::string, size_t> & tensor_offset) {
+#ifdef CLIP_HAS_MMAP
+        if (ggml_backend_get_default_buffer_type(ctx_clip.backend) != ggml_backend_cpu_buffer_type()) {
+            return false;
+        }
+        const int fd = open(fname.c_str(), O_RDONLY | O_CLOEXEC);
+        if (fd < 0) {
+            return false;
+        }
+        struct stat st;
+        void * addr = MAP_FAILED;
+        if (fstat(fd, &st) == 0 && st.st_size > 0) {
+            addr = mmap(nullptr, (size_t) st.st_size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
+        }
+        close(fd); // the mapping stays valid
+        if (addr == MAP_FAILED) {
+            return false;
+        }
+        const size_t size = (size_t) st.st_size;
+        std::shared_ptr<void> mapping(addr, [size](void * p) { munmap(p, size); });
+
+        // Validate everything first: tensor addresses cannot be reassigned.
+        for (ggml_tensor * t = ggml_get_first_tensor(ctx_clip.ctx_data.get()); t;
+                t = ggml_get_next_tensor(ctx_clip.ctx_data.get(), t)) {
+            const auto it = tensor_offset.find(t->name);
+            if (it == tensor_offset.end() || it->second % 16 != 0 ||
+                    it->second > size || ggml_nbytes(t) > size - it->second) {
+                return false;
+            }
+        }
+        ggml_backend_buffer_ptr mapped(ggml_backend_cpu_buffer_from_ptr(addr, size));
+        if (!mapped) {
+            return false;
+        }
+        ggml_backend_buffer_set_usage(mapped.get(), GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+        for (ggml_tensor * t = ggml_get_first_tensor(ctx_clip.ctx_data.get()); t;
+                t = ggml_get_next_tensor(ctx_clip.ctx_data.get(), t)) {
+            void * data = static_cast<char *>(addr) + tensor_offset.at(t->name);
+            if (ggml_backend_tensor_alloc(mapped.get(), t, data) != GGML_STATUS_SUCCESS) {
+                throw std::runtime_error(string_format("%s: failed to map tensor %s\n", __func__, t->name));
+            }
+        }
+        ctx_clip.weights_map = std::move(mapping);
+        ctx_clip.buf = std::move(mapped);
+        LOG_INF("%s: memory-mapped %zu bytes from %s\n", __func__, size, fname.c_str());
+        return true;
+#else
+        (void) ctx_clip;
+        (void) tensor_offset;
+        return false;
+#endif
+    }
+
     void load_tensors(clip_ctx & ctx_clip) {
         auto & model = ctx_clip.model;
         auto & hparams = model.hparams;
@@ -1456,7 +1524,9 @@ struct clip_model_loader {
         }
 
         // load data
-        {
+        if (map_tensors(ctx_clip, tensor_offset)) {
+            fin.close();
+        } else {
             std::vector<uint8_t> read_buf;
 
             // alloc memory and offload data

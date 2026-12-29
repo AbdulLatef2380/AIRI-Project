@@ -420,6 +420,13 @@ object CapabilityIntentDetector {
     private val presentationNouns = normalizedTerms("presentation", "presentations", "slides", "slide deck", "عرض", "عرضا", "تقديمي", "تقديميا", "عروض", "تقديمية", "عرض تقديمي", "عروض تقديمية", "شرائح", "بوربوينت", "powerpoint", "pptx", "odp").toSet()
     private val websiteNouns = normalizedTerms("website", "web site", "webpage", "landing page", "موقع", "موقعا", "مواقع", "صفحة ويب", "صفحة هبوط").toSet()
     private val appNouns = normalizedTerms("app", "application", "mobile app", "تطبيق", "تطبيقا", "تطبيقات", "تطبيق جوال", "برنامج", "برنامجا", "برامج").toSet()
+    // A playable game is delivered as a self-contained web page.
+    private val gameNouns = normalizedTerms("لعبة", "ألعاب", "game", "games").toSet()
+
+    /** Matches single-word terms and two-word ones such as "صفحة هبوط". */
+    private fun matchesNoun(variants: List<Set<String>>, index: Int, nouns: Set<String>): Boolean =
+        variants[index].any { it in nouns } ||
+            variants.getOrNull(index + 1).orEmpty().any { second -> variants[index].any { "$it $second" in nouns } }
 
     /** A first word that makes the message a question or an analysis request, not a build order. */
     private val generationNonRequestOpeners = normalizedTerms(
@@ -465,9 +472,8 @@ object CapabilityIntentDetector {
                 val isCreationVerb = variants[verbIndex].any { it in generationVerbs }
                 isCreationVerb && (verbIndex + 1..minOf(tokens.lastIndex, verbIndex + MAX_VERB_TO_NOUN_DISTANCE))
                     .any { index ->
-                        val noun = variants[index]
-                        noun.any { it in imageNouns || it in videoNouns || it in musicNouns ||
-                            it in documentNouns || it in presentationNouns || it in websiteNouns || it in appNouns }
+                        listOf(imageNouns, videoNouns, musicNouns, documentNouns, presentationNouns,
+                            websiteNouns, appNouns, gameNouns).any { matchesNoun(variants, index, it) }
                     }
             }
             if (!politeAction) return emptySet()
@@ -495,13 +501,15 @@ object CapabilityIntentDetector {
             val isDocumentVerb = isCreationVerb || variants[verbIndex].any { it in documentOnlyVerbs }
             if (!isDocumentVerb) continue
             val window = (verbIndex + 1)..minOf(tokens.lastIndex, verbIndex + MAX_VERB_TO_NOUN_DISTANCE)
-            fun nounIn(nouns: Set<String>): Boolean = window.any { index -> variants[index].any { it in nouns } }
+            fun nounIn(nouns: Set<String>): Boolean = window.any { index -> matchesNoun(variants, index, nouns) }
             if (isCreationVerb) {
                 if (nounIn(imageNouns)) found += Capability.IMAGE_GENERATE
                 if (nounIn(videoNouns)) found += Capability.VIDEO_GENERATE
                 if (nounIn(musicNouns)) found += Capability.MUSIC_GENERATE
                 if (nounIn(presentationNouns)) found += Capability.PRESENTATION_GENERATE
-                if (nounIn(websiteNouns)) found += Capability.WEBSITE_GENERATE
+                // "make a game plan" asks for a plan, not a game.
+                val playableGame = nounIn(gameNouns) && !nounIn(appNouns) && "game plan" !in normalizedText
+                if (nounIn(websiteNouns) || playableGame) found += Capability.WEBSITE_GENERATE
                 if (nounIn(appNouns)) found += Capability.APP_GENERATE
             }
             if (nounIn(documentNouns) || documentPhrases.any { normalizedText.contains(it) } ||

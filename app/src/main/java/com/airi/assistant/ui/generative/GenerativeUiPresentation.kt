@@ -56,6 +56,22 @@ internal data class AxisScale(val low: Float, val high: Float) {
     val zeroFraction: Float get() = fraction(0f)
 }
 
+internal object GenerativeUiRows {
+    /** Consecutive stats share a row, two at a time; every other block has its own. */
+    fun group(blocks: List<GenerativeUiBlock>): List<List<GenerativeUiBlock>> {
+        val rows = mutableListOf<MutableList<GenerativeUiBlock>>()
+        blocks.forEach { block ->
+            val last = rows.lastOrNull()
+            if (block is GenerativeUiBlock.Stat && last != null && last.size < 2 && last.last() is GenerativeUiBlock.Stat) {
+                last.add(block)
+            } else {
+                rows.add(mutableListOf(block))
+            }
+        }
+        return rows
+    }
+}
+
 internal object GenerativeUiChartMath {
     /**
      * Bars always grow from zero. The previous renderer anchored the axis at the

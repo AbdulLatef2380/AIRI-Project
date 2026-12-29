@@ -30,6 +30,10 @@ internal object ChatPresentationPolicy {
     /** Assistant rows retain their existing physical-left placement in every locale. */
     fun assistantBubbleArrangement(): Arrangement.Horizontal = Arrangement.Absolute.Left
 
+    /** A frozen on-device model stays loaded, but must not be treated as the active one. */
+    fun localIsActive(localFrozen: Boolean, localReady: Boolean, cloudReady: Boolean): Boolean =
+        localReady && !(localFrozen && cloudReady)
+
     fun humanModelLabel(rawId: String, isLocal: Boolean, isCloud: Boolean): String {
         if (rawId.isBlank()) return if (isLocal) "Local" else if (isCloud) "Cloud" else "Auto"
         val normalized = rawId.lowercase()
@@ -42,7 +46,7 @@ internal object ChatPresentationPolicy {
             normalized.contains("gemini") && normalized.contains("pro") -> "Gemini Pro"
             normalized.contains("gemini") -> "Gemini"
             normalized.contains("claude") -> "Claude"
-            normalized.contains("llama") -> "Local Llama"
+            normalized.contains("llama") -> if (isCloud) "Llama" else "Local Llama"
             normalized.contains("openai") || normalized.contains("gpt") -> "OpenAI"
             isCloud -> "Cloud"
             else -> "Auto"

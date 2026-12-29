@@ -19,6 +19,8 @@ data class CustomSkill(
     val dependencies: List<String> = emptyList(),
     val connectorActionDependencies: List<String> = emptyList(),
     val runtimeCapabilities: List<String> = emptyList(),
+    /** Set only by AIRI's own import paths, never read from a manifest. Null for older records. */
+    val origin: String? = null,
 ) {
     fun effectivePermission(): SkillPermission =
         permission ?: SkillPermissionEnforcer.deriveFromMethod(config.method)

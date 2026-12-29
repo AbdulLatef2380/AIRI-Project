@@ -8,7 +8,7 @@ const { FirestoreWorkspaceMigrationRepository } = require('./workspace-migration
 const db = getFirestore();
 const membership = createProjectMembershipRepository(db);
 const repository = new FirestoreWorkspaceMigrationRepository(db);
-const OPTIONS = Object.freeze({ enforceAppCheck: true, timeoutSeconds: 30, memory: '256MiB', maxInstances: 20 });
+const OPTIONS = Object.freeze({ enforceAppCheck: true, cors: false, timeoutSeconds: 30, memory: '256MiB', maxInstances: 20 });
 
 function authUid(request) {
   const uid = request.auth && request.auth.uid;

@@ -44,7 +44,11 @@ fun ReferralScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val snackbarHost = remember { SnackbarHostState() }
         val userId = remember { ServiceLocator.authService.currentUser()?.uid }
-    var bonus by remember { mutableStateOf(ReferralManager.getBonusMessages()) }
+    var bonus by remember {
+        // Login is the only other redemption point, so an already signed-in user redeems here.
+        ReferralManager.completePendingReferral(userId)
+        mutableStateOf(ReferralManager.getBonusMessages())
+    }
     var codeInput by remember { mutableStateOf("") }
     val code = remember(userId) { ReferralManager.getOrCreateCode(userId) }
     val shareText = remember(userId, code) { ReferralManager.createShareText(userId) }

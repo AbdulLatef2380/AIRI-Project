@@ -80,7 +80,7 @@ fun MarkdownText(
         blocks.forEachIndexed { idx, block ->
             when (block) {
                 is RenderBlock.Prose -> {
-                    if (block.topPad && idx > 0) Spacer(Modifier.height(6.dp))
+                    if (block.topPad && idx > 0) Spacer(Modifier.height(10.dp))
                     val textStyle = androidx.compose.ui.text.TextStyle(
                         fontSize = block.fontSizeSp.sp,
                         lineHeight = (block.fontSizeSp * (lineHeightSp / baseFontSp)).sp,
@@ -244,8 +244,11 @@ private fun buildRenderBlocks(
         // Blank line — skip
         if (line.isBlank()) { i++; continue }
 
-        // Regular paragraph
-        out += RenderBlock.Prose(annotated = inlineAnnotated(line, textColor, codeFore, verifiedExternalLinks))
+        // Regular paragraph: set apart from what precedes it, so paragraphs do not merge into a wall.
+        out += RenderBlock.Prose(
+            annotated = inlineAnnotated(line, textColor, codeFore, verifiedExternalLinks),
+            topPad = out.isNotEmpty(),
+        )
         i++
     }
     return out

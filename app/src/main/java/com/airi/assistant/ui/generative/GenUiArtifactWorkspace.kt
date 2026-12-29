@@ -13,6 +13,10 @@ sealed interface GenUiArtifactWorkspaceResult {
 
 data class DiffRow(val marker: String, val text: String)
 
+data class GenUiArtifactReference(val artifactId: String, val projectId: String, val contentHash: String) {
+    init { require(artifactId.isNotBlank() && projectId.isNotBlank() && contentHash.matches(Regex("[a-fA-F0-9]{64}"))) }
+}
+
 object GenUiArtifactWorkspace {
     const val MAX_ROWS = 200
     const val MAX_COLUMNS = 12

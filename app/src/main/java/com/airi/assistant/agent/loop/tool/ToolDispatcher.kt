@@ -389,11 +389,20 @@ class ToolDispatcher(
                 )
             }
         }
-        runCatching { firewall.guard(agentId, toolName) }.getOrElse {
-            return ToolResult.Error(
-                "Tool execution was denied by the execution firewall.",
-                code = ToolErrorCodes.PERMISSION_DENIED,
-            )
+        runCatching { firewall.guard(agentId, toolName) }.getOrElse { denial ->
+            // A rate limit is temporary and is not a missing permission.
+            return if (denial is com.airi.assistant.security.ExecutionFirewall.RateLimitException) {
+                ToolResult.Error(
+                    "Too many tool calls in a short time. Retry in a moment.",
+                    code = ToolErrorCodes.EXECUTION_FAILED,
+                    retryable = true,
+                )
+            } else {
+                ToolResult.Error(
+                    "Tool execution was denied by the execution firewall: ${denial.message}",
+                    code = ToolErrorCodes.PERMISSION_DENIED,
+                )
+            }
         }
         if (toolName in NATIVE_DEVICE_RUNTIME_TOOLS) {
             if (!userApproved) {
@@ -591,6 +600,15 @@ class ToolDispatcher(
                     code = ToolErrorCodes.NETWORK_UNAVAILABLE,
                     retryable = true,
                 )
+            }
+
+            "browser_agent" -> {
+                val outcome = com.airi.assistant.agent.browser.AiriBrowser.run(context.applicationContext, args)
+                return if (outcome.ok) {
+                    ToolResult.Success(outcome.text)
+                } else {
+                    ToolResult.Error(outcome.text, code = ToolErrorCodes.EXECUTION_FAILED)
+                }
             }
 
             // ── Memory ─────────────────────────────────────────────────────────
@@ -834,6 +852,8 @@ class ToolDispatcher(
                 val previousContent = if (overwrite) AgentFileHistory.readExisting(directory, filename) else null
                 when (val written = AgentFileWriter.write(directory, filename, content, overwrite)) {
                     is AgentFileWriter.Result.Written -> {
+                        // The finished step shows the file from here on.
+                        if (!executionId.isNullOrBlank()) com.airi.assistant.core.LiveToolDraftStore.clear(executionId)
                         LoggingService.info(TAG, "FILE_WRITTEN chars=${written.chars}")
                         // An unreadable old version is not shown as a new file.
                         if (!executionId.isNullOrBlank() && !actionId.isNullOrBlank() &&

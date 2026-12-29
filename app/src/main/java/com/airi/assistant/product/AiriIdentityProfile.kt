@@ -96,7 +96,8 @@ object AiriIdentityProfile {
                 .supportsPromptContract(descriptor)
         ) return ""
         if (userInput != null && !GenerativeUiIntent.suggestsStructuredOutput(userInput)) return ""
-        return com.airi.assistant.ui.generative.GenerativeUiPromptContract.fullText()
+        val contract = com.airi.assistant.ui.generative.GenerativeUiPromptContract
+        return if (descriptor.providerId.equals("local", ignoreCase = true)) contract.localText() else contract.fullText()
     }
 }
 

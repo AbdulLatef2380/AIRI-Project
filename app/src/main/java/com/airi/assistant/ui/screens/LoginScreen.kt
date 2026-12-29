@@ -92,7 +92,7 @@ fun LoginScreen(
         )
     }
     fun validateInputs(): Boolean {
-        val validation = LoginFeedbackPolicy.emailValidation(email, password)
+        val validation = LoginFeedbackPolicy.emailValidation(email, password, isNewAccount = isSignUp)
         feedback = validation
         return validation == null
     }
@@ -356,6 +356,7 @@ private fun LoginFeedbackBanner(feedback: LoginFeedback) {
         LoginFeedback.EMAIL_REQUIRED -> stringResource(R.string.login_email_required)
         LoginFeedback.EMAIL_INVALID -> stringResource(R.string.login_email_invalid)
         LoginFeedback.PASSWORD_TOO_SHORT -> stringResource(R.string.login_password_too_short)
+        LoginFeedback.NEW_PASSWORD_TOO_SHORT -> stringResource(R.string.login_new_password_too_short)
         LoginFeedback.EMAIL_AUTH_FAILED -> stringResource(R.string.login_email_auth_failed)
     }
     Surface(

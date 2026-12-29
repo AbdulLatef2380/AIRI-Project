@@ -22,7 +22,12 @@ enum class GenerativeUiComponentId(val wireId: String) {
     RATING("rating"),
     APPROVAL("approval"),
     DIFF_VIEWER("diff_viewer"),
-    DATA_WORKSPACE("data_workspace");
+    DATA_WORKSPACE("data_workspace"),
+    BADGES("badges"),
+    LINK_CARD("link_card"),
+    COLUMNS("columns"),
+    CALCULATOR("calculator"),
+    SANDBOX("sandbox");
 
     companion object {
         fun fromWireId(value: String): GenerativeUiComponentId? =
@@ -77,6 +82,11 @@ object GenerativeUiComponentCatalog {
         spec(GenerativeUiComponentId.APPROVAL, GenerativeUiBlock.Approval::class, setOf(ResponseLane.WORKSPACE, ResponseLane.CONVERSATION), GenerativeUiInteractionPolicy.REVIEWED_ACTION, GenerativeUiStatePolicy.EPHEMERAL_ONLY, inlineExpanded, "task-bound review with durable identity; callbacks remain subject to the approval authority"),
         spec(GenerativeUiComponentId.DIFF_VIEWER, GenerativeUiBlock.DiffViewer::class, setOf(ResponseLane.CODE, ResponseLane.WORKSPACE, ResponseLane.ARTIFACT), GenerativeUiInteractionPolicy.NONE, GenerativeUiStatePolicy.NONE, inlineExpandedWorkspace, "two verified same-project text artifact IDs; bounded display-only diff"),
         spec(GenerativeUiComponentId.DATA_WORKSPACE, GenerativeUiBlock.DataWorkspace::class, setOf(ResponseLane.DATA, ResponseLane.WORKSPACE, ResponseLane.ARTIFACT), GenerativeUiInteractionPolicy.NONE, GenerativeUiStatePolicy.NONE, inlineExpandedWorkspace, "one verified same-project CSV/TSV/JSON artifact ID; bounded read-only view"),
+        spec(GenerativeUiComponentId.BADGES, GenerativeUiBlock.Badges::class, setOf(ResponseLane.CONVERSATION, ResponseLane.EVALUATION, ResponseLane.DATA), GenerativeUiInteractionPolicy.NONE, GenerativeUiStatePolicy.NONE, inline, "up to eight short labels with a semantic tone"),
+        spec(GenerativeUiComponentId.LINK_CARD, GenerativeUiBlock.LinkCard::class, setOf(ResponseLane.CONVERSATION, ResponseLane.DOCUMENT), GenerativeUiInteractionPolicy.NONE, GenerativeUiStatePolicy.NONE, inline, "public HTTPS link opened only by the person's tap"),
+        spec(GenerativeUiComponentId.COLUMNS, GenerativeUiBlock.Columns::class, setOf(ResponseLane.COMPARISON, ResponseLane.EVALUATION), GenerativeUiInteractionPolicy.NONE, GenerativeUiStatePolicy.NONE, inlineExpanded, "two to four side-by-side options"),
+        spec(GenerativeUiComponentId.CALCULATOR, GenerativeUiBlock.Calculator::class, setOf(ResponseLane.DATA, ResponseLane.EVALUATION, ResponseLane.CONVERSATION), GenerativeUiInteractionPolicy.LOCAL_STATE, GenerativeUiStatePolicy.EPHEMERAL_ONLY, inlineExpanded, "bounded sliders and arithmetic evaluated by a local parser"),
+        spec(GenerativeUiComponentId.SANDBOX, GenerativeUiBlock.Sandbox::class, setOf(ResponseLane.CONVERSATION, ResponseLane.CODE), GenerativeUiInteractionPolicy.LOCAL_STATE, GenerativeUiStatePolicy.NONE, inlineExpanded, "offline WebView started by a tap, no app bridge"),
     )
 
     private val byWireId = specs.associateBy { it.id.wireId }

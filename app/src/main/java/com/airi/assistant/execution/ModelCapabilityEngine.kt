@@ -285,6 +285,7 @@ object ModelCapabilityEngine {
             id = "gemini-vision-reviewed",
             provider = "gemini",
             ids = setOf("gemini-2.5-flash", "gemini-2.5-pro", "gemini-3.5-flash-lite", "gemini-3.6-flash"),
+            patterns = listOf(Regex("gemini-(\\d|flash|pro)(?!.*(embed|tts|image|audio|live|computer-use|robotics)).*")),
         ),
         profile(
             id = "openai-vision-reviewed",
@@ -656,6 +657,7 @@ object ModelCapabilityEngine {
         id: String,
         provider: String,
         ids: Set<String>,
+        patterns: List<Regex> = emptyList(),
     ): ModelCapabilityProfile {
         val supportsOpenAiDocuments = provider == "openai"
         val supportsGeminiVideo = provider == "gemini"
@@ -699,6 +701,7 @@ object ModelCapabilityEngine {
         profileId = id,
         providerId = provider,
         modelIds = ids,
+            modelIdPatterns = patterns,
         declared = declared,
         limits = CapabilityLimit(
             maxImages = 4,

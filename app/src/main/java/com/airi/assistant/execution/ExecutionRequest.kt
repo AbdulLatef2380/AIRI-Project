@@ -61,6 +61,8 @@ data class ExecutionRequest(
     val identity:                 ExecutionIdentity? = null,
     /** Cooperative cancellation shared by adapters and tool runtimes. */
     val cancellationToken:        CancellationToken = CancellationToken.NONE,
+    /** Told the arguments of a tool call while a provider is still streaming them. Display only. */
+    val onToolDraft:              ((toolName: String, argumentsJson: String) -> Unit)? = null,
     /** Explicit privacy/routing boundary for this request. */
     val allowCloud:               Boolean    = true,
     /** A backend switch is unsafe while an external operation has unknown outcome. */

@@ -24,6 +24,47 @@ sealed interface GenerativeUiBlock {
         override val title: String?,
         val value: String,
         val supportingText: String?,
+        /** A short change such as "+12%", coloured by [tone]. */
+        val delta: String? = null,
+        val tone: Tone = Tone.NEUTRAL,
+    ) : GenerativeUiBlock
+
+    data class Badges(
+        override val id: String,
+        override val title: String?,
+        val items: List<BadgeItem>,
+    ) : GenerativeUiBlock
+
+    /** A link the person may open. Nothing is fetched to draw it. */
+    data class LinkCard(
+        override val id: String,
+        override val title: String?,
+        val label: String,
+        val url: String,
+        val description: String?,
+    ) : GenerativeUiBlock
+
+    /** Sliders whose results are computed on the device, with no new model request. */
+    data class Calculator(
+        override val id: String,
+        override val title: String?,
+        val inputs: List<CalculatorInput>,
+        val outputs: List<CalculatorOutput>,
+        val chart: CalculatorChart?,
+    ) : GenerativeUiBlock
+
+    /** Model-written HTML/JS, run only on a tap, in a WebView with no network and no app bridge. */
+    data class Sandbox(
+        override val id: String,
+        override val title: String?,
+        val html: String,
+    ) : GenerativeUiBlock
+
+    /** Options side by side. */
+    data class Columns(
+        override val id: String,
+        override val title: String?,
+        val items: List<ColumnItem>,
     ) : GenerativeUiBlock
 
     data class BarChart(
@@ -52,7 +93,10 @@ sealed interface GenerativeUiBlock {
         override val id: String,
         override val title: String?,
         val alt: String,
+        /** Empty when the image is asked for by [query]. */
         val source: String,
+        /** A search phrase AIRI resolves itself, so the model never has to invent a URL. */
+        val query: String? = null,
     ) : GenerativeUiBlock
 
     data class Cards(
@@ -155,6 +199,22 @@ sealed interface GenerativeUiBlock {
     ) : GenerativeUiBlock
 }
 
+/** Meaning of a value; the app chooses the colour. */
+enum class Tone { POSITIVE, NEGATIVE, WARNING, NEUTRAL }
+data class BadgeItem(val id: String, val label: String, val tone: Tone)
+data class ColumnItem(val id: String, val title: String, val value: String?, val tone: Tone, val points: List<String>)
+data class CalculatorInput(
+    val id: String,
+    val label: String,
+    val min: Double,
+    val max: Double,
+    val step: Double?,
+    val initial: Double,
+    val unit: String?,
+)
+data class CalculatorOutput(val id: String, val label: String, val expression: String, val unit: String?, val decimals: Int)
+/** [x] is an input id, [y] an output id. */
+data class CalculatorChart(val x: String, val y: String)
 data class DiagramNode(val id: String, val label: String, val description: String?)
 data class DiagramEdge(val from: String, val to: String, val label: String?)
 enum class FormFieldKind { TEXT, SELECT, SLIDER, DATE }
@@ -215,7 +275,18 @@ data class GenerativeUiAction(
 
 private val lineBreaks = Regex("[\\r\\n]+")
 
-data class CompiledGenerativeUi(val document: GenerativeUiDocument, val surroundingText: String)
+data class CompiledGenerativeUi(
+    val document: GenerativeUiDocument,
+    val surroundingText: String,
+    /** Prose written before and after the block, so the surface renders where the model put it. */
+    val leadingText: String = surroundingText,
+    val trailingText: String = "",
+    /** One entry per rendered fence, in reading order. [document] holds all their blocks. */
+    val surfaces: List<GenerativeUiSurface> = listOf(GenerativeUiSurface(leadingText, document)),
+)
+
+/** A surface and the prose the model wrote right before it. */
+data class GenerativeUiSurface(val leadingText: String, val document: GenerativeUiDocument)
 
 enum class GenerativeUiRejectReason {
     NO_FENCE,
@@ -263,6 +334,13 @@ object GenerativeUiLimits {
     const val MAX_TABLE_ROWS = 20
     const val MAX_CHECKLIST_ITEMS = 20
     const val MAX_ID_CHARS = 48
+    const val MAX_BADGES = 8
+    const val MIN_COLUMNS = 2
+    const val MAX_COLUMNS = 4
+    const val MAX_COLUMN_POINTS = 6
+    const val MAX_QUERY_CHARS = 120
+    const val MAX_CALCULATOR_INPUTS = 6
+    const val MAX_CALCULATOR_OUTPUTS = 6
     const val MIN_RATING_MAXIMUM = 2
     const val MAX_RATING_MAXIMUM = 10
 
@@ -437,6 +515,12 @@ object GenerativeUiCompiler {
         if (!text.contains(FENCE_OPEN, ignoreCase = true)) return noFence
         synchronized(cache) { cache[text] }?.let { return it }
         val result = compileUncached(text)
+        com.airi.assistant.core.AiriTrace.line(
+            when (result) {
+                is GenerativeUiCompileResult.Accepted -> "gen_ui accepted blocks=${result.value.document.blocks.size}"
+                is GenerativeUiCompileResult.Rejected -> "gen_ui rejected reason=${result.reason.name}"
+            },
+        )
         synchronized(cache) { cache[text] = result }
         return result
     }
@@ -469,6 +553,21 @@ object GenerativeUiCompiler {
         }
         return out.toString()
     }
+
+    /** Start and payload offsets of the fence still being written, or null when every fence is closed. */
+    internal fun openFence(text: String): Pair<Int, Int>? {
+        var cursor = 0
+        while (true) {
+            val fence = locateFence(text, cursor) ?: return null
+            if (!fence.closed) return fence.start to fence.payloadStart
+            cursor = fence.end
+        }
+    }
+
+    /** [compileDetailed] for a streaming draft: no cache entry and no trace line per token. */
+    internal fun compileDraft(text: String): GenerativeUiCompileResult =
+        if (text.length > MAX_RESPONSE_CHARS) GenerativeUiCompileResult.Rejected(GenerativeUiRejectReason.OVERSIZE)
+        else compileUncached(text)
 
     /** Whether the model has opened an airi-ui fence that has not been closed yet (a stream in progress). */
     fun hasOpenFence(text: String): Boolean {
@@ -547,23 +646,129 @@ object GenerativeUiCompiler {
         return first
     }
 
+    /**
+     * Compiles every airi-ui fence of the answer. Their blocks are merged into one document, so
+     * actions, state and approval lookups keep a single id space; [CompiledGenerativeUi.surfaces]
+     * remembers where each fence sat in the prose. An invalid fence is left out, and the answer
+     * is rejected only when no fence is usable.
+     */
     private fun compileUncached(text: String): GenerativeUiCompileResult {
-        val fence = locateFence(text) ?: return noFence
-        if (!fence.closed) return GenerativeUiCompileResult.Rejected(GenerativeUiRejectReason.UNCLOSED_FENCE)
+        val fences = mutableListOf<Fence>()
+        var cursor = 0
+        while (true) {
+            val fence = locateFence(text, cursor) ?: break
+            fences += fence
+            if (!fence.closed) break
+            cursor = fence.end
+        }
+        if (fences.isEmpty()) return noFence
+
+        var failure: GenerativeUiCompileResult.Rejected? = null
+        val surfaces = mutableListOf<GenerativeUiSurface>()
+        val takenIds = mutableSetOf<String>()
+        var blockCount = 0
+        var proseStart = 0
+        val surrounding = StringBuilder()
+        var copied = 0
+        for (fence in fences) {
+            if (!fence.closed) {
+                if (failure == null) failure = GenerativeUiCompileResult.Rejected(GenerativeUiRejectReason.UNCLOSED_FENCE)
+                surrounding.append(text, copied, fence.start)
+                copied = text.length
+                break
+            }
+            surrounding.append(text, copied, fence.start)
+            copied = fence.end
+            val (document, rejected) = parseFence(text, fence)
+            if (document == null) {
+                if (failure == null) failure = rejected
+                continue
+            }
+            if (blockCount + document.blocks.size > GenerativeUiLimits.MAX_BLOCKS) {
+                if (failure == null) failure = GenerativeUiCompileResult.Rejected(GenerativeUiRejectReason.LIMIT_EXCEEDED)
+                continue
+            }
+            blockCount += document.blocks.size
+            val prose = withoutGenerativeUi(text.substring(proseStart, fence.start)).trim()
+            surfaces += GenerativeUiSurface(prose, document.copy(blocks = document.blocks.map { withUniqueIds(it, takenIds) }))
+            proseStart = fence.end
+        }
+        if (surfaces.isEmpty()) {
+            return failure ?: GenerativeUiCompileResult.Rejected(GenerativeUiRejectReason.INVALID_SCHEMA)
+        }
+        surrounding.append(text, copied, text.length)
+        val merged = surfaces.first().document.copy(blocks = surfaces.flatMap { it.document.blocks })
+        return GenerativeUiCompileResult.Accepted(
+            CompiledGenerativeUi(
+                document = merged,
+                surroundingText = surrounding.toString().trim(),
+                leadingText = surfaces.first().leadingText,
+                trailingText = withoutGenerativeUi(text.substring(proseStart)).trim(),
+                surfaces = surfaces,
+            ),
+        )
+    }
+
+    private fun parseFence(text: String, fence: Fence): Pair<GenerativeUiDocument?, GenerativeUiCompileResult.Rejected?> {
+        fun rejected(reason: GenerativeUiRejectReason, detail: String? = null) =
+            null to GenerativeUiCompileResult.Rejected(reason, detail)
         val raw = text.substring(fence.payloadStart, fence.closeStart).trim()
-        if (raw.length > MAX_JSON_CHARS) return GenerativeUiCompileResult.Rejected(GenerativeUiRejectReason.OVERSIZE)
-        if (raw.isBlank()) return GenerativeUiCompileResult.Rejected(GenerativeUiRejectReason.BAD_JSON)
-        val document = try {
+        if (raw.length > MAX_JSON_CHARS) return rejected(GenerativeUiRejectReason.OVERSIZE)
+        if (raw.isBlank()) return rejected(GenerativeUiRejectReason.BAD_JSON)
+        return try {
             val json = JSONObject(raw)
             validateDepth(json, 0)
-            parse(json)
+            parse(json) to null
         } catch (error: Exception) {
-            return GenerativeUiCompileResult.Rejected(reasonFor(error), detailFor(error))
+            rejected(reasonFor(error), detailFor(error))
         }
-        // The contract allows one block. Any further fence is dropped from the visible text
-        // so a raw JSON payload is never shown next to the rendered surface.
-        val surrounding = withoutGenerativeUi(text.removeRange(fence.start, fence.end)).trim()
-        return GenerativeUiCompileResult.Accepted(CompiledGenerativeUi(document, surrounding))
+    }
+
+    /**
+     * Fences are written independently and often reuse ids. Block ids key saved state and
+     * action ids route taps, so a later duplicate gets a suffix. Pure, so rebuilding an action
+     * from the same message text yields the same ids.
+     */
+    private fun withUniqueIds(block: GenerativeUiBlock, taken: MutableSet<String>): GenerativeUiBlock {
+        fun unique(id: String): String {
+            var candidate = id
+            var next = 2
+            while (candidate in taken) {
+                val suffix = "_${next++}"
+                candidate = id.take(GenerativeUiLimits.MAX_ID_CHARS - suffix.length) + suffix
+            }
+            taken.add(candidate)
+            return candidate
+        }
+        val id = unique(block.id)
+        return when (block) {
+            is GenerativeUiBlock.Form -> block.copy(
+                id = id,
+                actionId = if (block.actionId == block.id) id else unique(block.actionId),
+            )
+            is GenerativeUiBlock.Actions -> block.copy(id = id, options = block.options.map { it.copy(id = unique(it.id)) })
+            is GenerativeUiBlock.Cards -> block.copy(id = id, items = block.items.map { item -> item.copy(actionId = item.actionId?.let { unique(it) }) })
+            is GenerativeUiBlock.Rating -> block.copy(id = id, actionId = block.actionId?.let { unique(it) })
+            is GenerativeUiBlock.Stat -> block.copy(id = id)
+            is GenerativeUiBlock.Badges -> block.copy(id = id)
+            is GenerativeUiBlock.LinkCard -> block.copy(id = id)
+            is GenerativeUiBlock.Columns -> block.copy(id = id)
+            is GenerativeUiBlock.Calculator -> block.copy(id = id)
+            is GenerativeUiBlock.Sandbox -> block.copy(id = id)
+            is GenerativeUiBlock.BarChart -> block.copy(id = id)
+            is GenerativeUiBlock.LineChart -> block.copy(id = id)
+            is GenerativeUiBlock.PieChart -> block.copy(id = id)
+            is GenerativeUiBlock.Image -> block.copy(id = id)
+            is GenerativeUiBlock.Tabs -> block.copy(id = id)
+            is GenerativeUiBlock.Timeline -> block.copy(id = id)
+            is GenerativeUiBlock.Diagram -> block.copy(id = id)
+            is GenerativeUiBlock.Route -> block.copy(id = id)
+            is GenerativeUiBlock.Table -> block.copy(id = id)
+            is GenerativeUiBlock.Checklist -> block.copy(id = id)
+            is GenerativeUiBlock.Approval -> block.copy(id = id)
+            is GenerativeUiBlock.DiffViewer -> block.copy(id = id)
+            is GenerativeUiBlock.DataWorkspace -> block.copy(id = id)
+        }
     }
 
     /** Rebuild an action from its assistant source; callback data is untrusted. */
@@ -626,7 +831,11 @@ object GenerativeUiCompiler {
                 else -> Unit
             }
         }
-        return null
+        // Checked last, so an action the message itself declares always wins.
+        val wanted = GenerativeUiRegenerate.blockId(requested.id) ?: return null
+        val block = document.blocks.firstOrNull { it.id == wanted } ?: return null
+        val canonical = GenerativeUiRegenerate.action(block, document.version)
+        return requested.copy(id = canonical.id, fields = canonical.fields)
     }
 
     private fun isValidFieldValue(field: FormField, value: String): Boolean {
@@ -696,6 +905,8 @@ object GenerativeUiCompiler {
                 is GenerativeUiBlock.Cards -> block.items.forEach { claim(it.id); it.actionId?.let(::claim) }
                 is GenerativeUiBlock.Tabs -> block.items.forEach { claim(it.id) }
                 is GenerativeUiBlock.Timeline -> block.items.forEach { claim(it.id) }
+                is GenerativeUiBlock.Badges -> block.items.forEach { claim(it.id) }
+                is GenerativeUiBlock.Columns -> block.items.forEach { claim(it.id) }
                 else -> Unit
             }
         }
@@ -717,13 +928,67 @@ object GenerativeUiCompiler {
         val title = optionalText(json, "title")
         return when (componentId) {
             GenerativeUiComponentId.STAT -> {
-                requireOnlyKeys(json, setOf("type", "id", "title", "value", "supportingText"))
+                requireOnlyKeys(json, setOf("type", "id", "title", "value", "supportingText", "delta", "tone"))
                 GenerativeUiBlock.Stat(
                     id = id,
                     title = title,
                     value = requiredText(json, "value"),
                     supportingText = optionalText(json, "supportingText"),
+                    delta = optionalText(json, "delta"),
+                    tone = optionalTone(json),
                 )
+            }
+            GenerativeUiComponentId.CALCULATOR -> {
+                requireOnlyKeys(json, setOf("type", "id", "title", "inputs", "outputs", "chart"))
+                parseCalculator(json, id, title)
+            }
+            GenerativeUiComponentId.SANDBOX -> {
+                requireOnlyKeys(json, setOf("type", "id", "title", "html"))
+                // Code is kept byte for byte: the text sanitiser would break scripts.
+                val html = json.opt("html") as? String
+                ensure(!html.isNullOrBlank()) { "html must be text" }
+                ensure(html!!.length <= GenerativeUiSandbox.MAX_HTML_CHARS, GenerativeUiRejectReason.LIMIT_EXCEEDED) { "html is too long" }
+                GenerativeUiBlock.Sandbox(id, title, html)
+            }
+            GenerativeUiComponentId.BADGES -> {
+                requireOnlyKeys(json, setOf("type", "id", "title", "items"))
+                val itemsJson = json.optJSONArray("items") ?: JSONArray()
+                ensure(itemsJson.length() in 1..GenerativeUiLimits.MAX_BADGES, GenerativeUiRejectReason.LIMIT_EXCEEDED) { "invalid badge count" }
+                val items = buildList {
+                    for (i in 0 until itemsJson.length()) {
+                        val item = objectAt(itemsJson, i)
+                        requireOnlyKeys(item, setOf("id", "label", "tone"))
+                        add(BadgeItem(requiredId(item, "id"), requiredText(item, "label"), optionalTone(item)))
+                    }
+                }
+                GenerativeUiBlock.Badges(id, title, items)
+            }
+            GenerativeUiComponentId.LINK_CARD -> {
+                requireOnlyKeys(json, setOf("type", "id", "title", "label", "url", "description"))
+                val url = requiredUrl(json, "url")
+                val uri = runCatching { java.net.URI(url) }.getOrNull()
+                ensure(uri != null && GenerativeUiImageSourcePolicy.isAllowed(uri)) {
+                    "link must be an HTTPS URL for a public host on the default port, without user information"
+                }
+                GenerativeUiBlock.LinkCard(id, title, requiredText(json, "label"), url, optionalText(json, "description"))
+            }
+            GenerativeUiComponentId.COLUMNS -> {
+                requireOnlyKeys(json, setOf("type", "id", "title", "items"))
+                val itemsJson = json.optJSONArray("items") ?: JSONArray()
+                ensure(
+                    itemsJson.length() in GenerativeUiLimits.MIN_COLUMNS..GenerativeUiLimits.MAX_COLUMNS,
+                    GenerativeUiRejectReason.LIMIT_EXCEEDED,
+                ) { "columns need two to four items" }
+                val items = buildList {
+                    for (i in 0 until itemsJson.length()) {
+                        val item = objectAt(itemsJson, i)
+                        requireOnlyKeys(item, setOf("id", "title", "value", "tone", "points"))
+                        val points = item.optJSONArray("points").boundedStringsOrEmpty()
+                        ensure(points.size <= GenerativeUiLimits.MAX_COLUMN_POINTS, GenerativeUiRejectReason.LIMIT_EXCEEDED) { "too many points" }
+                        add(ColumnItem(requiredId(item, "id"), requiredText(item, "title"), optionalText(item, "value"), optionalTone(item), points))
+                    }
+                }
+                GenerativeUiBlock.Columns(id, title, items)
             }
             GenerativeUiComponentId.BAR_CHART -> {
                 requireOnlyKeys(json, setOf("type", "id", "title", "labels", "values", "unit"))
@@ -750,13 +1015,20 @@ object GenerativeUiCompiler {
                 GenerativeUiBlock.PieChart(id, title, labels, values)
             }
             GenerativeUiComponentId.IMAGE -> {
-                requireOnlyKeys(json, setOf("type", "id", "title", "alt", "source"))
-                val source = requiredUrl(json, "source")
-                val uri = runCatching { java.net.URI(source) }.getOrNull()
-                ensure(uri != null && GenerativeUiImageSourcePolicy.isAllowed(uri)) {
-                    "image source must be an HTTPS URL for a public host on the default port, without user information"
+                requireOnlyKeys(json, setOf("type", "id", "title", "alt", "source", "query"))
+                val query = optionalText(json, "query")
+                ensure(query == null || !json.has("source") || json.isNull("source")) { "image takes source or query, not both" }
+                if (query != null) {
+                    ensure(query.length <= GenerativeUiLimits.MAX_QUERY_CHARS, GenerativeUiRejectReason.LIMIT_EXCEEDED) { "query is too long" }
+                    GenerativeUiBlock.Image(id, title, requiredText(json, "alt"), source = "", query = query)
+                } else {
+                    val source = requiredUrl(json, "source")
+                    val uri = runCatching { java.net.URI(source) }.getOrNull()
+                    ensure(uri != null && GenerativeUiImageSourcePolicy.isAllowed(uri)) {
+                        "image source must be an HTTPS URL for a public host on the default port, without user information"
+                    }
+                    GenerativeUiBlock.Image(id, title, requiredText(json, "alt"), source)
                 }
-                GenerativeUiBlock.Image(id, title, requiredText(json, "alt"), source)
             }
             GenerativeUiComponentId.CARDS -> {
                 requireOnlyKeys(json, setOf("type", "id", "title", "items"))
@@ -1022,6 +1294,70 @@ object GenerativeUiCompiler {
         if (!json.has(key) || json.isNull(key)) return null
         ensure(json.get(key) is String) { "$key must be text" }
         return safeText(json.getString(key))
+    }
+    private fun parseCalculator(json: JSONObject, id: String, title: String?): GenerativeUiBlock.Calculator {
+        val name = Regex("[A-Za-z_][A-Za-z0-9_]{0,23}")
+        val names = mutableSetOf<String>()
+        fun claim(item: JSONObject): String {
+            val value = requiredId(item, "id")
+            ensure(name.matches(value) && names.add(value)) { "calculator ids must be unique words of letters, digits and _" }
+            return value
+        }
+        fun number(item: JSONObject, key: String): Double? {
+            if (!item.has(key) || item.isNull(key)) return null
+            val value = (item.opt(key) as? Number)?.toDouble()
+            ensure(value != null && value.isFinite()) { "$key must be a number" }
+            return value
+        }
+        val inputsJson = json.optJSONArray("inputs") ?: JSONArray()
+        val outputsJson = json.optJSONArray("outputs") ?: JSONArray()
+        ensure(
+            inputsJson.length() in 1..GenerativeUiLimits.MAX_CALCULATOR_INPUTS &&
+                outputsJson.length() in 1..GenerativeUiLimits.MAX_CALCULATOR_OUTPUTS,
+            GenerativeUiRejectReason.LIMIT_EXCEEDED,
+        ) { "calculator needs one to six inputs and outputs" }
+        val inputs = buildList {
+            for (i in 0 until inputsJson.length()) {
+                val item = objectAt(inputsJson, i)
+                requireOnlyKeys(item, setOf("id", "label", "min", "max", "step", "default", "unit"))
+                val key = claim(item)
+                val min = number(item, "min")
+                val max = number(item, "max")
+                ensure(min != null && max != null && min < max) { "input needs min below max" }
+                val step = number(item, "step")
+                ensure(step == null || step > 0) { "step must be positive" }
+                val initial = (number(item, "default") ?: min!!).coerceIn(min!!, max!!)
+                add(CalculatorInput(key, requiredText(item, "label"), min, max, step, initial, optionalText(item, "unit")))
+            }
+        }
+        val outputs = buildList {
+            for (i in 0 until outputsJson.length()) {
+                val item = objectAt(outputsJson, i)
+                requireOnlyKeys(item, setOf("id", "label", "expression", "unit", "decimals"))
+                val known = names.toSet()
+                val key = claim(item)
+                val expression = requiredText(item, "expression", GenerativeUiExpression.MAX_CHARS + 1)
+                ensure(GenerativeUiExpression.parse(expression, known) != null) {
+                    "expression may use + - * / ^ ( ), min max abs round floor ceil sqrt exp ln pow, inputs and earlier outputs"
+                }
+                val decimals = (number(item, "decimals") ?: 2.0).toInt().coerceIn(0, 6)
+                add(CalculatorOutput(key, requiredText(item, "label"), expression, optionalText(item, "unit"), decimals))
+            }
+        }
+        val chart = json.optJSONObject("chart")?.let { item ->
+            requireOnlyKeys(item, setOf("x", "y"))
+            val x = requiredId(item, "x")
+            val y = requiredId(item, "y")
+            ensure(inputs.any { it.id == x } && outputs.any { it.id == y }) { "chart x is an input id and y an output id" }
+            CalculatorChart(x, y)
+        }
+        return GenerativeUiBlock.Calculator(id, title, inputs, outputs, chart)
+    }
+
+    /** An unknown tone is only a colour hint, so it falls back instead of rejecting the block. */
+    private fun optionalTone(json: JSONObject): Tone {
+        val raw = optionalText(json, "tone") ?: return Tone.NEUTRAL
+        return Tone.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: Tone.NEUTRAL
     }
     private fun optionalBoolean(json: JSONObject, key: String): Boolean? {
         if (!json.has(key) || json.isNull(key)) return null

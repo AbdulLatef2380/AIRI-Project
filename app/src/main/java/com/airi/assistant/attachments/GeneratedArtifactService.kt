@@ -82,6 +82,11 @@ class GeneratedArtifactService(private val artifactManager: ArtifactManager) {
                     value.toByteArray(Charsets.UTF_8).inputStream().use { it.copyTo(zip) }
                     zip.closeEntry()
                 }
+                if (AppBuildGuide.FILE_NAME !in names) {
+                    zip.putNextEntry(ZipEntry(AppBuildGuide.FILE_NAME))
+                    zip.write(AppBuildGuide.forFiles(names).toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                }
             }
             output.toByteArray()
         }

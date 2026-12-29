@@ -401,7 +401,7 @@ the tool returns an actual error.
         val missingRequiredTools = requiredTools.filterNot { required ->
             effectiveTools.any { it.name == required }
         }
-        if (missingRequiredTools.isNotEmpty()) {
+        val unavailableNotice: String? = if (missingRequiredTools.isNotEmpty()) {
             val diagnostics = missingRequiredTools.map { toolName ->
                 val registered = tools.any { it.name == toolName }
                 val ready = permissionFilteredTools.any { it.name == toolName }
@@ -431,23 +431,25 @@ the tool returns an actual error.
             val arabic = input.any { it in '\u0600'..'\u06FF' }
             val diagnostic = diagnostics.joinToString("\n") { it.machineLine() }
             val userDiagnostic = diagnostics.joinToString("\n") { it.userSafeLine(arabic) }
-            val notice = if (arabic) {
-                "تعذر تنفيذ الطلب لأن أداة مطلوبة لم تُقبل في هذه الجلسة.\n$userDiagnostic"
-            } else {
-                "The request cannot be completed because a required tool was not admitted for this session.\n$userDiagnostic"
-            }
             LoggingService.warn(
                 TAG,
                 "REQUIRED_TOOL_ADMISSION_FAILED tools=${missingRequiredTools.joinToString(",")} diagnostics=$diagnostic",
             )
-            return LoopResult(
-                finalAnswer = notice,
-                stepsUsed = 0,
-                toolsInvoked = emptyList(),
-                terminalState = TerminalState.FAILURE,
-                failureMessage = notice,
-            )
-        }
+            if (arabic) {
+                "تنبيه: أداة مطلوبة غير متاحة في هذه الجلسة، لذا لم يُنفَّذ الإجراء الذي يعتمد عليها.\n$userDiagnostic"
+            } else {
+                "Note: a required tool is not available in this session, so the action that depends on it was not performed.\n$userDiagnostic"
+            }
+        } else if (requestPlan?.unfulfillable != null &&
+            requestPlan.capabilities.any { it.name.startsWith("CONNECTOR_") } &&
+            effectiveTools.none { it.name.startsWith("connector_") }
+        ) {
+            if (input.any { it in '\u0600'..'\u06FF' }) {
+                "تنبيه: الموصل أو القدرة المطلوبة غير متصلة، لذا لم يُنفَّذ الإجراء. فعّلها من شاشة التكاملات ثم أعد المحاولة."
+            } else {
+                "Note: the required connector or capability is not connected, so the action was not performed. Enable it in Integrations and try again."
+            }
+        } else null
         val toolsInvoked = mutableListOf<String>()
         val toolsSucceeded = mutableListOf<String>()
         val toolFailures = mutableListOf<ToolFailureDetails>()
@@ -482,11 +484,12 @@ the tool returns an actual error.
         var stepsUsed    = 0
         var modelCalls = 0
         var repairAttempts = 0
-        // Artifact failures are terminal for this request. Continuing to the model
-        // after a failed provider call can repeat the same external request and
-        // surface the approval dialog again. A new user request is required.
-        var terminalToolFailure = false
-        var terminalExecutionFailure: ExecutionFailure? = null
+        // Artifact tools that failed and have not succeeded since, the ones barred from another
+        // attempt in this run, and the typed failure reported if no answer can be produced.
+        val unresolvedArtifacts = linkedMapOf<String, String>()
+        val blockedArtifactTools = mutableSetOf<String>()
+        val artifactFailureCounts = mutableMapOf<String, Int>()
+        var artifactExecutionFailure: ExecutionFailure? = null
         val maxRepairAttempts = 2
         val executionId   = requestedExecutionId?.takeIf(String::isNotBlank) ?: UUID.randomUUID().toString()
         val traceId = "trace-$executionId"
@@ -621,7 +624,11 @@ the tool returns an actual error.
         // Fixed for the whole run, so the cached prompt prefix does not change mid-task.
         val modelTools = if (resultReaderOffered) effectiveTools + ToolResultPaging.SCHEMA else effectiveTools
         val fullSystemPrompt = promptWithPlatformSnapshot + "\n\n" + toolSelection.promptBlock +
-            (if (resultReaderOffered) ToolResultPaging.PROMPT_LINE else "") + TOOL_CALL_INSTRUCTION
+            (if (resultReaderOffered) ToolResultPaging.PROMPT_LINE else "") + TOOL_CALL_INSTRUCTION +
+            (unavailableNotice?.let {
+                "\n\n[SYSTEM] $it Never claim that action was done. Still help as far as possible: " +
+                    "use the available tools, or give the content or code directly in your reply."
+            } ?: "")
         history.add(ConversationTurn.User(input))
         val capabilityIntent = com.airi.assistant.ai.CapabilityIntentDetector.detect(input)
         // Report أ-2: non-code requests that ask for an action must not end on a text-only reply.
@@ -932,7 +939,7 @@ the tool returns an actual error.
                 val tokenBuffer = StringBuilder()
                 val queuedToolCall = pendingToolCalls.removeFirstOrNull()
                 // Part 5 §3.4: what this one model call asked for and how it ended.
-                val turnToolChoice = if (promptReviewOnly) ExecutionRequest.ToolChoice.NONE else if (((requestPlan?.toolChoice == ExecutionRequest.ToolChoice.REQUIRED) || effectiveRequireToolOnFirstStep) &&
+                val turnToolChoice = if (promptReviewOnly) ExecutionRequest.ToolChoice.NONE else if (unavailableNotice == null && ((requestPlan?.toolChoice == ExecutionRequest.ToolChoice.REQUIRED) || effectiveRequireToolOnFirstStep) &&
                     (stepsUsed == 1 || forceToolNextTurn) &&
                     effectiveTools.any { it.name in canonicalRequiredTools.orEmpty() || it.name == "write_file" }
                 ) ExecutionRequest.ToolChoice.REQUIRED else ExecutionRequest.ToolChoice.AUTO
@@ -1043,7 +1050,7 @@ the tool returns an actual error.
                 } else emptyList()
                 var parseResult = if (queuedToolCall != null) {
                     com.airi.assistant.agent.loop.tool.TextToolCallProtocol.ParseResult.Call(
-                        queuedToolCall.toolName, queuedToolCall.params, queuedToolCall.id,
+                        queuedToolCall.toolName, queuedToolCall.params, queuedToolCall.id, queuedToolCall.label,
                     )
                 } else {
                     if (nativeEnvelope.isNotEmpty()) {
@@ -1129,6 +1136,11 @@ the tool returns an actual error.
                                 request.arguments.toSortedMap().entries.joinToString("&") { "${it.key}=${it.value}" }
                             ),
                             parentStepId = "step_$stepsUsed",
+                        )
+                    }
+                    parsedToolCalls.forEach { call ->
+                        com.airi.assistant.core.LiveStepStore.putLabel(
+                            executionId, batchActionIds.getValue(call.id), redactedStepLabel(call.label),
                         )
                     }
                     val verifiedBatchToolCallIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -1612,11 +1624,12 @@ the tool returns an actual error.
                             com.airi.assistant.agent.loop.verification.ActionCompletionGuard.Verdict.Accept -> emptyList()
                         }
                         if (uncompleted.isNotEmpty()) {
-                            val notice = if (com.airi.assistant.agent.loop.verification.CodeTaskGate.looksArabic(input + rawResponse)) {
+                            val unverified = if (com.airi.assistant.agent.loop.verification.CodeTaskGate.looksArabic(input + rawResponse)) {
                                 "لم أتمكن من التحقق من تنفيذ الإجراء المطلوب؛ لذلك لا أستطيع تأكيد اكتماله."
                             } else {
                                 "I could not verify that the requested action completed, so I cannot mark it as complete."
                             }
+                            val notice = withFailureNotices(unverified, input, unavailableNotice, unresolvedArtifacts)
                             runtimeTrace?.continuation(executionId, sessionId, continued = false, terminalState = "ACTION_NOT_COMPLETED")
                             terminal.publish(TerminalStatus.FAILURE, "ACTION_NOT_COMPLETED")
                             return@withTimeout LoopResult(
@@ -1631,7 +1644,10 @@ the tool returns an actual error.
                             )
                         }
                     }
-                    val finalText = if (gateNotice != null) "$gateNotice\n\n$rawResponse" else rawResponse
+                    val finalText = withFailureNotices(
+                        if (gateNotice != null) "$gateNotice\n\n$rawResponse" else rawResponse,
+                        input, unavailableNotice, unresolvedArtifacts,
+                    )
                     // Final answer — LLM decided it's done (or retry also failed)
                     history.add(ConversationTurn.Assistant(rawResponse))
                     onStepComplete(StepEvent.FinalAnswer(finalText, stepsUsed))
@@ -1732,6 +1748,7 @@ the tool returns an actual error.
                 toolsInvoked.add(toolName)
                 val stepId = "step_$stepsUsed"
                 val toolStepId = "tool_${stepsUsed}_$toolName"
+                com.airi.assistant.core.LiveStepStore.putLabel(executionId, toolStepId, redactedStepLabel(toolCall.label))
                 val toolFingerprint = ToolCallFingerprint(
                     executionId = executionId,
                     toolName = toolName,
@@ -1965,7 +1982,13 @@ the tool returns an actual error.
                         }
                     }
                 }
-                val refusalResult: ToolDispatcher.ToolResult.Error? = untrustedRefusal
+                val refusalResult: ToolDispatcher.ToolResult.Error? = if (toolName in blockedArtifactTools) {
+                    ToolDispatcher.ToolResult.Error(
+                        "This tool already failed in this run and will not run again.",
+                        code = com.airi.assistant.agent.loop.tool.ToolErrorCodes.REPEATED_CALL_LOOP,
+                        provenance = com.airi.assistant.agent.loop.tool.ToolProvenance.SYSTEM,
+                    )
+                } else untrustedRefusal
                 var approvalPending = false
                 if (toolValidationError == null && !duplicateToolCall && refusalResult == null) {
                     budgetTracker.beforeTool()?.let { throw BudgetPauseException(it) }
@@ -2552,7 +2575,52 @@ the tool returns an actual error.
                         approvalPending = approvalPending,
                     )
                 } else null
-                val checkedResultText = if (gateFeedback != null) "$resultText\n\n$gateFeedback" else resultText
+                val artifactNote = if (com.airi.assistant.agent.loop.tool.ArtifactToolFailurePolicy.isArtifactTool(toolName)) {
+                    val error = toolResult as? ToolDispatcher.ToolResult.Error
+                    if (error == null) {
+                        unresolvedArtifacts.remove(toolName)
+                        val documents = com.airi.assistant.attachments.ArtifactToolRegistry.DOCUMENT_TOOLS
+                        if (toolName in documents) documents.forEach { unresolvedArtifacts.remove(it) }
+                        null
+                    } else {
+                        // A refusal of an already blocked tool keeps the original cause.
+                        if (toolName !in blockedArtifactTools) {
+                            val failures = (artifactFailureCounts[toolName] ?: 0) + 1
+                            artifactFailureCounts[toolName] = failures
+                            unresolvedArtifacts[toolName] = error.code
+                            val sideEffectState = if (selectedToolSchema?.sideEffectPolicy == ToolSchema.SideEffectPolicy.READ_ONLY) {
+                                ExecutionFailure.SideEffectState.NOT_STARTED
+                            } else ExecutionFailure.SideEffectState.UNKNOWN
+                            artifactExecutionFailure = ExecutionFailure(
+                                type = ExecutionFailure.Type.ARTIFACT_FAILED,
+                                stage = ExecutionFailure.Stage.TOOL,
+                                code = error.code,
+                                retryable = error.retryable,
+                                partialOutputExists = com.airi.assistant.agent.loop.tool.ArtifactToolFailurePolicy
+                                    .mayHavePartialOutput(error),
+                                sideEffectState = sideEffectState,
+                                recoveryAction = if (sideEffectState == ExecutionFailure.SideEffectState.UNKNOWN) {
+                                    ExecutionFailure.RecoveryAction.VERIFY_BEFORE_RETRY
+                                } else ExecutionFailure.RecoveryAction.REVIEW_REQUEST,
+                                toolName = toolName,
+                                toolCode = error.code,
+                                toolProvenance = error.provenance.name.lowercase(),
+                            )
+                            if (com.airi.assistant.agent.loop.tool.ArtifactToolFailurePolicy
+                                    .shouldBlockRetry(toolName, error, failures)) {
+                                blockedArtifactTools += toolName
+                            }
+                        }
+                        if (toolName in blockedArtifactTools) {
+                            "[SYSTEM] Do not call $toolName again. Finish the rest of the request: use another " +
+                                "available tool or give the content or code directly in your reply, and say plainly " +
+                                "that this file was not created."
+                        } else {
+                            "[SYSTEM] Read the error, correct the arguments and call $toolName once more, or use another route."
+                        }
+                    }
+                } else null
+                val checkedResultText = listOfNotNull(resultText, gateFeedback, artifactNote).joinToString("\n\n")
                 val confirmationRequest = (toolResult as? ToolDispatcher.ToolResult.Error)?.confirmationRequest
                 val effectiveResult = if (confirmationRequest != null) {
                     val decision = onApprovalRequested(
@@ -2567,10 +2635,10 @@ the tool returns an actual error.
                             kind = confirmationRequest.kind,
                         )
                     )
-                    approvalOutcomeText(
-                        decision = decision,
-                        action = confirmationRequest.action,
-                    )
+                    listOfNotNull(
+                        approvalOutcomeText(decision = decision, action = confirmationRequest.action),
+                        artifactNote,
+                    ).joinToString("\n\n")
                 } else {
                     onStepComplete(StepEvent.ToolExecuted(toolName, toolArgs, checkedResultText, stepsUsed))
                         ?: checkedResultText
@@ -2647,34 +2715,6 @@ the tool returns an actual error.
                         } else ExecutionFailure.RecoveryAction.REVIEW_REQUEST,
                     )
                 }
-                if (com.airi.assistant.agent.loop.tool.ArtifactToolFailurePolicy.shouldStopExecution(toolName, toolResult)) {
-                    terminalToolFailure = true
-                    stepsUsed = maxDecisionCycles
-                    val error = toolErrorResult!!
-                    val sideEffectState = if (selectedToolSchema?.sideEffectPolicy == ToolSchema.SideEffectPolicy.READ_ONLY) {
-                        ExecutionFailure.SideEffectState.NOT_STARTED
-                    } else ExecutionFailure.SideEffectState.UNKNOWN
-                    terminalExecutionFailure = ExecutionFailure(
-                        type = ExecutionFailure.Type.ARTIFACT_FAILED,
-                        stage = ExecutionFailure.Stage.TOOL,
-                        code = error.code,
-                        retryable = error.retryable,
-                        partialOutputExists = com.airi.assistant.agent.loop.tool.ArtifactToolFailurePolicy
-                            .mayHavePartialOutput(error),
-                        sideEffectState = sideEffectState,
-                        recoveryAction = if (sideEffectState == ExecutionFailure.SideEffectState.UNKNOWN) {
-                            ExecutionFailure.RecoveryAction.VERIFY_BEFORE_RETRY
-                        } else ExecutionFailure.RecoveryAction.REVIEW_REQUEST,
-                        toolName = toolName,
-                        toolCode = error.code,
-                        toolProvenance = error.provenance.name.lowercase(),
-                    )
-                    LoggingService.warn(
-                        TAG,
-                        "AIRI ARTIFACT_FAILURE_TERMINAL tool=$toolName code=${error.code}; no automatic retry or synthesis",
-                    )
-                    break
-                }
                 val recoveryDecision = if (toolResult is ToolDispatcher.ToolResult.Error) {
                     SelfHealingExecutor.decision(
                         errorCode = toolResult.code,
@@ -2710,27 +2750,6 @@ the tool returns an actual error.
                     )
                     LoggingService.info(TAG, "AIRI SELF_HEALING_QUEUED tool=$toolName step=$stepsUsed attempt=$repairAttempts/$maxRepairAttempts")
                 }
-            }
-
-            // Artifact failures are terminal for this execution. Do not spend a
-            // second provider/local-model call trying to synthesize an answer:
-            // that call can stall or fail and would hide the actual tool cause.
-            // The caller already has the typed tool result and can present the
-            // failure with its recovery action.
-            if (terminalToolFailure && coroutineContext.isActive) {
-                val failureMessage = "Artifact generation failed; no automatic retry was performed."
-                runtimeTrace?.continuation(executionId, sessionId, continued = false, terminalState = "FAILURE")
-                terminal.publish(TerminalStatus.FAILURE, failureMessage)
-                return@withTimeout LoopResult(
-                    finalAnswer = "",
-                    stepsUsed = stepsUsed,
-                    toolsInvoked = toolsInvoked,
-                    terminalState = TerminalState.FAILURE,
-                    failureMessage = failureMessage,
-                    completionMetadata = completionMetadata,
-                    executionFailure = terminalExecutionFailure,
-                    toolFailures = toolFailures.toList(),
-                )
             }
 
             // If the last allowed decision produced tool results rather than a
@@ -2784,27 +2803,27 @@ the tool returns an actual error.
                 )?.let { throw BudgetPauseException(it) }
                 if (synthesisResponse.isNotBlank()) {
                     history.add(ConversationTurn.Assistant(synthesisResponse))
-                    val terminalState = if (terminalToolFailure) "FAILURE" else "SUCCESS"
-                    runtimeTrace?.continuation(executionId, sessionId, continued = false, terminalState = terminalState)
-                    terminal.publish(if (terminalToolFailure) TerminalStatus.FAILURE else TerminalStatus.SUCCESS)
+                    runtimeTrace?.continuation(executionId, sessionId, continued = false, terminalState = "SUCCESS")
+                    terminal.publish(TerminalStatus.SUCCESS)
                     return@withTimeout LoopResult(
-                        synthesisResponse,
+                        withFailureNotices(synthesisResponse, input, unavailableNotice, unresolvedArtifacts),
                         stepsUsed,
                         toolsInvoked,
-                        terminalState = if (terminalToolFailure) TerminalState.FAILURE else TerminalState.SUCCESS,
-                        failureMessage = if (terminalToolFailure) "Artifact generation failed; no automatic retry was performed." else null,
                         completionMetadata = completionMetadata,
+                        toolFailures = toolFailures.toList(),
                     )
                 }
-                if (terminalToolFailure) {
+                if (unresolvedArtifacts.isNotEmpty()) {
                     terminal.publish(TerminalStatus.FAILURE, "Artifact generation failed")
                     return@withTimeout LoopResult(
                         finalAnswer = "",
                         stepsUsed = stepsUsed,
                         toolsInvoked = toolsInvoked,
                         terminalState = TerminalState.FAILURE,
-                        failureMessage = "Artifact generation failed; no automatic retry was performed.",
+                        failureMessage = "Artifact generation failed.",
                         completionMetadata = completionMetadata,
+                        executionFailure = artifactExecutionFailure,
+                        toolFailures = toolFailures.toList(),
                     )
                 }
             }
@@ -3119,6 +3138,17 @@ the tool returns an actual error.
         val sawToken = AtomicBoolean(false)
         val phaseWatchdog = ProgressWatchdog(stallMs.coerceAtLeast(1L))
         phaseWatchdog.enter(InferencePhase.WAITING_FIRST_TOKEN, executionClock.nowMs())
+        // A file being written shows as it arrives, whether the provider streams the arguments apart
+        // or the model types the call as text.
+        com.airi.assistant.core.LiveToolDraftStore.clear(identity.executionId)
+        val publishDraft = { toolName: String?, json: CharSequence ->
+            runCatching {
+                com.airi.assistant.core.LiveToolDraftStore.publish(
+                    identity.executionId, toolName, json, executionClock.nowMs(),
+                ) { com.airi.assistant.execution.privacy.PrivacyGuard.redactForStorage(it, 20_000) }
+            }
+            Unit
+        }
         val runStream: suspend () -> Unit = {
         runtimeTrace?.modelRequestBuilt(
             executionId = identity.executionId,
@@ -3180,6 +3210,11 @@ the tool returns an actual error.
                 requiresToolCalling   = tools.isNotEmpty(),
                 toolChoice            = toolChoice,
                 cancellationToken     = cancellationToken,
+                onToolDraft           = { toolName, json ->
+                    // Arguments still arriving are progress: a long file must not count as a stall.
+                    progress?.set(executionClock.nowMs())
+                    publishDraft(toolName, json)
+                },
             ),
             context    = appContext,
             onToken    = { tok ->
@@ -3190,6 +3225,7 @@ the tool returns an actual error.
                 phaseWatchdog.markProgress(now)
                 progress?.set(now)
                 buf.append(tok)
+                publishDraft(null, buf)
                 val visible = streamGate.accept(tok)
                 if (visible.isNotEmpty()) onToken(visible)
             },
@@ -3372,6 +3408,21 @@ the tool returns an actual error.
         ConfirmationDecision.APPROVED -> ToolErrorCodes.EXECUTION_FAILED
     }
 
+    /** Prefixes what did not happen, so an answer can never read as if it had. */
+    private fun withFailureNotices(
+        answer: String,
+        input: String,
+        unavailableNotice: String?,
+        unresolvedArtifacts: Map<String, String>,
+    ): String {
+        val failed = if (unresolvedArtifacts.isEmpty()) null else {
+            val detail = unresolvedArtifacts.entries.joinToString("، ") { "${it.key} (${it.value})" }
+            if (input.any { it in '\u0600'..'\u06FF' }) "تنبيه: لم يكتمل إنشاء: $detail."
+            else "Note: these did not complete: $detail."
+        }
+        return listOfNotNull(unavailableNotice, failed, answer).joinToString("\n\n")
+    }
+
     private fun approvalOutcomeText(
         decision: ConfirmationOutcome,
         action: String,
@@ -3408,4 +3459,9 @@ the tool returns an actual error.
         ) : StepEvent()
         data class FinalAnswer(val text: String, val steps: Int) : StepEvent()
     }
+}
+
+/** The model wrote it, so it is redacted like any other text kept for the screen. */
+private fun redactedStepLabel(label: String?): String? = label?.let {
+    com.airi.assistant.execution.privacy.PrivacyGuard.redactForStorage(it, com.airi.assistant.core.LiveStepStore.MAX_CHARS)
 }

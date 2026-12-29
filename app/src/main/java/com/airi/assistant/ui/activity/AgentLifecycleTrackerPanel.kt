@@ -1,28 +1,15 @@
 package com.airi.assistant.ui.activity
 
-import com.airi.assistant.computer.capture.ScreenCaptureService
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.foundation.Image
-import android.graphics.Bitmap
 import android.text.format.DateUtils
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
-import com.airi.assistant.ui.run.CodeDiffViewer
-import com.airi.assistant.ui.run.HighlightedCode
-import com.airi.assistant.ui.run.code.LineDiff
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.material3.Slider
 import androidx.compose.runtime.key
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlin.math.roundToInt
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
@@ -43,13 +30,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Build
@@ -66,10 +47,8 @@ import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -86,12 +65,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -100,6 +82,8 @@ import com.airi.assistant.R
 import com.airi.assistant.core.LiveStepDetail
 import com.airi.assistant.core.LiveStepStore
 import com.airi.assistant.core.subject
+import com.airi.assistant.ui.computer.AiriComputerSheet
+import com.airi.assistant.ui.computer.ComputerTab
 import com.airi.assistant.ui.theme.AIRIShapes
 import com.airi.assistant.ui.theme.AiriTheme
 import com.airi.assistant.ui.trace.UnifiedExecutionTraceProjection
@@ -117,12 +101,15 @@ fun AgentLifecycleTrackerPanel(
     projection: UnifiedExecutionTraceProjection,
     isWorking: Boolean,
     modifier: Modifier = Modifier,
+    /** In the chat the timeline is part of the reply; a docked host bounds it and it scrolls inside. */
+    maxListHeight: Dp? = null,
 ) {
     if (projection.events.isEmpty() && !isWorking) return
     val timeline = remember(projection, isWorking) { buildActivityTimeline(projection, isWorking) }
     val executionId = projection.events.firstOrNull()?.executionId.orEmpty()
     // Open while the work is live, folded once done; an explicit tap wins over both.
-    var userChoice by rememberSaveable(executionId) { mutableStateOf<Boolean?>(null) }
+    // Keyed on isWorking too: a tap made during the run must not keep the finished run open.
+    var userChoice by rememberSaveable(executionId, isWorking) { mutableStateOf<Boolean?>(null) }
     val sharedHost = LocalComputerSheetHost.current
     val host = sharedHost ?: remember { ComputerSheetHost() }
     SideEffect { host.publish(executionId, timeline) }
@@ -133,97 +120,127 @@ fun AgentLifecycleTrackerPanel(
     val initialIntroduced = remember(executionId, timeline.steps) { introducedSteps(executionId, timeline.steps) }
     val introduced by introducedFlow.collectAsStateWithLifecycle(initialValue = initialIntroduced)
     val groups = remember(timeline.steps, introduced) { groupSteps(timeline.steps, introduced) }
-    var folded by rememberSaveable(executionId) { mutableStateOf(emptyList<String>()) }
-    val rowCount = groups.sumOf { 1 + if (it.id in folded) 0 else it.steps.size }
+    // Only the newest group is open by default, so a long run stays a short list; a tap wins.
+    var opened by rememberSaveable(executionId) { mutableStateOf(emptyList<String>()) }
+    var closed by rememberSaveable(executionId) { mutableStateOf(emptyList<String>()) }
     val expanded = canExpand && (userChoice ?: isWorking)
-    val listState = rememberLazyListState()
+    val scrollState = rememberScrollState()
 
-    // Follow live work until the reader scrolls away from the end. Decided when a scroll settles, so
-    // several steps arriving at once do not break it.
+    // In a bounded host, follow live work until the reader scrolls away from the end.
     var follow by remember(executionId) { mutableStateOf(true) }
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress }
-            .collect { scrolling -> if (!scrolling) follow = !listState.canScrollForward }
+    LaunchedEffect(scrollState) {
+        snapshotFlow { scrollState.isScrollInProgress }
+            .collect { scrolling -> if (!scrolling) follow = scrollState.value >= scrollState.maxValue }
     }
-    LaunchedEffect(timeline.steps.size, expanded) {
-        if (expanded && isWorking && follow && rowCount > 0) listState.scrollToItem(rowCount - 1)
+    LaunchedEffect(scrollState.maxValue, expanded) {
+        if (expanded && isWorking && follow) scrollState.scrollTo(scrollState.maxValue)
     }
 
     val panelDescription = stringResource(R.string.agent_trace_panel_description)
     Column(modifier.fillMaxWidth().semantics { contentDescription = panelDescription }) {
         Header(timeline, expanded, canExpand) { userChoice = !expanded }
         AnimatedVisibility(visible = expanded) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxWidth().testTag("agent-trace-list").heightIn(max = 320.dp),
-            ) {
+            val bound = if (maxListHeight == null) Modifier else Modifier.heightIn(max = maxListHeight).verticalScroll(scrollState)
+            Column(Modifier.fillMaxWidth().testTag("agent-trace-list").then(bound)) {
                 groups.forEach { group ->
-                    val open = group.id !in folded
-                    item(key = "group:${group.id}") {
-                        Column {
-                            // The words that introduce a group stay readable when it is folded.
-                            val first = group.steps.first()
-                            rememberStepDetail(executionId, first.actionId)?.narration?.let { Narration(it) }
-                            GroupHeader(group, open) {
-                                folded = if (open) folded + group.id else folded - group.id
-                            }
+                    val open = group.id in opened || (group.id !in closed && group.id == groups.last().id)
+                    key(group.id) {
+                        // The words that introduce a group stay readable when it is folded.
+                        rememberStepDetail(executionId, group.steps.first().actionId)?.narration?.let { Narration(it) }
+                        GroupHeader(group, open) {
+                            opened = if (open) opened - group.id else opened + group.id
+                            closed = if (open) closed + group.id else closed - group.id
                         }
-                    }
-                    if (open) {
-                        items(group.steps, key = { it.id }) { step ->
-                            val detail = rememberStepDetail(executionId, step.actionId)
-                            StepRow(step, detail?.subject(), latest = step.id == timeline.steps.last().id) {
-                                host.open(executionId, timeline, step.id)
+                        if (open) {
+                            group.steps.forEach { step ->
+                                key(step.id) {
+                                    val detail = rememberStepDetail(executionId, step.actionId)
+                                    StepRow(step, detail?.label, detail?.subject(), latest = step.id == timeline.steps.last().id) {
+                                        host.open(executionId, timeline, step.id)
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
         }
+        if (timeline.outcome != RunOutcome.WORKING && canExpand) {
+            ComputerEntry { host.openAchievements(executionId, timeline) }
+        }
         // Open, the framed row already says what is running; the chat shows its own thinking row.
         val current = timeline.current
         if (timeline.outcome == RunOutcome.WORKING && !expanded && current != null) {
-            LiveLine(stepLabel(current))
+            LiveLine(rememberStepDetail(executionId, current.actionId)?.label ?: stepLabel(current))
         }
     }
 
     if (sharedHost == null) ComputerSheetOutlet(host)
 }
 
-/** Which step the AIRI Computer is showing. Held above the list so scrolling or streaming keeps it open. */
+/** What the AIRI Computer is showing. Held above the list so scrolling or streaming keeps it open. */
 @Stable
 class ComputerSheetHost {
     private var executionId by mutableStateOf("")
-    private var stepId by mutableStateOf<String?>(null)
     private var timeline by mutableStateOf<ActivityTimeline?>(null)
+    /** Null follows the newest step. */
+    private var pinnedStepId by mutableStateOf<String?>(null)
+    private var tab by mutableStateOf(ComputerTab.SCREEN)
 
     fun open(executionId: String, timeline: ActivityTimeline, stepId: String) {
+        // Opening the running step keeps following the run.
+        show(executionId, timeline, ComputerTab.SCREEN, stepId.takeIf { it != timeline.current?.id })
+    }
+
+    fun openAchievements(executionId: String, timeline: ActivityTimeline) {
+        show(executionId, timeline, ComputerTab.ACHIEVEMENTS, null)
+    }
+
+    private fun show(executionId: String, timeline: ActivityTimeline, tab: ComputerTab, stepId: String?) {
         this.executionId = executionId
         this.timeline = timeline
-        this.stepId = stepId
+        this.tab = tab
+        this.pinnedStepId = stepId
     }
 
     /** Refreshes the open sheet; ignored for any other execution. */
     fun publish(executionId: String, timeline: ActivityTimeline) {
-        if (stepId != null && executionId == this.executionId) this.timeline = timeline
+        if (this.timeline != null && executionId == this.executionId) this.timeline = timeline
     }
 
-    internal fun content(): Triple<String, ActivityTimeline, String>? {
-        val step = stepId ?: return null
-        val shown = timeline ?: return null
-        return Triple(executionId, shown, step)
+    @Composable
+    internal fun Content(onOpenArtifact: ((String) -> Unit)?) {
+        val shown = timeline ?: return
+        AiriComputerSheet(
+            executionId = executionId,
+            timeline = shown,
+            pinnedStepId = pinnedStepId,
+            tab = tab,
+            onTab = { tab = it },
+            onPin = { pinnedStepId = it },
+            onOpenArtifact = onOpenArtifact?.let { open -> { id -> close(); open(id) } },
+            onDismiss = ::close,
+        )
     }
 
-    internal fun select(id: String) { stepId = id }
-    internal fun close() { stepId = null; timeline = null }
+    private fun close() { timeline = null; pinnedStepId = null }
 }
 
 val LocalComputerSheetHost = staticCompositionLocalOf<ComputerSheetHost?> { null }
 
 @Composable
-fun ComputerSheetOutlet(host: ComputerSheetHost) {
-    val (executionId, timeline, stepId) = host.content() ?: return
-    AiriComputerSheet(executionId, timeline, stepId, onSelect = host::select, onDismiss = host::close)
+fun ComputerSheetOutlet(host: ComputerSheetHost, onOpenArtifact: ((String) -> Unit)? = null) {
+    host.Content(onOpenArtifact)
+}
+
+/** The way back into a finished run's work: what it made, without hunting for the right row. */
+@Composable
+private fun ComputerEntry(onOpen: () -> Unit) {
+    TextButton(onClick = onOpen, modifier = Modifier.testTag("agent-computer-entry")) {
+        Icon(Icons.Outlined.TaskAlt, contentDescription = null, tint = traceColors().accent, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(R.string.computer_open_achievements))
+    }
 }
 
 @Composable
@@ -324,7 +341,7 @@ private fun introducedSteps(executionId: String, steps: List<ActivityStep>): Set
 @Composable
 private fun GroupHeader(group: StepGroup, open: Boolean, onToggle: () -> Unit) {
     val colors = traceColors()
-    val labels = group.steps.map { groupLabel(it.kind) }.distinct().take(3).map { stringResource(it) }
+    val labels = groupCounts(group.steps).take(3).map { (kind, count) -> groupLabel(kind, count) }
     val toggle = stringResource(if (open) R.string.agent_trace_collapse_panel else R.string.agent_trace_expand_panel)
     Row(
         Modifier
@@ -359,13 +376,19 @@ private fun GroupHeader(group: StepGroup, open: Boolean, onToggle: () -> Unit) {
     }
 }
 
-private fun groupLabel(kind: StepKind): Int = when (kind) {
-    StepKind.SEARCH -> R.string.activity_group_search
-    StepKind.FILE_READ -> R.string.activity_group_read
-    StepKind.FILE_WRITE -> R.string.activity_group_write
-    StepKind.COMMAND -> R.string.activity_group_command
-    StepKind.PLAN_STEP -> R.string.activity_group_plan
-    StepKind.TOOL, StepKind.CONNECTOR, StepKind.MEMORY, StepKind.INTERFACE -> R.string.activity_group_tools
+@Composable
+private fun groupLabel(kind: GroupKind, count: Int): String = when (kind) {
+    GroupKind.PLAN -> stringResource(R.string.activity_group_plan)
+    else -> pluralStringResource(
+        when (kind) {
+            GroupKind.SEARCH -> R.plurals.activity_count_search
+            GroupKind.READ -> R.plurals.activity_count_read
+            GroupKind.WRITE -> R.plurals.activity_count_write
+            GroupKind.COMMAND -> R.plurals.activity_count_command
+            else -> R.plurals.activity_count_tool
+        },
+        count, count,
+    )
 }
 
 /** The agent's own words ahead of the actions they introduce. */
@@ -410,7 +433,7 @@ fun ComputerWorkingBar(
         Column(Modifier.weight(1f)) {
             Text(stringResource(R.string.activity_working_bar), style = MaterialTheme.typography.labelMedium)
             Text(
-                stepLabel(step),
+                rememberStepDetail(executionId, step.actionId)?.label ?: stepLabel(step),
                 style = MaterialTheme.typography.bodySmall,
                 color = AiriTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -469,10 +492,11 @@ private fun LiveLine(text: String) {
 
 /** One action on one line. The running one is framed, so the eye lands on it. */
 @Composable
-private fun StepRow(step: ActivityStep, subject: String?, latest: Boolean, onOpen: () -> Unit) {
+private fun StepRow(step: ActivityStep, purpose: String?, subject: String?, latest: Boolean, onOpen: () -> Unit) {
     val colors = traceColors()
     val label = stepLabel(step)
-    val text = if (subject == null) label else "$label: $subject"
+    // The model's words when it gave them; the icon still says what kind of action really ran.
+    val text = purpose ?: if (subject == null) label else "$label: $subject"
     val status = stringResource(stateText(step.state))
     val running = step.state == StepState.RUNNING
     val framed = running || latest
@@ -539,166 +563,6 @@ private fun StepRow(step: ActivityStep, subject: String?, latest: Boolean, onOpe
     }
 }
 
-/** A step-by-step viewer of what each tool was asked and what it returned. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AiriComputerSheet(
-    executionId: String,
-    timeline: ActivityTimeline,
-    stepId: String,
-    onSelect: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val index = timeline.steps.indexOfFirst { it.id == stepId }
-    val step = timeline.steps.getOrNull(index)
-    if (step == null) {
-        LaunchedEffect(stepId) { onDismiss() }
-        return
-    }
-    val detail = rememberStepDetail(executionId, step.actionId)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            Text(stringResource(R.string.activity_computer_title), style = MaterialTheme.typography.titleMedium)
-            Text(
-                "${stepLabel(step)} · ${stringResource(stateText(step.state))}",
-                style = MaterialTheme.typography.bodySmall,
-                color = stateTint(step.state),
-            )
-            val address = detail?.inputs?.let { it["url"] ?: it["query"] }
-            if (address != null) {
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 8.dp).clip(AIRIShapes.md)
-                        .background(AiriTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Outlined.Language, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        address,
-                        style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            } else {
-                detail?.subject()?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            val frameRevision by ScreenCaptureService.stepFrames.revision.collectAsStateWithLifecycle()
-            val frame = remember(frameRevision, executionId, step.actionId) {
-                ScreenCaptureService.stepFrames.get(executionId, step.actionId)
-            }
-            frame?.let { StepScreenshot(it.image) }
-            var fileTab by rememberSaveable(step.id) { mutableStateOf(0) }
-            if (detail?.after != null) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(R.string.run_code_diff, R.string.run_code_original, R.string.run_code_content)
-                        .forEachIndexed { tab, label ->
-                            FilterChip(
-                                selected = fileTab == tab,
-                                onClick = { fileTab = tab },
-                                label = { Text(stringResource(label)) },
-                            )
-                        }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            // Each step starts at its own top.
-            val scroll = key(step.id, fileTab) { rememberScrollState() }
-            Column(
-                Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 360.dp)
-                    .clip(AIRIShapes.md)
-                    .background(traceColors().code)
-                    .verticalScroll(scroll)
-                    .padding(12.dp),
-            ) {
-                val inputs = detail?.inputs.orEmpty()
-                val output = detail?.output.orEmpty()
-                val after = detail?.after
-                if (after != null) {
-                    val before = detail?.before.orEmpty()
-                    val fileName = detail?.subject().orEmpty()
-                    when (fileTab) {
-                        0 -> {
-                            val diff = remember(before, after) { LineDiff.view(before, after) }
-                            CodeDiffViewer(diff)
-                        }
-                        1 -> HighlightedCode(before, fileName)
-                        else -> HighlightedCode(after, fileName)
-                    }
-                    if (before.length >= LiveStepStore.MAX_CHARS || after.length >= LiveStepStore.MAX_CHARS) {
-                        Text(stringResource(R.string.run_code_diff_truncated), style = MaterialTheme.typography.labelSmall)
-                    }
-                } else if (inputs.isEmpty() && output.isEmpty()) {
-                    Text(stringResource(R.string.activity_computer_empty), style = MaterialTheme.typography.bodySmall)
-                } else {
-                    SelectionContainer {
-                        Column {
-                            inputs.forEach { (key, value) -> CodeText("$key: $value") }
-                            if (inputs.isNotEmpty() && output.isNotEmpty()) Spacer(Modifier.height(12.dp))
-                            if (output.isNotEmpty()) CodeText(output)
-                        }
-                    }
-                }
-            }
-            if (timeline.steps.size > 1) {
-                Slider(
-                    value = index.toFloat(),
-                    onValueChange = { value ->
-                        timeline.steps.getOrNull(value.roundToInt())?.let { onSelect(it.id) }
-                    },
-                    valueRange = 0f..timeline.steps.lastIndex.toFloat(),
-                )
-            }
-            val live = timeline.current
-            if (live != null && live.id != step.id) {
-                TextButton(onClick = { onSelect(live.id) }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                    Text(stringResource(R.string.activity_computer_live))
-                }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(enabled = index > 0, onClick = { onSelect(timeline.steps[index - 1].id) }) {
-                    Text(stringResource(R.string.activity_previous))
-                }
-                Text(
-                    "${index + 1} / ${timeline.steps.size}",
-                    style = MaterialTheme.typography.labelMedium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    enabled = index < timeline.steps.lastIndex,
-                    onClick = { onSelect(timeline.steps[index + 1].id) },
-                ) { Text(stringResource(R.string.activity_next)) }
-            }
-        }
-    }
-}
-
-/** The screen as it was just after this step, or why it is not shown. */
-@Composable
-private fun StepScreenshot(image: Bitmap?) {
-    if (image == null) {
-        Text(
-            stringResource(R.string.computer_use_frame_hidden),
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        return
-    }
-    Image(
-        bitmap = image.asImageBitmap(),
-        contentDescription = stringResource(R.string.computer_use_frame_description),
-        contentScale = ContentScale.Fit,
-        modifier = Modifier.fillMaxWidth().height(220.dp).padding(top = 8.dp),
-    )
-}
-
 /** Recomposes its caller only when this step's own detail changes, not on every store write. */
 @Composable
 private fun rememberStepDetail(executionId: String, actionId: String?): LiveStepDetail? {
@@ -711,18 +575,6 @@ private fun rememberStepDetail(executionId: String, actionId: String?): LiveStep
 }
 
 @Composable
-private fun CodeText(text: String) {
-    Text(
-        text,
-        color = traceColors().codeText,
-        style = MaterialTheme.typography.bodySmall.copy(
-            fontFamily = FontFamily.Monospace,
-            textDirection = TextDirection.Content,
-        ),
-    )
-}
-
-@Composable
 private fun stateTint(state: StepState): Color = when (state) {
     StepState.FAILED -> traceFailureColor()
     StepState.WAITING -> traceWarningColor()
@@ -730,7 +582,7 @@ private fun stateTint(state: StepState): Color = when (state) {
 }
 
 @Composable
-private fun stepLabel(step: ActivityStep): String = when (step.kind) {
+internal fun stepLabel(step: ActivityStep): String = when (step.kind) {
     // Plan steps and interface rows already carry a human title.
     StepKind.PLAN_STEP, StepKind.INTERFACE -> step.title
     StepKind.SEARCH -> stringResource(R.string.activity_step_search)
@@ -754,7 +606,7 @@ private fun kindIcon(kind: StepKind): ImageVector = when (kind) {
     StepKind.PLAN_STEP -> Icons.Outlined.TaskAlt
 }
 
-private fun stateText(state: StepState): Int = when (state) {
+internal fun stateText(state: StepState): Int = when (state) {
     StepState.RUNNING -> R.string.agent_lifecycle_status_running
     StepState.WAITING -> R.string.agent_lifecycle_status_waiting
     StepState.DONE -> R.string.agent_lifecycle_status_completed
@@ -762,7 +614,7 @@ private fun stateText(state: StepState): Int = when (state) {
     StepState.INTERRUPTED -> R.string.activity_step_interrupted
 }
 
-private fun problemText(problem: StepProblem): Int = when (problem) {
+internal fun problemText(problem: StepProblem): Int = when (problem) {
     StepProblem.TIMEOUT -> R.string.activity_problem_timeout
     StepProblem.NETWORK -> R.string.activity_problem_network
     StepProblem.PERMISSION -> R.string.activity_problem_permission

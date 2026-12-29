@@ -19,7 +19,10 @@ import com.airi.assistant.core.ExecutionTraceEvent
 import com.airi.assistant.execution.AttachmentDeliveryEvidence
 import com.airi.assistant.ui.activity.ActivityEvent
 import com.airi.assistant.ui.activity.AgentLifecycleTrackerPanel
+import com.airi.assistant.ui.components.AiriGenerationCanvas
+import com.airi.assistant.ui.components.AiriGenerationKind
 import com.airi.assistant.ui.components.UnifiedAttachmentItemCollection
+import com.airi.assistant.core.ExecutionTraceKind
 import com.airi.assistant.ui.components.toAttachmentPresentationItem
 
 /** Renders one execution-owned, grouped timeline inline with the assistant turn. */
@@ -48,6 +51,9 @@ fun InlineExecutionTrace(
                 modifier = Modifier,
             )
         }
+        if (isWorking) {
+            runningGeneration(entries)?.let { AiriGenerationCanvas(it) }
+        }
         if (attachmentEvidence.isNotEmpty()) {
             UnifiedAttachmentItemCollection(
                 items = attachmentEvidence.map { it.toAttachmentPresentationItem() },
@@ -58,6 +64,15 @@ fun InlineExecutionTrace(
     }
 }
 
+
+/** The newest generation tool call that has not reached a terminal event. */
+private fun runningGeneration(entries: List<ExecutionTraceEvent>): AiriGenerationKind? {
+    val last = entries.lastOrNull { AiriGenerationKind.forTool(it.toolName) != null } ?: return null
+    val finished = last.kind == ExecutionTraceKind.TOOL_COMPLETED ||
+        last.kind == ExecutionTraceKind.TOOL_FAILED ||
+        last.kind == ExecutionTraceKind.TOOL_UNKNOWN
+    return if (finished) null else AiriGenerationKind.forTool(last.toolName)
+}
 
 @Composable
 fun rememberExecutionProjection(

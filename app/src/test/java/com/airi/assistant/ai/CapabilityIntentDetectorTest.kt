@@ -447,4 +447,14 @@ class CapabilityIntentDetectorTest {
                 .requires(CapabilityIntentDetector.Capability.WEB_SEARCH))
         }
     }
+
+    @Test
+    fun gamesAndTwoWordPageNamesReachTheWebsiteTool() {
+        listOf("أنشئ لعبة ألغاز", "اعمل صفحة هبوط لمطعمي", "create a landing page", "make a snake game").forEach {
+            val found = CapabilityIntentDetector.detectGenerationCapabilities(CapabilityIntentDetector.normalize(it))
+            assertTrue(it, CapabilityIntentDetector.Capability.WEBSITE_GENERATE in found)
+        }
+        val plan = CapabilityIntentDetector.detectGenerationCapabilities(CapabilityIntentDetector.normalize("make a game plan"))
+        assertFalse(CapabilityIntentDetector.Capability.WEBSITE_GENERATE in plan)
+    }
 }

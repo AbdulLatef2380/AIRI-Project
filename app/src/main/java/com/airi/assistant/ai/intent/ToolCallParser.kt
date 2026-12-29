@@ -6,6 +6,8 @@ data class ToolCall(
     val toolName: String,
     val params: Map<String, String>,
     val id: String = "",
+    /** The model's own few words for this call. Display only; never an argument. */
+    val label: String? = null,
 )
 
 object ToolCallParser {

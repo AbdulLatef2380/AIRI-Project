@@ -149,7 +149,7 @@ object VisionImage {
         return rotateToUpright(downscaleBitmap(sampled), orientation)
     }
 
-    private fun rotateToUpright(source: Bitmap, orientation: Int): Bitmap {
+    internal fun rotateToUpright(source: Bitmap, orientation: Int): Bitmap {
         if (orientation == ExifInterface.ORIENTATION_NORMAL || orientation == ExifInterface.ORIENTATION_UNDEFINED) {
             return source
         }

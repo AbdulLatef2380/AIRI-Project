@@ -107,4 +107,16 @@ class ToolDefinitionJsonTest {
         assertTrue(gemini.contains("\"properties\":{\"id\":{\"type\":\"INTEGER\"}"))
         assertTrue(gemini.contains("\"required\":[\"id\"]"))
     }
+
+    @Test
+    fun everyProviderOffersAnOptionalStepLabel() {
+        listOf(
+            ToolDefinitionJson.openAiFunction(definition),
+            ToolDefinitionJson.anthropicTool(definition),
+            ToolDefinitionJson.geminiDeclaration(definition),
+        ).forEach { json ->
+            assertTrue(json.contains("\"step_label\""))
+            assertTrue(json.contains("\"required\":[\"query\"]"))
+        }
+    }
 }

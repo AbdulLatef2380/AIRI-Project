@@ -1,6 +1,14 @@
 package com.airi.assistant.ui.generative
 
 import com.airi.assistant.ui.theme.CosmicAccentAlt
+import com.airi.assistant.core.LiveStepStore
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import java.io.ByteArrayInputStream
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -8,6 +16,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.material3.CircularProgressIndicator
+import com.airi.assistant.core.ServiceLocator
+import com.airi.assistant.execution.ExecutionMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
@@ -114,6 +128,10 @@ fun GenerativeUiRenderer(
     onOpenArtifact: (String) -> Unit = {},
     artifactReferences: List<GenUiArtifactReference> = emptyList(),
     allowExpand: Boolean = true,
+    /** False for a streaming draft: local ticks and tabs work, nothing can be sent yet. */
+    interactive: Boolean = true,
+    /** Only for hosts with a bounded height (the expanded dialog): a chat row has none. */
+    scrollable: Boolean = false,
 ) {
     val effectiveStateStore = stateStore ?: remember { GenerativeUiStateStore() }
     val actionVersion by effectiveStateStore.actionVersion.collectAsState()
@@ -123,12 +141,25 @@ fun GenerativeUiRenderer(
     val accessibleResponseLabel = document.title ?: stringResource(R.string.generative_ui_accessible_response)
     var pendingAction by remember(compiled) { mutableStateOf<GenerativeUiAction?>(null) }
     var expanded by remember(compiled) { mutableStateOf(false) }
+    var showSource by remember(compiled) { mutableStateOf(false) }
     val hasInteractiveContent = document.blocks.any { block ->
         block is GenerativeUiBlock.Actions || block is GenerativeUiBlock.Form ||
             block is GenerativeUiBlock.Approval || block is GenerativeUiBlock.Rating ||
             block is GenerativeUiBlock.Cards && block.items.any { it.actionId != null }
     }
-    val requestAction: (GenerativeUiAction) -> Unit = { pendingAction = it }
+    val requestAction: (GenerativeUiAction) -> Unit = { if (interactive) pendingAction = it }
+    // Recorded in the redacted run trace: which control was used, never what was typed.
+    val logLocal: (String) -> Unit = { id ->
+        onLocalAction(
+            GenerativeUiAction(
+                id = id,
+                sourceExecutionId = sourceExecutionId,
+                sourceMessageId = sourceMessageId,
+                sourceTaskId = sourceTaskId,
+                sourceRunId = sourceRunId,
+            ),
+        )
+    }
     pendingAction?.let { action ->
         AlertDialog(
             onDismissRequest = { pendingAction = null },
@@ -179,6 +210,8 @@ fun GenerativeUiRenderer(
                     onOpenArtifact = onOpenArtifact,
                     artifactReferences = artifactReferences,
                     allowExpand = false,
+                    interactive = interactive,
+                    scrollable = true,
                 )
             }
         }
@@ -189,7 +222,7 @@ fun GenerativeUiRenderer(
             .padding(vertical = 8.dp)
             .animateContentSize(),
         shape = AIRIShapes.lg,
-        colors = CardDefaults.cardColors(containerColor = AiriTheme.surfaceVariant.copy(alpha = 0.72f)),
+        colors = CardDefaults.cardColors(containerColor = AiriTheme.surfaceVariant.copy(alpha = 0.40f)),
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val breakpoint = when {
@@ -211,15 +244,29 @@ fun GenerativeUiRenderer(
                 modifier = Modifier
                     .widthIn(max = if (layoutDecision?.mode == GenerativeUiLayoutMode.WORKSPACE) 1200.dp else 840.dp)
                     .padding(if (layoutDecision?.mode == GenerativeUiLayoutMode.INLINE) 8.dp else 12.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
             key(actionVersion) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // Verification and correlation ids are one tap away instead of on every card.
+                TextButton(onClick = {
+                    showSource = !showSource
+                    if (showSource && interactive) logLocal("source_opened")
+                }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text(stringResource(R.string.generative_ui_source_button), fontSize = 11.sp)
+                }
+                if (allowExpand) {
+                    TextButton(onClick = { expanded = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Text(stringResource(R.string.generative_ui_open_expanded), fontSize = 11.sp)
+                    }
+                }
+            }
+            if (showSource) {
                 Text(
                     text = stringResource(
                         if (hasInteractiveContent) R.string.generative_ui_interactive_verified
@@ -229,24 +276,41 @@ fun GenerativeUiRenderer(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                 )
-                if (allowExpand) {
-                    OutlinedButton(
-                        onClick = { expanded = true },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                    ) { Text(stringResource(R.string.generative_ui_open_expanded), fontSize = 11.sp) }
-                }
+                Text(
+                    text = stringResource(R.string.generative_ui_source, sourceTaskId.orEmpty(), sourceRunId.orEmpty(), sourceExecutionId.orEmpty()),
+                    color = AiriTheme.onSurfaceVariant,
+                    fontSize = 10.sp,
+                )
+                SourcePanel(
+                    blocks = document.blocks,
+                    executionId = sourceExecutionId.orEmpty(),
+                    // Without a message there is nothing to regenerate from (the run replay).
+                    onRegenerate = if (interactive && !sourceMessageId.isNullOrBlank()) { block ->
+                        requestAction(
+                            GenerativeUiRegenerate.action(block, document.version).copy(
+                                sourceExecutionId = sourceExecutionId,
+                                sourceMessageId = sourceMessageId,
+                                sourceTaskId = sourceTaskId,
+                                sourceRunId = sourceRunId,
+                            ),
+                        )
+                    } else null,
+                )
             }
             document.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
             document.description?.let { Text(it, color = AiriTheme.onSurfaceVariant, fontSize = 13.sp) }
-            Text(
-                text = stringResource(R.string.generative_ui_source, sourceTaskId.orEmpty(), sourceRunId.orEmpty(), sourceExecutionId.orEmpty()),
-                color = AiriTheme.onSurfaceVariant,
-                fontSize = 10.sp,
-            )
-            document.blocks.forEach { block ->
+            GenerativeUiRows.group(document.blocks).forEach { row ->
+              if (row.size > 1) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { stat -> Box(Modifier.weight(1f)) { StatBlock(stat as GenerativeUiBlock.Stat) } }
+                }
+              } else {
+                val block = row.single()
                 // The closed catalog is also checked at the final rendering boundary.
                 // A future/unknown block cannot silently become an arbitrary Compose node.
-                if (GenerativeUiComponentCatalog.find(block) != null) when (block) {
+                // A draft never draws an approval card: only the finished, repaired message may.
+                val hidden = !interactive && block is GenerativeUiBlock.Approval
+                if (!hidden && GenerativeUiComponentCatalog.find(block) != null) when (block) {
                     is GenerativeUiBlock.Stat -> StatBlock(block)
                     is GenerativeUiBlock.BarChart -> BarChartBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id, document.version), effectiveStateStore)
                     is GenerativeUiBlock.LineChart -> LineChartBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id, document.version), effectiveStateStore)
@@ -257,7 +321,7 @@ fun GenerativeUiRenderer(
                     is GenerativeUiBlock.Timeline -> TimelineBlock(block)
                     is GenerativeUiBlock.Diagram -> DiagramBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id, document.version), effectiveStateStore)
                     is GenerativeUiBlock.Form -> FormBlock(block, requestAction, sourceExecutionId, sourceMessageId, sourceTaskId, sourceRunId, document.version, GenerativeUiStateStore.key(sourceMessageId, block.id, document.version), effectiveStateStore)
-                    is GenerativeUiBlock.Actions -> ActionsBlock(block, requestAction, onLocalAction, sourceExecutionId, sourceMessageId, sourceTaskId, sourceRunId, document.version, effectiveStateStore)
+                    is GenerativeUiBlock.Actions -> ActionsBlock(block, requestAction, if (interactive) onLocalAction else { _ -> }, sourceExecutionId, sourceMessageId, sourceTaskId, sourceRunId, document.version, effectiveStateStore)
                     is GenerativeUiBlock.Route -> RouteBlock(block)
                     is GenerativeUiBlock.Table -> TableBlock(block)
                     is GenerativeUiBlock.Checklist -> ChecklistBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id, document.version), effectiveStateStore)
@@ -265,7 +329,16 @@ fun GenerativeUiRenderer(
                     is GenerativeUiBlock.Approval -> ApprovalBlock(block, requestAction, sourceExecutionId, sourceMessageId, sourceTaskId, sourceRunId, document.version, GenerativeUiStateStore.key(sourceMessageId, block.id, document.version), effectiveStateStore)
                     is GenerativeUiBlock.DiffViewer -> ArtifactDiffBlock(block, artifactManager, artifactProjectId, onOpenArtifact)
                     is GenerativeUiBlock.DataWorkspace -> ArtifactDataBlock(block, artifactManager, artifactProjectId, onOpenArtifact)
+                    is GenerativeUiBlock.Badges -> BadgesBlock(block)
+                    is GenerativeUiBlock.LinkCard -> LinkCardBlock(block)
+                    is GenerativeUiBlock.Columns -> ColumnsBlock(block)
+                    is GenerativeUiBlock.Calculator -> CalculatorBlock(block, GenerativeUiStateStore.key(sourceMessageId, block.id, document.version), effectiveStateStore) { if (interactive) logLocal("calculator_${block.id}") }
+                    is GenerativeUiBlock.Sandbox -> SandboxBlock(block, runnable = interactive) { logLocal("sandbox_run_${block.id}") }
                 }
+              }
+            }
+            if (!interactive && hasInteractiveContent) {
+                Text(stringResource(R.string.generative_ui_draft_notice), color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
             }
             if (artifactReferences.isNotEmpty()) {
                 Text(
@@ -376,12 +449,261 @@ private fun DrawScope.mirrorIfRtl(content: DrawScope.() -> Unit) {
 
 @Composable
 private fun StatBlock(block: GenerativeUiBlock.Stat) {
-    Card(modifier = Modifier.semantics { contentDescription = listOfNotNull(block.title, block.value, block.supportingText).joinToString(", ") }, colors = CardDefaults.cardColors(containerColor = AiriTheme.surface.copy(alpha = 0.72f)), shape = AIRIShapes.md) {
+    Card(modifier = Modifier.fillMaxWidth().semantics { contentDescription = listOfNotNull(block.title, block.value, block.delta, block.supportingText).joinToString(", ") }, colors = CardDefaults.cardColors(containerColor = AiriTheme.surface.copy(alpha = 0.72f)), shape = AIRIShapes.md) {
         Column(Modifier.padding(12.dp)) {
             block.title?.let { Text(it, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp) }
-            Text(block.value, color = AiriTheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 27.sp)
+            Text(block.value, color = toneColor(block.tone, AiriTheme.onBackground), fontWeight = FontWeight.Bold, fontSize = 27.sp)
+            block.delta?.let { Text(it, color = toneColor(block.tone, AiriTheme.onSurfaceVariant), fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
             block.supportingText?.let { Text(it, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp) }
         }
+    }
+}
+
+/** Behind the Source button: where each figure was seen, and a way to ask for one block again. */
+@Composable
+private fun SourcePanel(blocks: List<GenerativeUiBlock>, executionId: String, onRegenerate: ((GenerativeUiBlock) -> Unit)?) {
+    val revision by LiveStepStore.revision.collectAsState()
+    val steps = remember(executionId, revision) { LiveStepStore.steps(executionId) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        blocks.forEach { block ->
+            if (block is GenerativeUiBlock.Approval) return@forEach
+            val numbers = remember(block) { GenerativeUiEvidence.numbers(block) }
+            val matches = remember(numbers, steps) { GenerativeUiEvidence.find(numbers, steps) }
+            val name = block.title ?: GenerativeUiComponentCatalog.find(block)?.id?.wireId.orEmpty()
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(name, color = AiriTheme.onBackground, fontWeight = FontWeight.Medium, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                onRegenerate?.let { regenerate ->
+                    TextButton(onClick = { regenerate(block) }) { Text(stringResource(R.string.generative_ui_regenerate_block), fontSize = 11.sp) }
+                }
+            }
+            matches.forEach { match ->
+                Text(
+                    text = stringResource(R.string.generative_ui_evidence_found, match.number, match.subject ?: match.step),
+                    color = AiriTheme.onSurfaceVariant, fontSize = 11.sp,
+                )
+                Text(match.excerpt, color = AiriTheme.onSurfaceVariant, fontSize = 10.sp)
+            }
+            val missing = numbers - matches.map { it.number }.toSet()
+            if (missing.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.generative_ui_evidence_missing, missing.joinToString("، ")),
+                    color = AiriTheme.onSurfaceVariant, fontSize = 11.sp,
+                )
+            }
+        }
+    }
+}
+
+/** Colour carries no meaning alone: every toned value also has its own text. */
+@Composable
+private fun toneColor(tone: Tone, neutral: Color): Color = when (tone) {
+    Tone.POSITIVE -> Color(0xFF2E9E62)
+    Tone.NEGATIVE -> AiriTheme.error
+    Tone.WARNING -> Color(0xFFC98A0B)
+    Tone.NEUTRAL -> neutral
+}
+
+@Composable
+private fun BadgesBlock(block: GenerativeUiBlock.Badges) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        block.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            block.items.forEach { item ->
+                val color = toneColor(item.tone, AiriTheme.onSurfaceVariant)
+                Surface(color = color.copy(alpha = 0.14f), shape = CircleShape) {
+                    Text(item.label, color = color, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LinkCardBlock(block: GenerativeUiBlock.LinkCard) {
+    val uriHandler = LocalUriHandler.current
+    val host = remember(block.url) { GenerativeUiImageSourcePolicy.displayHost(block.url) } ?: return
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { runCatching { uriHandler.openUri(block.url) } },
+        colors = CardDefaults.cardColors(containerColor = AiriTheme.surface.copy(alpha = 0.72f)),
+        shape = AIRIShapes.md,
+    ) {
+        Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            // A letter from the host stands in for a logo, so drawing the card contacts no one.
+            Box(Modifier.size(36.dp).background(AiriTheme.primary.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
+                Text(host.removePrefix("www.").take(1).uppercase(), color = AiriTheme.primary, fontWeight = FontWeight.Bold)
+            }
+            Column {
+                Text(block.label, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                block.description?.let { Text(it, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp) }
+                // The real destination is always visible, whatever the label says.
+                Text(host, color = AiriTheme.primary, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnsBlock(block: GenerativeUiBlock.Columns) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        block.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            block.items.forEach { item ->
+                Card(colors = CardDefaults.cardColors(containerColor = AiriTheme.surface.copy(alpha = 0.72f)), shape = AIRIShapes.md) {
+                    Column(Modifier.width(160.dp).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(item.title, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        item.value?.let { Text(it, color = toneColor(item.tone, AiriTheme.onBackground), fontWeight = FontWeight.Bold, fontSize = 20.sp) }
+                        item.points.forEach { Text("• $it", color = AiriTheme.onSurfaceVariant, fontSize = 12.sp) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalculatorBlock(block: GenerativeUiBlock.Calculator, stateKey: String, store: GenerativeUiStateStore, onAdjusted: () -> Unit) {
+    var stored by remember(stateKey) { mutableStateOf(store.state(stateKey).formValues) }
+    val inputs = remember(block, stored) { GenerativeUiCalculator.inputValues(block, stored) }
+    val outputs = remember(block, inputs) { GenerativeUiCalculator.outputs(block, inputs) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        block.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
+        block.inputs.forEach { input ->
+            val value = inputs.getValue(input.id)
+            // Show as many decimals as the step has, so whole-number sliders read as whole numbers.
+            val decimals = input.step?.let { java.math.BigDecimal.valueOf(it).stripTrailingZeros().scale().coerceIn(0, 6) } ?: 2
+            val shown = listOfNotNull(GenerativeUiCalculator.format(value, decimals), input.unit).joinToString(" ")
+            Text("${input.label}: $shown", color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
+            Slider(
+                value = value.toFloat(),
+                onValueChange = { raw ->
+                    val next = stored + (input.id to GenerativeUiCalculator.snap(input, raw.toDouble()).toString())
+                    stored = next
+                    store.update(stateKey) { it.copy(formValues = next) }
+                },
+                onValueChangeFinished = onAdjusted,
+                valueRange = input.min.toFloat()..input.max.toFloat(),
+                modifier = Modifier.semantics { contentDescription = "${input.label}: $shown" },
+            )
+        }
+        block.outputs.forEach { output ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(output.label, color = AiriTheme.onSurfaceVariant, fontSize = 13.sp)
+                Text(
+                    listOfNotNull(GenerativeUiCalculator.format(outputs[output.id], output.decimals), output.unit).joinToString(" "),
+                    color = AiriTheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 17.sp,
+                )
+            }
+        }
+        block.chart?.let { chart ->
+            val series = remember(block, inputs) { GenerativeUiCalculator.series(block, inputs) }
+            val present = series.filterNotNull()
+            val low = present.minOrNull() ?: return@let
+            val high = present.maxOrNull() ?: return@let
+            val x = block.inputs.first { it.id == chart.x }
+            val y = block.outputs.first { it.id == chart.y }
+            val line = AiriTheme.primary
+            val range = "${GenerativeUiCalculator.format(low, y.decimals)} – ${GenerativeUiCalculator.format(high, y.decimals)}"
+            Text("${y.label} / ${x.label} · $range", color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+            Canvas(Modifier.fillMaxWidth().height(120.dp).semantics { contentDescription = "${y.label}: $range" }) {
+                fun point(index: Int, value: Double) = Offset(
+                    size.width * index / (series.size - 1),
+                    if (high == low) size.height / 2 else (size.height * (1 - (value - low) / (high - low))).toFloat(),
+                )
+                for (index in 1 until series.size) {
+                    val from = series[index - 1] ?: continue
+                    val to = series[index] ?: continue
+                    drawLine(line, point(index - 1, from), point(index, to), strokeWidth = 4f)
+                }
+                val at = ((inputs.getValue(x.id) - x.min) / (x.max - x.min)).toFloat() * size.width
+                drawLine(line.copy(alpha = 0.35f), Offset(at, 0f), Offset(at, size.height), strokeWidth = 2f)
+            }
+        }
+    }
+}
+
+/** Model-written code: never started by itself, never given the network, files or an app object. */
+@Composable
+private fun SandboxBlock(block: GenerativeUiBlock.Sandbox, runnable: Boolean, onRun: () -> Unit) {
+    var running by remember(block.html) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        block.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
+        if (running) {
+            AndroidView(
+                modifier = Modifier.fillMaxWidth().height(360.dp),
+                factory = { context ->
+                    WebView(context).apply {
+                        settings.javaScriptEnabled = true
+                        settings.blockNetworkLoads = true
+                        settings.domStorageEnabled = false
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
+                        settings.setGeolocationEnabled(false)
+                        settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+                            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                                if (request.url.scheme == "data") null
+                                else WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                        }
+                        loadDataWithBaseURL(null, GenerativeUiSandbox.document(block.html), "text/html", "utf-8", null)
+                    }
+                },
+                onRelease = { it.destroy() },
+            )
+            TextButton(onClick = { running = false }) { Text(stringResource(R.string.generative_ui_sandbox_stop)) }
+        } else {
+            OutlinedButton(onClick = { running = true; onRun() }, enabled = runnable, modifier = Modifier.fillMaxWidth(), shape = AIRIShapes.md) {
+                Text(stringResource(R.string.generative_ui_sandbox_run))
+            }
+            Text(stringResource(R.string.generative_ui_sandbox_notice), color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+        }
+    }
+}
+
+/** An image asked for by phrase. Nothing is sent until the person taps. */
+@Composable
+private fun QueriedImageBlock(block: GenerativeUiBlock.Image, query: String) {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val localOnly = remember {
+        // Unknown mode counts as local only.
+        runCatching { ServiceLocator.execModePrefs.effectiveMode == ExecutionMode.LOCAL_ONLY }.getOrDefault(true)
+    }
+    var approved by rememberSaveable(query) { mutableStateOf(false) }
+    val result by produceState<Result<FoundImage?>?>(null, query, approved) {
+        // Read again: the mode may have changed since the card was drawn.
+        val stillAllowed = runCatching { ServiceLocator.execModePrefs.effectiveMode != ExecutionMode.LOCAL_ONLY }.getOrDefault(false)
+        if (approved && !localOnly && stillAllowed) value = runCatching { withContext(Dispatchers.IO) { GenerativeUiImageLoader.search(query) } }
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        block.title?.let { Text(it, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
+        val found = result?.getOrNull()
+        when {
+            localOnly -> Text(stringResource(R.string.generative_ui_image_local_only), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
+            !approved -> {
+                OutlinedButton(onClick = { approved = true }, modifier = Modifier.fillMaxWidth(), shape = AIRIShapes.md) {
+                    Text(stringResource(R.string.generative_ui_image_search, query))
+                }
+                Text(stringResource(R.string.generative_ui_image_search_notice), color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+            }
+            result == null -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            found == null -> Text(stringResource(R.string.generative_ui_image_unavailable), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
+            else -> {
+                UnifiedAttachmentItemCard(
+                    item = genUiMediaAttachmentPresentation(
+                        id = block.id,
+                        displayName = block.title ?: block.alt,
+                        mimeType = "image/*",
+                        previewData = AttachmentPreviewData.RemoteUrl(found.url),
+                    ),
+                    imageLoader = GenerativeUiImageLoader.get(context),
+                )
+                TextButton(onClick = { runCatching { uriHandler.openUri(found.pageUrl) } }) {
+                    Text(listOf("Wikimedia Commons", found.credit).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 11.sp)
+                }
+            }
+        }
+        Text(block.alt, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
     }
 }
 
@@ -550,6 +872,10 @@ private fun PieChartBlock(block: GenerativeUiBlock.PieChart) {
 
 @Composable
 private fun ImageBlock(block: GenerativeUiBlock.Image) {
+    block.query?.let {
+        QueriedImageBlock(block, it)
+        return
+    }
     val context = LocalContext.current
     // A remote image tells its host the reader's IP address and when the message was read,
     // so nothing is fetched until the person agrees, and only from a host shown to them.

@@ -79,7 +79,8 @@ fun SkillManagerScreen(
     onBack:   () -> Unit,
     onCreate: () -> Unit,
     onEdit:   (String) -> Unit,
-    onOpenOfficial: (String) -> Unit = {}
+    onOpenOfficial: (String) -> Unit = {},
+    onOpenCommunity: () -> Unit = {}
 ) {
     val askConfirm = rememberConfirmAction()
     val context       = LocalContext.current
@@ -191,6 +192,7 @@ fun SkillManagerScreen(
                     DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
                         AddOption(Icons.Outlined.FolderOpen, stringResource(R.string.skill_menu_import_storage)) { showAddMenu = false; importSource = ImportSource.STORAGE; filePicker.launch("application/json") }
                         AddOption(Icons.Outlined.Code, stringResource(R.string.skill_menu_import_github)) { showAddMenu = false; importSource = ImportSource.GITHUB }
+                        AddOption(Icons.Outlined.Code, stringResource(R.string.settings_community_skills)) { showAddMenu = false; onOpenCommunity() }
                     }
                 }
             )

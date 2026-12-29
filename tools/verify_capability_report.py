@@ -26,7 +26,8 @@ artifact_names = [
     "generate_document", "generate_spreadsheet", "generate_pdf", "generate_image",
     "generate_image_from_prompt", "generate_audio", "generate_video", "compress_files",
 ]
-check("artifact tools are durable", all(f'"{name}"' in runtime for name in artifact_names) and ") + ARTIFACT_TOOLS" in runtime)
+registry = text("app/src/main/java/com/airi/assistant/attachments/ArtifactToolRegistry.kt")
+check("artifact tools are durable", all(f'"{name}"' in registry for name in artifact_names) and "ArtifactToolRegistry.ALL" in runtime and "+ ARTIFACT_TOOLS" in runtime)
 check("artifact policy has typed route", "ALLOW_TYPED_ARTIFACT_WRITE" in policy and "ARTIFACT_TOOLS" in policy)
 check("artifact admission is not silently blocked", "INTENTIONALLY_BLOCKED_WITHOUT_TYPED_ROUTE: Set<String> = emptySet()" in admission)
 check("release terminal admission uses sandbox policy", "SandboxIsolationPolicy" in loop and "mayExecuteShell(isDebugBuild = com.airi.assistant.BuildConfig.DEBUG)" in loop)
@@ -47,7 +48,8 @@ check(
     "generate_image_from_prompt" in dispatcher
     and "generateImageFromPrompt" in artifact_runtime
     and "suspend fun generateImageFromPrompt" in media_service
-    and "verifyArtifact(it.artifactId)" in dispatcher,
+    and "verifyArtifact(output.artifactId)" in artifact_runtime
+    and "semanticVerified = output.verified" in dispatcher,
 )
 check("dispatcher rejects unowned artifact writes", "durableExecutionContext == null || !userApproved" in dispatcher and "ARTIFACT_TOOLS" in dispatcher)
 check("read screen readiness is surfaced", 'result["read_screen"]' in viewmodel and "AccessibilityReadiness.inspect" in viewmodel)

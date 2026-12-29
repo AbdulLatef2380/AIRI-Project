@@ -22,7 +22,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -41,6 +40,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.airi.assistant.assistant.ActiveModelRoute
 import com.airi.assistant.R
 import com.airi.assistant.computer.ComputerUsePlanner
 import com.airi.assistant.computer.capture.ScreenCaptureService
@@ -66,16 +66,21 @@ fun ComputerUseScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
     val projecting by ScreenCaptureService.active.collectAsState()
     val preview by ScreenCaptureService.preview.collectAsState()
     var task by rememberSaveable { mutableStateOf("") }
-    var allowCloud by rememberSaveable { mutableStateOf(false) }
     val busy = state.phase == ComputerSessionPhase.CAPTURING ||
         state.phase == ComputerSessionPhase.PLANNING ||
         state.phase == ComputerSessionPhase.EXECUTING
 
+    // Sharing starts in one tap; a goal is optional and falls back to "explain this screen".
+    val defaultTask = androidx.compose.ui.res.stringResource(R.string.computer_use_default_task)
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val data = result.data
         if (result.resultCode == Activity.RESULT_OK && data != null) {
-            session.start(task)
+            session.start(task.ifBlank { defaultTask })
             ScreenCaptureService.start(context.applicationContext, result.resultCode, data)
+            // Like a system assistant: step aside so the person sees the screen they are sharing.
+            // Capture and Stop stay one swipe away in the ongoing notification.
+            generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
+                .filterIsInstance<Activity>().firstOrNull()?.moveTaskToBack(true)
         }
     }
 
@@ -85,6 +90,7 @@ fun ComputerUseScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
         scope.launch {
             val planner = ComputerUsePlanner { system, prompt ->
                 val reply = StringBuilder()
+                val target = ActiveModelRoute.target(context.applicationContext)
                 viewModel.hybridOrchestrator.executeStream(
                     request = ExecutionRequest(
                         prompt = prompt,
@@ -92,7 +98,9 @@ fun ComputerUseScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                         maxTokens = 320,
                         temperature = 0.1f,
                         requiresStreaming = false,
-                        requiresOffline = !allowCloud,
+                        requiresOffline = !ActiveModelRoute.cloudAllowed(),
+                        requestedProviderId = target.providerId,
+                        requestedModelId = target.modelId,
                         sessionTag = "computer_use",
                     ),
                     context = context.applicationContext,
@@ -152,12 +160,19 @@ fun ComputerUseScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
             OutlinedButton(onClick = onBack) { Text(stringResource(R.string.back)) }
             Text(stringResource(R.string.computer_use_title), style = MaterialTheme.typography.titleLarge)
         }
+        OutlinedButton(onClick = {
+            context.startActivity(
+                android.content.Intent(context, com.airi.assistant.agent.browser.AiriBrowserActivity::class.java),
+            )
+        }) { Text(stringResource(R.string.airi_browser_open)) }
+        // The person chooses the assistant in system settings; AIRI cannot do it for them.
+        OutlinedButton(onClick = {
+            runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS)) }
+        }) { Text(stringResource(R.string.assistant_bar_set_default)) }
+        Text(stringResource(R.string.assistant_disclosure), style = MaterialTheme.typography.bodySmall)
         // Prominent disclosure, shown before the system consent dialog.
         Text(stringResource(R.string.computer_use_disclosure), style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Switch(checked = allowCloud, onCheckedChange = { allowCloud = it })
-            Text(stringResource(R.string.computer_use_allow_cloud), modifier = Modifier.weight(1f))
-        }
+        Text(stringResource(R.string.computer_use_follows_cloud), style = MaterialTheme.typography.bodySmall)
 
         if (!projecting) {
             OutlinedTextField(
@@ -167,7 +182,6 @@ fun ComputerUseScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             )
             Button(
-                enabled = task.isNotBlank(),
                 onClick = {
                     val manager = context.getSystemService(MediaProjectionManager::class.java)
                     consent.launch(manager.createScreenCaptureIntent())

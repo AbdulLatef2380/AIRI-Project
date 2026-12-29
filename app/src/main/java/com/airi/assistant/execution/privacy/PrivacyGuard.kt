@@ -1,5 +1,6 @@
 package com.airi.assistant.execution.privacy
 
+import com.airi.assistant.ui.generative.GenerativeUiPromptContract
 import com.airi.assistant.execution.ExecutionMode
 import com.airi.assistant.execution.ExecutionRequest
 import com.airi.assistant.execution.PrivacyLevel
@@ -67,11 +68,7 @@ object PrivacyGuard {
             category = "prompt_truncated",
             stripped = stripped
         )
-        val systemPrompt = sanitizeText(request.systemPrompt, stripped).limitTo(
-            MAX_CLOUD_SYSTEM_CHARS,
-            category = "system_prompt_truncated",
-            stripped = stripped
-        )
+        val systemPrompt = limitSystemPrompt(sanitizeText(request.systemPrompt, stripped), stripped)
         val history = sanitizeHistory(request.conversationHistory, stripped)
 
         return SanitizationResult.Allowed(
@@ -127,6 +124,23 @@ object PrivacyGuard {
     fun redactTraceField(fieldName: String, value: String): String =
         if (TRACE_SECRET_FIELD_REGEX.containsMatchIn(fieldName)) "[SECRET_REDACTED]"
         else redactForTrace(value)
+
+    /**
+     * Bounds the system prompt without cutting the GenUI contract: it is static application
+     * text near the end of the prompt, so plain truncation removed it from cloud requests.
+     */
+    private fun limitSystemPrompt(value: String, stripped: MutableList<String>): String {
+        if (value.length <= MAX_CLOUD_SYSTEM_CHARS) return value
+        val start = value.lastIndexOf(GenerativeUiPromptContract.CONTRACT_OPEN)
+        val close = if (start < 0) -1 else value.indexOf(GenerativeUiPromptContract.CONTRACT_CLOSE, start)
+        val end = close + GenerativeUiPromptContract.CONTRACT_CLOSE.length
+        if (close < 0 || end - start > MAX_UI_CONTRACT_CHARS) {
+            return value.limitTo(MAX_CLOUD_SYSTEM_CHARS, "system_prompt_truncated", stripped)
+        }
+        val rest = value.removeRange(start, end)
+            .limitTo(MAX_CLOUD_SYSTEM_CHARS, "system_prompt_truncated", stripped)
+        return rest + "\n\n" + value.substring(start, end)
+    }
 
     private fun sanitizeHistory(
         history: List<ExecutionRequest.ConversationTurn>,
@@ -263,4 +277,5 @@ object PrivacyGuard {
     private const val MAX_CLOUD_PROMPT_CHARS = 16_000
     private const val MAX_CLOUD_SYSTEM_CHARS = 4_000
     private const val MAX_CLOUD_HISTORY_CHARS = 12_000
+    private const val MAX_UI_CONTRACT_CHARS = 7_000
 }

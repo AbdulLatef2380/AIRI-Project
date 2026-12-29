@@ -137,6 +137,7 @@ fun AgentPlanContent(
             projection = traceProjection,
             isWorking = stage == ExecutionStage.EXECUTING && !cancellationRequested,
             modifier = Modifier.padding(horizontal = 12.dp),
+            maxListHeight = 320.dp,
         )
 
         // ── Steps ────────────────────────────────────────────────────────────

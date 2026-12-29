@@ -56,9 +56,15 @@ object ReferralManager {
 
     private var appContext: Context? = null
 
+    /** A code that arrived before the deferred [init] ran (cold start from a link). */
+    private var earlyCode: String? = null
+    private val initLock = Any()
+
     fun init(context: Context) {
-        appContext = context.applicationContext
+        synchronized(initLock) { appContext = context.applicationContext }
         migrateIfNeeded(context.applicationContext)
+        val held = synchronized(initLock) { earlyCode.also { earlyCode = null } }
+        if (held != null) prefs()?.edit()?.putString(KEY_PENDING_CODE, held)?.apply()
     }
 
     // ── Migration: plaintext → EncryptedSharedPreferences ────────────────────
@@ -127,6 +133,12 @@ object ReferralManager {
     fun captureReferralIntent(intent: Intent?) {
         val data = intent?.data ?: return
         val code = parseReferralCode(data) ?: return
+        synchronized(initLock) {
+            if (appContext == null) {
+                earlyCode = code
+                return
+            }
+        }
         val prefs = prefs() ?: return
         prefs.edit().putString(KEY_PENDING_CODE, code).apply()
         LoggingService.info(TAG, "Captured validated referral deep link")

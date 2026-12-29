@@ -191,7 +191,6 @@
         "app/src/test/java/com/airi/assistant/agent/durable/ExternalContentContinuationContractTest.kt",
         "app/src/test/java/com/airi/assistant/agent/loop/AgentLoopVerticalIntegrationTest.kt",
         "app/src/test/java/com/airi/assistant/agent/subagent/SubAgentExecutionPolicyTest.kt",
-        "app/src/test/java/com/airi/assistant/ui/generative/GenUiDocumentStoreTest.kt",
         "app/src/test/java/com/airi/assistant/ui/generative/PendingGenerativeUiActionGateTest.kt",
         "app/src/test/java/com/airi/assistant/workspace/ArtifactProvenanceTest.kt"
       ],

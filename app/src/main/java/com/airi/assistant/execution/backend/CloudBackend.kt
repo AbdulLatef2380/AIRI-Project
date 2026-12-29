@@ -1,5 +1,6 @@
 package com.airi.assistant.execution.backend
 
+import com.airi.assistant.core.AiriTrace
 import android.content.Context
 import android.util.Log
 import com.airi.assistant.core.debug.EventSeverity
@@ -144,6 +145,25 @@ class CloudBackend(
     )
 
     override suspend fun generateStreamWithFailure(
+        request: ExecutionRequest,
+        onToken: suspend (String) -> Unit,
+        onComplete: suspend (String, Long, CompletionMetadata) -> Unit,
+        onFailure: suspend (ExecutionFailure) -> Unit,
+    ) {
+        // Metadata only: release builds strip Log.i/d, and a cancelled stream reports nothing.
+        AiriTrace.span("cloud_request", null) {
+            dispatchCloudStream(request, onToken, onComplete) { failure ->
+                AiriTrace.line(
+                    "cloud_request failure type=${failure.type.name} stage=${failure.stage.name} " +
+                        "code=${AiriTrace.token(failure.code)} provider=${AiriTrace.token(failure.providerId)}",
+                    Log.WARN,
+                )
+                onFailure(failure)
+            }
+        }
+    }
+
+    private suspend fun dispatchCloudStream(
         request: ExecutionRequest,
         onToken: suspend (String) -> Unit,
         onComplete: suspend (String, Long, CompletionMetadata) -> Unit,

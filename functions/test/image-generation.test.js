@@ -28,3 +28,21 @@ test('image quota is a bounded per-day policy', () => {
   assert.match(_test.utcDateKey(new Date('2026-12-07T23:59:59Z')), /^2026-12-07$/);
   assert.match(_test.utcDateKey(new Date('2026-12-08T00:00:00Z')), /^2026-12-08$/);
 });
+
+test('a failed generation is refunded once and keeps the original error', async () => {
+  let refunds = 0;
+  const release = async () => { refunds += 1; };
+  assert.equal(await _test.refundOnFailure(async () => 'image', release), 'image');
+  assert.equal(refunds, 0);
+  const outage = new Error('provider down');
+  await assert.rejects(_test.refundOnFailure(async () => { throw outage; }, release), outage);
+  assert.equal(refunds, 1);
+  await assert.rejects(_test.refundOnFailure(async () => { throw outage; }, async () => { throw new Error('db'); }), outage);
+});
+
+test('a request the provider rejects stays charged', async () => {
+  let refunds = 0;
+  const rejected = Object.assign(new Error('bad prompt'), { keepCharge: true });
+  await assert.rejects(_test.refundOnFailure(async () => { throw rejected; }, async () => { refunds += 1; }), rejected);
+  assert.equal(refunds, 0);
+});

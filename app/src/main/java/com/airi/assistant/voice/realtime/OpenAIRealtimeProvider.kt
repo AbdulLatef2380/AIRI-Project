@@ -156,6 +156,8 @@ class OpenAIRealtimeProvider(
         val ready = CompletableDeferred<RealtimeVoiceProvider.ConnectResult>()
         connectResult = ready
         sessionInstructions = systemPrompt
+        // A new connection starts with an empty conversation.
+        screenItemId = null
         sessionVoice        = voiceId.ifBlank { "marin" }
 
         val request = Request.Builder()
@@ -250,6 +252,31 @@ class OpenAIRealtimeProvider(
     // Audio I/O
     // ─────────────────────────────────────────────────────────────────────────
 
+    override val supportsScreenInput: Boolean get() = true
+
+    private var screenItemCount = 0
+    @Volatile private var screenItemId: String? = null
+
+    override suspend fun sendScreenFrame(jpeg: ByteArray): Boolean {
+        val ws = webSocket ?: return false
+        if (!_connected.get()) return false
+        val id = "airi_screen_${++screenItemCount}"
+        val picture = JSONObject().put("type", "input_image").put(
+            "image_url",
+            "data:image/jpeg;base64," + android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP),
+        )
+        val item = JSONObject().put("id", id).put("type", "message").put("role", "user")
+            .put("content", JSONArray().put(picture))
+        // No response.create: a picture is context, the person's voice starts the reply.
+        if (!ws.send(JSONObject().put("type", "conversation.item.create").put("item", item).toString())) return false
+        // Old pictures would be billed again on every reply.
+        screenItemId?.let {
+            ws.send(JSONObject().put("type", "conversation.item.delete").put("item_id", it).toString())
+        }
+        screenItemId = id
+        return true
+    }
+
     override suspend fun sendAudioChunk(pcm16: ShortArray) {
         val ws = webSocket ?: return
         if (!_connected.get()) return
@@ -293,6 +320,7 @@ class OpenAIRealtimeProvider(
                 JSONObject.NULL
             }
         )
+        input.put("transcription", JSONObject().put("model", "gpt-4o-mini-transcribe"))
         val output = JSONObject().put("format", pcm).put("voice", sessionVoice)
         val session = JSONObject()
             .put("type", "realtime")
@@ -332,6 +360,10 @@ class OpenAIRealtimeProvider(
                     if (delta.isNotEmpty()) responseTextChannel.trySend(delta)
                 }
                 "response.output_audio.done" -> Log.d(TAG, "OPENAI_AUDIO_DONE")
+                "conversation.item.input_audio_transcription.completed" -> {
+                    val said = json.optString("transcript")
+                    if (said.isNotBlank()) transcriptChannel.trySend("$said ")
+                }
                 "response.done"       -> turnChannel.trySend(RealtimeVoiceProvider.TurnEvent.DONE)
                 "input_audio_buffer.speech_started" -> {
                     // Audio arrives faster than it plays: drop what is still queued.

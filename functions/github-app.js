@@ -15,6 +15,7 @@ const membership = createProjectMembershipRepository(db);
 const store = new FirestoreGithubAppStore(db);
 
 const OPTIONS = Object.freeze({
+  cors: false,
   enforceAppCheck: true,
   secrets: [GITHUB_APP_PRIVATE_KEY],
   timeoutSeconds: 30,
@@ -181,7 +182,10 @@ exports.githubAppWebhook = onRequest(WEBHOOK_OPTIONS, async (request, response) 
   const signature = request.get('x-hub-signature-256');
   const event = request.get('x-github-event');
   const rawBody = request.rawBody;
-  if (!verifyWebhookSignature(rawBody, signature, GITHUB_APP_WEBHOOK_SECRET.value())) return response.status(401).json({ error: 'invalid_signature' });
+  if (!verifyWebhookSignature(rawBody, signature, GITHUB_APP_WEBHOOK_SECRET.value())) {
+    console.warn('github_webhook_invalid_signature', { ip: request.ip });
+    return response.status(401).json({ error: 'invalid_signature' });
+  }
   if (typeof event !== 'string' || !['installation', 'installation_repositories'].includes(event)) return response.status(202).json({ ok: true, ignored: true });
   let payload;
   try { payload = typeof rawBody === 'string' ? JSON.parse(rawBody) : JSON.parse(rawBody.toString('utf8')); } catch (_) { return response.status(400).json({ error: 'invalid_payload' }); }

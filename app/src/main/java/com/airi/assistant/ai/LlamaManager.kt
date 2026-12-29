@@ -184,10 +184,9 @@ class LlamaManager(private val context: Context) {
         private const val MIN_HISTORY_TOKENS   = 256  // legacy; see ContextBudget.historyTokens
 
         // AP-28: Speculative decoding acceptance-rate guard.
-        // Every SPEC_RATE_CHECK_INTERVAL tokens we sample the acceptance rate.
-        // If it drops below SPEC_MIN_ACCEPTANCE_RATE, speculative decoding is
-        // disabled for the rest of the session to recover throughput.
-        private const val SPEC_RATE_CHECK_INTERVAL = 50
+        // After a generation, a draft whose acceptance rate stays below SPEC_MIN_ACCEPTANCE_RATE is
+        // unloaded to recover throughput and memory.
+        private const val SPEC_MIN_DRAFTED_SAMPLE  = 50L
         private const val SPEC_MIN_ACCEPTANCE_RATE  = 0.35f
     }
 
@@ -802,8 +801,15 @@ class LlamaManager(private val context: Context) {
     }
 
     fun setHistory(messages: List<ChatMessage>) {
-        chatHistory.clear()
-        chatHistory.addAll(trimContext(messages))
+        // Serialized on llamaDispatcher: chatHistory is iterated during replay and appended to when a
+        // turn ends, so mutating it from the caller's thread could crash or mix two conversations.
+        val snapshot = messages.toList()
+        scope.launch {
+            // An explicit history supersedes whatever was saved at unload time.
+            reloadHistorySnapshot = emptyList()
+            chatHistory.clear()
+            chatHistory.addAll(trimContext(snapshot))
+        }
     }
 
     /** Mark the native session as needing a fresh `beginSession()` next time. */
@@ -1102,7 +1108,7 @@ class LlamaManager(private val context: Context) {
                         val watchErr = "$errCode idle_ms=$idle budget_ms=$budget"
                         android.os.Handler(android.os.Looper.getMainLooper()).post {
                             try { onError(watchErr) }
-                            catch (t: Throwable) { Log.w(TAG, "watchdog onError threw: \${t.message}", t) }
+                            catch (t: Throwable) { Log.w(TAG, "watchdog onError threw: ${t.message}", t) }
                         }
                     }
                     return@launch
@@ -1267,7 +1273,7 @@ class LlamaManager(private val context: Context) {
                         android.os.Handler(android.os.Looper.getMainLooper()).post {
                             try { onComplete("") }
                             catch (t: Throwable) {
-                                Log.w(TAG, "onComplete(pre_jni_cancel) threw: \${t.message}", t)
+                                Log.w(TAG, "onComplete(pre_jni_cancel) threw: ${t.message}", t)
                             }
                         }
                     }
@@ -1420,20 +1426,6 @@ class LlamaManager(private val context: Context) {
                     nativeTokenCount++
                     lastTokenAtMs.set(System.currentTimeMillis())
 
-                    // AP-28: Every 50 tokens, check speculative acceptance rate.
-                    // If < 35 % the draft model is hurting throughput — disable it
-                    // for the rest of this session so remaining tokens use the
-                    // single-token path without incurring draft overhead.
-                    if (useSpec && nativeTokenCount % SPEC_RATE_CHECK_INTERVAL == 0) {
-                        val rate = specMgr.stats().acceptanceRate
-                        if (rate < SPEC_MIN_ACCEPTANCE_RATE) {
-                            Log.w("AIRI_SPEC",
-                                "SPEC_DISABLED_LOW_RATE rate=%.2f threshold=%.2f at token=%d"
-                                    .format(rate, SPEC_MIN_ACCEPTANCE_RATE, nativeTokenCount))
-                            specMgr.setEnabled(false)
-                        }
-                    }
-
                     // Per-token trace — gated to AIRI_TOKEN tag and BuildConfig.DEBUG.
                     // adb shell setprop log.tag.AIRI_TOKEN VERBOSE
                     if (com.airi.assistant.BuildConfig.DEBUG) Log.v("AIRI_TOKEN", "n=$nativeTokenCount bytes=${token.length}")
@@ -1515,6 +1507,19 @@ class LlamaManager(private val context: Context) {
                     NativeInferenceGuard.end()
                 }
 
+                // A draft that rarely agrees with the main model costs more than it saves: free it
+                // until it is next loaded. This MUST run after the generate call returned, because
+                // unloadDraftModel() takes the same non-recursive native lock the decode loop holds.
+                // The user's saved speculative-decoding preference is left untouched.
+                if (useSpec) {
+                    val spec = specMgr.stats()
+                    if (spec.drafted >= SPEC_MIN_DRAFTED_SAMPLE && spec.acceptanceRate < SPEC_MIN_ACCEPTANCE_RATE) {
+                        Log.w("AIRI_SPEC", "SPEC_UNLOADED_LOW_RATE rate=${spec.acceptanceRate}")
+                        runCatching { LlamaNative.unloadDraftModel() }
+                        specMgr.resetStats()
+                    }
+                }
+
                 // ── SPEC v3 — STRICT STATUS-DRIVEN STATE MACHINE ────────────
                 //
                 // generateNextTokens has returned. g_last_gen_status holds the
@@ -1569,7 +1574,7 @@ class LlamaManager(private val context: Context) {
                         if (finished.compareAndSet(false, true)) {
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
                                 try { onError("$ERR_NATIVE decode_error status=-1") }
-                                catch (t: Throwable) { Log.w(TAG, "onError(gen_error) threw: \${t.message}", t) }
+                                catch (t: Throwable) { Log.w(TAG, "onError(gen_error) threw: ${t.message}", t) }
                             }
                         }
                         Log.i("AIRI", "STATE_IDLE after=gen_error")
@@ -1597,7 +1602,7 @@ class LlamaManager(private val context: Context) {
                         if (finished.compareAndSet(false, true)) {
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
                                 try { onError("$ERR_NATIVE context_overflow status=-3") }
-                                catch (t: Throwable) { Log.w(TAG, "onError(overflow) threw: \${t.message}", t) }
+                                catch (t: Throwable) { Log.w(TAG, "onError(overflow) threw: ${t.message}", t) }
                             }
                         }
                         Log.i("AIRI", "STATE_IDLE after=gen_overflow")
@@ -1640,12 +1645,19 @@ class LlamaManager(private val context: Context) {
                                     "STATE_CANCELLED clear_cancel_fail=${t.message}")
                             }
                         // response is preserved — the UI already rendered it.
+                        // Keep the exchange in the logical history too, otherwise the next turn
+                        // ("continue") reaches a model that never saw this question or answer.
+                        if (partialResponse.isNotBlank()) {
+                            chatHistory.add(ChatMessage(role = "user",      content = prompt))
+                            chatHistory.add(ChatMessage(role = "assistant", content = partialResponse))
+                            trimHistory()
+                        }
                         // Surface it via onComplete so the chat bubble closes.
                         if (finished.compareAndSet(false, true)) {
                             val pr = partialResponse
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
                                 try { onComplete(pr) }
-                                catch (t: Throwable) { Log.w(TAG, "onComplete(cancelled) threw: \${t.message}", t) }
+                                catch (t: Throwable) { Log.w(TAG, "onComplete(cancelled) threw: ${t.message}", t) }
                             }
                         }
                         Log.i("AIRI", "STATE_IDLE after=cancelled")
@@ -1772,7 +1784,7 @@ class LlamaManager(private val context: Context) {
                             val completedText = full
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
                                 try { onComplete(completedText) }
-                                catch (t: Throwable) { Log.w(TAG, "onComplete threw: \${t.message}", t) }
+                                catch (t: Throwable) { Log.w(TAG, "onComplete threw: ${t.message}", t) }
                             }
                         }
                         Log.i("AIRI", "STATE_IDLE after=complete")
@@ -1839,14 +1851,14 @@ class LlamaManager(private val context: Context) {
                 if (finished.compareAndSet(false, true)) {
                     val partialForHandler = partialOnCancel
                     val isCancelForHandler  = isCancelException
-                    val errMsgForHandler    = "$ERR_NATIVE \${e.javaClass.simpleName}: $exMsg"
+                    val errMsgForHandler    = "$ERR_NATIVE ${e.javaClass.simpleName}: $exMsg"
                     android.os.Handler(android.os.Looper.getMainLooper()).post {
                         if (isCancelForHandler) {
                             try { onComplete(partialForHandler) }
-                            catch (t: Throwable) { Log.w(TAG, "onComplete(cancel_exc) threw: \${t.message}", t) }
+                            catch (t: Throwable) { Log.w(TAG, "onComplete(cancel_exc) threw: ${t.message}", t) }
                         } else {
                             try { onError(errMsgForHandler) }
-                            catch (t: Throwable) { Log.w(TAG, "onError threw: \${t.message}", t) }
+                            catch (t: Throwable) { Log.w(TAG, "onError threw: ${t.message}", t) }
                         }
                     }
                 }
@@ -2293,7 +2305,7 @@ class LlamaManager(private val context: Context) {
                         val visionErr = "ERR_VISION_TIMEOUT timeout_ms=$timeoutMs"
                         android.os.Handler(android.os.Looper.getMainLooper()).post {
                             try { onError(visionErr) }
-                            catch (t: Throwable) { Log.w(TAG, "vision onError(timeout) threw: \${t.message}", t) }
+                            catch (t: Throwable) { Log.w(TAG, "vision onError(timeout) threw: ${t.message}", t) }
                         }
                     }
                     return@launch
@@ -2326,13 +2338,13 @@ class LlamaManager(private val context: Context) {
                     if (full.isBlank()) {
                         android.os.Handler(android.os.Looper.getMainLooper()).post {
                             try { onError("ERR_VISION_EMPTY native returned blank reply") }
-                            catch (t: Throwable) { Log.w(TAG, "vision onError(empty) threw: \${t.message}", t) }
+                            catch (t: Throwable) { Log.w(TAG, "vision onError(empty) threw: ${t.message}", t) }
                         }
                     } else {
                         val visionResult = full
                         android.os.Handler(android.os.Looper.getMainLooper()).post {
                             try { onComplete(visionResult) }
-                            catch (t: Throwable) { Log.w(TAG, "vision onComplete threw: \${t.message}", t) }
+                            catch (t: Throwable) { Log.w(TAG, "vision onComplete threw: ${t.message}", t) }
                         }
                     }
                 }
@@ -2345,7 +2357,7 @@ class LlamaManager(private val context: Context) {
                     val msg = "$ERR_NATIVE ${e.javaClass.simpleName}: ${e.message ?: "unknown"}"
                     android.os.Handler(android.os.Looper.getMainLooper()).post {
                         try { onError(msg) }
-                        catch (t: Throwable) { Log.w(TAG, "vision onError(native) threw: \${t.message}", t) }
+                        catch (t: Throwable) { Log.w(TAG, "vision onError(native) threw: ${t.message}", t) }
                     }
                 }
             }

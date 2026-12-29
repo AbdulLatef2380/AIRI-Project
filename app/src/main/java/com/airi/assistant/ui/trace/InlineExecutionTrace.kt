@@ -95,9 +95,11 @@ fun rememberExecutionProjection(
     val executionCompletedLabel = stringResource(R.string.agent_trace_kind_completed)
     // Only this execution's events: another run's activity must not recompose every bubble.
     // Flow operators must not run during composition (lint FlowOperatorInvokedInComposition);
-    // collect the transformed StateFlow inside produceState instead.
+    // StateFlow.value must not be read in composition either
+    // (lint StateFlowValueCalledInComposition): start empty and let the
+    // collection below populate the state immediately from the StateFlow.
     val canonicalEvents by produceState(
-        initialValue = AgentEventBus.recent.value.filter { it.executionId == executionId },
+        initialValue = emptyList(),
         executionId,
     ) {
         AgentEventBus.recent

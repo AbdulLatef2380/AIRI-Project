@@ -28,7 +28,7 @@ class GenUiP0ContractTest {
 
     @Test
     fun renderUiRejectsModelAuthoredApproval() {
-        val json = """{"version":1,"blocks":[{"type":"approval","id":"a","approvalId":"b","taskId":"t","executionId":"e","runId":"r","stepId":"s","actionId":"c","phase":"PENDING","expiresAt":1,"approveActionId":"d","denyActionId":"f","denyWithNoteActionId":"g","alternativeActionId":"h"}]}"""
+        val json = """{"version":1,"blocks":[{"type":"approval","id":"a","approvalId":"b","taskId":"t","executionId":"e","runId":"r","stepId":"s","actionId":"c","phase":"WAITING","expiresAt":1,"approveActionId":"d","denyActionId":"f","denyWithNoteActionId":"g","alternativeActionId":"h"}]}"""
         val result = RenderUiTool.render(json)
         assertTrue(result is RenderUiTool.Result.Rejected)
         assertTrue((result as RenderUiTool.Result.Rejected).reason.contains("reserved"))

@@ -47,6 +47,7 @@ object RemainingProviderAdapterContracts {
         ProviderAdapterContract("canva", "Canva", ConnectorAuthMode.OAUTH2_CONFIDENTIAL, listOf("asset:read", "design:content:read"), "https://api.canva.com/rest/v1/user", "canva", "https://www.canva.dev/docs/connect/"),
         ProviderAdapterContract("airtable", "Airtable", ConnectorAuthMode.OAUTH2_PKCE, listOf("data.records:read"), "https://api.airtable.com/v0/meta/whoami", "airtable", "https://airtable.com/developers/web/api/oauth-reference"),
         ProviderAdapterContract("zoom", "Zoom", ConnectorAuthMode.OAUTH2_PKCE, listOf("user:read"), "https://api.zoom.us/v2/users/me", "zoom", "https://developers.zoom.us/docs/integrations/oauth/"),
+        ProviderAdapterContract("whatsapp_business", "Meta", ConnectorAuthMode.OAUTH2_CONFIDENTIAL, listOf("whatsapp_business_management", "whatsapp_business_messaging"), "https://graph.facebook.com/v21.0/me", "whatsapp_business", "https://developers.facebook.com/docs/whatsapp/cloud-api"),
     )
 
     private val byId = all.associateBy { it.catalogId }

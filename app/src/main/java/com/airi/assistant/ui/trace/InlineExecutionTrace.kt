@@ -2,6 +2,7 @@ package com.airi.assistant.ui.trace
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.remember
@@ -84,15 +85,17 @@ fun rememberExecutionProjection(
     val planningTaskLabel = stringResource(R.string.agent_trace_live_planning_task)
     val executionCompletedLabel = stringResource(R.string.agent_trace_kind_completed)
     // Only this execution's events: another run's activity must not recompose every bubble.
-    val ownEvents = remember(executionId) {
+    // Flow operators must not run during composition (lint FlowOperatorInvokedInComposition);
+    // collect the transformed StateFlow inside produceState instead.
+    val canonicalEvents by produceState(
+        initialValue = AgentEventBus.recent.value.filter { it.executionId == executionId },
+        executionId,
+    ) {
         AgentEventBus.recent
             .map { events -> events.filter { it.executionId == executionId } }
             .distinctUntilChanged()
+            .collect { value = it }
     }
-    val initialEvents = remember(executionId) {
-        AgentEventBus.recent.value.filter { it.executionId == executionId }
-    }
-    val canonicalEvents by ownEvents.collectAsStateWithLifecycle(initialValue = initialEvents)
     return remember(
         executionId,
         entries,

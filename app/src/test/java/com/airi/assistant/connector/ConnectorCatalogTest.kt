@@ -9,9 +9,9 @@ import org.junit.Test
 
 class ConnectorCatalogTest {
     @Test
-    fun catalogHasThirtyFiveUniqueEntriesAndNoComingSoonEntryIsEnabled() {
+    fun catalogHasUniqueEntriesAndNoComingSoonEntryIsEnabled() {
         val entries = OfficialConnectorCatalog.all
-        assertEquals(34, entries.size)
+        assertEquals(35, entries.size)
         assertEquals(entries.size, entries.map { it.id }.toSet().size)
         assertTrue(entries.filter { it.status == ConnectorAvailability.COMING_SOON }.all { !it.enabled })
         assertTrue(entries.all { it.author == "AIRI" })
@@ -79,7 +79,7 @@ class ConnectorCatalogTest {
     }
 
     @Test
-    fun bootstrappedConnectorSurface_coversAllFortyThreeConnectors() {
+    fun bootstrappedConnectorSurface_coversAllConnectors() {
         val liveOnlyIds = listOf(
             "remote_llm", "android_intent", "voice_mtmd", "clipboard", "device_apps",
             "contacts", "system_info", "ifttt", "n8n",
@@ -89,7 +89,7 @@ class ConnectorCatalogTest {
         }
         val surface = registry.catalogMeta()
 
-        assertEquals(43, surface.size)
+        assertEquals(44, surface.size)
         assertEquals(OfficialConnectorCatalog.all.map { it.id }, surface.take(OfficialConnectorCatalog.all.size).map { it.id })
         assertEquals(liveOnlyIds.toSet(), surface.drop(OfficialConnectorCatalog.all.size).map { it.id }.toSet())
         surface.forEach { meta ->

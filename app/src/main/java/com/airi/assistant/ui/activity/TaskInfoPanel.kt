@@ -427,6 +427,7 @@ private val TOOL_LABELS = mapOf(
     "open_url" to R.string.task_tool_read_page,
     "terminal_execute" to R.string.task_tool_command,
     "write_file" to R.string.task_tool_write_file,
+    "load_skill" to R.string.task_tool_load_skill,
     "read_screen" to R.string.task_tool_read_screen,
     "open_app" to R.string.task_tool_open_app,
     "memory_recall" to R.string.task_tool_memory,
@@ -434,7 +435,7 @@ private val TOOL_LABELS = mapOf(
 )
 
 @Composable
-private fun toolLabel(tool: String): String {
+internal fun toolLabel(tool: String): String {
     val label = TOOL_LABELS[tool]
         ?: R.string.task_tool_create_file.takeIf { tool.startsWith("generate_") }
     return label?.let { stringResource(it) }

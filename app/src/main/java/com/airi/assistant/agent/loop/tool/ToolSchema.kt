@@ -243,7 +243,7 @@ object BuiltinTools {
 
     val GENERATE_PRESENTATION = ToolSchema(
         name = "generate_presentation",
-        description = "Create and register a verified PowerPoint (.pptx) presentation from the user's request; use a .odp file name for OpenDocument. The first line of each slide is its title, the following lines are bullets, and slides are separated by a line containing ---. Long slides continue on numbered slides; more than 100 slides is rejected.",
+        description = "Create and register a verified PowerPoint (.pptx) presentation from the user's request; use a .odp file name for OpenDocument. The first line of each slide is its title, the following lines are bullets, and slides are separated by a line containing ---. Long slides continue on numbered slides; more than 100 slides is rejected. When the content starts with an @airi-theme line, layouts follow each slide: the first is a cover (title and up to four short lines); two to four lines written as 'label: figure' become large numbers; three or four short lines become cards; anything else is a list.",
         parameters = mapOf("filename" to ARTIFACT_NAME, "content" to ARTIFACT_CONTENT),
         category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true,
@@ -367,12 +367,12 @@ object BuiltinTools {
 
     val BROWSER_AGENT = ToolSchema(
         name = "browser_agent",
-        description = "Drive AIRI's visible in-app browser: open an https page, read it, click a link or type in a field by ref. Payment, sign-in and submitting are done by the user.",
+        description = "Drive AIRI's visible in-app browser: search the web, open an https page, read it (more = rest of the text), go back, scroll, wait for text to appear, click a link or type in a field by ref. Use it when other web tools fail or a page needs a real browser. Payment, sign-in and submitting are done by the user. Use ask when you need information or a decision from the user; never ask for passwords or card numbers.",
         parameters = mapOf(
-            "action" to ToolSchema.Param("string", "open, read, click or type", allowedValues = setOf("open", "read", "click", "type")),
+            "action" to ToolSchema.Param("string", "open, search, read, more, back, click, type, scroll, wait or ask", allowedValues = setOf("open", "search", "read", "more", "back", "click", "type", "scroll", "wait", "ask")),
             "url" to ToolSchema.Param("url", "https URL for open", required = false, maxLength = 4_096, allowedSchemes = setOf("https")),
             "ref" to ToolSchema.Param("string", "Element number from the last read", required = false, maxLength = 4),
-            "text" to ToolSchema.Param("string", "Text for type", required = false, maxLength = 2_000),
+            "text" to ToolSchema.Param("string", "Text for type or wait, the words for search, up for scroll, or the question for ask", required = false, maxLength = 2_000),
         ),
         category = ToolSchema.Category.SEARCH,
         dangerous = false,

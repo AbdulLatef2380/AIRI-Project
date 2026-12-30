@@ -60,10 +60,12 @@ private val Edge = Color(0xFFE8E5DF)
 /** A few real templates within reach while the box is empty; the last card opens the rest. */
 @Composable
 internal fun TemplateShelf(onOpen: (String) -> Unit, onAll: () -> Unit) {
+    val language = templateLanguage()
+    val templates = remember(language) { WebTemplates.of(language).take(SHELF_SIZE) }
     ChipLine {
-        WebTemplates.all.forEach { template ->
+        templates.forEach { template ->
             Surface(
-                onClick = { onOpen(template.name) },
+                onClick = { onOpen(template.id) },
                 modifier = Modifier.width(112.dp),
                 shape = AiriTightShape,
                 color = Paper,
@@ -101,14 +103,18 @@ internal fun TemplateShelf(onOpen: (String) -> Unit, onAll: () -> Unit) {
 internal fun WebTemplateGallery(initial: String, selection: CreationSelection, onDismiss: () -> Unit) {
     var openedName by rememberSaveable { mutableStateOf(initial) }
     var categoryName by rememberSaveable { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     val attached = openedName == selection.template
     var siteName by rememberSaveable(openedName) { mutableStateOf(if (attached) selection.siteName else "") }
     var siteColor by rememberSaveable(openedName) { mutableStateOf(if (attached) selection.siteColor else "") }
+    var headline by rememberSaveable(openedName) { mutableStateOf(if (attached) selection.siteHeadline else "") }
     var phone by rememberSaveable { mutableStateOf(selection.sitePhone) }
     var customizing by rememberSaveable(openedName) { mutableStateOf(false) }
 
-    val opened = WebTemplates.all.firstOrNull { it.name == openedName }
-    val page = opened?.customised(siteName, siteColor)
+    val language = templateLanguage()
+    val templates = remember(language) { WebTemplates.of(language) }
+    val opened = templates.firstOrNull { it.id == openedName }
+    val page = opened?.customised(siteName, siteColor, headline)
     val digits = SitePhone.normalize(phone)
     val html = page?.html(digits.orEmpty())
 
@@ -138,6 +144,7 @@ internal fun WebTemplateGallery(initial: String, selection: CreationSelection, o
                     style = MaterialTheme.typography.bodySmall,
                     color = AiriTheme.onSurfaceVariant,
                 )
+                TemplateSearchField(query, onChange = { query = it })
                 ChipLine {
                     FilterChip(
                         selected = categoryName.isEmpty(),
@@ -159,9 +166,12 @@ internal fun WebTemplateGallery(initial: String, selection: CreationSelection, o
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(
-                        WebTemplates.all.filter { categoryName.isEmpty() || it.category.name == categoryName },
-                        key = { it.name },
-                    ) { item -> Miniature(item, onClick = { openedName = item.name }) }
+                        templates.filter {
+                            (categoryName.isEmpty() || it.category.name == categoryName) &&
+                                CreationCatalog.matches(query, it.name, it.tagline)
+                        },
+                        key = { it.id },
+                    ) { item -> Miniature(item, onClick = { openedName = item.id }) }
                 }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -185,7 +195,7 @@ internal fun WebTemplateGallery(initial: String, selection: CreationSelection, o
                         color = AiriTheme.onSurfaceVariant,
                     )
                 }
-                key(opened.name) {
+                key(opened.id) {
                     TemplatePreview(
                         html,
                         Modifier.fillMaxWidth().weight(1f)
@@ -211,6 +221,14 @@ internal fun WebTemplateGallery(initial: String, selection: CreationSelection, o
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
+                        value = headline,
+                        onValueChange = { headline = it.take(HEADLINE_LIMIT) },
+                        label = { Text(stringResource(R.string.creation_headline)) },
+                        placeholder = { Text(opened.tagline) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
                         value = phone,
                         onValueChange = { phone = it.take(24) },
                         label = { Text(stringResource(R.string.creation_site_phone)) },
@@ -227,14 +245,23 @@ internal fun WebTemplateGallery(initial: String, selection: CreationSelection, o
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    if (listOf(siteName, siteColor, headline, phone).any { it.isNotEmpty() }) TextButton(
+                        onClick = {
+                            siteName = ""
+                            siteColor = ""
+                            headline = ""
+                            phone = ""
+                        },
+                    ) { Text(stringResource(R.string.creation_reset)) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
-                            selection.template = opened.name
+                            selection.template = opened.id
                             selection.siteName = if (page.name == opened.name) "" else page.name
                             selection.siteColor = siteColor
                             selection.sitePhone = digits.orEmpty()
+                            selection.siteHeadline = headline.trim()
                             onDismiss()
                         },
                         enabled = digits != null,

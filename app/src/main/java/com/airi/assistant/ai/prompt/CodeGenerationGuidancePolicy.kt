@@ -30,8 +30,10 @@ object CodeGenerationGuidancePolicy {
 
     fun appliesTo(request: String): Boolean {
         if (request.contains("```") || asciiCodeSignals.containsMatchIn(request)) return true
-        val normalized = request.lowercase(Locale.ROOT)
-        return localizedSignals.any(normalized::contains)
+        val normalized = com.airi.assistant.ai.SoftwareNounSense.mask(
+            com.airi.assistant.ai.CapabilityIntentDetector.normalize(request.lowercase(Locale.ROOT)),
+        )
+        return localizedSignals.any { normalized.contains(com.airi.assistant.ai.CapabilityIntentDetector.normalize(it)) }
     }
 
     fun systemPromptSuffix(request: String, codeTask: Boolean = false): String = buildString {

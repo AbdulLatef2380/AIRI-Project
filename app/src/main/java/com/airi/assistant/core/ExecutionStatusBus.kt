@@ -594,6 +594,7 @@ object ExecutionStatusBus {
             if (traceSnapshot(executionId).any {
                     it.actionId == actionId && it.kind == ExecutionTraceKind.RESULT_RETURNED
                 }) return
+            keepForViewing(executionId, actionId, detail)
             appendTrace(
                 executionId = executionId,
                 kind = ExecutionTraceKind.RESULT_RETURNED,
@@ -785,8 +786,15 @@ object ExecutionStatusBus {
      * Report ج-5: record a decision as a finished step (INTENT / PLAN / VERIFY) so the trace shows
      * what was decided and checked, not only which tools ran. [kind] is "intent", "plan" or "verify".
      */
+    /** On-device copy for the AIRI Computer; the durable trace keeps omitting details. */
+    private fun keepForViewing(executionId: String, actionId: String, detail: String?) {
+        if (detail.isNullOrBlank() || !LiveStepStore.get(executionId, actionId)?.output.isNullOrBlank()) return
+        LiveStepStore.putOutput(executionId, actionId, PrivacyGuard.redactForStorage(detail, LiveStepStore.MAX_OUTPUT_CHARS))
+    }
+
     fun onDecisionStep(executionId: String, kind: String, summary: String, detail: String? = null, success: Boolean = true) {
         if (!isOpenExecution(executionId)) return
+        keepForViewing(executionId, "decision_$kind", listOfNotNull(summary, detail).joinToString("\n"))
         appendTrace(
             executionId,
             if (success) ExecutionTraceKind.STEP_COMPLETED else ExecutionTraceKind.TOOL_FAILED,
@@ -1301,15 +1309,15 @@ object ExecutionStatusBus {
         activeGoalDescription = state.activeGoalDescription
             .takeIf { it.isNotBlank() }
             ?.let { PrivacyGuard.redactForTrace(it, 1_000) }
-            ?: "No task details",
+            ?: "",
         activeNodeAction = state.activeNodeAction
             .takeIf { it.isNotBlank() }
             ?.let { PrivacyGuard.redactForTrace(it, 240) }
-            ?: "No active action",
+            ?: "",
         recoveryReason = state.recoveryReason
             .takeIf { it.isNotBlank() }
             ?.let { PrivacyGuard.redactForTrace(it, 240) }
-            ?: "No recovery details",
+            ?: "",
         confirmationRequest = state.confirmationRequest?.copy(
             actionDisplayName = "Approval required",
             actionDescription = "Approval details omitted",

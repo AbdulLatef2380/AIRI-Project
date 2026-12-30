@@ -587,7 +587,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val toolRuntimeGraph = ChatExecutionGraphFactory.createToolRuntime(
         context = appContext,
         skillRegistry = skillRegistry,
-        skillModelBridge = SkillModelBridge.create(hybridOrchestrator, appContext),
+        skillModelBridge = SkillModelBridge.create(hybridOrchestrator, appContext)
+            .also {
+                com.airi.assistant.agent.browser.AiriBrowser.model = it
+                com.airi.assistant.agent.browser.AiriBrowser.chat = java.lang.ref.WeakReference(this)
+            },
         skillContextProvider = {
             com.airi.assistant.ai.skills.SkillContext(
                 memoryManager = runCatching { ServiceLocator.memoryManager }.getOrNull(),
@@ -1176,8 +1180,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             else -> false
         } && RealtimeProviderFactory.isCloud(realtimeProvider)
         VoiceCapabilityPolicy.snapshot(
-            wakeWordConfigured = PorcupineEngine.status(appContext).ready ||
-                OpenWakeWordEngine.status(appContext).ready,
+            wakeWordConfigured = com.airi.assistant.voice.HotwordService.engineReady(appContext),
             activeSpeechModelReady = VoskModelManager.isReady(appContext),
             microphoneGranted = androidx.core.content.ContextCompat.checkSelfPermission(
                 appContext, android.Manifest.permission.RECORD_AUDIO
@@ -1453,7 +1456,61 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val _smartReplies = MutableStateFlow<List<SmartReply>>(emptyList())
     val smartReplies: StateFlow<List<SmartReply>> = _smartReplies.asStateFlow()
 
-    fun clearSmartReplies() { _smartReplies.value = emptyList() }
+    /** Changes whenever suggestions stop being relevant, so a late model answer is dropped. */
+    private var followUpGeneration = 0
+
+    fun clearSmartReplies() {
+        followUpGeneration++
+        _smartReplies.value = emptyList()
+    }
+
+    /**
+     * Asks the cloud model for follow-ups about this exact conversation: one small extra request.
+     * [fallback] is shown only when that fails. On-device models are not asked: it would block them.
+     */
+    private fun requestFollowUps(
+        userInput: String,
+        answer: String,
+        providerId: String,
+        modelId: String,
+        fallback: List<SmartReply>,
+    ) {
+        val generation = ++followUpGeneration
+        // Nothing eligible (sensitive topic or too little to follow up) means no extra request.
+        if (fallback.isEmpty() || providerId.isBlank() || providerId == "local") {
+            _smartReplies.value = fallback
+            return
+        }
+        _smartReplies.value = emptyList()
+        viewModelScope.launch {
+            val buffer = StringBuilder()
+            runCatching {
+                kotlinx.coroutines.withTimeoutOrNull(20_000L) {
+                    hybridOrchestrator.executeStream(
+                        request = com.airi.assistant.execution.ExecutionRequest(
+                            prompt = com.airi.assistant.ai.smartreply.ModelFollowUps.prompt(userInput, answer),
+                            systemPrompt = com.airi.assistant.ai.smartreply.ModelFollowUps.SYSTEM_PROMPT,
+                            // Room for models that think before writing three short lines.
+                            maxTokens = 1_024,
+                            temperature = 0.6f,
+                            requiresStreaming = false,
+                            sessionTag = "followups",
+                            requestedProviderId = providerId,
+                            requestedModelId = modelId,
+                        ),
+                        context = appContext,
+                        onToken = { buffer.append(it) },
+                        onComplete = { text, _, _, _ -> if (text.isNotBlank()) { buffer.clear(); buffer.append(text) } },
+                        onError = { error, _ -> Log.w("AIRI_FOLLOWUPS", "request failed: ${error.take(120)}") },
+                    )
+                }
+            }.onFailure { Log.w("AIRI_FOLLOWUPS", "request failed: ${it.javaClass.simpleName}") }
+            if (generation == followUpGeneration) {
+                _smartReplies.value =
+                    com.airi.assistant.ai.smartreply.ModelFollowUps.parse(buffer.toString()).ifEmpty { fallback }
+            }
+        }
+    }
 
     // ── Debug state (verification layer) ─────────────────────────────────────
 
@@ -2143,6 +2200,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    init {
+        viewModelScope.launch {
+            com.airi.assistant.core.RunControl.followUps.collect { sendMessage(it) }
+        }
+    }
+
     override fun onCleared() {
         chatLifecycleCoordinator.closeOnce()
         super.onCleared()
@@ -2201,7 +2264,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val hadMessages = _messages.value.isNotEmpty()
             val generationRunning = activeGenerationId != 0L
             rejectSummary()
-            _smartReplies.value = emptyList()
+            clearSmartReplies()
             pendingGenerativeUiActions.clear()
             _lastExecutionError.value = null
             _generationStoppedNotice.value = false
@@ -2410,7 +2473,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             )
             return
         }
-        _smartReplies.value = emptyList()
+        clearSmartReplies()
         val loadToken = sessionLoadGate.begin()
         _sessionLoadState.value = SessionLoadState.Loading
         ServiceLocator.privacyTelemetryReporter.report(
@@ -3240,23 +3303,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 } else {
+                    // A tool error is not the end of the turn: the loop continues and the model
+                    // may recover. It is shown in the tool output below, never as a terminal card.
                     ToolErrorPresentationPolicy.resolve(stepEvent.toolName, result)?.let { presentation ->
-                        val localizedMessage = appContext.getString(
-                            presentation.messageResId,
-                            *presentation.formatArgs.toTypedArray(),
-                        )
-                        _lastExecutionError.value = ExecutionErrorProjection(
-                            executionId = "tool-${generationId}-${stepEvent.step}",
-                            message = localizedMessage,
-                            messageResId = presentation.messageResId,
-                            stage = ExecutionFailureStage.AGENT_LOOP,
-                            sessionId = sessionId,
-                            replyToMessageId = userMessageId,
-                        )
-                        Log.w(
-                            "AIRI_TOOL_UI",
-                            "tool=${stepEvent.toolName} code=${presentation.code} user_message=localized",
-                        )
+                        Log.w("AIRI_TOOL_UI", "tool=${stepEvent.toolName} code=${presentation.code}")
                     }
                     null  // no override — AgentLoop uses original result
                 }
@@ -3678,6 +3728,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     true
                 }.onFailure { error ->
                     Log.e("AIRI_DURABLE_CHAT", "Could not start durable chat task; continuing without it", error)
+                    // Do not leave a QUEUED orphan behind: nothing will ever run it.
+                    if (resumableProviderTask == null) runCatching { durableManager.cancel(chatTaskId) }
                 }.getOrDefault(false)
             }
             activeDurableTaskId = chatTaskId.takeIf { durableTaskStarted }
@@ -3804,7 +3856,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
             Log.d("AIRI_FAST", "hit=false")
             _debugState.update { it.copy(lastIsFastPath = false) }
-            _smartReplies.value = emptyList()
+            clearSmartReplies()
             if (!isCurrentGeneration(generationId)) return@launch
 
             _agentState.update { it.copy(currentAction = appContext.getString(R.string.generating)) }
@@ -4871,12 +4923,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     // interaction credit, which would exhaust the visible budget.
                     refreshTodayTokens()
                     if (SessionGenerationPolicy.mayPublishToVisibleSession(sessionId, _currentSessionId.value)) {
-                        _smartReplies.value = SmartReplyPlanner.plan(
+                        requestFollowUps(
                             userInput = trimmedInput,
-                            response = normalizedAnswer,
-                            languageCode = LanguageManager.getCurrentLanguage(appContext),
-                            queryType = queryType,
-                            recentContext = history.takeLast(10).map { it.content },
+                            answer = normalizedAnswer,
+                            providerId = requestedProviderIdAtDispatch,
+                            modelId = requestedModelIdAtDispatch,
+                            fallback = SmartReplyPlanner.plan(
+                                userInput = trimmedInput,
+                                response = normalizedAnswer,
+                                languageCode = LanguageManager.getCurrentLanguage(appContext),
+                                queryType = queryType,
+                                recentContext = history.takeLast(10).map { it.content },
+                            ),
                         )
                     }
                     subscriptionManager.recordConsecutiveSuccess()
@@ -6850,6 +6908,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         lastAttachmentDispatch = LastAttachmentDispatch(input, attachments, cloudAttachmentConsent)
         // Attachment staging/decoding and durable persistence must not occupy the UI frame.
         attachmentDispatchJob = viewModelScope.launch(Dispatchers.Default) {
+            var staged = false
             val newlyStagedFiles = java.util.Collections.synchronizedList(mutableListOf<File>())
             val keepStagedFiles = java.util.concurrent.atomic.AtomicBoolean(false)
             val imageDispatchPending = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -6991,9 +7050,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             onRejected(ownershipFailure)
             return@launch
         }
+        staged = true
         pendingAttachmentSessionId = sessionAtDispatch
         pendingAttachmentJsonForNextSend = attachmentMetadataJson(persistedAttachments)
-        val trimmed = input.trim()
+        // Attachments may be sent with no words. The request still needs some: intent
+        // classification rejects blank text, and history must not hold an empty user turn.
+        val trimmed = AttachmentDispatchPolicy.effectiveRequest(
+            input,
+            LanguageManager.applyLocale(appContext).getString(R.string.attachment_default_request),
+        )
         val attachmentResolutions = persistedAttachments.map { attachment ->
             val requirement = when (attachment.contentType) {
                 AttachmentPolicy.ContentType.IMAGE -> AttachmentRequirement.IMAGE
@@ -7247,7 +7312,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     pendingImageUriForNextSend = null
                     pendingAttachmentJsonForNextSend = null
                 }
-                runCatching { onRejected(AttachmentDispatchFailure.STAGING_FAILED) }
+                // Once the files are stored, a failure is in sending, not in preparing them.
+                runCatching {
+                    onRejected(
+                        if (staged) AttachmentDispatchFailure.DISPATCH_FAILED
+                        else AttachmentDispatchFailure.STAGING_FAILED,
+                    )
+                }
             } finally {
                 if (!keepStagedFiles.get() && !imageDispatchPending.get()) discardNewlyStagedFiles()
                 _attachmentDispatchInFlight.value = false
@@ -7423,13 +7494,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private fun visionImagePart(attachment: ChatAttachment): ExecutionRequest.ImagePart? {
         val path = attachment.persistedPath ?: return null
         val file = File(path)
-        if (!file.exists() || file.length() <= 0L || file.length() > 12L * 1024L * 1024L) return null
-        val bytes = readFileBounded(file, 12L * 1024L * 1024L) ?: return null
+        if (!file.exists() || file.length() <= 0L) return null
+        val maxInline = 12L * 1024L * 1024L
+        // A large photo is made smaller instead of being refused.
+        val bytes = if (file.length() > maxInline) {
+            val bitmap = VisionImage.decodeAndDownscale(appContext, Uri.fromFile(file), maxSide = 2048) ?: return null
+            java.io.ByteArrayOutputStream().use { out ->
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) return null
+                out.toByteArray()
+            }
+        } else {
+            readFileBounded(file, maxInline) ?: return null
+        }
+        // The bytes are authoritative: a picker's wrong label (image/jpg, or JPEG for a PNG) is not an error.
         val detectedMime = detectImageMime(bytes) ?: return null
-        val declaredMime = attachment.normalizedMimeType.takeIf { it.startsWith("image/") }
-        // The bytes are authoritative. Never relabel PNG/WebP/HEIC bytes as
-        // JPEG just because a provider returned an empty or malformed MIME.
-        if (declaredMime != null && declaredMime != detectedMime) return null
         return ExecutionRequest.ImagePart(
             mimeType = detectedMime,
             base64Data = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP),

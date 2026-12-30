@@ -155,6 +155,8 @@ class AgentLoop(
         // healthy answer is no longer cut at 120s. Time to the first token is
         // allowed twice this long because on-device prefill is slow.
         private const val TIMEOUT_MS       = 120_000L
+        // Doubled before the first token: 330s, above the Gemini tool read timeout (300s).
+        private const val SILENT_TOOL_CALL_STALL_MS = 165_000L
         /** Absolute ceiling for one request, however much progress it makes. */
         private const val HARD_CAP_MS      = 15 * 60_000L
         private const val MAX_PLATFORM_SNAPSHOT_CHARS = 12_000
@@ -406,7 +408,8 @@ the tool returns an actual error.
                 val registered = tools.any { it.name == toolName }
                 val ready = permissionFilteredTools.any { it.name == toolName }
                 val omitted = toolSelection.requiredButOmittedToolNames.contains(toolName)
-                val durableContextMissing = toolName == "write_file" && executionContextFactory == null
+                val durableContextMissing = toolName in AgentLoopTaskRuntime.DURABLE_TOOLS &&
+                    executionContextFactory == null
                 com.airi.assistant.agent.loop.tool.ToolAdmissionDiagnostic(
                     toolName = toolName,
                     registered = registered,
@@ -415,7 +418,7 @@ the tool returns an actual error.
                     blockedReason = when {
                         !registered -> "required tool is not registered"
                         omitted -> "$toolName was omitted by the context budget"
-                        durableContextMissing -> "durable file-write context is not available"
+                        durableContextMissing -> "durable execution context is not available"
                         !ready -> "tool was not admitted by runtime or permission policy"
                         else -> "tool was not selected for this execution"
                     },
@@ -728,7 +731,7 @@ the tool returns an actual error.
                         runtimePath = com.airi.assistant.core.RuntimeExecutionPath.TOOL_DISPATCHER,
                     ),
                 )
-                dispatcher.execute("current_time", timeValidation.arguments!!.canonical, appContext, executionId, actionId = actionId, traceId = traceId, sessionId = sessionId, messageId = messageId, cancellationToken = cancellationToken)
+                dispatcher.execute("current_time", timeValidation.arguments!!.canonical, appContext, executionId, SANDBOX_AGENT_ID, actionId = actionId, traceId = traceId, sessionId = sessionId, messageId = messageId, cancellationToken = cancellationToken)
             } catch (cancelled: CancellationException) {
                 runtimeTrace?.toolCancelled(executionId, sessionId, "current_time", actionId,
                     executionClock.nowMs() - startedAtMs, traceId, "tool_deterministic_current_time")
@@ -954,6 +957,20 @@ the tool returns an actual error.
                         history[history.lastIndex] = last.copy(
                             note = TaskRecitation.append("", input, toolsInvoked, toolsSucceeded),
                         )
+                    }
+                }
+                // Guidance typed in the AIRI Computer reaches the model with its next call.
+                if (queuedToolCall == null) {
+                    val guidance = com.airi.assistant.core.RunControl.drain(executionId)
+                    if (guidance.isNotEmpty()) {
+                        val message = "[Guidance from the user during this task] " + guidance.joinToString("\n")
+                        val last = history.lastOrNull()
+                        if (last is ConversationTurn.ToolResult) {
+                            history[history.lastIndex] =
+                                last.copy(note = listOf(last.note, message).filter(String::isNotBlank).joinToString("\n"))
+                        } else {
+                            history.add(ConversationTurn.User(message))
+                        }
                     }
                 }
                 if (queuedToolCall == null) onModelTurnStarted()
@@ -1225,6 +1242,7 @@ the tool returns an actual error.
                                                 validation.arguments?.canonical ?: request.arguments,
                                                 appContext,
                                                 executionId,
+                                                SANDBOX_AGENT_ID,
                                                 actionId = actionId,
                                                 traceId = traceId,
                                                 sessionId = sessionId,
@@ -2367,7 +2385,7 @@ the tool returns an actual error.
                             agentSandbox.execute(agentId = SANDBOX_AGENT_ID) { ctx ->
                                 ctx.guardTool(toolName)
                                 dispatcher.execute(
-                                    toolName, toolArgs, appContext, executionId,
+                                    toolName, toolArgs, appContext, executionId, SANDBOX_AGENT_ID,
                                     actionId = toolStepId, traceId = traceId, sessionId = sessionId,
                                     messageId = messageId, cancellationToken = cancellationToken,
                                     screenModelExposure = if (providerId.lowercase() in setOf("local", "llama.cpp", "llama_cpp")) {
@@ -3239,7 +3257,11 @@ the tool returns an actual error.
         try {
             if (progress != null && stallMs > 0L) {
                 progress.set(executionClock.nowMs())
-                withStallGuard(stallMs, progress, sawToken) { runStream() }
+                // A cloud tool call (e.g. a whole file for write_file) can be generated with no
+                // streamed text at all, so it gets a longer allowance. Tiny test values stay as is.
+                val allowance = if (providerId != "local" && tools.isNotEmpty() && stallMs >= 60_000L)
+                    maxOf(stallMs, SILENT_TOOL_CALL_STALL_MS) else stallMs
+                withStallGuard(allowance, progress, sawToken) { runStream() }
             } else {
                 runStream()
             }

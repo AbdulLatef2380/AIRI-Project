@@ -16,7 +16,7 @@ class ToolDispatcherFirewallInstrumentedTest {
 
     @Test
     fun missingFirewallRejectsBeforeAnyToolExecution() = runBlocking {
-        val result = ToolDispatcher().execute("current_time", emptyMap(), context)
+        val result = ToolDispatcher().execute("current_time", emptyMap(), context, agentId = "agent_loop")
         assertEquals(ToolErrorCodes.PERMISSION_DENIED, (result as ToolDispatcher.ToolResult.Error).code)
     }
 

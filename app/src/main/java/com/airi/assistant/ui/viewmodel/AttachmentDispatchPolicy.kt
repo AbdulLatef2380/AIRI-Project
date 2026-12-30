@@ -37,6 +37,9 @@ internal object AttachmentDispatchPolicy {
     fun acceptsComposerInput(input: String, hasAttachmentPayload: Boolean): Boolean =
         input.isNotBlank() || hasAttachmentPayload
 
+    /** The words sent with attachments: what was typed, or a plain request when nothing was. */
+    fun effectiveRequest(input: String, fallback: String): String = input.trim().ifEmpty { fallback }
+
     /** Returns a warning marker without inspecting file bytes or changing user content. */
     fun sensitiveFileWarning(fileName: String): String? {
         val normalized = fileName.trim().lowercase()

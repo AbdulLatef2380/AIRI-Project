@@ -1,11 +1,10 @@
 package com.airi.assistant.ui.screens
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -15,13 +14,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.airi.assistant.R
@@ -116,13 +116,17 @@ internal class CreationSelection(
     purpose: Int = -1,
     skipped: String = "",
     pack: String = "",
+    slideCount: Int = -1,
+    siteHeadline: String = "",
 ) {
+    /** Slides: an index into [SLIDE_COUNTS]; -1 leaves the length to the model. */
+    var slideCount by mutableStateOf(slideCount)
     var pack by mutableStateOf(pack)
     /** Slides: the chosen story spine, and the stations the user took off it. */
     var purpose by mutableStateOf(purpose)
     var skipped by mutableStateOf(skipped)
     var styleIndex by mutableStateOf(styleIndex)
-    /** A [WebTemplate.name] or an [AppTemplate.id]; blank when none is attached. */
+    /** A [WebTemplate.id], [CreationTemplate.id] or [AppTemplate.id]; blank when none is attached. */
     var template by mutableStateOf(template)
     private var addonNames by mutableStateOf(addonNames)
 
@@ -130,6 +134,7 @@ internal class CreationSelection(
     var siteName by mutableStateOf(siteName)
     var siteColor by mutableStateOf(siteColor)
     var sitePhone by mutableStateOf(sitePhone)
+    var siteHeadline by mutableStateOf(siteHeadline)
 
     val addons: List<CreationAddon>
         get() = addonNames.split(',').let { names -> CreationAddon.entries.filter { it.name in names } }
@@ -142,33 +147,50 @@ internal class CreationSelection(
 
     companion object {
         val Saver = listSaver<CreationSelection, Any>(
-            save = { listOf(it.styleIndex, it.template, it.addonNames, it.siteName, it.siteColor, it.sitePhone, it.purpose, it.skipped, it.pack) },
+            save = { listOf(it.styleIndex, it.template, it.addonNames, it.siteName, it.siteColor, it.sitePhone, it.purpose, it.skipped, it.pack, it.slideCount, it.siteHeadline) },
             restore = {
                 CreationSelection(
                     it[0] as Int, it[1] as String, it[2] as String,
                     it[3] as String, it[4] as String, it[5] as String,
-                    it[6] as Int, it[7] as String, it[8] as String,
+                    it[6] as Int, it[7] as String, it[8] as String, it[9] as Int, it[10] as String,
                 )
             },
         )
     }
 }
 
+internal val SLIDE_COUNTS = listOf(4 to 8, 8 to 12, 12 to 16)
+
+/** The language templates are shown in: the app's own, which its strings follow too. */
+@Composable
+internal fun templateLanguage(): String = LocalConfiguration.current.locales[0].language
+
+/** The catalog template attached to [selection], when it belongs to [mode]. */
+private fun catalogTemplate(mode: CreationMode, selection: CreationSelection, language: String): CreationTemplate? =
+    CreationCatalog.byId(selection.template, language)?.takeIf { it.mode == mode.name }
+
+/** The name on the attached-template chip; null when none is attached. */
+internal fun templateLabel(mode: CreationMode, selection: CreationSelection, language: String): String? =
+    catalogTemplate(mode, selection, language)?.title ?: when (mode) {
+        CreationMode.WEBSITE -> WebTemplates.byId(selection.template, language)?.name
+        CreationMode.APP -> AppTemplate.entries.firstOrNull { it.id == selection.template }?.title(language)
+        else -> null
+    }
+
 /** The words sent when a template is attached and the box is left empty; null when none is. */
-internal fun templateWords(mode: CreationMode, selection: CreationSelection): String? = when (mode) {
-    CreationMode.WEBSITE -> WebTemplates.all.firstOrNull { it.name == selection.template }?.name
-    CreationMode.APP -> AppTemplate.entries.firstOrNull { it.id == selection.template }?.title
-    else -> null
-}
+internal fun templateWords(mode: CreationMode, selection: CreationSelection, language: String): String? =
+    catalogTemplate(mode, selection, language)?.prompt ?: templateLabel(mode, selection, language)
 
 /** The lines added under the user's words, in the order the chips are shown. */
 @Composable
 internal fun creationExtras(mode: CreationMode, selection: CreationSelection): List<String> {
-    val template = when (mode) {
-        CreationMode.WEBSITE -> WebTemplates.all.firstOrNull { it.name == selection.template }
+    val language = templateLanguage()
+    val catalog = catalogTemplate(mode, selection, language)
+    val template = catalog?.title ?: when (mode) {
+        CreationMode.WEBSITE -> WebTemplates.byId(selection.template, language)
             ?.customised("", selection.siteColor)?.briefWith(selection.sitePhone)
         CreationMode.APP -> AppTemplate.entries.firstOrNull { it.id == selection.template }
-            ?.let { stringResource(R.string.creation_app_template_brief, it.title) }
+            ?.let { stringResource(R.string.creation_app_template_brief, it.title(language)) }
         else -> null
     }
     val style = mode.styles.getOrNull(selection.styleIndex)?.let { stringResource(it) }
@@ -176,13 +198,21 @@ internal fun creationExtras(mode: CreationMode, selection: CreationSelection): L
     val separator = stringResource(R.string.creation_list_separator)
     val slides = mode == CreationMode.SLIDES
     val outline = if (slides) keptStations(selection).joinToString(separator) else ""
+    val count = SLIDE_COUNTS.getOrNull(selection.slideCount)?.takeIf { slides }
     return listOfNotNull(
         if (slides) stringResource(R.string.creation_slides_format) else null,
         outline.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.creation_slides_outline, it) },
+        count?.let { stringResource(R.string.creation_slides_count_line, it.first, it.second) },
         selection.pack.takeIf { slides && it.isNotEmpty() }?.let { stringResource(R.string.creation_slides_pack_line, it) },
         template?.let { stringResource(R.string.creation_template_line, it) },
+        catalog?.takeIf { !slides }?.let { stringResource(R.string.creation_includes_line, it.parts.joinToString(separator)) },
         selection.siteName.takeIf { mode == CreationMode.WEBSITE && template != null && it.isNotBlank() }
             ?.let { stringResource(R.string.creation_site_name_line, it) },
+        selection.siteName.takeIf {
+            mode == CreationMode.APP && it.isNotBlank() && AppTemplate.entries.any { p -> p.id == selection.template }
+        }?.let { stringResource(R.string.creation_app_name_line, it) },
+        selection.siteHeadline.takeIf { mode == CreationMode.WEBSITE && template != null && it.isNotBlank() }
+            ?.let { stringResource(R.string.creation_headline_line, it) },
         style?.let { "${stringResource(R.string.creation_style)}: $it" },
         if (addons.isEmpty()) null else stringResource(R.string.creation_addons_line, addons.joinToString(separator)),
     )
@@ -199,100 +229,126 @@ internal fun CreationModePicker(onSelect: (CreationMode) -> Unit) {
 
 /**
  * The single layer shown while a mode is active: what the mode delivers, one line of tools, and
- * starters only while the input box is empty.
+ * templates only while the input box is empty.
  */
 @Composable
 internal fun CreationModeDrawer(
     mode: CreationMode,
     selection: CreationSelection,
-    draftBlank: Boolean,
+    draftText: String,
     onPrefill: (String) -> Unit,
     onClose: () -> Unit,
 ) {
-    // The templates are written in Arabic, so they are offered to Arabic readers only.
-    val arabic = LocalConfiguration.current.locales[0].language == "ar"
-    val hasGallery = arabic && (mode == CreationMode.WEBSITE || mode == CreationMode.APP)
+    val language = templateLanguage()
     // Null: closed. Blank: the whole gallery. Otherwise the template to open directly.
     var gallery by rememberSaveable(mode) { mutableStateOf<String?>(null) }
-    var addonSheet by rememberSaveable(mode) { mutableStateOf(false) }
-    var styleMenu by remember(mode) { mutableStateOf(false) }
+    var projects by rememberSaveable(mode) { mutableStateOf(false) }
+    var settings by rememberSaveable(mode) { mutableStateOf(false) }
     // The shelf is an invitation for an empty box; it gives its room back once the user types.
     val keyboardUp = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    val untouched = draftBlank && selection.template.isEmpty()
-    val shelf = hasGallery && mode == CreationMode.WEBSITE && untouched && !keyboardUp &&
-        LocalConfiguration.current.screenHeightDp >= 640
+    val untouched = draftText.isBlank() && selection.template.isEmpty()
+    val shelf = untouched && !keyboardUp && LocalConfiguration.current.screenHeightDp >= 640
+
+    // A template's own request is removed with the template; words the user wrote are never touched.
+    // The request as last offered, which differs from the catalog's once its gaps are filled.
+    var offered by rememberSaveable(mode) { mutableStateOf("") }
+    var answered by rememberSaveable(mode) { mutableStateOf(arrayListOf<String>()) }
+    val untouchedPrompt = draftText.isNotEmpty() && (
+        draftText == offered || draftText == CreationCatalog.byId(selection.template, language)?.prompt
+        )
+    val detach = {
+        if (untouchedPrompt) onPrefill("")
+        selection.template = ""
+        selection.pack = ""
+        selection.skipped = ""
+    }
+    val use = { template: CreationTemplate, answers: List<String> ->
+        answered = ArrayList(answers)
+        val replaceable = draftText.isBlank() || untouchedPrompt
+        selection.template = template.id
+        selection.pack = template.pack
+        selection.purpose = -1
+        selection.skipped = ""
+        if (replaceable) {
+            offered = template.prompt
+            onPrefill(template.prompt)
+        }
+        gallery = null
+    }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ShortcutChip(label = stringResource(mode.title), icon = mode.icon, onClick = onClose, isActive = true)
-            Text(
-                stringResource(mode.note),
-                modifier = Modifier.weight(1f),
-                fontSize = 12.sp,
-                color = AiriTheme.onSurfaceVariant,
-            )
-            IconButton(onClick = onClose) {
+            val close = {
+                if (untouchedPrompt) onPrefill("")
+                onClose()
+            }
+            ShortcutChip(label = stringResource(mode.title), icon = mode.icon, onClick = close, isActive = true)
+            Spacer(Modifier.weight(1f))
+            val chosen = creationSettingsCount(mode, selection)
+            val settingsLabel = if (chosen == 0) stringResource(R.string.creation_settings)
+            else stringResource(R.string.creation_settings_count, chosen)
+            IconButton(onClick = { settings = true }) {
+                BadgedBox(
+                    badge = {
+                        if (chosen > 0) Badge(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ) { Text("$chosen") }
+                    },
+                ) { Icon(Icons.Outlined.Tune, settingsLabel, tint = AiriTheme.onSurface) }
+            }
+            IconButton(onClick = close) {
                 Icon(Icons.Outlined.Close, stringResource(R.string.creation_close), tint = AiriTheme.onSurfaceVariant)
             }
         }
+        // What the mode delivers, shown until the user starts writing.
+        if (draftText.isBlank() && !keyboardUp) Text(
+            stringResource(mode.note),
+            modifier = Modifier.padding(horizontal = 16.dp),
+            fontSize = 12.sp,
+            color = AiriTheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        // Gaps still in the request are named while the owner types, so none is sent by mistake.
+        val blanks = TemplateBlanks.names(draftText)
+        if (blanks.isNotEmpty()) Text(
+            stringResource(R.string.creation_blanks_left, blanks.joinToString(stringResource(R.string.creation_list_separator))),
+            modifier = Modifier.padding(horizontal = 16.dp),
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
         if (mode == CreationMode.SLIDES && !keyboardUp) SlideThread(selection)
-        ChipLine {
-            if (mode == CreationMode.SLIDES) {
-                SlidePurposeChip(selection)
-                SlidePackChip(selection)
+        val attached = templateLabel(mode, selection, language)?.let {
+            if (mode == CreationMode.WEBSITE) selection.siteName.ifBlank { it } else it
+        }
+        val galleryChip = !shelf
+        if (attached != null || galleryChip) ChipLine {
+            if (attached != null) {
+                val remove = stringResource(R.string.creation_remove_template, attached)
+                AttachedTemplate(
+                    mode, selection, attached, language, remove, onRemove = detach,
+                    onOpen = {
+                        val project = mode == CreationMode.APP && AppTemplate.entries.any { it.id == selection.template }
+                        projects = project
+                        if (!project) gallery = selection.template
+                    },
+                )
             }
-            if (hasGallery && !shelf) ShortcutChip(
-                label = stringResource(if (mode == CreationMode.WEBSITE) R.string.creation_gallery else R.string.creation_projects),
+            if (galleryChip) ShortcutChip(
+                label = stringResource(R.string.creation_templates),
                 icon = Icons.Outlined.Dashboard,
                 onClick = { gallery = "" },
             )
-            val attached = when (mode) {
-                CreationMode.WEBSITE -> templateWords(mode, selection)?.let { selection.siteName.ifBlank { it } }
-                else -> templateWords(mode, selection)
-            }
-            if (attached != null) {
-                val remove = stringResource(R.string.creation_remove_template, attached)
-                ShortcutChip(
-                    label = attached,
-                    icon = Icons.Outlined.Close,
-                    onClick = { selection.template = "" },
-                    modifier = Modifier.semantics { contentDescription = remove },
-                )
-            }
-            Box {
-                ShortcutChip(
-                    label = stringResource(mode.styles.getOrNull(selection.styleIndex) ?: R.string.creation_style),
-                    icon = Icons.Outlined.Palette,
-                    onClick = { styleMenu = true },
-                )
-                DropdownMenu(expanded = styleMenu, onDismissRequest = { styleMenu = false }) {
-                    (listOf(R.string.creation_style_none) + mode.styles).forEachIndexed { position, id ->
-                        DropdownMenuItem(
-                            text = { Text(stringResource(id)) },
-                            trailingIcon = if (position - 1 == selection.styleIndex) {
-                                { Icon(Icons.Outlined.Check, contentDescription = null) }
-                            } else null,
-                            onClick = { selection.styleIndex = position - 1; styleMenu = false },
-                        )
-                    }
-                }
-            }
-            if (mode == CreationMode.WEBSITE) {
-                val count = selection.addons.size
-                ShortcutChip(
-                    label = if (count == 0) stringResource(R.string.creation_addons)
-                    else stringResource(R.string.creation_addons_count, count),
-                    icon = Icons.Outlined.Extension,
-                    onClick = { addonSheet = true },
-                )
-            }
         }
         if (shelf) {
-            TemplateShelf(onOpen = { gallery = it }, onAll = { gallery = "" })
+            if (mode == CreationMode.WEBSITE) TemplateShelf(onOpen = { gallery = it }, onAll = { gallery = "" })
+            else CatalogShelf(mode, onOpen = { gallery = it }, onAll = { gallery = "" })
         } else if (untouched && (mode != CreationMode.SLIDES || selection.purpose < 0)) ChipLine {
             mode.starters.forEach { id ->
                 val starter = stringResource(id)
@@ -306,60 +362,67 @@ internal fun CreationModeDrawer(
             initial = initial,
             selection = selection,
             onDismiss = { gallery = null },
-        )
-        if (mode == CreationMode.APP) AppTemplateGallery(
-            onUse = {
-                gallery = null
-                selection.template = it.id
-            },
+        ) else CreationCatalogGallery(
+            mode = mode,
+            initial = initial,
+            selectedId = selection.template,
+            selectedAnswers = answered,
+            selectedPack = selection.pack,
+            keepsText = draftText.isNotBlank() && !untouchedPrompt,
+            onUse = use,
+            onReadyProjects = if (mode == CreationMode.APP) ({ gallery = null; projects = true }) else null,
             onDismiss = { gallery = null },
         )
     }
-    if (addonSheet) CreationAddonSheet(selection, onDismiss = { addonSheet = false })
+    if (projects) AppTemplateGallery(
+        initialId = selection.template.takeIf { id -> AppTemplate.entries.any { it.id == id } }.orEmpty(),
+        initialName = if (AppTemplate.entries.any { it.id == selection.template }) selection.siteName else "",
+        onUse = { project, name ->
+            detach()
+            selection.template = project.id
+            selection.siteName = name
+            projects = false
+        },
+        onDismiss = { projects = false },
+    )
+    if (settings) CreationSettingsSheet(mode, selection, onDismiss = { settings = false })
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** The attached template as a small picture of itself: a tap reopens it, the cross takes it off. */
 @Composable
-private fun CreationAddonSheet(selection: CreationSelection, onDismiss: () -> Unit) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+private fun AttachedTemplate(
+    mode: CreationMode,
+    selection: CreationSelection,
+    label: String,
+    language: String,
+    removeLabel: String,
+    onRemove: () -> Unit,
+    onOpen: () -> Unit,
+) {
+    Surface(
+        onClick = onOpen,
+        modifier = Modifier.heightIn(min = 48.dp),
+        shape = AiriTightShape,
+        color = AiriTheme.onSurface.copy(alpha = 0.06f),
     ) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+        Row(
+            Modifier.padding(start = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(stringResource(R.string.creation_addons), style = MaterialTheme.typography.titleMedium)
-            Text(
-                stringResource(R.string.creation_addons_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = AiriTheme.onSurfaceVariant,
-            )
-            CreationAddon.entries.forEach { addon ->
-                val checked = addon in selection.addons
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(AiriTightShape)
-                        .toggleable(value = checked, role = Role.Checkbox, onValueChange = { selection.toggle(addon) })
-                        .padding(horizontal = 4.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Icon(addon.icon, contentDescription = null, tint = AiriTheme.onSurface, modifier = Modifier.size(22.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(addon.title), color = AiriTheme.onSurface)
-                        Text(
-                            stringResource(addon.description),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AiriTheme.onSurfaceVariant,
-                        )
-                    }
-                    Checkbox(checked = checked, onCheckedChange = null)
-                }
+            val thumb = Modifier.width(56.dp).height(32.dp).clip(MaterialTheme.shapes.extraSmall)
+            val catalog = CreationCatalog.byId(selection.template, language)?.takeIf { it.mode == mode.name }
+            val site = if (mode == CreationMode.WEBSITE) WebTemplates.byId(selection.template, language) else null
+            when {
+                catalog != null -> TemplateCover(catalog, thumb, compact = true, showTitle = false)
+                site != null -> Box(
+                    thumb.background(Color(android.graphics.Color.parseColor(site.customised("", selection.siteColor).color))),
+                )
+                else -> Icon(mode.icon, contentDescription = null, tint = AiriTheme.onSurface)
             }
-            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.creation_done))
+            Text(label, fontSize = 13.sp, color = AiriTheme.onSurface, maxLines = 1)
+            IconButton(onClick = onRemove) {
+                Icon(Icons.Outlined.Close, removeLabel, Modifier.size(16.dp), tint = AiriTheme.onSurfaceVariant)
             }
         }
     }

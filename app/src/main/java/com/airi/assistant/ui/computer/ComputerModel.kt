@@ -16,7 +16,7 @@ import com.airi.assistant.ui.run.code.buildFileHistory
  */
 enum class ComputerSurface { WEB, TERMINAL, EDITOR, TOOL }
 
-enum class ComputerTab { SCREEN, ACHIEVEMENTS, STEPS }
+enum class ComputerTab { SCREEN, STEPS, ACHIEVEMENTS, TASKS }
 
 /** What one run did to one file. */
 data class FileWork(

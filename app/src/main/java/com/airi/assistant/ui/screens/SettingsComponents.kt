@@ -213,6 +213,12 @@ fun DefaultAssistantSection(activity: Activity?) {
                 color = AiriTheme.onSurface,
             )
         }
+        if (!isDefault) {
+            Text(stringResource(R.string.assistant_manual_path), fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
+            TextButton(onClick = { DefaultAssistantManager.openDefaultApps(activity) }) {
+                Text(stringResource(R.string.assistant_open_default_apps), color = AiriTheme.onSurface)
+            }
+        }
     }
 }
 

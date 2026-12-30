@@ -291,7 +291,8 @@ class ToolDispatcher(
         args: Map<String, String>,
         context: Context,
         executionId: String? = null,
-        agentId: String = "terminal",
+        /** The principal the firewall checks. No default: a silent one denied every read tool. */
+        agentId: String,
         actionId: String? = null,
         traceId: String? = null,
         sessionId: String? = null,
@@ -337,7 +338,8 @@ class ToolDispatcher(
         context:  Context,
         /** Explicit owner supplied by the runtime; never inferred from UI state. */
         executionId: String? = null,
-        agentId: String = "terminal",
+        /** The principal the firewall checks. No default: a silent one denied every read tool. */
+        agentId: String,
         /** Stable identity shared by the status trace and compatibility activity feed. */
         actionId: String? = null,
         traceId: String? = null,
@@ -560,6 +562,15 @@ class ToolDispatcher(
                     return ToolResult.Success(ddg.summary)
                 }
 
+                // Read a results page in AIRI's own browser, without any key.
+                com.airi.assistant.agent.browser.AiriBrowser.readPage(
+                    context.applicationContext,
+                    "https://html.duckduckgo.com/html/?q=" + java.net.URLEncoder.encode(query, "UTF-8"),
+                )?.let { page ->
+                    LoggingService.info(TAG, "WEB_SEARCH_COMPLETE provider=airi_browser queryChars=${query.length}")
+                    return ToolResult.Success(page)
+                }
+
                 // Last resort: report that a user-controlled browser hand-off is needed.
                 // This path must never claim that a browser was opened automatically.
                 LoggingService.warn(TAG, "WEB_SEARCH_FALLBACK from=duckduckgo to=browser queryChars=${query.length}")
@@ -593,6 +604,14 @@ class ToolDispatcher(
                 if (direct.success && direct.content.isNotBlank()) {
                     LoggingService.info(TAG, "AIRI FETCH_URL_DIRECT_OK chars=${direct.content.length}")
                     return ToolResult.Success("Content from ${url}:\n\n${direct.content}")
+                }
+
+                // Some pages only render in a real browser.
+                com.airi.assistant.agent.browser.BrowserInput.resolve(url)?.let { address ->
+                    com.airi.assistant.agent.browser.AiriBrowser.readPage(context.applicationContext, address)
+                }?.let { page ->
+                    LoggingService.info(TAG, "AIRI FETCH_URL_BROWSER_OK chars=${page.length}")
+                    return ToolResult.Success("Content from ${url}:\n\n$page")
                 }
 
                 ToolResult.Error(

@@ -521,9 +521,10 @@ private fun BadgesBlock(block: GenerativeUiBlock.Badges) {
 @Composable
 private fun LinkCardBlock(block: GenerativeUiBlock.LinkCard) {
     val uriHandler = LocalUriHandler.current
+    val browserContext = androidx.compose.ui.platform.LocalContext.current
     val host = remember(block.url) { GenerativeUiImageSourcePolicy.displayHost(block.url) } ?: return
     Card(
-        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { runCatching { uriHandler.openUri(block.url) } },
+        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { openLink(browserContext, uriHandler, block.url) },
         colors = CardDefaults.cardColors(containerColor = AiriTheme.surface.copy(alpha = 0.72f)),
         shape = AIRIShapes.md,
     ) {
@@ -665,6 +666,7 @@ private fun SandboxBlock(block: GenerativeUiBlock.Sandbox, runnable: Boolean, on
 private fun QueriedImageBlock(block: GenerativeUiBlock.Image, query: String) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    val browserContext = androidx.compose.ui.platform.LocalContext.current
     val localOnly = remember {
         // Unknown mode counts as local only.
         runCatching { ServiceLocator.execModePrefs.effectiveMode == ExecutionMode.LOCAL_ONLY }.getOrDefault(true)
@@ -698,7 +700,7 @@ private fun QueriedImageBlock(block: GenerativeUiBlock.Image, query: String) {
                     ),
                     imageLoader = GenerativeUiImageLoader.get(context),
                 )
-                TextButton(onClick = { runCatching { uriHandler.openUri(found.pageUrl) } }) {
+                TextButton(onClick = { openLink(browserContext, uriHandler, found.pageUrl) }) {
                     Text(listOf("Wikimedia Commons", found.credit).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 11.sp)
                 }
             }
@@ -1379,5 +1381,13 @@ private fun ArtifactDataBlock(
                 is GenUiArtifactWorkspaceResult.Diff -> Unit
             }
         }
+    }
+}
+
+/** Web links stay inside AIRI; anything else goes to the system. */
+private fun openLink(context: android.content.Context, fallback: androidx.compose.ui.platform.UriHandler, url: String) {
+    runCatching {
+        if (url.startsWith("https://")) com.airi.assistant.agent.browser.AiriBrowser.openPage(context, url)
+        else fallback.openUri(url)
     }
 }

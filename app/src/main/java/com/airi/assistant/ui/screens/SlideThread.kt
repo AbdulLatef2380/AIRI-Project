@@ -5,11 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ColorLens
-import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -24,7 +21,7 @@ import com.airi.assistant.R
 import com.airi.assistant.ui.theme.AiriTheme
 
 /** Name and stations of each story spine; stations are separated by "|". */
-private val spines = listOf(
+internal val slideSpines = listOf(
     R.string.creation_slides_purpose1 to R.string.creation_slides_spine1,
     R.string.creation_slides_purpose2 to R.string.creation_slides_spine2,
     R.string.creation_slides_purpose3 to R.string.creation_slides_spine3,
@@ -32,7 +29,8 @@ private val spines = listOf(
 
 @Composable
 private fun stations(selection: CreationSelection): List<String> =
-    spines.getOrNull(selection.purpose)?.let { stringResource(it.second).split('|') }.orEmpty()
+    CreationCatalog.byId(selection.template, templateLanguage())?.takeIf { it.mode == CreationMode.SLIDES.name }?.parts
+        ?: slideSpines.getOrNull(selection.purpose)?.let { stringResource(it.second).split('|') }.orEmpty()
 
 private fun CreationSelection.skippedSet() = skipped.split(',').mapNotNull(String::toIntOrNull).toSet()
 
@@ -40,58 +38,6 @@ private fun CreationSelection.skippedSet() = skipped.split(',').mapNotNull(Strin
 internal fun keptStations(selection: CreationSelection): List<String> {
     val off = selection.skippedSet()
     return stations(selection).filterIndexed { index, _ -> index !in off }
-}
-
-@Composable
-internal fun SlidePurposeChip(selection: CreationSelection) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        ShortcutChip(
-            label = stringResource(spines.getOrNull(selection.purpose)?.first ?: R.string.creation_slides_purpose),
-            icon = Icons.Outlined.Route,
-            onClick = { open = true },
-        )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            (listOf(R.string.creation_slides_free) + spines.map { it.first }).forEachIndexed { position, name ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(name)) },
-                    onClick = { selection.purpose = position - 1; selection.skipped = ""; open = false },
-                )
-            }
-        }
-    }
-}
-
-/** Ids match PptxGenerator.Pack; the colour is the swatch shown in the menu. */
-private val packs = listOf(
-    Triple("", R.string.creation_slides_pack_none, Color.White),
-    Triple("night", R.string.creation_slides_pack_night, Color(0xFF10131F)),
-    Triple("cloud", R.string.creation_slides_pack_cloud, Color(0xFF4F46E5)),
-    Triple("palm", R.string.creation_slides_pack_palm, Color(0xFF0F2A24)),
-)
-
-@Composable
-internal fun SlidePackChip(selection: CreationSelection) {
-    var open by remember { mutableStateOf(false) }
-    val current = packs.firstOrNull { it.first == selection.pack && it.first.isNotEmpty() }
-    Box {
-        ShortcutChip(
-            label = stringResource(current?.second ?: R.string.creation_slides_colors),
-            icon = Icons.Outlined.ColorLens,
-            onClick = { open = true },
-        )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            packs.forEach { (id, name, swatch) ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(name)) },
-                    leadingIcon = {
-                        Box(Modifier.size(16.dp).background(swatch, CircleShape).border(1.dp, AiriTheme.onSurfaceVariant, CircleShape))
-                    },
-                    onClick = { selection.pack = id; open = false },
-                )
-            }
-        }
-    }
 }
 
 /** AIRI's signature: the deck as stations on one thread. A tap takes a station off or puts it back. */

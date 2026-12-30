@@ -3,10 +3,13 @@ package com.airi.assistant.system
 import android.app.Activity
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import android.service.voice.VoiceInteractionService
+import com.airi.assistant.assistant.AiriInteractionService
 import com.airi.assistant.domain.logging.LoggingService
 
 object DefaultAssistantManager {
@@ -15,6 +18,8 @@ object DefaultAssistantManager {
     const val REQUEST_ROLE_CODE         = 1001
 
     fun isDefaultAssistant(context: Context): Boolean {
+        // Some phones bind the assistant service without reporting the role.
+        if (VoiceInteractionService.isActiveService(context, ComponentName(context, AiriInteractionService::class.java))) return true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val roleManager = context.getSystemService(RoleManager::class.java)
             return roleManager.isRoleHeld(RoleManager.ROLE_ASSISTANT)
@@ -30,23 +35,19 @@ object DefaultAssistantManager {
         return false
     }
 
-    fun requestDefaultAssistant(activity: Activity) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val roleManager = activity.getSystemService(RoleManager::class.java)
-            if (!roleManager.isRoleAvailable(RoleManager.ROLE_ASSISTANT)) {
-                LoggingService.warn(TAG, "ROLE_ASSISTANT not available on this device")
-                openAssistantSettings(activity)
-                return
-            }
-            if (roleManager.isRoleHeld(RoleManager.ROLE_ASSISTANT)) {
-                LoggingService.info(TAG, "AIRI is already the default assistant")
-                return
-            }
-            val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT)
-            activity.startActivityForResult(intent, REQUEST_ROLE_CODE)
-        } else {
-            openAssistantSettings(activity)
-        }
+    /**
+     * Android does not let an app request ROLE_ASSISTANT: that dialog closes at once without
+     * showing anything. The person has to choose the assistant in system settings.
+     */
+    fun requestDefaultAssistant(activity: Activity) = openAssistantSettings(activity)
+
+    /** For phones whose voice-input page has no assistant choice. */
+    fun openDefaultApps(context: Context) {
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.onFailure { openAssistantSettings(context) }
     }
 
     fun openAssistantSettings(context: Context) {
@@ -62,6 +63,7 @@ object DefaultAssistantManager {
                 context.startActivity(intent)
                 return
             } catch (_: ActivityNotFoundException) {
+            } catch (_: SecurityException) {
             }
         }
         // Last resort: open main settings

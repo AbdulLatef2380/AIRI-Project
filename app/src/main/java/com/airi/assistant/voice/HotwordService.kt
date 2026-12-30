@@ -1,6 +1,9 @@
 package com.airi.assistant.voice
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.app.ActivityManager
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -14,12 +17,18 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import ai.picovoice.porcupine.Porcupine
 import com.airi.assistant.R
+import com.airi.assistant.assistant.AiriInteractionService
+import org.vosk.Model
+import org.vosk.Recognizer
 import kotlin.concurrent.thread
 // P0-V2: TFLite Interpreter for OpenWakeWord inference
 import org.tensorflow.lite.Interpreter
@@ -70,30 +79,14 @@ class HotwordService : Service() {
             return START_NOT_STICKY
         }
 
-        // P0-V2: Try OpenWakeWord first — no API key or account required.
-        // Falls back to Porcupine if the .tflite model is not bundled
-        // but a Porcupine key + .ppn file are available.
-        val owwStatus = OpenWakeWordEngine.status(this)
-        if (owwStatus.ready) {
-            return startWithOpenWakeWord()
-        }
-
-        Log.d(TAG, "OpenWakeWord not ready (${owwStatus.reason}), trying Porcupine")
+        // A bundled custom model wins, then Porcupine with its key, then the downloaded Vosk model.
+        if (OpenWakeWordEngine.status(this).ready) return startWithOpenWakeWord()
 
         val accessKey = PorcupineEngine.accessKey(this)
-        val ppnFile   = PorcupineEngine.resolvePpnFile(this)
-        if (accessKey.isBlank()) {
-            Log.w(TAG, "AIRI HOTWORD_DISABLED reason=missing_access_key_and_oww_model — see VoiceSettings")
-            stopSelf()
-            return START_NOT_STICKY
-        }
-        if (ppnFile == null) {
-            Log.w(TAG, "AIRI HOTWORD_DISABLED reason=missing_ppn_and_oww_model — drop hey_airi.ppn or hey_airi.tflite into assets/voice/")
-            stopSelf()
-            return START_NOT_STICKY
-        }
+        val ppnFile = PorcupineEngine.resolvePpnFile(this)
+        if (accessKey.isNotBlank() && ppnFile != null) return startWithPorcupine(accessKey, ppnFile)
 
-        return startWithPorcupine(accessKey, ppnFile)
+        return startWithVosk()
     }
 
     // ── OpenWakeWord engine path ──────────────────────────────────────────
@@ -149,7 +142,7 @@ class HotwordService : Service() {
             // Retry with Porcupine
             val accessKey = PorcupineEngine.accessKey(this)
             val ppnFile   = PorcupineEngine.resolvePpnFile(this)
-            if (accessKey.isBlank() || ppnFile == null) { stopSelf(); return START_NOT_STICKY }
+            if (accessKey.isBlank() || ppnFile == null) return startWithVosk()
             return startWithPorcupine(accessKey, ppnFile)
         }
 
@@ -212,8 +205,7 @@ class HotwordService : Service() {
                 .build(applicationContext)
         } catch (t: Throwable) {
             Log.w(TAG, "Porcupine init failed: ${t.message}", t)
-            stopSelf()
-            return START_NOT_STICKY
+            return startWithVosk()
         }
         porcupine = pp
 
@@ -277,6 +269,82 @@ class HotwordService : Service() {
         return START_STICKY
     }
 
+    // ── Vosk engine path ──────────────────────────────────────────────────
+
+    @SuppressLint("MissingPermission") // checked in onStartCommand
+    private fun startWithVosk(): Int {
+        if (!VoskWakeEngine.isBundled(this)) {
+            Log.w(TAG, "AIRI HOTWORD_DISABLED reason=detector_not_in_build")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        val sampleRate = VoskWakeEngine.SAMPLE_RATE
+        val frameLength = sampleRate / 10
+        val minBuf = AudioRecord.getMinBufferSize(
+            sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+        )
+        val rec = try {
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                sampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                maxOf(minBuf, frameLength * 2 * 4)
+            )
+        } catch (t: Throwable) {
+            Log.w(TAG, "AudioRecord (Vosk) create failed: ${t.message}", t)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (rec.state != AudioRecord.STATE_INITIALIZED) {
+            runCatching { rec.release() }
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        audioRecord = rec
+        running = true
+        val sensitivity = VoicePreferencesStore.load(this).wakeWordSensitivity
+
+        captureThread = thread(name = "AiriVoskWake", isDaemon = true) {
+            var model: Model? = null
+            var recognizer: Recognizer? = null
+            try {
+                model = Model(VoskWakeEngine.prepare(this).absolutePath)
+                val engine = Recognizer(model, sampleRate.toFloat(), VoskWakeEngine.GRAMMAR)
+                    .also { recognizer = it }
+                engine.setWords(true)
+                rec.startRecording()
+                Log.i(TAG, "AIRI HOTWORD_STARTED engine=vosk")
+                val frame = ShortArray(frameLength)
+                // Preemption clears audioRecord, so an old loop never outlives its recorder.
+                while (running && audioRecord === rec) {
+                    val read = rec.read(frame, 0, frameLength)
+                    if (read < 0) break
+                    if (read == 0) continue
+                    if (engine.acceptWaveForm(frame, read) &&
+                        VoskWakeEngine.isWake(engine.result, sensitivity)
+                    ) {
+                        fireWake(engine = "vosk")
+                    }
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "Vosk wake loop failed: ${t.message}", t)
+            } finally {
+                runCatching { recognizer?.close() }
+                runCatching { model?.close() }
+                runCatching { rec.stop() }
+                runCatching { rec.release() }
+                // A preempted loop must not release the lease of the one that replaced it.
+                if (audioRecord === rec) {
+                    audioRecord = null
+                    running = false
+                    VoiceCaptureArbiter.release(microphoneOwner)
+                }
+            }
+        }
+        return START_STICKY
+    }
+
     private fun fireWake(engine: String = "unknown") {
         val now = System.currentTimeMillis()
         synchronized(this) {
@@ -289,14 +357,50 @@ class HotwordService : Service() {
         VoiceHealthTracker.wakeDetected()
         VoiceFeedbackPlayer.playReady(this)
         Log.i(TAG, "Hotword detected: engine=$engine")
+        Handler(Looper.getMainLooper()).post { openForWake() }
+    }
+
+    /**
+     * Android blocks a screen opened from the background. The default assistant may show its bar;
+     * otherwise the app needs to be visible or allowed over other apps, or the person taps a notice.
+     */
+    private fun openForWake() {
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             action = ACTION_WAKE_WORD_TRIGGERED
             putExtra(EXTRA_FROM_WAKE_WORD, true)
+        } ?: return
+        val process = ActivityManager.RunningAppProcessInfo().also { ActivityManager.getMyMemoryState(it) }
+        val visible = process.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        if (!visible && !locked && AiriInteractionService.showFromWake()) return
+        if (!locked && (visible || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || Settings.canDrawOverlays(this))) {
+            runCatching { startActivity(launchIntent) }
+                .onFailure { Log.w(TAG, "Wake launch failed: ${it.message}") }
+        } else {
+            notifyWake(launchIntent)
         }
-        if (launchIntent != null) {
-            try { startActivity(launchIntent) } catch (_: Throwable) {}
+    }
+
+    private fun notifyWake(launchIntent: Intent) {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(
+                NotificationChannel(WAKE_CHANNEL_ID, getString(R.string.voice_wake_word_title), NotificationManager.IMPORTANCE_HIGH)
+            )
         }
+        val pi = PendingIntent.getActivity(
+            this, 1, launchIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notice = NotificationCompat.Builder(this, WAKE_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(getString(R.string.voice_wake_tap_title))
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .setTimeoutAfter(30_000L)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        runCatching { nm.notify(WAKE_NOTIF_ID, notice) }
     }
 
     private fun startInForeground(): Boolean {
@@ -369,16 +473,19 @@ class HotwordService : Service() {
     companion object {
         private const val TAG = "AIRI_VOICE"
         private const val CHANNEL_ID = "airi_hotword"
-        private         const val NOTIF_ID   = 4711
+        private const val NOTIF_ID = 4711
+        private const val WAKE_CHANNEL_ID = "airi_wake_detected"
+        private const val WAKE_NOTIF_ID = 4712
         private const val WAKE_COOLDOWN_MS = 2_500L
 
 
         const val ACTION_WAKE_WORD_TRIGGERED = "com.airi.assistant.action.WAKE_WORD_TRIGGERED"
         const val EXTRA_FROM_WAKE_WORD = "com.airi.assistant.FROM_WAKE_WORD"
 
-        /** True when a wake-word model (and its key, for Porcupine) is available. */
+        /** True when any wake-word engine has what it needs. */
         fun engineReady(ctx: Context): Boolean =
-            OpenWakeWordEngine.status(ctx).ready || PorcupineEngine.status(ctx).ready
+            VoskWakeEngine.isBundled(ctx) ||
+                OpenWakeWordEngine.status(ctx).ready || PorcupineEngine.status(ctx).ready
 
         /**
          * Starts listening only if the user opted in and it can actually work.

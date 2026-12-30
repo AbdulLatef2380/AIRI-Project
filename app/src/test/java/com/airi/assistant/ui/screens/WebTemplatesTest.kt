@@ -9,12 +9,24 @@ import org.junit.Test
 class WebTemplatesTest {
     @Test
     fun everyTemplateIsASelfContainedRtlPage() {
-        assertEquals(12, WebTemplates.all.map { it.name }.toSet().size)
+        assertEquals(36, WebTemplates.all.map { it.name }.toSet().size)
         WebTemplates.all.forEach {
             val page = it.html()
             assertTrue(page.contains("dir=\"rtl\""))
             assertFalse(page.contains("<script"))
             assertFalse(page.contains("src="))
+        }
+    }
+
+    @Test
+    fun everyTemplateIsTranslatedAndKeepsItsId() {
+        listOf("en", "es", "zh").forEach { language ->
+            WebTemplates.of(language).zip(WebTemplates.all).forEach { (shown, source) ->
+                assertEquals(source.id, shown.id)
+                assertEquals(language, shown.language)
+                assertEquals(source.sections.map { it.second.size }, shown.sections.map { it.second.size })
+                assertTrue(shown.html().contains("dir=\"ltr\""))
+            }
         }
     }
 
@@ -33,6 +45,14 @@ class WebTemplatesTest {
         assertTrue(page.contains("--c:#1D4ED8"))
         assertTrue(page.contains("https://wa.me/966500000000\""))
         assertTrue(cafe.brief.contains("#1D4ED8"))
+    }
+
+    @Test
+    fun ownerHeadlineReplacesTheTemplates() {
+        val source = WebTemplates.all.first()
+        val page = source.customised("", "", "  Fresh <today>  ").html()
+        assertTrue(page.contains("Fresh &lt;today&gt;"))
+        assertEquals(source.tagline, source.customised("", "", " ").tagline)
     }
 
     @Test

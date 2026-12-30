@@ -39,9 +39,15 @@ object PptxGenerator {
 
     /** AIRI colour packs. Without the directive line the deck is exactly the plain one. */
     internal enum class Pack(val id: String, val background: String, val text: String, val accent: String) {
-        NIGHT("night", "10131F", "F2F3F8", "8B78F0"),
-        CLOUD("cloud", "F4F6FB", "1B1F33", "4F46E5"),
+        NIGHT("night", "121416", "F1F3F4", "5BB8C9"),
+        CLOUD("cloud", "EAF3F8", "0F2A40", "0369A1"),
         PALM("palm", "0F2A24", "EEF5F1", "E0B354"),
+        SAND("sand", "F3EBDD", "2B2118", "B5652A"),
+        SEA("sea", "E6F0EE", "10303A", "0F766E"),
+        BRICK("brick", "7C2D12", "FFF4EC", "F2C14E"),
+        ROSE("rose", "FBEFF0", "3A1620", "9F1239"),
+        PAPER("paper", "F7F5F0", "16181D", "C2410C"),
+        NILE("nile", "0E2A35", "EAF4F4", "E0A84A"),
     }
 
     private val PACK_LINE = Regex("\\A\\s*@airi-theme:[ \\t]*([A-Za-z]*)[^\\n]*\\n?")
@@ -108,7 +114,11 @@ object PptxGenerator {
             entry(zip, "ppt/tableStyles.xml", "$DECL<a:tblStyleLst xmlns:a=\"$DML\" def=\"{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}\"/>")
             slides.forEachIndexed { index, model ->
                 val number = index + 1
-                entry(zip, "ppt/slides/slide$number.xml", slide(model, number, pack?.let { thread(number, slides.size, XmlText.isRtl(slides.first().title)) }.orEmpty()))
+                val xml = if (pack == null) slide(model, number) else {
+                    val rtl = XmlText.isRtl(slides.first().title)
+                    designedSlide(model, number, rtl, thread(number, slides.size, rtl))
+                }
+                entry(zip, "ppt/slides/slide$number.xml", xml)
                 entry(zip, "ppt/slides/_rels/slide$number.xml.rels", relationships(listOf(Triple("rId1", "$REL/slideLayout", "../slideLayouts/slideLayout1.xml"))))
             }
         }
@@ -188,7 +198,7 @@ object PptxGenerator {
     private fun viewProps() = "$DECL<p:viewPr xmlns:a=\"$DML\" xmlns:r=\"$REL\" xmlns:p=\"$PML\"><p:normalViewPr>" +
         "<p:restoredLeft sz=\"15620\"/><p:restoredTop sz=\"94660\"/></p:normalViewPr><p:gridSpacing cx=\"76200\" cy=\"76200\"/></p:viewPr>"
 
-    private fun slide(model: SlideModel, number: Int, decoration: String): String {
+    private fun slide(model: SlideModel, number: Int): String {
         val count = model.lines.size
         val bodySize = when {
             count <= 6 -> 2800
@@ -200,7 +210,57 @@ object PptxGenerator {
         val bodyParagraphs = if (model.lines.isEmpty()) "<a:p><a:endParaRPr lang=\"en-US\"/></a:p>"
         else model.lines.joinToString("") { paragraph(it, bodySize) }
         val body = placeholder(3, "Content $number", "idx=\"1\"", bodyParagraphs)
-        return "$DECL<p:sld xmlns:a=\"$DML\" xmlns:r=\"$REL\" xmlns:p=\"$PML\"><p:cSld><p:spTree>$GROUP_PROPS$title$body$decoration</p:spTree></p:cSld>" +
+        return "$DECL<p:sld xmlns:a=\"$DML\" xmlns:r=\"$REL\" xmlns:p=\"$PML\"><p:cSld><p:spTree>$GROUP_PROPS$title$body</p:spTree></p:cSld>" +
+            "<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"
+    }
+
+    /** A themed slide, laid out by [SlideDesign]. Text stays editable and in reading order. */
+    private fun designedSlide(model: SlideModel, number: Int, rtl: Boolean, decoration: String): String {
+        val page = SlideDesign.page(number - 1, model.title, model.lines)
+        fun left(x: Long, width: Long) = if (rtl) SlideDesign.WIDTH - x - width else x
+        fun frame(x: Long, y: Long, cx: Long, cy: Long) =
+            "<a:xfrm><a:off x=\"${left(x, cx)}\" y=\"$y\"/><a:ext cx=\"$cx\" cy=\"$cy\"/></a:xfrm>"
+        fun text(words: SlideDesign.Words): String {
+            val own = XmlText.isRtl(words.text)
+            val properties = "<a:pPr algn=\"${if (rtl) "r" else "l"}\" rtl=\"${if (own) 1 else 0}\"><a:buNone/></a:pPr>"
+            val language = if (own) " lang=\"${XmlText.rtlLanguage(words.text)}\"" else ""
+            val colour = if (words.ink == SlideDesign.Ink.ACCENT) "<a:solidFill><a:schemeClr val=\"accent1\"/></a:solidFill>" else ""
+            return "<a:p>$properties<a:r><a:rPr$language sz=\"${words.points * 100}\" dirty=\"0\">$colour</a:rPr>" +
+                "<a:t>${XmlText.escape(words.text)}</a:t></a:r></a:p>"
+        }
+        fun box(id: Int, words: SlideDesign.Words) =
+            "<p:sp><p:nvSpPr><p:cNvPr id=\"$id\" name=\"Text $id\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr>" +
+                "<p:spPr>${frame(words.x, words.y, words.w, words.h)}<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr>" +
+                "<p:txBody><a:bodyPr wrap=\"square\"><a:normAutofit/></a:bodyPr><a:lstStyle/>${text(words)}</p:txBody></p:sp>"
+        fun holder(id: Int, name: String, ph: String, x: Long, y: Long, cx: Long, cy: Long, anchor: String, paragraphs: String) =
+            "<p:sp><p:nvSpPr><p:cNvPr id=\"$id\" name=\"$name\"/><p:cNvSpPr><a:spLocks noGrp=\"1\"/></p:cNvSpPr>" +
+                "<p:nvPr><p:ph $ph/></p:nvPr></p:nvSpPr><p:spPr>${frame(x, y, cx, cy)}</p:spPr>" +
+                "<p:txBody><a:bodyPr anchor=\"$anchor\"><a:normAutofit/></a:bodyPr><a:lstStyle/>$paragraphs</p:txBody></p:sp>"
+
+        val blocks = page.blocks.mapIndexed { index, block ->
+            val id = 10 + index
+            val alpha = if (block.alpha < 100) "<a:alpha val=\"${block.alpha * 1000}\"/>" else ""
+            "<p:sp><p:nvSpPr><p:cNvPr id=\"$id\" name=\"Block $id\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>" +
+                "<p:spPr>${frame(block.x, block.y, block.w, block.h)}<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>" +
+                "<a:solidFill><a:schemeClr val=\"accent1\">$alpha</a:schemeClr></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>"
+        }.joinToString("")
+        val title = page.title
+        val anchor = if (page.layout == SlideDesign.Layout.COVER) "t" else "b"
+        val heading = holder(2, "Title $number", "type=\"title\"", title.x, title.y, title.w, title.h, anchor, text(title))
+        val body = if (page.layout == SlideDesign.Layout.LIST && model.lines.isNotEmpty()) {
+            val size = when {
+                model.lines.size <= 6 -> 2400
+                model.lines.size <= 10 -> 2000
+                else -> 1600
+            }
+            holder(
+                3, "Content $number", "idx=\"1\"", title.x, 1920240L, title.w, 4389120L, "t",
+                model.lines.joinToString("") { paragraph(it, size) },
+            )
+        } else page.words.mapIndexed { index, words -> box(30 + index, words) }.joinToString("")
+        // Blocks first, so the text sits on the cards.
+        return "$DECL<p:sld xmlns:a=\"$DML\" xmlns:r=\"$REL\" xmlns:p=\"$PML\"><p:cSld><p:spTree>" +
+            "$GROUP_PROPS$blocks$heading$body$decoration</p:spTree></p:cSld>" +
             "<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"
     }
 
@@ -259,7 +319,7 @@ object PptxGenerator {
 <a:srgbClr val="F9FAFB"/>
 </a:lt2>
 <a:accent1>
-<a:srgbClr val="4F46E5"/>
+<a:srgbClr val="0F766E"/>
 </a:accent1>
 <a:accent2>
 <a:srgbClr val="0EA5E9"/>

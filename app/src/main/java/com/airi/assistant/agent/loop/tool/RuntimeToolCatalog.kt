@@ -129,7 +129,8 @@ object RuntimeToolCatalog {
                 add("web_search")
                 add("fetch_url")
             }
-            if (listOf("المتصفح", "افتح موقع", "افتح الموقع", "browser", "website").any { requestText.contains(it, ignoreCase = true) }) {
+            if (listOf("المتصفح", "افتح موقع", "افتح الموقع", "browser", "website").any { requestText.substringBefore(com.airi.assistant.ai.CapabilityIntentDetector.QUOTED_DATA_MARK)
+                    .contains(it, ignoreCase = true) }) {
                 add("browser_agent")
             }
             if (intent.requires(CapabilityIntentDetector.Capability.DEVICE_STATE) &&

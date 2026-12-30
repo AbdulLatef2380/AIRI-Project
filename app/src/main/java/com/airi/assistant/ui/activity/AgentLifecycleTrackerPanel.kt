@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -404,41 +406,105 @@ private fun Narration(text: String) {
     )
 }
 
-/** "Working" strip above the composer; tapping it follows the newest step in the AIRI Computer. */
+/**
+ * The one task strip above the composer. While the run is live it follows the newest step; once it
+ * ends it stays as the way back into the results until dismissed. Tapping opens the AIRI Computer.
+ */
 @Composable
 fun ComputerWorkingBar(
     executionId: String,
     timeline: ActivityTimeline,
     host: ComputerSheetHost,
+    onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     SideEffect { host.publish(executionId, timeline) }
-    if (timeline.outcome != RunOutcome.WORKING && timeline.outcome != RunOutcome.WAITING) return
+    val working = timeline.outcome == RunOutcome.WORKING || timeline.outcome == RunOutcome.WAITING
+    // A plain chat reply leaves nothing to go back to.
+    if (!working && timeline.steps.none { it.kind != StepKind.INTERFACE && it.kind != StepKind.MEMORY }) return
     val step = timeline.current ?: timeline.steps.lastOrNull() ?: return
+    val detail = rememberStepDetail(executionId, step.actionId)
+    val now by produceState(System.currentTimeMillis(), working) {
+        while (working) {
+            value = System.currentTimeMillis()
+            delay(1_000)
+        }
+    }
+    val end = if (working) now else timeline.endedAtMs
+    val elapsed = if (timeline.startedAtMs > 0L) (end - timeline.startedAtMs).coerceAtLeast(0L) / 1_000L else 0L
+    val duration = DateUtils.formatElapsedTime(elapsed)
+    val title = when (timeline.outcome) {
+        RunOutcome.WORKING -> stringResource(R.string.activity_working_for, duration)
+        RunOutcome.WAITING -> stringResource(R.string.agent_lifecycle_waiting_approval)
+        RunOutcome.DONE ->
+            if (elapsed > 0L) stringResource(R.string.activity_worked_for, duration)
+            else stringResource(R.string.agent_lifecycle_response_ready)
+        RunOutcome.DONE_WITH_ISSUES -> stringResource(R.string.activity_done_with_issues)
+        RunOutcome.FAILED -> stringResource(R.string.activity_run_failed)
+        RunOutcome.STOPPED -> stringResource(R.string.agent_lifecycle_status_cancelled)
+    }
+    val tint = when (timeline.outcome) {
+        RunOutcome.WORKING -> traceColors().accent
+        RunOutcome.WAITING, RunOutcome.DONE_WITH_ISSUES -> traceWarningColor()
+        RunOutcome.DONE -> traceSuccessColor()
+        RunOutcome.FAILED -> traceFailureColor()
+        RunOutcome.STOPPED -> traceColors().muted
+    }
     Row(
         modifier
             .fillMaxWidth()
             .testTag("agent-working-bar")
-            .clip(AIRIShapes.md)
+            .clip(AIRIShapes.lg)
             .background(traceColors().surface)
-            .clickable(role = Role.Button) { host.open(executionId, timeline, step.id) }
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 12.dp),
+            .border(1.dp, traceColors().frame, AIRIShapes.lg)
+            .clickable(role = Role.Button) {
+                if (working) host.open(executionId, timeline, step.id)
+                else host.openAchievements(executionId, timeline)
+            }
+            .heightIn(min = 56.dp)
+            .padding(start = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StepThumbnail(rememberStepDetail(executionId, step.actionId), step.kind)
+        StepThumbnail(detail, step.kind)
         Spacer(Modifier.width(10.dp))
-        Box(Modifier.size(10.dp).clip(CircleShape).background(traceColors().accent))
-        Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.activity_working_bar), style = MaterialTheme.typography.labelMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(tint))
+                Spacer(Modifier.width(6.dp))
+                Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             Text(
-                rememberStepDetail(executionId, step.actionId)?.label ?: stepLabel(step),
-                style = MaterialTheme.typography.bodySmall,
+                detail?.label ?: stepLabel(step),
+                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
                 color = AiriTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        if (timeline.planTotal > 0) {
+            Text(
+                stringResource(R.string.agent_docked_steps, timeline.planDone, timeline.planTotal),
+                style = MaterialTheme.typography.labelSmall,
+                color = AiriTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+        }
+        if (working) {
+            Icon(
+                Icons.Outlined.ExpandLess,
+                contentDescription = null,
+                tint = traceColors().muted,
+                modifier = Modifier.padding(horizontal = 12.dp).size(20.dp),
+            )
+        } else {
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = stringResource(R.string.agent_docked_dismiss),
+                    tint = traceColors().muted,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }
@@ -590,7 +656,7 @@ internal fun stepLabel(step: ActivityStep): String = when (step.kind) {
     StepKind.FILE_WRITE -> stringResource(R.string.activity_step_file_write)
     StepKind.COMMAND -> stringResource(R.string.activity_step_command)
     StepKind.MEMORY -> stringResource(R.string.activity_step_memory)
-    StepKind.TOOL -> stringResource(R.string.activity_step_tool, step.title)
+    StepKind.TOOL -> stringResource(R.string.activity_step_tool, toolLabel(step.title))
     StepKind.CONNECTOR -> stringResource(R.string.activity_step_connector, step.title)
 }
 

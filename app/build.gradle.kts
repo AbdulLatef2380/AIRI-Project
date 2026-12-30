@@ -1,3 +1,5 @@
+import java.net.URI
+import java.security.MessageDigest
 import java.util.Base64
 import java.util.zip.ZipFile
 import java.util.zip.ZipEntry
@@ -57,6 +59,53 @@ val accessibilityAutomationEnabled = (project.findProperty("accessibilityAutomat
     .equals("true", ignoreCase = true)
 // Play can never turn automation on: both the profile and the explicit flag are needed.
 val accessibilityAllowed = airiDistribution == "direct" && accessibilityAutomationEnabled
+
+// The wake-word detector ships inside the APK, so the person downloads nothing. It is fetched once
+// per build machine and checked against its hash. -Pairi.skipWakeModel=true builds without it.
+abstract class FetchWakeModel : DefaultTask() {
+    @get:Input abstract val url: Property<String>
+    @get:Input abstract val sha256: Property<String>
+    @get:Input abstract val skip: Property<Boolean>
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun fetch() {
+        val folder = outputDir.get().asFile.resolve("wake")
+        folder.deleteRecursively()
+        if (skip.get()) return
+        folder.mkdirs()
+        val target = folder.resolve("wake-en.zip")
+        URI(url.get()).toURL().openStream().use { input ->
+            target.outputStream().use { input.copyTo(it) }
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+        target.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+        if (actual != sha256.get()) {
+            target.delete()
+            throw GradleException("Wake-word detector hash mismatch: $actual")
+        }
+    }
+}
+
+val fetchWakeModel = tasks.register<FetchWakeModel>("fetchWakeModel") {
+    url.set("https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip")
+    sha256.set("30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498")
+    skip.set(providers.gradleProperty("airi.skipWakeModel").map { it == "true" }.orElse(false))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(fetchWakeModel, FetchWakeModel::outputDir)
+    }
+}
 
 // The Play manifest must not declare an AccessibilityService at all, so the
 // declaration lives in an overlay that only the opted-in Direct build merges.

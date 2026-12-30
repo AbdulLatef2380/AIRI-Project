@@ -282,6 +282,18 @@ fun SettingsScreen(
                     onClick  = { onNavigate(AiriRoute.COMPUTER_USE) }
                 )
                 SettingsDivider()
+                val browserContext = androidx.compose.ui.platform.LocalContext.current
+                SettingsNavItem(
+                    icon     = Icons.Outlined.Apps,
+                    iconTint = CosmicAccent,
+                    label    = stringResource(R.string.airi_browser_title),
+                    onClick  = {
+                        browserContext.startActivity(
+                            android.content.Intent(browserContext, com.airi.assistant.agent.browser.AiriBrowserActivity::class.java),
+                        )
+                    }
+                )
+                SettingsDivider()
                 SettingsNavItem(
                     icon     = Icons.Outlined.Memory,
                     iconTint = CosmicAccent,

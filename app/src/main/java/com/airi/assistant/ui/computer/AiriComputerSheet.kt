@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -51,6 +53,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
@@ -97,6 +100,9 @@ import com.airi.assistant.computer.capture.ScreenCaptureService
 import com.airi.assistant.core.LiveStepDetail
 import com.airi.assistant.core.LiveStepStore
 import com.airi.assistant.core.ServiceLocator
+import com.airi.assistant.core.RunControl
+import com.airi.assistant.agent.durable.DurableTaskStatus
+import com.airi.assistant.agent.loop.verification.PythonSyntaxChecker
 import com.airi.assistant.ui.activity.ActivityStep
 import com.airi.assistant.ui.activity.ActivityTimeline
 import com.airi.assistant.ui.activity.StepKind
@@ -186,6 +192,7 @@ internal fun AiriComputerSheet(
                         onPin(it)
                         onTab(ComputerTab.SCREEN)
                     }
+                    ComputerTab.TASKS -> TasksPane()
                     ComputerTab.STEPS -> StepsPane(executionId, timeline.steps, step.id) {
                         onPin(it)
                         onTab(ComputerTab.SCREEN)
@@ -200,6 +207,7 @@ private fun tabLabel(tab: ComputerTab): Int = when (tab) {
     ComputerTab.SCREEN -> R.string.computer_tab_screen
     ComputerTab.ACHIEVEMENTS -> R.string.computer_tab_achievements
     ComputerTab.STEPS -> R.string.computer_tab_steps
+    ComputerTab.TASKS -> R.string.computer_tab_tasks
 }
 
 @Composable
@@ -226,7 +234,9 @@ private fun SheetHeader(
         Column(Modifier.weight(1f)) {
             Text(stringResource(R.string.activity_computer_title), style = MaterialTheme.typography.titleMedium)
             Text(
-                stringResource(R.string.computer_progress, achievements.doneSteps, achievements.totalSteps),
+                timeline.current?.let { now ->
+                    stringResource(R.string.computer_working_step, timeline.steps.indexOfFirst { it.id == now.id } + 1, timeline.steps.size)
+                } ?: stringResource(R.string.computer_progress, achievements.doneSteps, achievements.totalSteps),
                 style = MaterialTheme.typography.labelMedium,
                 color = if (timeline.failedCount > 0) traceWarningColor() else AiriTheme.onSurfaceVariant,
             )
@@ -307,6 +317,30 @@ private fun ScreenPane(
                         .background(traceFailureColor().copy(alpha = 0.10f)).padding(10.dp),
                 )
             }
+            val context = LocalContext.current
+            val report = listOfNotNull(
+                detail?.label ?: stepLabel(step),
+                step.problem?.let { stringResource(problemText(it)) },
+                detail?.output?.takeIf(String::isNotBlank),
+            ).joinToString("\n")
+            Text(
+                stringResource(R.string.computer_kept_steps, timeline.steps.count { it.state == StepState.DONE }),
+                style = MaterialTheme.typography.labelMedium,
+                color = AiriTheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            Row {
+                TextButton(onClick = { copyText(context, "AIRI", report) }) {
+                    Text(stringResource(R.string.computer_copy_error))
+                }
+                if (timeline.current == null) {
+                    var asked by rememberSaveable(step.id) { mutableStateOf(false) }
+                    val prompt = stringResource(R.string.computer_continue_prompt, detail?.label ?: stepLabel(step))
+                    TextButton(enabled = !asked, onClick = { asked = RunControl.followUps.tryEmit(prompt) }) {
+                        Text(stringResource(R.string.computer_continue))
+                    }
+                }
+            }
         }
         // Each step starts at its own top.
         key(step.id) {
@@ -321,6 +355,7 @@ private fun ScreenPane(
             }
         }
         Rail(timeline.steps, step.id, onPin)
+        SteerBox(executionId, running = timeline.current != null)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(enabled = index > 0, onClick = { onPin(timeline.steps[index - 1].id) }) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.activity_previous))
@@ -591,6 +626,28 @@ private fun AchievementsPane(
                     stringResource(if (work.created) R.string.computer_file_created else R.string.computer_file_edited),
                     trailing = { LineCounts(work.added, work.removed) },
                 ) { openFile = work.name }
+                // Saved is recorded; running is only claimed when a successful command names the file.
+                val ran = achievements.commands.any { it.state == StepState.DONE && work.name in it.command }
+                Text(
+                    stringResource(if (ran) R.string.computer_badge_ran else R.string.computer_badge_not_run),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (ran) traceSuccessColor() else traceWarningColor(),
+                    modifier = Modifier.padding(start = 42.dp),
+                )
+                if (work.name.endsWith(".py")) {
+                    // Content of exactly the cap was cut by the step store; checking it would mislead.
+                    if (work.current.length != LiveStepStore.MAX_CHARS) {
+                        val checked = remember(work.current) { PythonSyntaxChecker.check(work.current) }
+                        val issue = (checked as? PythonSyntaxChecker.Result.Failed)?.issues?.firstOrNull()
+                        Text(
+                            issue?.let { stringResource(R.string.computer_syntax_problem, it.toString()) }
+                                ?: stringResource(R.string.computer_syntax_ok),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (issue == null) traceSuccessColor() else traceFailureColor(),
+                        )
+                    }
+                    CodeBlock("python ${work.name}", stringResource(R.string.computer_how_to_run))
+                }
             }
         }
         if (artifacts.isNotEmpty()) {
@@ -719,19 +776,115 @@ private fun LineCounts(added: Int, removed: Int) {
 
 // ── Steps ────────────────────────────────────────────────────────────────────
 
+/** The run as one thread: a node per step, with the evidence that was actually recorded. */
 @Composable
 private fun StepsPane(executionId: String, steps: List<ActivityStep>, shownId: String, onShowStep: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxWidth().fillMaxHeight().verticalScroll(rememberScrollState()).padding(16.dp)) {
         steps.forEachIndexed { index, step ->
             val detail = LiveStepStore.get(executionId, step.actionId)
             val subject = detail?.let { it.inputs["query"] ?: it.inputs["command"] ?: it.inputs["url"] ?: fileNameOf(it) }
+            val color = if (step.state == StepState.FAILED) traceFailureColor() else kindColor(step.kind)
+            Row(
+                Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+                    .clickable(role = Role.Button) { onShowStep(step.id) },
+            ) {
+                Column(Modifier.width(20.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier.padding(top = 4.dp).size(14.dp).clip(CircleShape)
+                            .background(if (step.id == shownId) color else Color.Transparent)
+                            .border(3.dp, color, CircleShape),
+                    )
+                    if (index < steps.lastIndex) {
+                        Box(Modifier.width(2.dp).weight(1f).background(traceColors().frame))
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f).padding(bottom = 16.dp)) {
+                    Text(
+                        detail?.label ?: stepLabel(step),
+                        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+                    )
+                    Text(
+                        listOfNotNull(
+                            stringResource(stateText(step.state)),
+                            step.durationMs?.takeIf { it >= 1_000L }?.let { DateUtils.formatElapsedTime(it / 1_000L) },
+                            subject?.lineSequence()?.first(),
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AiriTheme.onSurfaceVariant,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    val written = detail?.after
+                    if (step.state == StepState.DONE && written != null) {
+                        Text(
+                            stringResource(R.string.computer_proof_saved, written.lines().size),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = traceSuccessColor(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ── Guidance and background tasks ────────────────────────────────────────────
+
+@Composable
+private fun SteerBox(executionId: String, running: Boolean) {
+    val pending by RunControl.pending.collectAsStateWithLifecycle()
+    val waiting = pending[executionId].orEmpty()
+    var text by rememberSaveable(executionId) { mutableStateOf("") }
+    if (running) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                placeholder = { Text(stringResource(R.string.computer_steer_hint)) },
+                maxLines = 2,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                enabled = text.isNotBlank(),
+                onClick = { RunControl.steer(executionId, text); text = "" },
+            ) { Text(stringResource(R.string.computer_steer_send)) }
+        }
+        if (waiting.isNotEmpty()) Note(R.string.computer_steer_waiting)
+    } else if (waiting.isNotEmpty()) {
+        // The run ended before reading it: say so and let the person send it.
+        Note(R.string.computer_steer_missed)
+        TextButton(onClick = {
+            val message = RunControl.drain(executionId).joinToString("\n")
+            RunControl.followUps.tryEmit(message)
+        }) { Text(stringResource(R.string.computer_steer_resend)) }
+    }
+}
+
+@Composable
+private fun TasksPane() {
+    val manager = remember { runCatching { ServiceLocator.durableTaskManager }.getOrNull() }
+    val source = remember(manager) { manager?.tasks ?: MutableStateFlow(emptyList()) }
+    val tasks by source.collectAsStateWithLifecycle()
+    val finished = setOf(DurableTaskStatus.COMPLETED, DurableTaskStatus.FAILED, DurableTaskStatus.CANCELLED)
+    // Unfinished first, so a stuck task is easy to find and cancel.
+    val shown = tasks.sortedBy { it.status in finished }.take(50)
+    Column(Modifier.fillMaxWidth().fillMaxHeight().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        if (shown.isEmpty()) Note(R.string.computer_tasks_empty)
+        shown.forEach { task ->
             ItemRow(
-                kindIconFor(step.kind),
-                if (step.state == StepState.FAILED) traceFailureColor() else kindColor(step.kind),
-                "${index + 1}. ${detail?.label ?: stepLabel(step)}",
-                listOfNotNull(stringResource(stateText(step.state)), subject?.lineSequence()?.first()).joinToString(" · "),
-                trailing = { if (step.id == shownId) Text("●", color = kindColor(step.kind)) },
-            ) { onShowStep(step.id) }
+                Icons.Outlined.TaskAlt,
+                if (task.status == DurableTaskStatus.FAILED) traceFailureColor() else AiriKindCommand,
+                task.title,
+                task.status.name.lowercase().replace('_', ' '),
+                trailing = {
+                    if (task.status !in finished) {
+                        TextButton(onClick = { manager?.cancel(task.id) }) {
+                            Text(stringResource(R.string.computer_task_cancel))
+                        }
+                    }
+                },
+                onClick = null,
+            )
         }
     }
 }

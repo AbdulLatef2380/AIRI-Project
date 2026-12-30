@@ -284,7 +284,10 @@ class DurableTaskManager(private val context: Context) : AutoCloseable, com.airi
         val firstQueued = DurableTaskSchedulingPolicy.order(taskCache.values.filter {
             it.status == DurableTaskStatus.QUEUED
         }).firstOrNull()
-        if (firstQueued != null && firstQueued.id != taskId) {
+        // A foreground chat turn cannot wait in the queue: a refusal strips every side-effect tool
+        // from the turn. One older task left QUEUED must not block all later messages.
+        val foregroundChat = existing.agentId == "agent-loop" && !existing.showNotification
+        if (!foregroundChat && firstQueued != null && firstQueued.id != taskId) {
             markQueuedWait(existing, TaskQueueWaitReason.HIGHER_PRIORITY_TASK)
             return false
         }

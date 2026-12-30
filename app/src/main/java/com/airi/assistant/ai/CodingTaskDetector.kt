@@ -88,7 +88,13 @@ object CodingTaskDetector {
     private const val MAX_VERB_TO_TARGET_DISTANCE = 4
 
     fun detect(input: String): Match? {
-        val tokens = tokenRegex.findAll(CapabilityIntentDetector.normalize(input)).map { it.value }.toList()
+        MultilingualIntent.detect(input)?.let { found ->
+            if (CapabilityIntentDetector.Capability.CODE_TASK !in found) return null
+            val named = languages.filter { it in input.lowercase() }.sortedByDescending { it.length }
+            return Match(languages = named.take(1), verb = "create", target = "code")
+        }
+        val meaning = SoftwareNounSense.mask(CapabilityIntentDetector.normalize(input))
+        val tokens = tokenRegex.findAll(meaning).map { it.value }.toList()
         if (tokens.size < 2) return null
         val tokenVariants = tokens.map(::variants)
         if (tokenVariants.first().any { it in nonBuildOpeners }) return null

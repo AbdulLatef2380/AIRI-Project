@@ -1,5 +1,8 @@
 package com.airi.assistant.voice
 
+import com.airi.assistant.system.DefaultAssistantManager
+import android.os.Looper
+import android.os.Handler
 import android.app.Notification
 import com.airi.assistant.core.ExecutionTraceGateway
 import android.app.NotificationChannel
@@ -165,6 +168,7 @@ class LiveVoiceService : Service() {
             ACTION_START_TURNS -> beginTurns(intent ?: Intent())
             ACTION_STOP -> endRealtime(null)
             ACTION_TOGGLE_MUTE -> toggleMute()
+            ACTION_TOGGLE_SHARE -> toggleScreenShare()
         }
         // A microphone service must never be restarted by the system on its own.
         return START_NOT_STICKY
@@ -184,7 +188,23 @@ class LiveVoiceService : Service() {
         if (realtimeState.value.phase != RealtimePhase.OFF) realtimeState.value = RealtimeUi()
         session.endSession()
         serviceScope.cancel()
+        resumeWakeWord()
         super.onDestroy()
+    }
+
+    /**
+     * A conversation started by the wake word can end with no screen of ours open. Only the system
+     * assistant may restart a microphone service from there; inside the app the chat does it.
+     */
+    private fun resumeWakeWord() {
+        val app = applicationContext
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (realtimeState.value.phase == RealtimePhase.OFF && VoiceCaptureArbiter.currentOwner == null &&
+                DefaultAssistantManager.isDefaultAssistant(app)
+            ) {
+                HotwordService.resumeIfEnabled(app)
+            }
+        }, 600)
     }
 
     private fun promoteToForeground(): Boolean {
@@ -654,6 +674,7 @@ class LiveVoiceService : Service() {
         private const val NOTIFICATION_ID = 1001
 
         const val ACTION_TOGGLE_MUTE = "com.airi.assistant.action.VOICE_MUTE"
+        const val ACTION_TOGGLE_SHARE = "com.airi.assistant.action.VOICE_SHARE"
         const val ACTION_START_REALTIME = "com.airi.assistant.action.VOICE_REALTIME"
         private const val ACTION_START_TURNS = "com.airi.assistant.action.VOICE_TURNS"
         private const val EXTRA_SCREEN_TEXT = "screen_text"
@@ -696,6 +717,12 @@ class LiveVoiceService : Service() {
             if (current.phase == RealtimePhase.OFF) return
             turnTarget?.setSharing(sharing)
             realtimeState.value = current.copy(sharingScreen = sharing, screenWithheld = sharing && withheld)
+        }
+
+        fun toggleScreenShare(context: Context) {
+            context.startService(
+                Intent(context, LiveVoiceService::class.java).setAction(ACTION_TOGGLE_SHARE)
+            )
         }
 
         fun toggleMute(context: Context) {

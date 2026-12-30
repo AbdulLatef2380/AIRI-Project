@@ -106,7 +106,9 @@ class GeminiAdapter(
             conn = transport.open(url).apply {
                 requestMethod = "POST"
                 connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout    = READ_TIMEOUT_MS
+                // A function call arrives whole, after generation: the socket can stay quiet for
+                // minutes. A 90s timeout would restart the same generation again and again.
+                readTimeout    = if (request.toolDefinitions.isNotEmpty()) TOOL_READ_TIMEOUT_MS else READ_TIMEOUT_MS
                 doOutput       = true
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("Accept", "text/event-stream")
@@ -419,5 +421,6 @@ class GeminiAdapter(
         }
         private const val CONNECT_TIMEOUT_MS = 10_000
         private const val READ_TIMEOUT_MS    = 90_000
+        private const val TOOL_READ_TIMEOUT_MS = 300_000
     }
 }

@@ -1,5 +1,9 @@
 package com.airi.assistant.ui.text
 
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -391,21 +395,32 @@ private fun ToolOutputCard(
         shape = AIRIShapes.sm,
     ) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
-            Text(
-                text = stringResource(R.string.assistant_tool_output_label, output.toolName, output.step),
-                color = AiriTheme.onSurfaceVariant,
-                fontSize = 11.sp,
-            )
-            IconButton(
-                onClick = { expanded = !expanded },
-                modifier = Modifier.size(40.dp),
+            // The whole header toggles the result. A lone copy icon here read as an empty card.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 40.dp)
+                    .clickable(
+                        onClickLabel = stringResource(
+                            if (expanded) R.string.assistant_tool_output_hide
+                            else R.string.assistant_tool_output_show,
+                        ),
+                    ) { expanded = !expanded },
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.ContentCopy,
-                    contentDescription = stringResource(
-                        if (expanded) R.string.assistant_tool_output_hide
-                        else R.string.assistant_tool_output_show,
+                Text(
+                    text = stringResource(
+                        R.string.assistant_tool_output_label,
+                        com.airi.assistant.ui.activity.toolLabel(output.toolName),
+                        output.step,
                     ),
+                    color = AiriTheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    contentDescription = null,
                     tint = AiriTheme.onSurfaceVariant,
                 )
             }

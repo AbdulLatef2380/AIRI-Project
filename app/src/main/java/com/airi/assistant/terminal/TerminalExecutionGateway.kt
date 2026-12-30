@@ -104,7 +104,7 @@ class TerminalExecutionGateway(
             if (!source.isDirectory) return
             source.listFiles { f -> f.isFile && !f.name.startsWith(".") && f.length() <= SEED_MAX_FILE_BYTES }
                 .orEmpty()
-                .sortedBy { it.name }
+                .sortedByDescending { it.lastModified() }
                 .take(SEED_MAX_FILES)
                 .forEach { it.copyTo(java.io.File(target, it.name), overwrite = true) }
         }

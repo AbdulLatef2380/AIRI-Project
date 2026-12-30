@@ -1174,10 +1174,12 @@ fun ChatScreen(
                             planViewModel = agentPlanViewModel
                         )
                     }
-                    if (agentState.isWorking && agentState.sessionId == currentSessionId &&
-                        agentState.executionId.isNotBlank() &&
-                        // A multi-step plan already has its own docked pill.
-                        agentState.nodesTotal == 0
+                    var dismissedTaskBar by rememberSaveable { mutableStateOf("") }
+                    val taskEnded = agentState.executionStage == ExecutionStage.COMPLETED ||
+                        agentState.executionStage == ExecutionStage.FAILED ||
+                        agentState.executionStage == ExecutionStage.CANCELLED
+                    if ((agentState.isWorking || taskEnded) && agentState.sessionId == currentSessionId &&
+                        agentState.executionId.isNotBlank() && agentState.executionId != dismissedTaskBar
                     ) {
                         LiveComputerBar(
                             executionId = agentState.executionId,
@@ -1185,7 +1187,9 @@ fun ChatScreen(
                                 it.executionId == agentState.executionId && it.sessionId == currentSessionId
                             },
                             activityEvents = agentActivityState.value.filter { it.executionId == agentState.executionId },
+                            isWorking = agentState.isWorking,
                             host = computerSheetHost,
+                            onDismiss = { dismissedTaskBar = agentState.executionId },
                         )
                     }
                     // The live execution feed is rendered inside the assistant
@@ -1212,10 +1216,6 @@ fun ChatScreen(
                     voicePartial  = partialVoiceInput,
                     smartReplies  = smartReplies,
                     hasUserSentMessage = messages.any { it.isUser },
-                    agentTaskLabel = agentState.activeNodeAction.ifBlank { agentState.activeGoalDescription },
-                    agentCompletedSteps = agentState.nodesCompleted,
-                    agentTotalSteps = agentState.nodesTotal,
-                    agentTaskCompleted = agentState.executionStage == ExecutionStage.COMPLETED,
                     sessionKey = currentSessionId.toString(),
                     onSend        = { text, onAccepted ->
                             val toSend = pendingAttachments
@@ -1548,6 +1548,7 @@ fun ChatScreen(
                 onExportMarkdown   = { exportMdLauncher.launch(ChatExporter.buildFileName("md")) },
                 onFeedback         = { uid, liked -> viewModel.submitFeedback(uid, liked) },
                 onOpenRun          = { runId -> onNavigate(AiriRoute.agentRun(runId)) },
+                onFollowUp         = { words -> viewModel.clearSmartReplies(); viewModel.sendMessage(words) },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = if (showChatSearch) 72.dp else 0.dp)
@@ -2468,17 +2469,20 @@ private fun LiveComputerBar(
     executionId: String,
     entries: List<ExecutionTraceEvent>,
     activityEvents: List<com.airi.assistant.ui.activity.ActivityEvent>,
+    isWorking: Boolean,
     host: com.airi.assistant.ui.activity.ComputerSheetHost,
+    onDismiss: () -> Unit,
 ) {
     val projection = com.airi.assistant.ui.trace.rememberExecutionProjection(executionId, entries, activityEvents)
     if (!projection.admitted || projection.events.isEmpty()) return
-    val timeline = remember(projection) {
-        com.airi.assistant.ui.activity.buildActivityTimeline(projection, isWorking = true)
+    val timeline = remember(projection, isWorking) {
+        com.airi.assistant.ui.activity.buildActivityTimeline(projection, isWorking)
     }
     com.airi.assistant.ui.activity.ComputerWorkingBar(
         executionId = executionId,
         timeline = timeline,
         host = host,
+        onDismiss = onDismiss,
         modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
     )
 }
@@ -2521,6 +2525,7 @@ fun ChatMessageList(
     onExportMarkdown: (String) -> Unit = {},
     onFeedback: (uid: String, liked: Boolean) -> Unit = { _, _ -> },
     onOpenRun: ((String) -> Unit)? = null,
+    onFollowUp: ((String) -> Unit)? = null,
     onNavigate: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -2885,6 +2890,7 @@ fun ChatMessageList(
                                 onExportMarkdown = onExportMarkdown,
                                 initialFeedback = msg.feedback,
                                 onOpenRun       = onOpenRun,
+                                onFollowUp      = onFollowUp,
                                 onInteractiveAction = onInteractiveAction,
                                 onLocalInteractiveAction = onLocalInteractiveAction,
                                 onPreviewArtifact = { artifactId -> onNavigate(AiriRoute.artifactPreview(artifactId)) },
@@ -3699,6 +3705,8 @@ fun AiBubble(
     onOpenRun: ((String) -> Unit)? = null,
     /** Asks for another answer; set only on the latest reply. */
     onRegenerate: (() -> Unit)? = null,
+    /** Sends a follow-up about this reply as the person's next message. */
+    onFollowUp: ((String) -> Unit)? = null,
 ) {
     val context   = LocalContext.current
     val haptic    = LocalHapticFeedback.current
@@ -3913,20 +3921,33 @@ fun AiBubble(
 
                     if (showContextMenu) {
                         val canCopy = messageTarget.canPerform(ContentUnitAction.COPY)
+                        // Only the latest reply is unambiguous; an older one is quoted so AIRI knows which.
+                        val quoted = if (onRegenerate != null) "" else "\n\n> " + text.take(1500).replace("\n", "\n> ")
                         AiriReplySheet(
-                            preview = text.take(140),
-                            quick = listOfNotNull(
+                            reply = text,
+                            followUps = onFollowUp?.let { ask ->
+                                listOf(
+                                    Triple(Icons.Outlined.Compress, R.string.reply_shorten, R.string.reply_shorten_prompt),
+                                    Triple(Icons.Outlined.UnfoldMore, R.string.reply_expand, R.string.reply_expand_prompt),
+                                    Triple(Icons.Outlined.Lightbulb, R.string.reply_simplify, R.string.reply_simplify_prompt),
+                                    Triple(Icons.Outlined.Slideshow, R.string.reply_slides, R.string.reply_slides_prompt),
+                                ).map { (icon, label, prompt) ->
+                                    val words = stringResource(prompt)
+                                    ReplyAction(icon, label) { ask(words + quoted) }
+                                }
+                            }.orEmpty(),
+                            tools = listOfNotNull(
                                 ReplyAction(Icons.Outlined.ContentCopy, R.string.copy) { performMessageAction(ContentUnitAction.COPY) }.takeIf { canCopy },
+                                ReplyAction(Icons.Outlined.TextFields, R.string.select_text) { isSelectingText = true },
                                 ReplyAction(Icons.Outlined.VolumeUp, R.string.reply_read_aloud) { performMessageAction(ContentUnitAction.SPEAK) }
                                     .takeIf { messageTarget.canPerform(ContentUnitAction.SPEAK) },
                                 ReplyAction(Icons.Outlined.Share, R.string.reply_share) { onShare(text) },
                                 onRegenerate?.let { ReplyAction(Icons.Outlined.Refresh, R.string.reply_again, it) },
                             ),
-                            rows = listOfNotNull(
-                                ReplyAction(Icons.Outlined.TextFields, R.string.select_text) { isSelectingText = true },
-                                ReplyAction(Icons.Outlined.PictureAsPdf, R.string.chat_export_pdf) { performMessageAction(ContentUnitAction.EXPORT_PDF) }
+                            exports = listOfNotNull(
+                                ReplyAction(Icons.Outlined.PictureAsPdf, R.string.reply_file_pdf) { performMessageAction(ContentUnitAction.EXPORT_PDF) }
                                     .takeIf { messageTarget.canPerform(ContentUnitAction.EXPORT_PDF) },
-                                ReplyAction(Icons.Outlined.Description, R.string.chat_export_markdown) { performMessageAction(ContentUnitAction.EXPORT_MARKDOWN) }
+                                ReplyAction(Icons.Outlined.Description, R.string.reply_file_markdown) { performMessageAction(ContentUnitAction.EXPORT_MARKDOWN) }
                                     .takeIf { messageTarget.canPerform(ContentUnitAction.EXPORT_MARKDOWN) },
                             ),
                             feedback = initialFeedback,
@@ -4061,6 +4082,9 @@ fun AiBubble(
                 pendingExternalLink = null
                 val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link.uri.toString())).apply {
                     addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (link.kind == AssistantLink.Kind.EXTERNAL_WEB) {
+                        setClass(context, com.airi.assistant.agent.browser.AiriBrowserActivity::class.java)
+                    }
                 }
                 val opened = runCatching {
                     if (intent.resolveActivity(context.packageManager) == null) false
@@ -4550,10 +4574,6 @@ fun AiriChatInputBar(
     onRemoveAttachment: (String) -> Unit = {},
     imageInputEnabled: Boolean = true,
     onDropFiles: (List<Uri>) -> Unit = {}
-    ,agentTaskLabel: String = ""
-    ,agentCompletedSteps: Int = 0
-    ,agentTotalSteps: Int = 0
-    ,agentTaskCompleted: Boolean = false
     ,modePlaceholder: String? = null
     // A creation mode holds enough to send without typed words.
     ,modeReady: Boolean = false
@@ -4933,14 +4953,6 @@ fun AiriChatInputBar(
                         }
                     }
                 }
-            }
-            if (agentTotalSteps > 0 && (isGenerating || agentTaskCompleted)) {
-                DockedTaskPill(
-                    label = agentTaskLabel,
-                    completedSteps = agentCompletedSteps,
-                    totalSteps = agentTotalSteps,
-                    isWorking = isGenerating,
-                )
             }
             if (isDragActive) {
                 Surface(

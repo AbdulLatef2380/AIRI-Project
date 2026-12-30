@@ -12,7 +12,7 @@ internal object CreationRequest {
     /** Commands and questions go out exactly as typed, and leave the mode on. */
     fun applies(words: String): Boolean {
         val text = words.trim()
-        return text.isNotEmpty() && text.first() !in "/@" && text.last() !in "?؟"
+        return text.isNotEmpty() && text.first() !in "/@" && text.last() !in "?؟？"
     }
 
     /** The lead is skipped when the words already ask for something to be generated. */

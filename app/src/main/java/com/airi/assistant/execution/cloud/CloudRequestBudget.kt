@@ -1,5 +1,6 @@
 package com.airi.assistant.execution.cloud
 
+import com.airi.assistant.ai.OutputBudgetPolicy
 import com.airi.assistant.execution.CapabilityProfile
 import com.airi.assistant.execution.ExecutionRequest
 
@@ -8,6 +9,7 @@ object CloudRequestBudget {
     const val GEMINI_INPUT_CONTEXT_TOKENS = 1_048_576
     const val GEMINI_MAX_OUTPUT_TOKENS = 65_536
     const val GEMINI_MIN_OUTPUT_TOKENS = 8_192
+    const val GEMINI_LONG_FORM_OUTPUT_TOKENS = 32_768
 
     /**
      * Gemini prices media from its decoded content (for example, image tiles and
@@ -28,7 +30,11 @@ object CloudRequestBudget {
     }
 
     fun geminiOutputBudget(requestedTokens: Int): Int =
-        requestedTokens.coerceAtLeast(GEMINI_MIN_OUTPUT_TOKENS)
+        // Hidden reasoning shares this cap, so a long-form request (a whole program) needs
+        // headroom above its visible budget or it stops at MAX_TOKENS.
+        (if (requestedTokens >= OutputBudgetPolicy.CODE_TASK_TOKENS) {
+            requestedTokens.coerceAtLeast(GEMINI_LONG_FORM_OUTPUT_TOKENS)
+        } else requestedTokens.coerceAtLeast(GEMINI_MIN_OUTPUT_TOKENS))
             .coerceAtMost(GEMINI_MAX_OUTPUT_TOKENS)
 
     private fun usesGeminiContext(request: ExecutionRequest): Boolean {

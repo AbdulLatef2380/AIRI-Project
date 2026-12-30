@@ -65,7 +65,7 @@ object VisionImage {
      *
      * This is the ONLY entry point that touches `contentResolver.openInputStream`.
      */
-    fun decodeAndDownscale(ctx: Context, uri: Uri): Bitmap? {
+    fun decodeAndDownscale(ctx: Context, uri: Uri, maxSide: Int = MAX_LONGEST_SIDE_PX): Bitmap? {
         val resolver = ctx.contentResolver
         val orientation = runCatching {
             resolver.openInputStream(uri)?.use { input ->
@@ -109,8 +109,8 @@ object VisionImage {
         // (see Android docs: inSampleSize MUST be a power of two).
         var sampleSize = 1
         while (
-            (srcW / sampleSize) > MAX_LONGEST_SIDE_PX ||
-            (srcH / sampleSize) > MAX_LONGEST_SIDE_PX
+            (srcW / sampleSize) > maxSide ||
+            (srcH / sampleSize) > maxSide
         ) {
             sampleSize *= 2
         }
@@ -146,7 +146,7 @@ object VisionImage {
         // The sample step rounds down; for awkward source ratios the long
         // side may still exceed our cap. Apply an exact bilinear downscale
         // as a final guarantee.
-        return rotateToUpright(downscaleBitmap(sampled), orientation)
+        return rotateToUpright(downscaleBitmap(sampled, maxSide), orientation)
     }
 
     internal fun rotateToUpright(source: Bitmap, orientation: Int): Bitmap {
@@ -182,12 +182,12 @@ object VisionImage {
      * already within the cap. Recycles the input when a new bitmap is
      * created — callers MUST treat the input as invalid after this call.
      */
-    fun downscaleBitmap(src: Bitmap): Bitmap {
+    fun downscaleBitmap(src: Bitmap, maxSide: Int = MAX_LONGEST_SIDE_PX): Bitmap {
         val w = src.width
         val h = src.height
         val longest = maxOf(w, h)
-        if (longest <= MAX_LONGEST_SIDE_PX) return src
-        val scale = MAX_LONGEST_SIDE_PX.toFloat() / longest
+        if (longest <= maxSide) return src
+        val scale = maxSide.toFloat() / longest
         val dstW = (w * scale).toInt().coerceAtLeast(1)
         val dstH = (h * scale).toInt().coerceAtLeast(1)
         val scaled = try {

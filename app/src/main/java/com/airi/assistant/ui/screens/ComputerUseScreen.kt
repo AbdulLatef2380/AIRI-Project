@@ -1,5 +1,41 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import com.airi.assistant.ui.theme.AiriBg
+import com.airi.assistant.ui.theme.AiriBorder
+import com.airi.assistant.ui.theme.AiriCard
+import com.airi.assistant.ui.theme.AiriLink
+import com.airi.assistant.ui.theme.AiriLive
+import com.airi.assistant.ui.theme.AiriText
+import com.airi.assistant.ui.theme.AiriTextMuted
+import com.airi.assistant.ui.theme.CosmicAccent
+import com.airi.assistant.ui.theme.CosmicOnAccent
+import android.content.ComponentName
+import android.content.Intent
+import android.provider.Settings
+import android.service.voice.VoiceInteractionService
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import android.app.Activity
 import android.media.projection.MediaProjectionManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -152,123 +188,177 @@ fun ComputerUseScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onBack) { Text(stringResource(R.string.back)) }
-            Text(stringResource(R.string.computer_use_title), style = MaterialTheme.typography.titleLarge)
-        }
-        OutlinedButton(onClick = {
-            context.startActivity(
-                android.content.Intent(context, com.airi.assistant.agent.browser.AiriBrowserActivity::class.java),
-            )
-        }) { Text(stringResource(R.string.airi_browser_open)) }
-        // The person chooses the assistant in system settings; AIRI cannot do it for them.
-        OutlinedButton(onClick = {
-            runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS)) }
-        }) { Text(stringResource(R.string.assistant_bar_set_default)) }
-        Text(stringResource(R.string.assistant_disclosure), style = MaterialTheme.typography.bodySmall)
-        // Prominent disclosure, shown before the system consent dialog.
-        Text(stringResource(R.string.computer_use_disclosure), style = MaterialTheme.typography.bodySmall)
-        Text(stringResource(R.string.computer_use_follows_cloud), style = MaterialTheme.typography.bodySmall)
+    val assistantName = remember {
+        ComponentName(context, com.airi.assistant.assistant.AiriInteractionService::class.java)
+    }
+    var isDefault by remember { mutableStateOf(VoiceInteractionService.isActiveService(context, assistantName)) }
+    // Checked again on return, so the screen shows what the person chose.
+    val assistantSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        isDefault = VoiceInteractionService.isActiveService(context, assistantName)
+    }
+    var showPrivacy by rememberSaveable { mutableStateOf(false) }
 
-        if (!projecting) {
-            OutlinedTextField(
-                value = task,
-                onValueChange = { task = it.take(1_000) },
-                label = { Text(stringResource(R.string.computer_use_task_hint)) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Button(
-                onClick = {
-                    val manager = context.getSystemService(MediaProjectionManager::class.java)
-                    consent.launch(manager.createScreenCaptureIntent())
-                },
-            ) { Text(stringResource(R.string.computer_use_start)) }
-        } else {
-            Text(stringResource(R.string.computer_use_capture_hint))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = !busy, onClick = { ScreenCaptureService.capture(context) }) {
-                    Text(stringResource(R.string.computer_use_capture))
-                }
-                OutlinedButton(onClick = { ScreenCaptureService.stop(context) }) {
-                    Text(stringResource(R.string.computer_use_stop))
-                }
-            }
-        }
-
-        if (busy) Text(stringResource(R.string.computer_use_thinking))
-        state.error?.let { Text(stringResource(errorText(it)), color = MaterialTheme.colorScheme.error) }
-
-        val observation = state.observation
-        val frame = preview
-        if (observation != null && frame != null) {
-            val highlightId = (state.pending?.proposal as? ComputerActionProposal.UserStep)?.elementId
-            val highlight = observation.elements.firstOrNull { it.id == highlightId && it.hasBounds }
-            val color = MaterialTheme.colorScheme.primary
-            Box(Modifier.fillMaxWidth().aspectRatio(observation.width.toFloat() / observation.height)) {
-                Image(
-                    bitmap = frame.asImageBitmap(),
-                    contentDescription = null,
-                    contentScale = ContentScale.FillBounds,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                if (highlight != null) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        val x = size.width / observation.width
-                        val y = size.height / observation.height
-                        drawRect(
-                            color = color,
-                            topLeft = Offset(highlight.left * x, highlight.top * y),
-                            size = Size((highlight.right - highlight.left) * x, (highlight.bottom - highlight.top) * y),
-                            style = Stroke(width = 4.dp.toPx()),
+    BoxWithConstraints(Modifier.fillMaxSize().background(AiriBg)) {
+        val screenHeight = maxHeight
+        CompositionLocalProvider(LocalContentColor provides AiriText) {
+            // The controls rest at the bottom when there is room, and scroll when there is not.
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                    .heightIn(min = screenHeight).padding(16.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onBack) {
+                            Icon(painterResource(R.drawable.ic_bar_back), stringResource(R.string.back))
+                        }
+                        Text(stringResource(R.string.computer_use_title), style = MaterialTheme.typography.titleLarge)
+                    }
+                    LivingAtom(active = busy || projecting)
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(AiriCard)) {
+                        // The person chooses the assistant in system settings; AIRI cannot do it for them.
+                        SettingRow(
+                            R.drawable.ic_bar_mic,
+                            stringResource(if (isDefault) R.string.assistant_is_default else R.string.assistant_bar_set_default),
+                            stringResource(R.string.computer_use_set_default_hint),
+                        ) {
+                            runCatching { assistantSettings.launch(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }
+                        }
+                        HorizontalDivider(color = AiriBorder)
+                        SettingRow(
+                            R.drawable.ic_bar_globe,
+                            stringResource(R.string.airi_browser_open),
+                            stringResource(R.string.computer_use_browser_hint),
+                        ) {
+                            context.startActivity(Intent(context, com.airi.assistant.agent.browser.AiriBrowserActivity::class.java))
+                        }
+                        HorizontalDivider(color = AiriBorder)
+                        SettingRow(R.drawable.ic_bar_screen, stringResource(R.string.computer_use_privacy_more)) {
+                            showPrivacy = !showPrivacy
+                        }
+                        if (showPrivacy) {
+                            Text(
+                                stringResource(R.string.assistant_disclosure),
+                                modifier = Modifier.padding(16.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AiriTextMuted,
+                            )
+                        }
+                    }
+                    if (!projecting) {
+                        OutlinedTextField(
+                            value = task,
+                            onValueChange = { task = it.take(1_000) },
+                            label = { Text(stringResource(R.string.computer_use_task_hint)) },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth(),
                         )
+                    }
+                    if (busy) Text(stringResource(R.string.computer_use_thinking))
+                    state.error?.let { Text(stringResource(errorText(it)), color = MaterialTheme.colorScheme.error) }
+
+                    val observation = state.observation
+                    val frame = preview
+                    if (observation != null && frame != null) {
+                        val highlightId = (state.pending?.proposal as? ComputerActionProposal.UserStep)?.elementId
+                        val highlight = observation.elements.firstOrNull { it.id == highlightId && it.hasBounds }
+                        val color = MaterialTheme.colorScheme.primary
+                        Box(Modifier.fillMaxWidth().aspectRatio(observation.width.toFloat() / observation.height)) {
+                            Image(
+                                bitmap = frame.asImageBitmap(),
+                                contentDescription = null,
+                                contentScale = ContentScale.FillBounds,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            if (highlight != null) {
+                                Canvas(Modifier.fillMaxSize()) {
+                                    val x = size.width / observation.width
+                                    val y = size.height / observation.height
+                                    drawRect(
+                                        color = color,
+                                        topLeft = Offset(highlight.left * x, highlight.top * y),
+                                        size = Size((highlight.right - highlight.left) * x, (highlight.bottom - highlight.top) * y),
+                                        style = Stroke(width = 4.dp.toPx()),
+                                    )
+                                }
+                            }
+                        }
+                        if (observation.redactedCount > 0) {
+                            Text(stringResource(R.string.computer_use_redacted, observation.redactedCount))
+                        }
+                    }
+
+                    if (observation != null && frame == null && !busy) {
+                        Text(stringResource(R.string.computer_use_frame_hidden))
+                    }
+
+                    val frameRevision by ScreenCaptureService.stepFrames.revision.collectAsState()
+                    val stepShots = remember(frameRevision, state.sessionId) {
+                        ScreenCaptureService.stepFrames.ofExecution(state.sessionId)
+                    }
+                    stepShots.forEach { shot ->
+                        val image = shot.image
+                        if (image == null) {
+                            Text(stringResource(R.string.computer_use_frame_hidden), style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            Image(
+                                bitmap = image.asImageBitmap(),
+                                contentDescription = stringResource(R.string.computer_use_frame_description),
+                                modifier = Modifier.fillMaxWidth().height(220.dp),
+                            )
+                        }
+                    }
+
+                    if (state.phase == ComputerSessionPhase.OBSERVED) {
+                        Button(onClick = { suggest() }) { Text(stringResource(R.string.computer_use_analyze)) }
+                    }
+
+                    state.pending?.let { pending ->
+                        ProposalCard(
+                            pending = pending,
+                            nativeEnabled = ServiceLocator.deviceActionRuntimeEnabled,
+                            onEdit = { session.edit(pending.id, it) },
+                            onApprove = { approve(pending.id) },
+                            onReject = { session.reject(pending.id) },
+                        )
+                    }
+
+                    state.history.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                }
+                Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val primary = ButtonDefaults.buttonColors(containerColor = CosmicAccent, contentColor = CosmicOnAccent)
+                    val wide = Modifier.fillMaxWidth().height(52.dp)
+                    if (!projecting) {
+                        // Prominent disclosure, always visible before the system consent dialog.
+                        Text(
+                            stringResource(R.string.computer_use_disclosure) + " " +
+                                stringResource(R.string.computer_use_follows_cloud),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AiriTextMuted,
+                        )
+                        Button(
+                            onClick = {
+                                val manager = context.getSystemService(MediaProjectionManager::class.java)
+                                consent.launch(manager.createScreenCaptureIntent())
+                            },
+                            modifier = wide,
+                            colors = primary,
+                        ) { Text(stringResource(R.string.computer_use_start)) }
+                    } else {
+                        Text(stringResource(R.string.computer_use_capture_hint))
+                        Button(
+                            enabled = !busy,
+                            onClick = { ScreenCaptureService.capture(context) },
+                            modifier = wide,
+                            colors = primary,
+                        ) { Text(stringResource(R.string.computer_use_capture)) }
+                        OutlinedButton(onClick = { ScreenCaptureService.stop(context) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.computer_use_stop))
+                        }
                     }
                 }
             }
-            if (observation.redactedCount > 0) {
-                Text(stringResource(R.string.computer_use_redacted, observation.redactedCount))
-            }
         }
-
-        if (observation != null && frame == null && !busy) {
-            Text(stringResource(R.string.computer_use_frame_hidden))
-        }
-
-        val frameRevision by ScreenCaptureService.stepFrames.revision.collectAsState()
-        val stepShots = remember(frameRevision, state.sessionId) {
-            ScreenCaptureService.stepFrames.ofExecution(state.sessionId)
-        }
-        stepShots.forEach { shot ->
-            val image = shot.image
-            if (image == null) {
-                Text(stringResource(R.string.computer_use_frame_hidden), style = MaterialTheme.typography.bodySmall)
-            } else {
-                Image(
-                    bitmap = image.asImageBitmap(),
-                    contentDescription = stringResource(R.string.computer_use_frame_description),
-                    modifier = Modifier.fillMaxWidth().height(220.dp),
-                )
-            }
-        }
-
-        if (state.phase == ComputerSessionPhase.OBSERVED) {
-            Button(onClick = { suggest() }) { Text(stringResource(R.string.computer_use_analyze)) }
-        }
-
-        state.pending?.let { pending ->
-            ProposalCard(
-                pending = pending,
-                nativeEnabled = ServiceLocator.deviceActionRuntimeEnabled,
-                onEdit = { session.edit(pending.id, it) },
-                onApprove = { approve(pending.id) },
-                onReject = { session.reject(pending.id) },
-            )
-        }
-
-        state.history.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
     }
 }
 
@@ -347,6 +437,52 @@ private fun ProposalCard(
                 OutlinedButton(onClick = onReject) { Text(stringResource(R.string.computer_use_reject)) }
             }
         }
+    }
+}
+
+@Composable
+private fun LivingAtom(active: Boolean) {
+    val motion = rememberInfiniteTransition(label = "atom")
+    val lift by motion.animateFloat(
+        initialValue = 0f,
+        targetValue = -10f,
+        animationSpec = infiniteRepeatable(tween(2_000), RepeatMode.Reverse),
+        label = "lift",
+    )
+    val wave by motion.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1_600)),
+        label = "wave",
+    )
+    val ring = AiriLive
+    Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
+        if (active) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawCircle(ring.copy(alpha = 1f - wave), radius = (45 + 30 * wave).dp.toPx(), style = Stroke(2.dp.toPx()))
+            }
+        }
+        Image(
+            painter = painterResource(R.drawable.airi_atom),
+            contentDescription = null,
+            modifier = Modifier.size(135.dp).offset(y = lift.dp),
+        )
+    }
+}
+
+@Composable
+private fun SettingRow(icon: Int, title: String, subtitle: String? = null, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(icon), contentDescription = null, tint = AiriLink)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = AiriTextMuted)
+        }
+        Icon(painterResource(R.drawable.ic_bar_chevron), contentDescription = null, tint = AiriTextMuted)
     }
 }
 

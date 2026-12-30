@@ -249,6 +249,23 @@ fun AiriApp() {
     LaunchedEffect(currentRoute) {
         bottomNavRevealed = currentRoute != AiriRoute.CHAT
     }
+    val openConnectors by com.airi.assistant.core.SharedTextInbox.openConnectors.collectAsStateWithLifecycle()
+    LaunchedEffect(openConnectors, currentRoute) {
+        if (openConnectors && currentRoute != null) {
+            com.airi.assistant.core.SharedTextInbox.openConnectors.value = false
+            navController.navigate(AiriRoute.CONNECTORS) { launchSingleTop = true }
+        }
+    }
+    val sharedDraft by com.airi.assistant.core.SharedTextInbox.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(sharedDraft) {
+        if (sharedDraft != null && currentRoute != null && currentRoute != AiriRoute.CHAT) {
+            navController.navigate(AiriRoute.CHAT) {
+                popUpTo(AiriRoute.CHAT) { inclusive = false }
+                launchSingleTop = true
+            }
+        }
+    }
+
     LaunchedEffect(pendingChatRequest, currentRoute) {
         if (currentRoute != AiriRoute.CHAT) return@LaunchedEffect
         val request = pendingChatRequest?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
@@ -1179,7 +1196,11 @@ fun AiriApp() {
                 confirmButton = {
                     TextButton(
                         onClick = {
-                            if (BrowserUserTakeoverCoordinator.confirm(context, request.id) ==
+                            // Web pages stay inside AIRI's own browser; other links go to their app.
+                            if (request.normalizedUrl.startsWith("https://")) {
+                                com.airi.assistant.agent.browser.AiriBrowser.openPage(context, request.normalizedUrl)
+                                BrowserUserTakeoverCoordinator.dismiss(request.id)
+                            } else if (BrowserUserTakeoverCoordinator.confirm(context, request.id) ==
                                 BrowserUserTakeoverCoordinator.ConfirmResult.NO_HANDLER
                             ) {
                                 browserHandoffUnavailable = true

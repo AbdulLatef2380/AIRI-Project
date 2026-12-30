@@ -7,21 +7,20 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -34,9 +33,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,12 +43,10 @@ import com.airi.assistant.ui.theme.AIRIShapes
 import com.airi.assistant.ui.theme.AiriTheme
 
 /**
- * Compact follow-up chips shown above the composer after an answer.
- *
- * One tap on the label sends the full request; the pencil puts it in the composer to edit first;
- * the close button hides the row. Chips are single-line pills (about 40 dp tall) so they no longer
- * take a large part of a small screen; the complete request stays available to screen readers.
+ * Follow-up cards above the composer, side by side and swiped horizontally; the next card peeks in.
+ * A tap sends the request, a long press puts it in the composer to edit first.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SmartReplyBar(
     replies: List<SmartReply>,
@@ -63,94 +57,59 @@ fun SmartReplyBar(
 ) {
     if (replies.isEmpty()) return
     val enterState = remember { MutableTransitionState(false).apply { targetState = true } }
+    val sendLabel = stringResource(R.string.smart_reply_send)
+    val editLabel = stringResource(R.string.smart_reply_edit)
     AnimatedVisibility(
         visibleState = enterState,
         enter = fadeIn(tween(AIRIAnimations.NORMAL)) + expandVertically(tween(AIRIAnimations.NORMAL)),
     ) {
         Row(
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 2.dp),
+            modifier = modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 replies.forEach { reply ->
-                    SmartReplyChip(
-                        reply = reply,
-                        onSend = { onSend(reply) },
-                        onEdit = { onEdit(reply) },
-                    )
+                    Box(
+                        modifier = Modifier
+                            .width(264.dp)
+                            .height(88.dp)
+                            .clip(AIRIShapes.lg)
+                            .border(1.dp, AiriTheme.outline.copy(alpha = 0.35f), AIRIShapes.lg)
+                            .combinedClickable(
+                                role = Role.Button,
+                                onClickLabel = sendLabel,
+                                onLongClickLabel = editLabel,
+                                onClick = { onSend(reply) },
+                                onLongClick = { onEdit(reply) },
+                            )
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        CompositionLocalProvider(LocalLayoutDirection provides chatTextDirection(reply.prompt)) {
+                            Text(
+                                text = reply.prompt,
+                                color = AiriTheme.onSurface.copy(alpha = 0.9f),
+                                fontSize = 13.sp,
+                                lineHeight = 20.sp,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
                 }
             }
-            IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
+            IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
                 Icon(
                     imageVector = Icons.Outlined.Close,
                     contentDescription = stringResource(R.string.smart_reply_dismiss),
                     tint = AiriTheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(16.dp),
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun SmartReplyChip(reply: SmartReply, onSend: () -> Unit, onEdit: () -> Unit) {
-    val sendLabel = stringResource(R.string.smart_reply_send)
-    val editLabel = stringResource(R.string.smart_reply_edit)
-    Row(
-        modifier = Modifier
-            .heightIn(min = 40.dp)
-            .clip(AIRIShapes.pill)
-            .background(AiriTheme.surfaceVariant.copy(alpha = 0.78f))
-            .border(1.dp, AiriTheme.outline.copy(alpha = 0.32f), AIRIShapes.pill),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            modifier = Modifier
-                .clickable(onClickLabel = sendLabel, role = Role.Button, onClick = onSend)
-                .semantics { contentDescription = reply.prompt }
-                .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.AutoAwesome,
-                contentDescription = null,
-                tint = AiriTheme.onSurfaceVariant,
-                modifier = Modifier.size(14.dp),
-            )
-            CompositionLocalProvider(LocalLayoutDirection provides chatTextDirection(reply.label)) {
-                Text(
-                    text = reply.label,
-                    color = AiriTheme.onSurface,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 200.dp),
-                )
-            }
-        }
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clickable(onClickLabel = editLabel, role = Role.Button, onClick = onEdit)
-                .semantics { contentDescription = editLabel },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Edit,
-                contentDescription = null,
-                tint = AiriTheme.onSurfaceVariant.copy(alpha = 0.8f),
-                modifier = Modifier.size(14.dp),
-            )
         }
     }
 }

@@ -184,7 +184,22 @@
 
         <activity
             android:name=".agent.browser.AiriBrowserActivity"
-            android:exported="false" />
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity=".browser"
+            android:label="@string/airi_browser_title"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:windowSoftInputMode="adjustResize">
+            <!-- Lets the user pick AIRI as a browser; addresses still pass BrowserInput. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
+        </activity>
 
 
         <!--
@@ -217,6 +232,13 @@
 
         <activity
             android:name=".voice.ScreenShareConsentActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <activity
+            android:name=".assistant.AssistantPickActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:taskAffinity=""

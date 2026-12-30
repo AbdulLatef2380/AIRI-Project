@@ -1,7 +1,6 @@
 package com.airi.assistant.ui.util
 
 import com.airi.assistant.ui.theme.AiriLink
-import com.airi.assistant.ui.theme.AiriCode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +13,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
@@ -81,25 +89,12 @@ fun MarkdownText(
             when (block) {
                 is RenderBlock.Prose -> {
                     if (block.topPad && idx > 0) Spacer(Modifier.height(10.dp))
-                    val textStyle = androidx.compose.ui.text.TextStyle(
+                    val textStyle = TextStyle(
                         fontSize = block.fontSizeSp.sp,
                         lineHeight = (block.fontSizeSp * (lineHeightSp / baseFontSp)).sp,
                         fontWeight = block.fontWeight ?: FontWeight.Normal,
                     )
-                    if (onLinkClick == null) {
-                        Text(text = block.annotated, style = textStyle)
-                    } else {
-                        ClickableText(
-                            text = block.annotated,
-                            style = textStyle,
-                            onClick = { offset ->
-                                block.annotated.getStringAnnotations(AssistantLinkAnnotationTag, offset, offset)
-                                    .firstOrNull()?.item
-                                    ?.let(AssistantLinkPolicy::classify)
-                                    ?.let(onLinkClick)
-                            },
-                        )
-                    }
+                    RoundedCodeText(block.annotated, textStyle, onLinkClick)
                 }
                 is RenderBlock.Code -> {
                     Spacer(Modifier.height(6.dp))
@@ -135,6 +130,58 @@ fun MarkdownText(
         }
     }
 }
+
+/** Text whose inline code sits on rounded chips; a span background can only be a sharp rectangle. */
+@Composable
+private fun RoundedCodeText(
+    text: AnnotatedString,
+    style: TextStyle,
+    onLinkClick: ((AssistantLink) -> Unit)?,
+) {
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val chip = AiriTheme.onSurface.copy(alpha = 0.11f)
+    val codes = remember(text) { text.getStringAnnotations(InlineCodeAnnotationTag, 0, text.length) }
+    val chips = Modifier.drawBehind {
+        val result = layout ?: return@drawBehind
+        // While streaming, the layout can lag one frame behind the text.
+        val length = result.layoutInput.text.length
+        val side = 4.dp.toPx()
+        val inset = 1.5.dp.toPx()
+        val radius = CornerRadius(7.dp.toPx())
+        codes.forEach { code ->
+            if (code.start >= code.end || code.end > length) return@forEach
+            // One chip per line the code occupies; per-character boxes stay right in mixed RTL/LTR text.
+            (code.start until code.end).groupBy { result.getLineForOffset(it) }.forEach { (line, offsets) ->
+                val boxes = offsets.map { result.getBoundingBox(it) }.filter { it.width > 0f }
+                if (boxes.isNotEmpty()) {
+                    val left = boxes.minOf { it.left } - side
+                    val right = boxes.maxOf { it.right } + side
+                    val top = result.getLineTop(line) + inset
+                    val bottom = result.getLineBottom(line) - inset
+                    drawRoundRect(chip, Offset(left, top), Size(right - left, bottom - top), radius)
+                }
+            }
+        }
+    }
+    if (onLinkClick == null) {
+        Text(text = text, style = style, modifier = chips, onTextLayout = { layout = it })
+    } else {
+        ClickableText(
+            text = text,
+            style = style,
+            modifier = chips,
+            onTextLayout = { layout = it },
+            onClick = { offset ->
+                text.getStringAnnotations(AssistantLinkAnnotationTag, offset, offset)
+                    .firstOrNull()?.item
+                    ?.let(AssistantLinkPolicy::classify)
+                    ?.let(onLinkClick)
+            },
+        )
+    }
+}
+
+private const val InlineCodeAnnotationTag = "AIRI_INLINE_CODE"
 
 private sealed class RenderBlock {
     data class Prose(
@@ -263,6 +310,22 @@ private fun inlineAnnotated(text: String, textColor: Color, codeFore: Color, ver
         }
     }
 
+private const val FILE_EXTENSIONS =
+    "kts|kt|java|py|tsx|ts|jsx|json|js|xml|yaml|yml|md|txt|html|css|sh|gradle|toml|zip|apk|aab|pdf|docx|xlsx|pptx|" +
+        "csv|png|jpeg|jpg|webp|svg|mp3|mp4|cpp|rs|swift|dart|properties|log|sql|c|h|go|env"
+
+/** Inline code that names something to open: a file, a path or a web address. */
+private val REFERENCE_CODE = Regex(
+    "(?:https?://|www\\.)\\S+|[^\\s()=]*\\.(?:$FILE_EXTENSIONS)|(?:\\.{0,2}/)[\\w.\\-]+(?:/[\\w.\\-]+)*/?|(?:[\\w.\\-]+/)+",
+    RegexOption.IGNORE_CASE,
+)
+
+/** A file name written without backticks. Ambiguous extensions ("Node.js") are left alone. */
+private val BARE_FILE_NAME = Regex(
+    "[A-Za-z0-9_\\-]+(?:\\.[A-Za-z0-9_\\-]+)*\\.(?:kts|kt|java|py|json|xml|yaml|yml|md|txt|html|css|gradle|zip|apk|" +
+        "pdf|docx|xlsx|pptx|csv|png|jpeg|jpg|svg|mp3|mp4)(?![A-Za-z0-9_\\-])",
+)
+
 private val boldSpan   = SpanStyle(fontWeight = FontWeight.Bold)
 private val italicSpan = SpanStyle(fontStyle  = FontStyle.Italic)
 private val strikeSpan = SpanStyle(textDecoration = TextDecoration.LineThrough)
@@ -274,7 +337,6 @@ private val linkSpan = SpanStyle(
 private fun parseInline(text: String, out: AnnotatedString.Builder, codeFore: Color, verifiedExternalLinks: Set<String>) {
     val codeSpan = SpanStyle(
         fontFamily = FontFamily.Monospace,
-        background = AiriCode,
         color      = codeFore,
         fontSize   = 13.sp
     )
@@ -285,8 +347,23 @@ private fun parseInline(text: String, out: AnnotatedString.Builder, codeFore: Co
         if (text[i] == '`') {
             val end = text.indexOf('`', i + 1)
             if (end > i) {
-                out.withStyle(codeSpan) { append(text.substring(i + 1, end)) }
+                // The background is drawn as a rounded chip behind the text (see RoundedCodeText).
+                out.pushStringAnnotation(InlineCodeAnnotationTag, "")
+                val code = text.substring(i + 1, end)
+                val span = if (REFERENCE_CODE.matches(code)) codeSpan.copy(color = AiriLink) else codeSpan
+                out.withStyle(span) { append(code) }
+                out.pop()
                 i = end + 1; continue
+            }
+        }
+
+        if (i == 0 || !(text[i - 1].isLetterOrDigit() || text[i - 1] in "._-/@:")) {
+            val file = BARE_FILE_NAME.matchAt(text, i)
+            if (file != null) {
+                out.pushStringAnnotation(InlineCodeAnnotationTag, "")
+                out.withStyle(codeSpan.copy(color = AiriLink)) { append(file.value) }
+                out.pop()
+                i += file.value.length; continue
             }
         }
 
@@ -312,7 +389,7 @@ private fun parseInline(text: String, out: AnnotatedString.Builder, codeFore: Co
         if (text[i] == 'h' || text[i] == 'w') {
             val rawUrl = AssistantLinkPolicy.bareLinkAt(text, i)
             val normalized = rawUrl?.let { if (it.startsWith("www.", ignoreCase = true)) "https://$it" else it }
-            if (normalized != null && AssistantLinkPolicy.classify(normalized, allowExternalWeb = verifiedExternalLinks.contains(normalized)) != null) {
+            if (normalized != null && AssistantLinkPolicy.classify(normalized) != null) {
                 val start = out.length
                 out.withStyle(linkSpan) { append(rawUrl) }
                 out.addStringAnnotation(AssistantLinkAnnotationTag, normalized, start, out.length)

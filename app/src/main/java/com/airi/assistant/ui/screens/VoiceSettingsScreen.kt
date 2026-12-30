@@ -168,7 +168,10 @@ fun VoiceSettingsScreen(
                     }
                 }
             )
-            if (wakeReady) WakeSensitivity(voice.wakeWordSensitivity)
+            if (wakeReady) {
+                Text(stringResource(R.string.voice_wake_background_hint), fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
+                WakeSensitivity(voice.wakeWordSensitivity)
+            }
             // The legacy engine needs its keyword file in the build; a key alone does nothing.
             if (porcupine.ppnPresent) {
                 PorcupineKey(porcupine.accessKeyPresent) { porcupine = PorcupineEngine.status(context) }

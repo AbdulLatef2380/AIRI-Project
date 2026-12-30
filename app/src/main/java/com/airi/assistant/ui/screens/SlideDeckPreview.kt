@@ -60,7 +60,7 @@ internal fun readDeck(input: InputStream): DeckPreview? {
         return hex?.let { 0xFF000000L or it.toLong(16) } ?: fallback
     }
     return DeckPreview(
-        colour("lt1", 0xFFFFFFFF), colour("dk1", 0xFF000000), colour("accent1", 0xFF4F46E5),
+        colour("lt1", 0xFFFFFFFF), colour("dk1", 0xFF000000), colour("accent1", 0xFF0F766E),
         slides.values.toList(),
     )
 }

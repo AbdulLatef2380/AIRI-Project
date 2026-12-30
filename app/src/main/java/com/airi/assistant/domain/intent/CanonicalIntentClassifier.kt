@@ -107,7 +107,8 @@ object CanonicalIntentClassifier {
                 rationale = "coding_task_detected",
             )
         }
-        if (codeGenerationRequests.any(text::contains) &&
+        val meaning = com.airi.assistant.ai.SoftwareNounSense.mask(text)
+        if (codeGenerationRequests.any(meaning::contains) &&
             !deviceAction && !terminalExecute && !connectorRead && !connectorWrite && !fileWrite
         ) {
             return ChatIntent(

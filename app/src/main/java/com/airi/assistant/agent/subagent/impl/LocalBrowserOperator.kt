@@ -60,7 +60,8 @@ class LocalBrowserOperator(
             "open browser", "open in browser", "open link", "launch browser",
             "navigate to", "take me to", "show me on maps", "search on youtube",
             "find on youtube", "look up on google", "open google maps",
-            "open wikipedia", "open github", "play on youtube"
+            "open wikipedia", "open github", "play on youtube",
+            "افتح المتصفح", "افتح الرابط", "ابحث في يوتيوب", "افتح خرائط", "افتح ويكيبيديا"
         ),
         domains             = listOf("browser", "navigation", "link", "local", "intent"),
         requiresCloud       = false,
@@ -83,7 +84,7 @@ class LocalBrowserOperator(
 
         emit(AgentEvent.Progress("Resolving navigation intent…", 15, "resolve"))
 
-        val action = detectBrowserAction(input.lowercase())
+        val action = detectBrowserAction(input)
         val handoff = handoffDecision(action.uri.toString())
 
         when (handoff) {
@@ -123,7 +124,12 @@ class LocalBrowserOperator(
 
     private data class BrowserAction(val label: String, val uri: Uri)
 
-    private fun detectBrowserAction(lower: String): BrowserAction {
+    private fun detectBrowserAction(input: String): BrowserAction {
+        // A link's path is case-sensitive, so take it before lowercasing.
+        Regex("(?i)https?://\\S+").find(input)?.value?.let { return BrowserAction("Open $it", Uri.parse(it)) }
+        val lower = input.lowercase()
+            .replace("يوتيوب", "youtube").replace("ويكيبيديا", "wikipedia")
+            .replace("خرائط", "maps").replace("جيتهاب", "github")
         // Deep-link routing for common services
         return when {
             lower.contains("youtube") -> {
@@ -168,14 +174,10 @@ class LocalBrowserOperator(
                     BrowserAction("Reddit", Uri.parse("https://www.reddit.com"))
                 }
             }
-            lower.contains("http://") || lower.contains("https://") -> {
-                val url = extractRawUrl(lower)
-                BrowserAction("Open $url", Uri.parse(url))
-            }
             else -> {
                 // Generic DuckDuckGo search
                 val query = lower
-                    .replace(Regex("(?i)(open browser|open link|navigate to|take me to|search for|look up)"), "")
+                    .replace(Regex("(?i)(open browser|open link|navigate to|take me to|search for|look up|افتح المتصفح|افتح الرابط|انتقل إلى|ابحث عن)"), "")
                     .trim()
                 val enc = Uri.encode(query.ifBlank { lower })
                 BrowserAction("Search: $query",
@@ -188,20 +190,17 @@ class LocalBrowserOperator(
         var result = lower
         remove.forEach { result = result.replace(it, "") }
         return result
-            .replace(Regex("(?i)(open|search on|find on|look up on|play on|show me on|navigate to|take me to)"), "")
-            .replace(Regex("[^a-zA-Z0-9 _\\-]"), " ")
+            .replace(Regex("(?i)(افتح|ابحث في|ابحث عن|open|search on|find on|look up on|play on|show me on|navigate to|take me to)"), "")
+            .replace(Regex("[^\\p{L}\\p{M}\\p{N} _\\-]"), " ")
             .trim()
-    }
-
-    private fun extractRawUrl(lower: String): String {
-        val match = Regex("https?://[^\\s]+").find(lower)
-        return match?.value ?: "https://duckduckgo.com"
     }
 
     private val LOCAL_BROWSER_SIGNALS = listOf(
         "open browser", "open in browser", "open link", "launch browser",
         "navigate to", "take me to", "show me on maps", "search on youtube",
         "find on youtube", "look up on google", "open google maps",
-        "open wikipedia", "open github", "play on youtube", "open reddit"
+        "open wikipedia", "open github", "play on youtube", "open reddit",
+        "افتح المتصفح", "افتح الرابط", "انتقل إلى", "ابحث في يوتيوب", "افتح يوتيوب",
+        "افتح خرائط", "افتح ويكيبيديا", "افتح github"
     )
 }

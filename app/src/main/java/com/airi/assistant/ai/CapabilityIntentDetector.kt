@@ -294,8 +294,11 @@ object CapabilityIntentDetector {
 
     private val urlPattern = Regex("https?://[^\\s<>]+|www\\.[^\\s<>]+", RegexOption.IGNORE_CASE)
 
+    /** Starts quoted material, such as a web page. Nothing after it may request a tool. */
+    const val QUOTED_DATA_MARK = '\u2063'
+
     fun detect(input: String): Intent {
-        val text = normalize(input)
+        val text = normalize(input.substringBefore(QUOTED_DATA_MARK))
         val capabilities = linkedSetOf<Capability>()
         val connectors = linkedSetOf<String>()
 
@@ -458,7 +461,10 @@ object CapabilityIntentDetector {
         return out
     }
 
-    internal fun detectGenerationCapabilities(normalizedText: String): Set<Capability> {
+    internal fun detectGenerationCapabilities(input: String): Set<Capability> {
+        // A code task is reported as CODE_TASK by detect(), not as a generation.
+        MultilingualIntent.detect(input)?.let { return it - Capability.CODE_TASK }
+        val normalizedText = SoftwareNounSense.mask(input)
         val tokens = generationTokenRegex.findAll(normalizedText).map { it.value }.toList()
         if (tokens.size < 2) return emptySet()
         val variants = tokens.map(::tokenVariants)

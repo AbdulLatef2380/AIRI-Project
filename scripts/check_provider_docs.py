@@ -24,6 +24,8 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BASELINE = ROOT / "config" / "provider_docs_baseline.json"
 DEFAULT_OUTPUT = ROOT / "reports" / "provider-docs" / "latest.json"
 DEFAULT_ISSUE_PAYLOAD = ROOT / "reports" / "provider-docs" / "issue-payload.json"
+FETCH_ATTEMPTS = 3
+RETRYABLE_HTTP_STATUSES = {408, 429, 500, 502, 503, 504}
 
 
 def registry_docs() -> dict[str, list[str]]:
@@ -54,9 +56,21 @@ def normalize(body: bytes) -> bytes:
 
 def fetch(url: str) -> tuple[str, int, str]:
     request = urllib.request.Request(url, headers={"User-Agent": "AIRI-provider-docs-monitor/1.0"})
-    with urllib.request.urlopen(request, timeout=15) as response:
-        body = normalize(response.read())
-        return hashlib.sha256(body).hexdigest(), int(response.status), response.headers.get_content_type()
+    for attempt in range(FETCH_ATTEMPTS):
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                body = normalize(response.read())
+                return hashlib.sha256(body).hexdigest(), int(response.status), response.headers.get_content_type()
+        except urllib.error.HTTPError as exc:
+            if exc.code not in RETRYABLE_HTTP_STATUSES or attempt == FETCH_ATTEMPTS - 1:
+                raise
+        except (urllib.error.URLError, http.client.IncompleteRead, TimeoutError, OSError):
+            if attempt == FETCH_ATTEMPTS - 1:
+                raise
+        # Bounded backoff tolerates transient provider/CDN failures without
+        # exhausting the monitor's five-minute job budget.
+        time.sleep(min(2 ** attempt, 4))
+    raise AssertionError("unreachable")
 
 
 def main() -> int:

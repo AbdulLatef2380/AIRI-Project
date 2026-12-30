@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -127,11 +128,12 @@ class ContentAwareMessageRendererTest {
                 )
             }
         }
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
 
         composeRule.onNodeWithText("Agent-visible answer").assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithText("tool-only payload").fetchSemanticsNodes().isEmpty())
-        composeRule.onNodeWithContentDescription(context.getString(R.string.assistant_tool_output_show)).performClick()
+        // ToolOutputCard exposes the action through clickable(onClickLabel=...),
+        // not as a contentDescription. Locate the accessible action itself.
+        composeRule.onNode(hasClickAction()).performClick()
         composeRule.onNodeWithText("tool-only payload").assertIsDisplayed()
         composeRule.onNodeWithText("Agent-visible answer").assertIsDisplayed()
     }

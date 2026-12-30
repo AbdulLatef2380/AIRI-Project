@@ -30,7 +30,9 @@ internal object MultilingualIntent {
     private val languages = words("python kotlin java javascript typescript swift rust php html css sql bash dart flutter")
 
     private val zhVerb = Regex("创建|制作|生成|设计|绘制|开发|编写|搭建|创作|谱写|导出|做|写|(?<![动漫插图])画(?![面廊])")
-    private val zhQuestion = Regex("^(什么|怎么|如何|为什么|解释|总结|分析|比较)|(怎么|如何|为什么)")
+    // Only a question opener should suppress generation. Matching "如何" anywhere
+    // rejected valid prompts whose outline naturally asks how to apply the content.
+    private val zhQuestion = Regex("^(?:什么|怎么|如何|为什么|解释|总结|分析|比较)")
     private val zhNouns: List<Pair<String, Capability?>> = buildList {
         fun add(c: Capability?, s: String) = s.split(" ").forEach { add(it to c) }
         add(Capability.IMAGE_GENERATE, "图片 图像 海报 插画 插图 图标 徽标 logo 壁纸 照片 封面")

@@ -65,6 +65,8 @@ jobs:
         run: node scripts/provider_evidence_gate.js
       - name: Node Functions tests
         run: cd functions && npm test
+      - name: Provider documentation monitor retry tests
+        run: python3 scripts/test_check_provider_docs.py
       - name: Install Firestore rules test dependencies
         run: |
           corepack enable

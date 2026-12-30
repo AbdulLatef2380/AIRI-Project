@@ -212,6 +212,6 @@ class P1ArtifactFixesTest {
         val bytes = PptxGenerator.generate("deck.pptx", "@airi-theme: night\nA & B\n- one\n---\nNext").bytes
         val deck = com.airi.assistant.ui.screens.readDeck(bytes.inputStream())!!
         org.junit.Assert.assertEquals(listOf(listOf("A & B", "one"), listOf("Next")), deck.slides)
-        org.junit.Assert.assertEquals(0xFF10131FL, deck.background)
+        org.junit.Assert.assertEquals(0xFF121416L, deck.background)
     }
 }

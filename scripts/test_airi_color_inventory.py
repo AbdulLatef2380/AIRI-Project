@@ -42,5 +42,28 @@ class AiriColorInventoryTest(unittest.TestCase):
         self.assertAlmostEqual(INVENTORY.contrast_ratio(white, black), 21.0, places=2)
 
 
+    def test_parse_colors_resolves_accent_tokens_from_airi_accent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            theme_dir = root / "app/src/main/java/com/airi/assistant/ui/theme"
+            theme_dir.mkdir(parents=True)
+            (theme_dir / "AiriAccent.kt").write_text(
+                "enum class AiriAccent(val dark: Long, val light: Long) {\n"
+                "    NEUTRAL(0xFFFFFFFF, 0xFF171717),\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (theme_dir / "Color.kt").write_text(
+                "object AiriPalette { var accent by mutableStateOf(AiriAccent.NEUTRAL) }\n"
+                "val CosmicAccent: Color get() = AiriPalette.accent.run { pick(dark, dark, light) }\n"
+                "val CosmicGlow: Color get() = CosmicAccent\n",
+                encoding="utf-8",
+            )
+            (theme_dir / "Theme.kt").write_text("", encoding="utf-8")
+            colors = INVENTORY._parse_colors(root)
+            self.assertEqual((255, 255, 255), colors["CosmicAccent"])
+            self.assertEqual((255, 255, 255), colors["CosmicGlow"])
+
+
 if __name__ == "__main__":
     unittest.main()

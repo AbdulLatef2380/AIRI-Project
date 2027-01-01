@@ -11,6 +11,13 @@ encrypted on the device; AIRI's servers never keep it (Broker providers: only a 
 | Google | `https://www.googleapis.com/auth/spreadsheets.readonly` | read Sheets you ask about | read | yes (unverified) |
 | Google | `https://www.googleapis.com/auth/contacts.readonly` | look up contacts you ask about | read | yes (unverified) |
 | Google | `https://www.googleapis.com/auth/tasks.readonly` | read your task lists | read | yes (unverified) |
+| Google | `https://www.googleapis.com/auth/meetings.space.readonly` | list Meet spaces and read-only meeting metadata | read | **no** (pending Google review, sensitivity unverified) |
+| Google | `https://www.googleapis.com/auth/presentations.readonly` | read Slides decks you ask about | read | **no** (pending Google review, sensitivity unverified) |
+| Google | `https://www.googleapis.com/auth/forms.body.readonly` | read Forms questions and structure you ask about | read | **no** (pending Google review, sensitivity unverified) |
+| Google | `https://www.googleapis.com/auth/youtube.readonly` | read your YouTube subscriptions and playlists | read | **no** (pending Google review, sensitivity unverified) |
+| Google | `https://www.googleapis.com/auth/analytics.readonly` | read Google Analytics reports you ask about | read | **no** (pending Google review, sensitivity unverified) |
+| Google | `https://www.googleapis.com/auth/webmasters.readonly` | read Search Console performance metrics | read | **no** (pending Google review, sensitivity unverified) |
+| Google | `https://www.googleapis.com/auth/classroom.courses.readonly` | list Classroom courses you participate in | read | **no** (pending Google review, sensitivity unverified) |
 | Google | `https://www.googleapis.com/auth/drive.file` | open only files you pick | per file | no (picker not built) |
 | Google | `https://www.googleapis.com/auth/gmail.readonly` | read mail | read, restricted | **no** (pending Google review) |
 | Google | `https://www.googleapis.com/auth/drive.metadata.readonly` | list Drive file names | read, restricted | **no** (pending Google review) |

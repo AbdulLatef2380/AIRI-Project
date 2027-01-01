@@ -165,7 +165,6 @@ import com.airi.assistant.ui.text.LongResponseCollapsePolicy
 import com.airi.assistant.ui.text.CurrentTurnContextResolver
 import com.airi.assistant.ui.text.ResponseTurnMessageEvidence
 import com.airi.assistant.ui.trace.InlineExecutionTrace
-import com.airi.assistant.ui.components.ThinkingAnimation
 import com.airi.assistant.ui.components.AgentFileCards
 import com.airi.assistant.ui.components.ArtifactReferenceCards
 import com.airi.assistant.ui.components.UnifiedAttachmentCollection

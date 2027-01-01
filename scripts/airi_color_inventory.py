@@ -57,23 +57,64 @@ def inventory(root: Path = ROOT) -> dict:
     return {"schema": 1, "scope": "app/src/main Kotlin excluding app/src/main/.../ui/theme", "total": len(entries), "counts": dict(sorted(by_kind.items())), "files": dict(sorted(by_file.items())), "entries": entries}
 
 
+def _parse_accents(root: Path) -> dict[str, tuple[tuple[int, int, int], tuple[int, int, int]]]:
+    accents: dict[str, tuple[tuple[int, int, int], tuple[int, int, int]]] = {}
+    accent_path = root / "app/src/main/java/com/airi/assistant/ui/theme/AiriAccent.kt"
+    if not accent_path.exists():
+        return accents
+    text = accent_path.read_text(encoding="utf-8")
+    entry_pattern = re.compile(r"^\s*([A-Z_]+)\(\s*0x([0-9A-Fa-f]{6,8})\s*,\s*0x([0-9A-Fa-f]{6,8})\s*\)", re.MULTILINE)
+    for name, dark_raw, light_raw in entry_pattern.findall(text):
+        dark_hex = dark_raw[-6:]
+        light_hex = light_raw[-6:]
+        dark_rgb = tuple(int(dark_hex[i:i + 2], 16) for i in (0, 2, 4))
+        light_rgb = tuple(int(light_hex[i:i + 2], 16) for i in (0, 2, 4))
+        accents[name] = (dark_rgb, light_rgb)
+    return accents
+
+
 def _parse_colors(root: Path = ROOT) -> dict[str, tuple[int, int, int]]:
     values: dict[str, tuple[int, int, int]] = {"Color.White": (255, 255, 255), "Color.Black": (0, 0, 0)}
+    accents = _parse_accents(root)
+    default_accent = "NEUTRAL"
+    aliases: list[tuple[str, str]] = []
     pattern = re.compile(r"(?:val|private\s+val)\s+(\w+)\s*=\s*Color\(\s*0x([0-9A-Fa-f]{6,8})\s*\)")
+    pick_pattern = re.compile(
+        r"(?:val|private\s+val)\s+(\w+)\s*:\s*Color\s*get\(\)\s*=\s*pick\(\s*"
+        r"0x([0-9A-Fa-f]{6,8})\s*,\s*0x([0-9A-Fa-f]{6,8})\s*,\s*0x([0-9A-Fa-f]{6,8})\s*\)"
+    )
+    accent_pick_pattern = re.compile(
+        r"(?:val|private\s+val)\s+(\w+)\s*:\s*Color\s*get\(\)\s*=\s*AiriPalette\.accent\.run\s*\{\s*pick\(\s*(\w+)\s*,\s*\w+\s*,\s*\w+\s*\)\s*\}"
+    )
+    alias_pattern = re.compile(r"(?:val|private\s+val)\s+(\w+)\s*:\s*Color\s*get\(\)\s*=\s*(\w+)\s*$")
+
     for path in [root / "app/src/main/java/com/airi/assistant/ui/theme/Color.kt", root / "app/src/main/java/com/airi/assistant/ui/theme/Theme.kt"]:
+        if not path.exists():
+            continue
         text = path.read_text(encoding="utf-8")
+        default_match = re.search(r"var\s+accent\s+by\s+mutableStateOf\(\s*AiriAccent\.(\w+)\s*\)", text)
+        if default_match:
+            default_accent = default_match.group(1)
         for name, raw in pattern.findall(text):
             raw = raw[-6:]
             values[name] = tuple(int(raw[i:i + 2], 16) for i in (0, 2, 4))
         # Getter-based palette tokens use pick(dark, amoled, light). Keep
         # inventory consumers compatible with the runtime palette shape.
-        pick_pattern = re.compile(
-            r"(?:val|private\s+val)\s+(\w+)\s*:\s*Color\s*get\(\)\s*=\s*pick\(\s*"
-            r"0x([0-9A-Fa-f]{6,8})\s*,\s*0x([0-9A-Fa-f]{6,8})\s*,\s*0x([0-9A-Fa-f]{6,8})\s*\)"
-        )
         for name, dark, _amoled, _light in pick_pattern.findall(text):
             dark = dark[-6:]
             values[name] = tuple(int(dark[i:i + 2], 16) for i in (0, 2, 4))
+        for name, branch in accent_pick_pattern.findall(text):
+            if default_accent in accents:
+                dark_rgb, light_rgb = accents[default_accent]
+                values[name] = light_rgb if branch == "light" else dark_rgb
+        for line in text.splitlines():
+            alias_match = alias_pattern.match(line.strip())
+            if alias_match:
+                aliases.append((alias_match.group(1), alias_match.group(2)))
+
+    for name, target in aliases:
+        if target in values and name not in values:
+            values[name] = values[target]
     return values
 
 

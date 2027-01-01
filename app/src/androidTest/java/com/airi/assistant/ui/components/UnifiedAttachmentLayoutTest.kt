@@ -348,8 +348,9 @@ class UnifiedAttachmentLayoutTest {
             check = { screen ->
                 val thumb = bounds(AttachmentTestTags.item("p"))
                 val tile = bounds(AttachmentTestTags.item("d"))
-                assertTrue("thumb ${thumb.w}x${thumb.h} @${screen}dp", thumb.w in 72f..88f && thumb.h in 72f..88f)
-                assertTrue("tile height ${tile.h} @${screen}dp", tile.h in 64f..72f)
+                val target = AttachmentLayoutPolicy.COMPOSER_THUMB_DP
+                assertTrue("thumb ${thumb.w}x${thumb.h} @${screen}dp", abs(thumb.w - target) <= tolerance && abs(thumb.h - target) <= tolerance)
+                assertTrue("tile ${tile.w}x${tile.h} @${screen}dp", abs(tile.w - target) <= tolerance && abs(tile.h - target) <= tolerance)
             },
         )
     }

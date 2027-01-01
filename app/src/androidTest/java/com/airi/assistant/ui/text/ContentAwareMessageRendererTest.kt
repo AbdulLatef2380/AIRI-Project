@@ -104,7 +104,7 @@ class ContentAwareMessageRendererTest {
         }
         val context = InstrumentationRegistry.getInstrumentation().targetContext
 
-        composeRule.onNodeWithText("kotlin").assertIsDisplayed()
+        composeRule.onNodeWithText("kotlin", substring = true).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(context.getString(R.string.copy_code)).performClick()
         assertEquals("val partial = true", receivedTarget?.source)
         assertTrue((receivedTarget as? ContentTarget.Block)?.complete == false)

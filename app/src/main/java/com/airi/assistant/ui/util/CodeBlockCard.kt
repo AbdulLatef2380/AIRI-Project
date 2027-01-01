@@ -12,7 +12,6 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.BorderStroke
-import android.content.Intent
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -121,13 +120,12 @@ fun CodeBlockCard(
     } == true
     val canCopy = (target?.canPerform(ContentUnitAction.COPY) == true && (onContentAction != null || onCopyCodeResult != null)) ||
         (target == null && (onCopyCode != null || onCopyCodeResult != null))
+    val canShare = target?.canPerform(ContentUnitAction.SHARE) == true && onContentAction != null
 
     fun share() {
-        if (target?.canPerform(ContentUnitAction.SHARE) == true && onContentAction != null) {
-            onContentAction(target, ContentUnitAction.SHARE)
-        } else {
-            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, target?.copyPayload ?: code)
-            runCatching { context.startActivity(Intent.createChooser(send, null)) }
+        val scopedTarget = target
+        if (scopedTarget != null && scopedTarget.canPerform(ContentUnitAction.SHARE) && onContentAction != null) {
+            onContentAction(scopedTarget, ContentUnitAction.SHARE)
         }
     }
 
@@ -166,6 +164,8 @@ fun CodeBlockCard(
                                 modifier = Modifier.size(18.dp),
                             )
                         }
+                    }
+                    if (canShare) {
                         IconButton(onClick = ::share, modifier = Modifier.size(40.dp)) {
                             Icon(
                                 Icons.Outlined.Share,

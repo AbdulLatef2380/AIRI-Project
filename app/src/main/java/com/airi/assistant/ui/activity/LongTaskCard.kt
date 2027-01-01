@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.airi.assistant.R
 import com.airi.assistant.ui.theme.AIRIShapes
+import com.airi.assistant.ui.trace.traceFailureColor
 import kotlinx.coroutines.delay
 
 /** A step this long gets its own card, so a wait is visible even with its group folded. */

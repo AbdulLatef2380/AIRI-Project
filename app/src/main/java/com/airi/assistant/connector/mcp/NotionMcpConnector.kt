@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
  *
  * ── Authentication ─────────────────────────────────────────────────────────
  * A Notion Integration Token (PAT / "Internal Integration Secret") is stored
- * in [SecureStorage] under the key [TOKEN_KEY]. The token is retrieved on
+ * in the encrypted broker-secret namespace. The token is retrieved on
  * every API call — never cached in memory — so rotation takes effect
  * immediately without an app restart.
  *
@@ -76,7 +76,7 @@ class NotionMcpConnector(
         if (cachedToken != null && now < cachedTokenExpiresAt) {
             return cachedToken
         }
-        val fresh = secureStorage.getNotionToken()
+        val fresh = secureStorage.getBrokerSecret(NOTION_SECRET_NAME)
         cachedToken = fresh
         cachedTokenExpiresAt = now + TOKEN_CACHE_TTL_MS
         return fresh
@@ -377,6 +377,7 @@ class NotionMcpConnector(
         const val NOTION_API_VERSION = "2022-06-28"
         /** B-06: Token cache TTL — 5 minutes in milliseconds. */
         const val TOKEN_CACHE_TTL_MS = 5 * 60 * 1000L
+        const val NOTION_SECRET_NAME = "notion.integration_token"
         val JSON_MEDIA_TYPE          = "application/json; charset=utf-8".toMediaType()
 
         val NOTION_TOOLS = listOf(
@@ -450,8 +451,9 @@ class NotionMcpConnector(
 
 // ── SecureStorage extension ───────────────────────────────────────────────────
 
-/** Retrieves the stored Notion integration token, or null if not set. */
-fun SecureStorage.getNotionToken(): String? = getIntegrationToken("notion")
+/** Retrieves the stored Notion integration token from encrypted broker storage. */
+fun SecureStorage.getNotionToken(): String? = getBrokerSecret("notion.integration_token")
 
-/** Stores a Notion integration token. */
-fun SecureStorage.saveNotionToken(token: String) = saveIntegrationToken("notion", token)
+/** Stores a Notion integration token without ever writing plaintext storage. */
+fun SecureStorage.saveNotionToken(token: String): Boolean =
+    saveBrokerSecret("notion.integration_token", token)

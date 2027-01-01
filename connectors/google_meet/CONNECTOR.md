@@ -4,7 +4,7 @@ name: Google Meet
 provider: Google Meet
 category: Google
 authentication: OAUTH2
-status: COMING_SOON
+status: PARTIAL
 author: AIRI
 website: https://meet.google.com
 ---

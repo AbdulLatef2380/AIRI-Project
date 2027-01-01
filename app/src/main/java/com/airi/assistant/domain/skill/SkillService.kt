@@ -294,7 +294,7 @@ class SkillService(
                 actionId = actionId,
                 toolName = traceName,
                 detail = "Custom skill execution requested",
-                inputParams = mapOf("input" to input),
+                inputParams = mapOf("input" to input.entries.joinToString(", ") { (key, value) -> "$key=$value" }),
                 parentId = parentActionId,
             )
             ExecutionStatusBus.onToolStarted(
@@ -302,7 +302,7 @@ class SkillService(
                 actionId = actionId,
                 toolName = traceName,
                 detail = "Custom skill execution started",
-                inputParams = mapOf("input" to input),
+                inputParams = mapOf("input" to input.entries.joinToString(", ") { (key, value) -> "$key=$value" }),
                 parentId = parentActionId,
             )
         }

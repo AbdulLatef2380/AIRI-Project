@@ -109,7 +109,8 @@ object AttachmentPresentationTokens {
     val collectionSpacing = 8.dp
     val cardRadius = 20.dp
     /** Room reserved around a composer preview so its 48dp remove target sits on the corner. */
-    val badgeGutter = 8.dp
+    val badgeGutter = 3.dp
+    val composerThumbRadius = 12.dp
 }
 
 enum class AttachmentPresentationStatus { READY, LOADING, ERROR, UNSUPPORTED, MISSING }
@@ -594,32 +595,40 @@ fun UnifiedAttachmentItemCard(
             AttachmentLayoutVariant.MEDIA_THUMB -> {
                 val gutter = if (removable) AttachmentPresentationTokens.badgeGutter else 0.dp
                 val side = spec.widthDp.dp
+                val thumbShape = RoundedCornerShape(AttachmentPresentationTokens.composerThumbRadius)
                 Box(Modifier.size(side + gutter)) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .size(side)
                             .testTag(AttachmentTestTags.item(item.id))
-                            .clip(shape)
+                            .clip(thumbShape)
                             .background(AiriTheme.surface)
-                            .border(1.dp, outline, shape)
+                            .border(1.dp, outline, thumbShape)
                             .clickable(enabled = canOpen, onClick = onOpen)
                             .semantics(properties = itemSemantics),
                         contentAlignment = Alignment.Center,
                     ) {
-                        AttachmentMediaVisual(
-                            item = item, isVideo = isVideo, videoPoster = videoPoster, imageLoader = imageLoader,
-                            contentScale = item.contentScaleFor(spec.variant),
-                            iconSize = 24.dp, typeLabel = typeLabel,
-                            modifier = Modifier.fillMaxSize(),
-                            onImageRatio = { imageRatio = it },
-                        )
+                        if (drawableSource) {
+                            AttachmentMediaVisual(
+                                item = item, isVideo = isVideo, videoPoster = videoPoster, imageLoader = imageLoader,
+                                contentScale = item.contentScaleFor(spec.variant),
+                                iconSize = 24.dp, typeLabel = typeLabel,
+                                modifier = Modifier.fillMaxSize(),
+                                onImageRatio = { imageRatio = it },
+                            )
+                        } else {
+                            Column(Modifier.padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(item.icon(), typeLabel, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+                                AttachmentFileName(item.displayName, 9.sp, tagPrefix = AttachmentTestTags.fileName(item.id))
+                            }
+                        }
                         if (loading) AttachmentProgressOverlay()
                         if (isVideo) {
                             Icon(
-                                Icons.Outlined.Videocam, null, tint = Color.White,
-                                modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).size(16.dp)
-                                    .background(Color.Black.copy(alpha = 0.5f), CircleShape).padding(2.dp),
+                                Icons.Outlined.PlayArrow, null, tint = Color.White,
+                                modifier = Modifier.size(24.dp)
+                                    .background(Color.Black.copy(alpha = 0.55f), CircleShape).padding(3.dp),
                             )
                         }
                         if (failed) AttachmentFailureMark(Modifier.align(Alignment.TopStart))
@@ -755,7 +764,7 @@ fun UnifiedAttachmentItemCard(
                                         overflow = TextOverflow.Ellipsis,
                                         color = AiriTheme.onSurfaceVariant,
                                         fontFamily = FontFamily.Monospace,
-                                        fontSize = 10.sp,
+                                        fontSize = 12.sp,
                                         style = TextStyle(textDirection = TextDirection.Ltr),
                                     )
                                 }
@@ -763,7 +772,7 @@ fun UnifiedAttachmentItemCard(
                                     LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp), color = AiriTheme.primary)
                                 }
                                 if (audioError) {
-                                    Text(stringResource(R.string.attachment_audio_unavailable), color = AiriTheme.error, fontSize = 10.sp)
+                                    Text(stringResource(R.string.attachment_audio_unavailable), color = AiriTheme.error, fontSize = 12.sp)
                                 }
                             }
                             when (actionMode) {
@@ -1025,7 +1034,7 @@ private fun AttachmentMediaVisual(
             bitmap = videoPoster.asImageBitmap(),
             contentDescription = stringResource(R.string.attachment_video_preview, item.displayName),
             modifier = modifier,
-            contentScale = ContentScale.Fit,
+            contentScale = contentScale,
         )
         else -> Box(modifier, contentAlignment = Alignment.Center) {
             Icon(item.icon(), typeLabel, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(iconSize))
@@ -1046,7 +1055,7 @@ private fun AttachmentFailureMark(modifier: Modifier = Modifier) {
         "!",
         color = Color.White,
         fontWeight = FontWeight.Bold,
-        fontSize = 11.sp,
+        fontSize = 12.sp,
         modifier = modifier.padding(4.dp).size(16.dp).background(AiriTheme.error, CircleShape),
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
     )
@@ -1064,8 +1073,8 @@ private fun AttachmentRemoveBadge(name: String, onRemove: () -> Unit, modifier: 
             .semantics { contentDescription = label },
         contentAlignment = Alignment.TopEnd,
     ) {
-        Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.72f), modifier = Modifier.size(22.dp)) {
-            Icon(Icons.Outlined.Close, null, tint = Color.White, modifier = Modifier.padding(4.dp))
+        Surface(shape = CircleShape, color = Color(0xFF858582), modifier = Modifier.size(18.dp)) {
+            Icon(Icons.Outlined.Close, null, tint = Color.White, modifier = Modifier.padding(3.dp))
         }
     }
 }

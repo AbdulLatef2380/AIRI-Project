@@ -212,6 +212,7 @@ class PreferenceCoordinator(
 
         // ── Theme prefs ───────────────────────────────────────────────────────
         ThemePreferences.get(context).mode = ThemeMode.SYSTEM
+        ThemePreferences.get(context).setAccent(com.airi.assistant.ui.theme.AiriAccent.NEUTRAL)
         themePrefs.edit()
             .putString(KEY_ACCENT_COLOR, "#6C63FF")
             .apply()

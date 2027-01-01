@@ -400,7 +400,28 @@ object CapabilityIntentDetector {
     private val generationVerbs = normalizedTerms(
         "انشئ", "انشاء", "انشي", "ولد", "توليد", "اصنع", "ارسم", "صمم", "تصميم", "طور", "طوّر", "تطوير", "اعمل", "سوي",
         "generate", "create", "make", "draw", "design", "produce", "render", "compose", "paint",
+        // Dialect imperatives that carry their "for me" suffix.
+        "ارسملي", "صمملي", "اعملي", "اعمللي", "سويلي", "ولدلي", "انشئلي", "انشيلي", "اصنعلي", "جهزلي", "جهز",
     ).toSet()
+
+    // "عمل", "رسم" and "صنع" are also ordinary nouns ("work", "drawing"), and "تعمل" also means
+    // "it works". They only count as a build order right after wording that asks for something.
+    private val softVerbs = normalizedTerms(
+        "عمل", "رسم", "صنع", "تعمل", "ترسم", "تصمم", "تنشئ", "تنشي", "تولد", "تصنع", "تسوي",
+    ).toSet()
+    private val softVerbLeads = normalizedTerms(
+        "قم", "قومي", "تقوم", "القيام", "ممكن", "يمكنك", "تقدر", "ابي", "ابغى", "ابغي", "اريدك", "اريد",
+        "عايزك", "داير", "دايرك", "بدي", "لو", "ان",
+    ).toSet()
+
+    /** "I want …" wording that names the media itself, with no creation verb at all. */
+    private val wantWords = normalizedTerms(
+        "اريد", "أريد", "عايز", "عاوز", "داير", "دايرة", "ابغى", "ابغي", "ابي", "بدي", "محتاج", "محتاجة", "احتاج", "ممكن",
+    ).toSet()
+    private val wantedImageNouns = normalizedTerms("صورة", "صوره", "رسمة", "رسمه", "شعار", "بوستر", "ملصق", "خلفية", "لوحة").toSet()
+    private val wantedFileNouns = normalizedTerms("مستند", "pdf").toSet()
+    private val wantedFileFormats = normalizedTerms("pdf", "وورد", "word", "docx", "اكسل", "excel", "xlsx").toSet()
+    private val wantedDeckNouns = normalizedTerms("بوربوينت", "شرائح", "powerpoint", "pptx").toSet()
 
     /** Verbs that only make sense for files ("write a PDF", "export to Excel"). */
     private val documentOnlyVerbs = normalizedTerms(
@@ -417,12 +438,20 @@ object CapabilityIntentDetector {
         "موسيقى", "موسيقا", "اغنية", "اغنيه", "لحن", "music", "song", "melody", "soundtrack",
     ).toSet()
     private val documentNouns = normalizedTerms(
-        "pdf", "docx", "word", "مستند", "وثيقة", "تقرير", "تقريرا", "تقارير", "spreadsheet", "excel", "xlsx", "اكسل", "csv",
+        "pdf", "docx", "word", "وورد", "مستند", "وثيقة", "تقرير", "تقريرا", "تقارير", "spreadsheet", "excel", "xlsx", "اكسل", "csv",
     ).toSet()
     private val documentPhrases = normalizedTerms("جدول بيانات", "ملف اكسل", "ملف وورد", "ملف pdf")
+    /** A CV or cover letter is delivered as a file, whether or not a format is named. */
+    private val resumeNouns = normalizedTerms(
+        "cv", "resume", "cover letter", "سي في", "سيرة ذاتية", "سيره ذاتيه", "سيرتي ذاتية", "سيرتي ذاتيه",
+    ).toSet()
+    /** Between the verb and the noun these turn the request into text about a CV, not the CV itself. */
+    private val aboutWords = normalizedTerms("نصائح", "نصيحة", "عن", "about", "tips", "advice").toSet()
+    private val fileHandOverWords = normalizedTerms("هات", "هاتلي", "اعطني", "عطني").toSet()
+
     private val presentationNouns = normalizedTerms("presentation", "presentations", "slides", "slide deck", "عرض", "عرضا", "تقديمي", "تقديميا", "عروض", "تقديمية", "عرض تقديمي", "عروض تقديمية", "شرائح", "بوربوينت", "powerpoint", "pptx", "odp").toSet()
-    private val websiteNouns = normalizedTerms("website", "web site", "webpage", "landing page", "موقع", "موقعا", "مواقع", "صفحة ويب", "صفحة هبوط").toSet()
-    private val appNouns = normalizedTerms("app", "application", "mobile app", "تطبيق", "تطبيقا", "تطبيقات", "تطبيق جوال", "برنامج", "برنامجا", "برامج").toSet()
+    private val websiteNouns = normalizedTerms("website", "web site", "webpage", "html page", "صفحة html", "landing page", "موقع", "موقعا", "مواقع", "صفحة ويب", "صفحة هبوط").toSet()
+    private val appNouns = normalizedTerms("app", "application", "mobile app", "android project", "مشروع اندرويد", "تطبيق", "تطبيقا", "تطبيقات", "تطبيق جوال", "برنامج", "برنامجا", "برامج").toSet()
     // A playable game is delivered as a self-contained web page.
     private val gameNouns = normalizedTerms("لعبة", "ألعاب", "game", "games").toSet()
 
@@ -436,6 +465,10 @@ object CapabilityIntentDetector {
         "ما", "ماذا", "لماذا", "كيف", "من", "هل", "اشرح", "شرح", "حلل", "قارن", "لخص", "راجع",
         "what", "why", "how", "who", "explain", "analyze", "analyse", "compare", "summarize",
         "review", "describe", "can", "could", "do", "does", "is", "are", "would",
+    ).toSet()
+
+    private val explanationOpeners = normalizedTerms(
+        "كيف", "لماذا", "اشرح", "شرح", "how", "why", "explain",
     ).toSet()
 
     private val arabicClitics = listOf("ال", "و", "ف", "ب", "ل", "ك")
@@ -468,6 +501,8 @@ object CapabilityIntentDetector {
         val tokens = generationTokenRegex.findAll(normalizedText).map { it.value }.toList()
         if (tokens.size < 2) return emptySet()
         val variants = tokens.map(::tokenVariants)
+        // "How do I make a picture?" asks to be taught, not to have one made.
+        if (tokens.first() in explanationOpeners) return emptySet()
         if (variants.first().any { it in generationNonRequestOpeners }) {
             // A polite question is still an action request when it contains a
             // creation verb followed by an explicit output noun: "Can you
@@ -475,7 +510,7 @@ object CapabilityIntentDetector {
             // capability questions remain non-generative.
             val politeAction = variants.drop(1).indices.any { offset ->
                 val verbIndex = offset + 1
-                val isCreationVerb = variants[verbIndex].any { it in generationVerbs }
+                val isCreationVerb = isCreationVerbAt(tokens, variants, verbIndex)
                 isCreationVerb && (verbIndex + 1..minOf(tokens.lastIndex, verbIndex + MAX_VERB_TO_NOUN_DISTANCE))
                     .any { index ->
                         listOf(imageNouns, videoNouns, musicNouns, documentNouns, presentationNouns,
@@ -502,8 +537,9 @@ object CapabilityIntentDetector {
         if (CodingTaskDetector.isCodingTask(normalizedText)) return emptySet()
 
         val found = linkedSetOf<Capability>()
+        found += wantedMedia(tokens, variants)
         for (verbIndex in variants.indices) {
-            val isCreationVerb = variants[verbIndex].any { it in generationVerbs }
+            val isCreationVerb = isCreationVerbAt(tokens, variants, verbIndex)
             val isDocumentVerb = isCreationVerb || variants[verbIndex].any { it in documentOnlyVerbs }
             if (!isDocumentVerb) continue
             val window = (verbIndex + 1)..minOf(tokens.lastIndex, verbIndex + MAX_VERB_TO_NOUN_DISTANCE)
@@ -521,6 +557,58 @@ object CapabilityIntentDetector {
             if (nounIn(documentNouns) || documentPhrases.any { normalizedText.contains(it) } ||
                 (nounIn(setOf("pdf")) && variants[verbIndex].any { it in documentOnlyVerbs })) {
                 found += Capability.DOCUMENT_GENERATE
+            }
+            // A website or app about CVs is that website or app.
+            val asksForResume = window.any { index ->
+                matchesNoun(variants, index, resumeNouns) &&
+                    (verbIndex + 1 until index).none { between -> variants[between].any { it in aboutWords } }
+            }
+            if (asksForResume && !nounIn(websiteNouns) && !nounIn(appNouns)) {
+                found += Capability.DOCUMENT_GENERATE
+            }
+        }
+        return found
+    }
+
+    private fun isCreationVerbAt(tokens: List<String>, variants: List<Set<String>>, index: Int): Boolean {
+        if (variants[index].any { it in generationVerbs }) return true
+        if (variants[index].none { it in softVerbs }) return false
+        // "رسم لي قطة" opening the message is an order.
+        if (index == 0) return tokens.getOrNull(1) == "لي"
+        return variants[index - 1].any { it in softVerbLeads } || tokens.getOrNull(index + 1) == "لي"
+    }
+
+    /**
+     * "أريد صورة لميسي", "عايز فيديو عن النيل": the request names the media and no verb. Deliberately
+     * narrow (the noun must follow at once and be indefinite) because a generation intent forces the
+     * tool call: "أريد موقع المطعم" asks for a location, and "عرض" alone often means a price offer.
+     */
+    private fun wantedMedia(tokens: List<String>, variants: List<Set<String>>): Set<Capability> {
+        val found = linkedSetOf<Capability>()
+        for (index in tokens.indices) {
+            val handOver = tokens[index] in fileHandOverWords
+            if (tokens[index] !in wantWords && !handOver) continue
+            var next = index + 1
+            if (tokens.getOrNull(next) == "لي" || tokens.getOrNull(next) == "منك") next++
+            val noun = tokens.getOrNull(next) ?: continue
+            val following = tokens.getOrNull(next + 1).orEmpty()
+            val namesFile = noun == "ملف" &&
+                (following in wantedFileFormats || (following == "بي" && tokens.getOrNull(next + 2) == "دي"))
+            // "هات صورة" may ask to fetch an existing picture, so these words only count for a file format.
+            if (handOver) {
+                if (namesFile) found += Capability.DOCUMENT_GENERATE
+                continue
+            }
+            when {
+                noun in wantedImageNouns -> found += Capability.IMAGE_GENERATE
+                noun in videoNouns -> found += Capability.VIDEO_GENERATE
+                noun in wantedDeckNouns -> found += Capability.PRESENTATION_GENERATE
+                noun == "عرض" && following.startsWith("تقديمي") -> found += Capability.PRESENTATION_GENERATE
+                noun in wantedFileNouns || namesFile || matchesNoun(variants, next, resumeNouns) ->
+                    found += Capability.DOCUMENT_GENERATE
+                (noun == "موقع" || noun == "موقعا") &&
+                    (following == "الكتروني" || following == "ويب" || following.startsWith("ل")) ->
+                    found += Capability.WEBSITE_GENERATE
             }
         }
         return found

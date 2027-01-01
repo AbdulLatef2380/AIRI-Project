@@ -91,6 +91,7 @@ class AgentLifecycleTrackerPanelTest {
             }
         }
         composeRule.onNodeWithTag("agent-trace-summary").performClick()
+        composeRule.onNodeWithTag("agent-trace-group").performClick()
         composeRule.onNodeWithText(localized(R.string.activity_step_search)).assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithText("omitted", substring = true).fetchSemanticsNodes().isEmpty())
     }

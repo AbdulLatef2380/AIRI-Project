@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.debug
 
+import com.airi.assistant.ui.theme.AiriTextTertiary
+import com.airi.assistant.ui.theme.SemanticError
 import com.airi.assistant.ui.theme.SemanticSuccess
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Error
@@ -16,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -38,7 +41,7 @@ private val BG: Color get() = AiriBg
 private val CARD: Color get() = AiriSurfaceColor
 private val LABEL: Color get() = AiriTextMuted
 private val GREEN: Color get() = SemanticSuccess
-private val RED      = Color(0xFFFF4444)
+private val RED: Color get() = SemanticError
 private val BLUE: Color get() = CosmicAccentAlt
 private val MONO     = FontFamily.Monospace
 
@@ -62,7 +65,7 @@ fun DebugScreen(onBack: () -> Unit) {
             modifier = Modifier.fillMaxWidth()
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.Outlined.BugReport, contentDescription = stringResource(R.string.debug_icon), tint = AiriTheme.onSurfaceVariant)
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back), tint = AiriTheme.onSurfaceVariant)
             }
             Text(
                 stringResource(R.string.debug_verification_layer),
@@ -150,7 +153,7 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
             Text(
                 title.uppercase(),
                 color = LABEL,
-                fontSize = 10.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.2.sp
             )
@@ -180,7 +183,7 @@ private fun BoolRow(label: String, value: Boolean, positiveColor: Color) {
         Text(label, color = LABEL, fontSize = 12.sp)
         Text(
             if (value) "true" else "false",
-            color = if (value) positiveColor else AiriTheme.onSurface.copy(alpha = 0.4f),
+            color = if (value) positiveColor else AiriTextTertiary,
             fontSize = 12.sp,
             fontFamily = MONO,
             fontWeight = FontWeight.SemiBold
@@ -200,15 +203,15 @@ private fun EventRow(event: VerificationEvent) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text("●", color = color, fontSize = 10.sp)
-        Text(event.type, color = color, fontSize = 11.sp, fontFamily = MONO,
+        Text("●", color = color, fontSize = 12.sp)
+        Text(event.type, color = color, fontSize = 12.sp, fontFamily = MONO,
             fontWeight = FontWeight.Bold, modifier = Modifier.width(36.dp))
-        Text(event.queryType, color = LABEL, fontSize = 10.sp, fontFamily = MONO,
+        Text(event.queryType, color = LABEL, fontSize = 12.sp, fontFamily = MONO,
             modifier = Modifier.width(72.dp))
-        Text(stringResource(R.string.debug_latency, event.latencyMs), color = AiriTheme.onBackground, fontSize = 10.sp, fontFamily = MONO,
+        Text(stringResource(R.string.debug_latency, event.latencyMs), color = AiriTheme.onBackground, fontSize = 12.sp, fontFamily = MONO,
             modifier = Modifier.width(56.dp))
         if (event.wasCut) {
-            Text(stringResource(R.string.debug_cut), color = RED, fontSize = 9.sp, fontFamily = MONO, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.debug_cut), color = RED, fontSize = 12.sp, fontFamily = MONO, fontWeight = FontWeight.Bold)
         }
     }
 }

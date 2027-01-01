@@ -407,7 +407,6 @@ class IntegrationsViewModel(application: Application) : AndroidViewModel(applica
                 is ConnectorAuthorizationManager.StartResult.CredentialRequired -> when (result.connectorId) {
                     "github" -> _googleFeedback.value = R.string.github_project_error_broker_not_configured
                     "telegram" -> openTelegramDialog()
-                    "notion_mcp" -> openNotionDialog()
                     else -> openProviderTokenDialog(result.connectorId, result.provider, result.label)
                 }
                 is ConnectorAuthorizationManager.StartResult.GoogleIdentity -> {
@@ -424,6 +423,8 @@ class IntegrationsViewModel(application: Application) : AndroidViewModel(applica
                         .filter { (it.surfaceId ?: result.runtimeId) in result.surfaceIds }
                         .map { it.permission }
                         .toSet()
+                        // A hosted MCP server reports its tools only after sign-in.
+                        .ifEmpty { com.airi.assistant.connector.mcp.remote.McpServerSpecs.permissionsBeforeSignIn(result.runtimeId) }
                     _accessProfileRequest.value = AccessProfileRequest(
                         connectorId = result.connectorId,
                         runtimeId = result.runtimeId,
@@ -541,12 +542,6 @@ class IntegrationsViewModel(application: Application) : AndroidViewModel(applica
             val loading: Boolean = false,
             val error: String? = null
         ) : DialogState()
-        data class Notion(
-            val connectorId: String = "notion",
-            val token: String = "",
-            val loading: Boolean = false,
-            val error: String? = null
-        ) : DialogState()
         data class ProviderToken(
             val connectorId: String,
             val provider: String,
@@ -561,10 +556,6 @@ class IntegrationsViewModel(application: Application) : AndroidViewModel(applica
     val dialog: StateFlow<DialogState> = _dialog.asStateFlow()
 
     fun openTelegramDialog() { activeConnectorId = "telegram"; _dialog.value = DialogState.Telegram() }
-    fun openNotionDialog() {
-        if (!manualEntryAllowed("notion")) return
-        activeConnectorId = "notion"; _dialog.value = DialogState.Notion()
-    }
     fun openProviderTokenDialog(connectorId: String, provider: String, credentialLabel: String) {
         if (connectorId.isBlank()) return
         if (!manualEntryAllowed(connectorId)) return
@@ -588,12 +579,6 @@ class IntegrationsViewModel(application: Application) : AndroidViewModel(applica
 
     fun updateTelegramToken(token: String) {
         val current = _dialog.value as? DialogState.Telegram ?: return
-        if (!ConnectorScreenIsolationPolicy.acceptsDialogUpdate(current.connectorId, activeConnectorId)) return
-        _dialog.value = current.copy(token = token, error = null)
-    }
-
-    fun updateNotionToken(token: String) {
-        val current = _dialog.value as? DialogState.Notion ?: return
         if (!ConnectorScreenIsolationPolicy.acceptsDialogUpdate(current.connectorId, activeConnectorId)) return
         _dialog.value = current.copy(token = token, error = null)
     }
@@ -668,33 +653,6 @@ class IntegrationsViewModel(application: Application) : AndroidViewModel(applica
         _dialog.value = current.copy(loading = true, error = null)
         viewModelScope.launch {
             when (val result = authorizationManager.submitCredential("telegram", current.token)) {
-                is ConnectorAuthorizationManager.CompletionResult.Ready -> {
-                    if (!ConnectorScreenIsolationPolicy.acceptsResult(current.connectorId, activeConnectorId)) return@launch
-                    _dialog.value = DialogState.None
-                    refresh()
-                }
-                is ConnectorAuthorizationManager.CompletionResult.Failed -> {
-                    if (!ConnectorScreenIsolationPolicy.acceptsResult(current.connectorId, activeConnectorId)) return@launch
-                    _dialog.value = current.copy(loading = false, error = result.message)
-                }
-                is ConnectorAuthorizationManager.CompletionResult.ConsentRequired -> {
-                    if (!ConnectorScreenIsolationPolicy.acceptsResult(current.connectorId, activeConnectorId)) return@launch
-                    _dialog.value = current.copy(loading = false, error = "Additional authorization is required")
-                }
-            }
-        }
-    }
-
-    fun connectNotion() {
-        val current = _dialog.value as? DialogState.Notion ?: return
-        if (!ConnectorScreenIsolationPolicy.acceptsResult(current.connectorId, activeConnectorId)) return
-        if (current.token.isBlank()) {
-            _dialog.value = current.copy(error = "Enter a Notion integration token")
-            return
-        }
-        _dialog.value = current.copy(loading = true, error = null)
-        viewModelScope.launch {
-            when (val result = authorizationManager.submitCredential("notion", current.token)) {
                 is ConnectorAuthorizationManager.CompletionResult.Ready -> {
                     if (!ConnectorScreenIsolationPolicy.acceptsResult(current.connectorId, activeConnectorId)) return@launch
                     _dialog.value = DialogState.None

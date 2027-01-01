@@ -40,7 +40,8 @@ enum class ModelToolSupport {
                     false -> NONE
                     null -> TEXT_PROTOCOL
                 }
-                id == "local" -> if (localToolsVerified) TEXT_PROTOCOL else NONE
+                // The app passes the on-device runtime as an empty id; both spellings mean local.
+                id.isEmpty() || id == "local" -> if (localToolsVerified) TEXT_PROTOCOL else NONE
                 else -> TEXT_PROTOCOL
             }
         }

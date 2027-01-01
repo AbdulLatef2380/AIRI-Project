@@ -8,9 +8,13 @@ import com.airi.assistant.connector.app.DropboxConnector
 import com.airi.assistant.connector.app.BoxConnector
 import com.airi.assistant.connector.app.ProviderTokenConnector
 import com.airi.assistant.connector.app.ZapierConnector
-import com.airi.assistant.connector.mcp.NotionMcpConnector
-import com.airi.assistant.connector.mcp.saveNotionToken
-import com.airi.assistant.connector.mcp.getNotionToken
+import com.airi.assistant.connector.mcp.remote.AuthManagerMcpStore
+import com.airi.assistant.connector.mcp.remote.McpAuthException
+import com.airi.assistant.connector.mcp.remote.McpOAuthClient
+import com.airi.assistant.connector.mcp.remote.McpServerSpecs
+import com.airi.assistant.connector.mcp.remote.McpSignIn
+import com.airi.assistant.connector.mcp.remote.OkHttpMcpHttp
+import com.airi.assistant.connector.mcp.remote.RemoteMcpConnector
 import com.airi.assistant.connector.oauth.GenericPkceAuthorization
 import com.airi.assistant.connector.oauth.broker.BrokerAuthorization
 import com.airi.assistant.connector.oauth.broker.BrokerProviderSpecs
@@ -53,6 +57,16 @@ class ConnectorAuthorizationManager(
         { secureStorage },
         serverProjectId,
     ),
+    /** One-tap sign-in for hosted MCP servers: the app registers itself, no Client ID or backend. */
+    private val mcpSignIn: McpSignIn = McpSignIn(
+        McpOAuthClient(OkHttpMcpHttp(), AuthManagerMcpStore(authManager)),
+        com.airi.assistant.BuildConfig.OAUTH_APP_LINK_HOST,
+        com.airi.assistant.BuildConfig.MCP_CLIENT_METADATA_URL,
+        mapOf(
+            "notion_mcp" to com.airi.assistant.BuildConfig.NOTION_MCP_CLIENT_ID,
+            "linear" to com.airi.assistant.BuildConfig.LINEAR_MCP_CLIENT_ID,
+        ),
+    ),
 ) {
     private companion object {
         // A credential submission must always resolve to a UI-visible outcome.
@@ -89,7 +103,10 @@ class ConnectorAuthorizationManager(
     suspend fun begin(id: String): StartResult {
         // Keep the invariant at the public manager boundary as well as in the provider
         // dispatcher. This prevents a future begin-path from exposing a pasted credential flow.
-        if (ManualCredentialEntryPolicy.blocksCredentialSubmission(com.airi.assistant.BuildConfig.DEBUG, id)) {
+        val target = resolveRuntimeId(id)
+        val hasSignIn = McpServerSpecs.get(target) != null || PkceProviderSpecs.get(target) != null ||
+            BrokerProviderSpecs.get(target) != null
+        if (!hasSignIn && ManualCredentialEntryPolicy.blocksCredentialSubmission(com.airi.assistant.BuildConfig.DEBUG, id)) {
             return StartResult.Failed(
                 "integration_unavailable",
                 "This connector is not available right now."
@@ -136,7 +153,8 @@ class ConnectorAuthorizationManager(
         val strategy = ConnectorAuthStrategies.forMeta(meta)
         // Release builds do not start a pasted-credential flow for restricted connectors; the
         // user sees the honest "not available right now" state instead of a Token form.
-        val hasOAuthPath = PkceProviderSpecs.get(runtimeId) != null || BrokerProviderSpecs.get(runtimeId) != null
+        val hasOAuthPath = McpServerSpecs.get(runtimeId) != null || PkceProviderSpecs.get(runtimeId) != null ||
+            BrokerProviderSpecs.get(runtimeId) != null
         if (!hasOAuthPath && ManualCredentialEntryPolicy.blocksCredentialSubmission(com.airi.assistant.BuildConfig.DEBUG, id, runtimeId)) {
             return@withContext StartResult.Failed(
                 "integration_unavailable",
@@ -196,7 +214,7 @@ class ConnectorAuthorizationManager(
                 "GitHub must be connected from the active project through the authorization broker"
             )
             "telegram" -> StartResult.CredentialRequired(runtimeId, "Telegram bot token", "Telegram")
-            "notion_mcp" -> StartResult.CredentialRequired(runtimeId, "Notion integration token", "Notion")
+            in mcpRuntimeIds -> beginRemoteMcp(runtimeId, surfaceIds)
             in genericPkceRuntimeIds -> beginGenericPkce(runtimeId)
             in brokerRuntimeIds -> beginBroker(runtimeId)
             in ProviderTokenConnector.configs().map { it.id } -> {
@@ -214,6 +232,19 @@ class ConnectorAuthorizationManager(
                     )
                 }
             }
+        }
+    }
+
+    private val mcpRuntimeIds: Set<String> = McpServerSpecs.all.map { it.connectorId }.toSet()
+
+    private suspend fun beginRemoteMcp(runtimeId: String, surfaceIds: List<String>): StartResult {
+        val spec = McpServerSpecs.get(runtimeId)
+            ?: return StartResult.Failed("oauth_provider_unsupported", "No MCP server is registered for '$runtimeId'")
+        val wantsWrite = surfaceIds.any { accessProfileStore.get(it).permits(ConnectorPermissionLevel.WRITE) }
+        return try {
+            StartResult.OAuthBrowser(runtimeId, mcpSignIn.begin(spec, wantsWrite))
+        } catch (e: McpAuthException) {
+            StartResult.Failed(e.code, "${spec.name} sign-in could not be started.", e.retryable)
         }
     }
 
@@ -324,7 +355,7 @@ class ConnectorAuthorizationManager(
         return when (val begun = genericPkce.begin(spec, requiredOAuthScopesFor(runtimeId))) {
             is GenericPkceAuthorization.Begin.Browser -> StartResult.OAuthBrowser(runtimeId, begun.url)
             is GenericPkceAuthorization.Begin.NotConfigured ->
-                if (com.airi.assistant.BuildConfig.DEBUG) {
+                if (ManualCredentialEntryPolicy.userEntryAllowed(runtimeId, com.airi.assistant.BuildConfig.DEBUG)) {
                     ProviderTokenConnector.configs().firstOrNull { it.id == runtimeId }
                         ?.let { StartResult.CredentialRequired(runtimeId, it.credentialLabel, it.provider) }
                         ?: StartResult.Failed("configuration_required", "${spec.providerName} sign-in is not configured for this build.")
@@ -347,7 +378,7 @@ class ConnectorAuthorizationManager(
         return when (val begun = brokerAuth.begin(spec, requiredOAuthScopesFor(runtimeId))) {
             is BrokerAuthorization.Begin.Browser -> StartResult.OAuthBrowser(runtimeId, begun.url)
             is BrokerAuthorization.Begin.NotConfigured ->
-                if (com.airi.assistant.BuildConfig.DEBUG) {
+                if (ManualCredentialEntryPolicy.userEntryAllowed(runtimeId, com.airi.assistant.BuildConfig.DEBUG)) {
                     ProviderTokenConnector.configs().firstOrNull { it.id == runtimeId }
                         ?.let { StartResult.CredentialRequired(runtimeId, it.credentialLabel, it.provider) }
                         ?: StartResult.Failed("configuration_required", "${spec.providerName} sign-in is not configured for this build.")
@@ -412,13 +443,15 @@ class ConnectorAuthorizationManager(
                 "Choose an access profile before saving credentials."
             )
         }
+        if (runtimeId in mcpRuntimeIds) {
+            return@withContext CompletionResult.Failed(
+                "manual_entry_unavailable",
+                "Connect this app with its sign-in button; it does not accept a pasted credential."
+            )
+        }
         if (credential.isBlank()) return@withContext CompletionResult.Failed("credential_missing", "Credential cannot be empty")
         val validated = when (runtimeId) {
             "telegram" -> telegramService.validateAndConnect(credential).map { true }
-            "notion_mcp" -> {
-                if (!secureStorage.isEncrypted) Result.failure(IllegalStateException("Secure credential storage is unavailable"))
-                else runCatching { secureStorage.saveNotionToken(credential.trim()); true }
-            }
             in ProviderTokenConnector.configs().map { it.id } -> {
                 if (!authManager.storeCredential(runtimeId, "token", credential.trim())) {
                     Result.failure(IllegalStateException("Secure credential storage is unavailable"))
@@ -443,7 +476,6 @@ class ConnectorAuthorizationManager(
                 )
                 if (state.connected && state.healthy) CompletionResult.Ready(runtimeId, state)
                 else {
-                    if (runtimeId == "notion_mcp") secureStorage.clearIntegrationToken("notion")
                     CompletionResult.Failed("health_check_failed", state.errorMessage ?: state.statusLine.ifBlank { "Connector health check failed" }, true)
                 }
             },
@@ -507,6 +539,17 @@ class ConnectorAuthorizationManager(
         }
         val code = uri.getQueryParameter("code")
             ?: return@withContext CompletionResult.Failed("oauth_code_missing", "OAuth callback did not contain an authorization code")
+        if (pending.ownerBinding == McpSignIn.OWNER) {
+            val spec = McpServerSpecs.get(pending.connectorId)
+                ?: return@withContext CompletionResult.Failed("oauth_provider_unsupported", "No MCP server is registered")
+            try {
+                mcpSignIn.complete(spec, pending, code, uri.getQueryParameter("iss"))
+            } catch (e: McpAuthException) {
+                return@withContext CompletionResult.Failed(e.code, "Authorization was not completed.", e.retryable)
+            }
+            authManager.setExplicitlyDisconnected(spec.connectorId, false)
+            return@withContext connectAndVerify(spec.connectorId).toCompletion(spec.connectorId)
+        }
         val brokerSpec = BrokerProviderSpecs.get(pending.connectorId)?.takeIf { BrokerAuthorization.isConfiguredForBuild(it) }
         if (brokerSpec != null) {
             val expected = requiredOAuthScopesFor(pending.connectorId).ifEmpty { brokerSpec.defaultReadScopes }
@@ -607,13 +650,22 @@ class ConnectorAuthorizationManager(
             return@withContext cleared
         }
         val runtimeDisconnected = registry.disconnect(runtimeId)
+        if (runtimeId in mcpRuntimeIds) {
+            // The connector's own disconnect cleared its grant; this reports whether that committed.
+            val forgotten = (registry.get(runtimeId) as? RemoteMcpConnector)?.forget() ?: true
+            // Also drop any credential an earlier release stored for the same id.
+            val legacy = if (runtimeId == "notion_mcp") secureStorage.clearIntegrationToken("notion")
+                else if (runtimeId == "todoist_mcp") listOf("todoist_mcp", "todoist")
+                    .map { authManager.revokeToken(it) && authManager.clearCredential(it, "token") }.all { it }
+            else authManager.revokeToken(runtimeId) && authManager.clearCredential(runtimeId, "token")
+            return@withContext runtimeDisconnected && forgotten && legacy
+        }
         val credentialsCleared = when (runtimeId) {
             "google" -> googleAuthService.disconnect()
             "microsoft_graph" -> authManager.revokeToken(MicrosoftOAuthConfiguration.CONNECTOR_ID)
             "dropbox" -> authManager.revokeToken(DropboxConnector.CONNECTOR_ID)
             "box" -> authManager.revokeToken(BoxConnector.CONNECTOR_ID)
             "github", "telegram" -> secureStorage.disconnect(runtimeId)
-            "notion_mcp" -> secureStorage.clearIntegrationToken("notion")
             "zapier" -> authManager.revokeToken("zapier")
             else -> true
         }
@@ -632,7 +684,7 @@ class ConnectorAuthorizationManager(
     }
 
     private fun resolveRuntimeId(id: String): String = when (id) {
-        "google", "microsoft_graph", "notion_mcp" -> id
+        "google", "microsoft_graph", "notion_mcp", "todoist_mcp" -> id
         else -> ConnectorRuntimeDescriptors.runtimeIdFor(id)
     }
 

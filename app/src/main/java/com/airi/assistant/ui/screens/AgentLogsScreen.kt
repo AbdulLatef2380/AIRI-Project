@@ -75,7 +75,7 @@ fun AgentLogsScreen(
                 title = {
                     Column {
                         Text(stringResource(R.string.agent_logs), fontWeight = FontWeight.Bold, color = AiriTheme.onBackground, fontSize = 16.sp)
-                        Text(stringResource(R.string.traces_recorded, traces.size), fontSize = 11.sp, color = AiriTheme.onSurfaceVariant)
+                        Text(stringResource(R.string.traces_recorded, traces.size), fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
                     }
                 },
                 actions = {
@@ -234,7 +234,7 @@ private fun SummaryTile(count: Int, label: String, color: Color, modifier: Modif
             .semantics(mergeDescendants = true) { contentDescription = "$label: $count" },
     ) {
         Text("$count", color = if (count > 0) color else AiriTheme.outline, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text(label, color = AiriTheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -359,7 +359,7 @@ private fun StatusBadge(status: RunStatus) {
     Text(
         text = label,
         color = color,
-        fontSize = 10.sp,
+        fontSize = 12.sp,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier
             .clip(RoundedCornerShape(50))
@@ -457,13 +457,13 @@ private fun RunCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     StatusBadge(status)
-                    Text(text = timeStr, color = AiriTheme.outline, fontSize = 11.sp)
+                    Text(text = timeStr, color = AiriTheme.outline, fontSize = 12.sp)
                     if (durationMs > 0L) {
-                        Text("•", color = AiriTheme.outline.copy(alpha = 0.6f), fontSize = 10.sp)
+                        Text("•", color = AiriTheme.outline.copy(alpha = 0.6f), fontSize = 12.sp)
                         Text(
                             text = DateUtils.formatElapsedTime((durationMs / 1000L).coerceAtLeast(1L)),
                             color = AiriTheme.outline,
-                            fontSize = 11.sp
+                            fontSize = 12.sp
                         )
                     }
                 }
@@ -471,7 +471,7 @@ private fun RunCard(
                     Text(
                         text = modelLine,
                         color = AiriTheme.onSurfaceVariant,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -486,23 +486,23 @@ private fun RunCard(
                             "provider_unavailable" -> stringResource(R.string.run_execution_provider_unavailable)
                             "waiting_network" -> stringResource(R.string.run_execution_waiting_network)
                             else -> stringResource(R.string.run_execution_unknown)
-                        }, color = if (insights.fallbackOccurred || insights.providerUnavailable || insights.waitingForNetwork) traceWarningColor() else AiriTheme.onSurfaceVariant, fontSize = 10.sp,
+                        }, color = if (insights.fallbackOccurred || insights.providerUnavailable || insights.waitingForNetwork) traceWarningColor() else AiriTheme.onSurfaceVariant, fontSize = 12.sp,
                     )
-                    if (trace.messageId != null) Text(stringResource(R.string.run_message_linked), color = AiriTheme.onSurfaceVariant, fontSize = 10.sp)
-                    if (insights.subagentCount > 0) Text(stringResource(R.string.run_subagents, insights.subagentCount), color = CosmicAccent, fontSize = 10.sp)
-                    if (insights.hasArtifacts || insights.hasGenUi) Text(stringResource(R.string.run_artifacts_genui), color = CosmicAccent, fontSize = 10.sp)
+                    if (trace.messageId != null) Text(stringResource(R.string.run_message_linked), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
+                    if (insights.subagentCount > 0) Text(stringResource(R.string.run_subagents, insights.subagentCount), color = CosmicAccent, fontSize = 12.sp)
+                    if (insights.hasArtifacts || insights.hasGenUi) Text(stringResource(R.string.run_artifacts_genui), color = CosmicAccent, fontSize = 12.sp)
                 }
                 insights.latestEvent?.let {
-                    Text(stringResource(R.string.run_latest_event, it), color = AiriTheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.run_latest_event, it), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (insights.pendingApprovals > 0 || insights.pendingExternalOperations > 0) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (insights.pendingApprovals > 0) Text(stringResource(R.string.run_pending_approvals, insights.pendingApprovals), color = warningColor, fontSize = 10.sp)
-                        if (insights.pendingExternalOperations > 0) Text(stringResource(R.string.run_pending_external, insights.pendingExternalOperations), color = warningColor, fontSize = 10.sp)
+                        if (insights.pendingApprovals > 0) Text(stringResource(R.string.run_pending_approvals, insights.pendingApprovals), color = warningColor, fontSize = 12.sp)
+                        if (insights.pendingExternalOperations > 0) Text(stringResource(R.string.run_pending_external, insights.pendingExternalOperations), color = warningColor, fontSize = 12.sp)
                     }
                 }
                 if (insights.requiresReconciliation) {
-                    Text(stringResource(R.string.run_reconciliation_required), color = warningColor, fontSize = 10.sp, maxLines = 2)
+                    Text(stringResource(R.string.run_reconciliation_required), color = warningColor, fontSize = 12.sp, maxLines = 2)
                 }
                 if (counters.total > 0) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -518,7 +518,7 @@ private fun RunCard(
                     Text(
                         text = stringResource(R.string.trace_failed_at, it.displayName),
                         color = failureColor.copy(alpha = 0.9f),
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -538,14 +538,14 @@ private fun RunCard(
                             Text(
                                 text = stringResource(R.string.agent_logs_hidden_steps, trace.droppedSteps),
                                 color = warningColor.copy(alpha = 0.85f),
-                                fontSize = 11.sp
+                                fontSize = 12.sp
                             )
                         }
                         if (trace.hasErrors) {
                             Text(
                                 text = stringResource(R.string.agent_logs_has_errors),
                                 color = failureColor.copy(alpha = 0.8f),
-                                fontSize = 11.sp
+                                fontSize = 12.sp
                             )
                         }
                     }
@@ -565,5 +565,5 @@ private fun RunCard(
 
 @Composable
 private fun CounterText(text: String) {
-    Text(text = text, color = CosmicAccent.copy(alpha = 0.8f), fontSize = 11.sp)
+    Text(text = text, color = CosmicAccent, fontSize = 12.sp)
 }

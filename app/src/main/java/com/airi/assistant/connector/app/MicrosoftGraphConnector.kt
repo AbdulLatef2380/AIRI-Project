@@ -11,6 +11,7 @@ import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
@@ -124,12 +125,15 @@ class MicrosoftGraphConnector(
             val message = result.exceptionOrNull()?.message ?: "Microsoft authorization is required"
             return update(false, message)
         }
-        val response = graphGet("/me?\$select=id,displayName,mail,userPrincipalName", result.getOrThrow())
+        val response = try {
+            authorizedGet("/me?\$select=id,displayName,mail,userPrincipalName", result.getOrThrow())
+        } catch (_: IOException) {
+            return update(false, "Microsoft Graph could not be reached")
+        }
         return if (response.code in 200..299) {
             val json = JSONObject(response.body)
             update(true, "Connected as ${json.optString("mail").ifBlank { json.optString("userPrincipalName") }}")
         } else {
-            if (response.code == 401) tokenService.clear()
             update(false, "Microsoft Graph health check failed (${response.code})")
         }
     }
@@ -141,7 +145,9 @@ class MicrosoftGraphConnector(
 
     override suspend fun execute(input: ConnectorInput): ConnectorOutput {
         if (!_state.value.connected) return ConnectorOutput.Failure("not_connected", "Microsoft authorization is required", true)
-        val token = tokenService.accessToken().getOrElse {
+        val token = tokenService.accessToken().getOrElse { error ->
+            // Offline is not a lost grant: keep the connection and let the caller retry.
+            if (error is IOException) return ConnectorOutput.Failure("network_error", "Microsoft could not be reached", true)
             _state.value = ConnectorState(false, false, "Authorization expired", errorMessage = "Microsoft authorization expired")
             return ConnectorOutput.Failure("authorization_expired", "Microsoft authorization expired; reconnect is required", true)
         }
@@ -177,9 +183,13 @@ class MicrosoftGraphConnector(
             "status" -> "/me?\$select=id,displayName,mail,userPrincipalName"
             else -> return ConnectorOutput.Failure("unknown_action", "Unknown Microsoft Graph action: ${input.action}")
         }
-        val response = graphGet(path, token)
+        val response = try {
+            authorizedGet(path, token)
+        } catch (_: IOException) {
+            return ConnectorOutput.Failure("network_error", "Microsoft Graph could not be reached", true)
+        }
         if (response.code == 401) {
-            tokenService.clear()
+            // The grant stays stored: only the token endpoint's invalid_grant proves it is dead.
             _state.value = ConnectorState(false, false, "Authorization expired")
             return ConnectorOutput.Failure("authorization_expired", "Microsoft authorization expired; reconnect is required", true)
         }
@@ -229,6 +239,17 @@ class MicrosoftGraphConnector(
             ConnectorProviderGrant(ConnectorProviderGrantKind.OAUTH_SCOPE, ConnectorProviderScopes.MICROSOFT_USER_READ)
         )),
     )
+
+    /** A 401 may only mean a stale access token: refresh once and repeat the read. */
+    private suspend fun authorizedGet(path: String, token: String): GraphResponse {
+        val first = graphGet(path, token)
+        if (first.code != 401) return first
+        val renewed = tokenService.accessToken(forceRefresh = true).getOrElse { error ->
+            if (error is IOException) throw error
+            return first
+        }
+        return graphGet(path, renewed)
+    }
 
     private suspend fun graphGet(path: String, token: String): GraphResponse = withContext(Dispatchers.IO) {
         http.newCall(Request.Builder().url(MicrosoftOAuthConfiguration.GRAPH_BASE_URL + path).header("Authorization", "Bearer $token").header("Accept", "application/json").build()).execute().use { response ->

@@ -233,17 +233,23 @@ android {
                 .replace("\"", "")
         listOf(
             "GITHUB_APP_CLIENT_ID" to ("githubAppClientId" to "GITHUB_APP_CLIENT_ID"),
-            "SLACK_CLIENT_ID" to ("slackClientId" to "SLACK_CLIENT_ID"),
             "LINEAR_CLIENT_ID" to ("linearClientId" to "LINEAR_CLIENT_ID"),
+
+            "SLACK_CLIENT_ID" to ("slackClientId" to "SLACK_CLIENT_ID"),
             "GITLAB_CLIENT_ID" to ("gitlabClientId" to "GITLAB_CLIENT_ID"),
             "AIRTABLE_CLIENT_ID" to ("airtableClientId" to "AIRTABLE_CLIENT_ID"),
             "ZOOM_CLIENT_ID" to ("zoomClientId" to "ZOOM_CLIENT_ID"),
+            "DISCORD_CLIENT_ID" to ("discordClientId" to "DISCORD_CLIENT_ID"),
             // P3 Broker (strategy D): public client ids + the Broker's HTTPS base URL, e.g.
             // https://us-central1-<project>.cloudfunctions.net . No secret ever ships in the APK.
             "ASANA_CLIENT_ID" to ("asanaClientId" to "ASANA_CLIENT_ID"),
             "TODOIST_CLIENT_ID" to ("todoistClientId" to "TODOIST_CLIENT_ID"),
             "BROKER_BASE_URL" to ("brokerBaseUrl" to "BROKER_BASE_URL"),
             // Verified App Link host for https OAuth redirects (e.g. a Firebase Hosting domain).
+            "MCP_CLIENT_METADATA_URL" to ("mcpClientMetadataUrl" to "MCP_CLIENT_METADATA_URL"),
+            // Pre-registered public Client IDs for hosted MCP servers that do not offer CIMD or DCR.
+            "NOTION_MCP_CLIENT_ID" to ("notionMcpClientId" to "NOTION_MCP_CLIENT_ID"),
+            "LINEAR_MCP_CLIENT_ID" to ("linearMcpClientId" to "LINEAR_MCP_CLIENT_ID"),
             "OAUTH_APP_LINK_HOST" to ("oauthAppLinkHost" to "OAUTH_APP_LINK_HOST"),
         ).forEach { (field, source) ->
             buildConfigField("String", field, "\"" + oauthPublicValue(source.first, source.second) + "\"")
@@ -473,6 +479,7 @@ dependencies {
     // only after the user grants telemetry consent in OnboardingScreen.
     implementation(platform(libs.firebase.bom))
     implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-functions")
     // P3 Broker: App Check (Play Integrity) is the app/device-authenticity layer, independent of Auth.
     implementation("com.google.firebase:firebase-appcheck-playintegrity")
     // P3 Broker: HPKE (RFC 9180) to open the server-sealed token result with a one-time device key.

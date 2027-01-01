@@ -909,6 +909,17 @@ class UnifiedExecutionTraceProjectorTest {
         assertEquals(1, completedAfterApproval.size)
         assertEquals(TaskStatus.WAITING, completedAfterApproval.single().status)
 
+        val approved = project(
+            "run-approval",
+            listOf(
+                trace("run-approval", 1, 1_000, ExecutionTraceKind.TOOL_STARTED, "Tool started", "tool-1"),
+                trace("run-approval", 2, 1_001, ExecutionTraceKind.WAITING_FOR_APPROVAL, "Approval required", "tool-1"),
+                trace("run-approval", 3, 1_002, ExecutionTraceKind.APPROVAL_APPROVED, "Approval granted", "tool-1"),
+            ),
+            emptyList(),
+        )
+        assertEquals(TaskStatus.RUNNING, approved.single().status)
+
         val waiting = project(
             "run-approval",
             listOf(trace("run-approval", 1, 1_000, ExecutionTraceKind.WAITING_FOR_APPROVAL, "Approval required", "tool-1")),

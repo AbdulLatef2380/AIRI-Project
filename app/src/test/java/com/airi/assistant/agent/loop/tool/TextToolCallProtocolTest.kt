@@ -162,4 +162,14 @@ class TextToolCallProtocolTest {
         assertEquals(mapOf("query" to "kivy"), call.args)
         assertEquals("Looking up Kivy", call.toolCall.label)
     }
+
+    @Test
+    fun stepNoteIsShownAndNeverPassedAsAnArgument() {
+        val result = TextToolCallProtocol.parse(
+            """{"tool_call":{"name":"web_search","args":{"query":"kivy","step_note":"I will check the docs first."}}}""",
+        ) as TextToolCallProtocol.ParseResult.Call
+
+        org.junit.Assert.assertEquals("I will check the docs first.", result.note)
+        org.junit.Assert.assertEquals(mapOf("query" to "kivy"), result.args)
+    }
 }

@@ -16,9 +16,16 @@ class ThemeContrastTest {
     fun textStaysReadableInEveryVariant() {
         AiriVariant.entries.forEach { variant ->
             AiriPalette.variant = variant
+            AiriAccent.entries.forEach { accent ->
+                AiriPalette.accent = accent
+                assertTrue("$variant $accent", contrast(CosmicOnAccent, CosmicAccent) >= 4.5f)
+                assertTrue("$variant $accent on background", contrast(CosmicAccent, AiriBg) >= 4.5f)
+            }
+            AiriPalette.accent = AiriAccent.NEUTRAL
             listOf(
                 "text on background" to (AiriText to AiriBg),
                 "muted on card" to (AiriTextMuted to AiriCard),
+                "tertiary on card" to (AiriTextTertiary to AiriCard),
                 "text on user bubble" to (AiriText to AiriUserBubble),
                 "content on accent" to (CosmicOnAccent to CosmicAccent),
                 "link on background" to (AiriLink to AiriBg),

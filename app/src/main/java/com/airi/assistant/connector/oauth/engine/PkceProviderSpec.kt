@@ -46,8 +46,7 @@ object PkceProviderSpecs {
         tokenUrl = "https://api.dropboxapi.com/oauth2/token",
         extraAuthorizeParams = mapOf("token_access_type" to "offline"),
         redirect = RedirectRequirement.APP_LINK_PREFERRED,
-        // Refresh without secret is UNVERIFIED for Dropbox: the official example sends one.
-        refreshWithoutSecret = false,
+        // The PKCE refresh request takes client_id only (Dropbox authorization docs).
     )
     val slack = PkceProviderSpec(
         connectorId = "slack",
@@ -59,15 +58,6 @@ object PkceProviderSpecs {
         defaultReadScopes = setOf("channels:read", "users:read"),
         redirect = RedirectRequirement.CUSTOM_SCHEME_OK,
         tokenResponseUnwrap = { it.optJSONObject("authed_user") },
-    )
-    val linear = PkceProviderSpec(
-        connectorId = "linear",
-        providerName = "Linear",
-        authorizeUrl = "https://linear.app/oauth/authorize",
-        tokenUrl = "https://api.linear.app/oauth/token",
-        scopeSeparator = ",",
-        defaultReadScopes = setOf("read"),
-        redirect = RedirectRequirement.HTTPS_APP_LINK,
     )
     val gitlab = PkceProviderSpec(
         connectorId = "gitlab",
@@ -95,6 +85,16 @@ object PkceProviderSpecs {
         redirect = RedirectRequirement.APP_LINK_PREFERRED,
     )
 
-    val all: List<PkceProviderSpec> = listOf(dropbox, slack, linear, gitlab, airtable, zoom)
+    /** Needs "Public Client" enabled in the Discord Developer Portal to refresh without a secret. */
+    val discord = PkceProviderSpec(
+        connectorId = "discord",
+        providerName = "Discord",
+        authorizeUrl = "https://discord.com/oauth2/authorize",
+        tokenUrl = "https://discord.com/api/oauth2/token",
+        defaultReadScopes = setOf("identify", "guilds"),
+        redirect = RedirectRequirement.APP_LINK_PREFERRED,
+    )
+
+    val all: List<PkceProviderSpec> = listOf(dropbox, slack, gitlab, airtable, zoom, discord)
     fun get(connectorId: String): PkceProviderSpec? = all.firstOrNull { it.connectorId == connectorId }
 }

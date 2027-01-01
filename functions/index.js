@@ -243,3 +243,10 @@ Object.assign(exports, require('./migration/callables'));
 // M5: image generation crosses an authenticated/App Check boundary; the
 // provider key is held by Secret Manager and never shipped to Android.
 Object.assign(exports, require('./image-generation'));
+
+// Revokes every refresh token of the caller. Issued ID tokens stay valid until they expire (about one hour).
+exports.signOutEverywhere = onCall({ enforceAppCheck: true, cors: false }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  await getAuth().revokeRefreshTokens(request.auth.uid);
+  return { ok: true };
+});

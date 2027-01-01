@@ -100,7 +100,7 @@ fun ModelLibraryScreen(
                 title = {
                     Column {
                         Text(stringResource(R.string.model_library_title), color = AiriTheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Text(stringResource(R.string.model_library_subtitle), color = AiriTheme.onSurfaceVariant.copy(alpha = 0.45f), fontSize = 11.sp)
+                        Text(stringResource(R.string.model_library_subtitle), color = AiriTextTertiary, fontSize = 12.sp)
                     }
                 }
             )
@@ -225,7 +225,7 @@ fun ModelLibraryScreen(
             item {
                 Text(
                     "When using OpenRouter, AIRI automatically selects the best model for each task.",
-                    color = AiriTheme.onSurfaceVariant.copy(alpha = 0.45f),
+                    color = AiriTextTertiary,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                 )
@@ -358,11 +358,11 @@ private fun BraveSearchApiCard(
                 Text(
                     if (hasBraveKey) stringResource(R.string.brave_enabled)
                     else stringResource(R.string.brave_fallback),
-                    fontSize = 11.sp,
-                    color    = if (hasBraveKey) SemanticSuccess else AiriTheme.onSurface.copy(alpha = 0.5f),
-                    lineHeight = 14.sp
+                    fontSize = 12.sp,
+                    color    = if (hasBraveKey) SemanticSuccess else AiriTextTertiary,
+                    lineHeight = 16.sp
                 )
-                Text(stringResource(R.string.brave_search_desc), fontSize = 10.sp,
+                Text(stringResource(R.string.brave_search_desc), fontSize = 12.sp,
                     color = AiriTheme.outline)
             }
             TextButton(onClick = onEnterKey) {
@@ -397,7 +397,7 @@ private fun JinaReaderCard(context: Context) {
                 )
                 Text(
                     stringResource(R.string.jina_reader_desc),
-                    fontSize = 11.sp, lineHeight = 14.sp, color = AiriTheme.outline
+                    fontSize = 12.sp, lineHeight = 16.sp, color = AiriTheme.outline
                 )
             }
             Switch(
@@ -454,7 +454,7 @@ private fun ActiveRoutingCard(modelState: ModelUiState) {
         else                     -> "No AI active"
     }
     val statusColor = when {
-        modelState.isAnyInferenceReady -> Color(0xFF00E676)
+        modelState.isAnyInferenceReady -> SemanticSuccess
         else                           -> SemanticError
     }
 
@@ -475,7 +475,7 @@ private fun ActiveRoutingCard(modelState: ModelUiState) {
             )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.model_library_active_ai), color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+                Text(stringResource(R.string.model_library_active_ai), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
                 Text(
                     activeLabel,
                     color      = AiriTheme.onBackground,
@@ -493,7 +493,7 @@ private fun ActiveRoutingCard(modelState: ModelUiState) {
                     Text(
                         "READY",
                         color    = statusColor,
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
@@ -557,7 +557,7 @@ private fun SmartRoutingModeCard(
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(label, color = AiriTheme.onBackground, fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                        Text(desc, color = AiriTheme.onSurfaceVariant.copy(alpha = 0.45f), fontSize = 11.sp)
+                        Text(desc, color = AiriTextTertiary, fontSize = 12.sp)
                     }
                 }
             }
@@ -587,11 +587,11 @@ private fun LocalModelCard(modelState: ModelUiState) {
                         modelState.isModelLoading -> "Loading…"
                         else                     -> "Load a GGUF model to enable offline AI"
                     },
-                    color = AiriTheme.onSurfaceVariant, fontSize = 11.sp
+                    color = AiriTheme.onSurfaceVariant, fontSize = 12.sp
                 )
             }
             if (modelState.isModelReady) {
-                CapabilityBadge("LOCAL", Color(0xFF00E676))
+                CapabilityBadge("LOCAL", SemanticSuccess)
             } else if (modelState.isModelLoading) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
@@ -629,14 +629,14 @@ private fun CloudProviderCard(
                     Modifier
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(if (isActive) Color(0xFF00E676) else accentColor.copy(alpha = 0.5f))
+                        .background(if (isActive) SemanticSuccess else accentColor.copy(alpha = 0.5f))
                 )
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(config.displayLabel, color = AiriTheme.onBackground,
                         fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(config.description, color = AiriTheme.onSurfaceVariant,
-                        fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
 
@@ -685,7 +685,7 @@ private fun CloudProviderCard(
                     }
                 }
                 if (isActive) {
-                    CapabilityBadge("ACTIVE", Color(0xFF00E676))
+                    CapabilityBadge("ACTIVE", SemanticSuccess)
                 }
             }
         }
@@ -765,13 +765,13 @@ private fun OpenRouterTaskModelCard(entry: TaskModelEntry) {
                     InfoBadge(entry.contextLen)
                 }
                 Text(stringResource(entry.descriptionRes), color = AiriTheme.onSurfaceVariant,
-                    fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Surface(
                 shape = AIRIShapes.xs,
                 color = CosmicAccent.copy(alpha = 0.15f)
             ) {
-                Text(stringResource(R.string.auto_badge), color = CosmicAccent, fontSize = 9.sp,
+                Text(stringResource(R.string.auto_badge), color = CosmicAccent, fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
             }
@@ -805,7 +805,7 @@ private fun SectionHeader(
 @Composable
 private fun CapabilityBadge(label: String, color: Color) {
     Surface(shape = RoundedCornerShape(5.dp), color = color.copy(alpha = 0.15f)) {
-        Text(label, color = color, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+        Text(label, color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
     }
 }
@@ -813,7 +813,7 @@ private fun CapabilityBadge(label: String, color: Color) {
 @Composable
 private fun InfoBadge(label: String) {
     Surface(shape = RoundedCornerShape(5.dp), color = AiriTheme.outline.copy(alpha = 0.07f)) {
-        Text(label, color = AiriTheme.onSurfaceVariant, fontSize = 10.sp,
+        Text(label, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
     }
 }
@@ -858,7 +858,7 @@ private fun ApiKeyEntryDialog(
                     Text(
                         "Get a free key at ${config.signupUrl}",
                         color    = CosmicAccent,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         modifier = Modifier.clickable {
                             runCatching {
                                 val intent = android.content.Intent(

@@ -48,6 +48,16 @@ sealed class AgentEvent {
     ) : AgentEvent()
 
     /**
+     * What a [ToolCall] returned. Matched to the oldest unanswered call of the same [toolName].
+     * [output] is shown on the device only; it is not written to the durable trace.
+     */
+    data class ToolResult(
+        val toolName: String,
+        val output:   String,
+        val success:  Boolean = true
+    ) : AgentEvent()
+
+    /**
      * The agent is invoking another sub-agent (delegation).
      *
      * The orchestrator resolves [targetAgentId] via [SubAgentRegistry]

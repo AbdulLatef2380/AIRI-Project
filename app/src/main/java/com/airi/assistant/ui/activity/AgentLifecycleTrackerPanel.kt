@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Check
@@ -86,6 +87,7 @@ import com.airi.assistant.core.LiveStepStore
 import com.airi.assistant.core.subject
 import com.airi.assistant.ui.computer.AiriComputerSheet
 import com.airi.assistant.ui.computer.ComputerTab
+import com.airi.assistant.core.ApprovalClock
 import com.airi.assistant.ui.theme.AIRIShapes
 import com.airi.assistant.ui.theme.AiriTheme
 import com.airi.assistant.ui.trace.UnifiedExecutionTraceProjection
@@ -122,11 +124,22 @@ fun AgentLifecycleTrackerPanel(
     val initialIntroduced = remember(executionId, timeline.steps) { introducedSteps(executionId, timeline.steps) }
     val introduced by introducedFlow.collectAsStateWithLifecycle(initialValue = initialIntroduced)
     val groups = remember(timeline.steps, introduced) { groupSteps(timeline.steps, introduced) }
-    // Only the newest group is open by default, so a long run stays a short list; a tap wins.
+    // Every group is folded until tapped, so the reply reads as the agent's words with its work tucked in.
     var opened by rememberSaveable(executionId) { mutableStateOf(emptyList<String>()) }
     var closed by rememberSaveable(executionId) { mutableStateOf(emptyList<String>()) }
-    val expanded = canExpand && (userChoice ?: isWorking)
+    // A step waiting on the user stays visible unless they fold it themselves.
+    fun isOpen(group: StepGroup) = group.id in opened ||
+        (group.id !in closed && group.steps.any { it.state == StepState.WAITING })
+    val expanded = canExpand && (userChoice ?: (isWorking || introduced.isNotEmpty()))
     val scrollState = rememberScrollState()
+    // Ticks only while something runs, to raise the card once a step turns long.
+    val running = isWorking && timeline.steps.any { it.state == StepState.RUNNING }
+    val now by produceState(System.currentTimeMillis(), running) {
+        while (running) {
+            value = System.currentTimeMillis()
+            delay(1_000)
+        }
+    }
 
     // In a bounded host, follow live work until the reader scrolls away from the end.
     var follow by remember(executionId) { mutableStateOf(true) }
@@ -138,20 +151,34 @@ fun AgentLifecycleTrackerPanel(
         if (expanded && isWorking && follow) scrollState.scrollTo(scrollState.maxValue)
     }
 
+    fun waited(step: ActivityStep) = ApprovalClock.waitedBetween(executionId, step.startedAtMs, now)
+
     val panelDescription = stringResource(R.string.agent_trace_panel_description)
     Column(modifier.fillMaxWidth().semantics { contentDescription = panelDescription }) {
-        Header(timeline, expanded, canExpand) { userChoice = !expanded }
+        val waitingOn = timeline.current?.takeIf { it.state == StepState.WAITING }
+            ?.let { rememberStepDetail(executionId, it.actionId)?.label ?: stepLabel(it) }
+        Header(timeline, expanded, canExpand, waitingOn) { userChoice = !expanded }
         AnimatedVisibility(visible = expanded) {
             val bound = if (maxListHeight == null) Modifier else Modifier.heightIn(max = maxListHeight).verticalScroll(scrollState)
             Column(Modifier.fillMaxWidth().testTag("agent-trace-list").then(bound)) {
                 groups.forEach { group ->
-                    val open = group.id in opened || (group.id !in closed && group.id == groups.last().id)
+                    val open = isOpen(group)
                     key(group.id) {
                         // The words that introduce a group stay readable when it is folded.
                         rememberStepDetail(executionId, group.steps.first().actionId)?.narration?.let { Narration(it) }
                         GroupHeader(group, open) {
                             opened = if (open) opened - group.id else opened + group.id
                             closed = if (open) closed + group.id else closed - group.id
+                        }
+                        if (!open) {
+                            group.steps.filter { isLongTask(it, now, waited(it)) }.forEach { step ->
+                                key(step.id) {
+                                    val detail = rememberStepDetail(executionId, step.actionId)
+                                    LongTaskCard(step, detail?.label ?: stepLabel(step), detail?.output.orEmpty(), now, waited(step)) {
+                                        host.open(executionId, timeline, step.id)
+                                    }
+                                }
+                            }
                         }
                         if (open) {
                             group.steps.forEach { step ->
@@ -170,9 +197,10 @@ fun AgentLifecycleTrackerPanel(
         if (timeline.outcome != RunOutcome.WORKING && canExpand) {
             ComputerEntry { host.openAchievements(executionId, timeline) }
         }
-        // Open, the framed row already says what is running; the chat shows its own thinking row.
+        // With its group folded, this line is the only sign of what is running.
         val current = timeline.current
-        if (timeline.outcome == RunOutcome.WORKING && !expanded && current != null) {
+        if (timeline.outcome == RunOutcome.WORKING && current != null &&
+            (!expanded || (groups.lastOrNull()?.let(::isOpen) != true && !isLongTask(current, now, waited(current))))) {
             LiveLine(rememberStepDetail(executionId, current.actionId)?.label ?: stepLabel(current))
         }
     }
@@ -195,7 +223,7 @@ class ComputerSheetHost {
     }
 
     fun openAchievements(executionId: String, timeline: ActivityTimeline) {
-        show(executionId, timeline, ComputerTab.ACHIEVEMENTS, null)
+        show(executionId, timeline, ComputerTab.STEPS, null)
     }
 
     private fun show(executionId: String, timeline: ActivityTimeline, tab: ComputerTab, stepId: String?) {
@@ -246,7 +274,7 @@ private fun ComputerEntry(onOpen: () -> Unit) {
 }
 
 @Composable
-private fun Header(timeline: ActivityTimeline, expanded: Boolean, canExpand: Boolean, onToggle: () -> Unit) {
+private fun Header(timeline: ActivityTimeline, expanded: Boolean, canExpand: Boolean, waitingOn: String?, onToggle: () -> Unit) {
     val working = timeline.outcome == RunOutcome.WORKING
     val now by produceState(System.currentTimeMillis(), working) {
         while (working) {
@@ -259,7 +287,7 @@ private fun Header(timeline: ActivityTimeline, expanded: Boolean, canExpand: Boo
     val duration = DateUtils.formatElapsedTime(elapsed)
     val title = when (timeline.outcome) {
         RunOutcome.WORKING -> stringResource(R.string.activity_working_for, duration)
-        RunOutcome.WAITING -> stringResource(R.string.agent_lifecycle_waiting_approval)
+        RunOutcome.WAITING -> stringResource(R.string.activity_paused, duration)
         RunOutcome.DONE ->
             if (elapsed > 0L) stringResource(R.string.activity_worked_for, duration)
             else stringResource(R.string.agent_lifecycle_response_ready)
@@ -289,6 +317,14 @@ private fun Header(timeline: ActivityTimeline, expanded: Boolean, canExpand: Boo
                 color = AiriTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("agent-trace-human-progress"),
             )
+            if (timeline.outcome == RunOutcome.WAITING) {
+                Text(
+                    text = if (waitingOn == null) stringResource(R.string.agent_lifecycle_waiting_approval)
+                    else stringResource(R.string.activity_waiting_on, waitingOn),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = traceWarningColor(),
+                )
+            }
             timeline.problem?.let { problem ->
                 Text(
                     text = stringResource(problemText(problem)),
@@ -327,7 +363,7 @@ private fun Header(timeline: ActivityTimeline, expanded: Boolean, canExpand: Boo
 @Composable
 private fun OutcomeMark(outcome: RunOutcome) {
     val (icon, tint) = when (outcome) {
-        RunOutcome.WAITING -> Icons.Outlined.HourglassEmpty to traceWarningColor()
+        RunOutcome.WAITING -> Icons.Outlined.Pause to traceWarningColor()
         RunOutcome.DONE_WITH_ISSUES -> Icons.Outlined.PriorityHigh to traceWarningColor()
         RunOutcome.FAILED -> Icons.Outlined.PriorityHigh to traceFailureColor()
         RunOutcome.STOPPED -> Icons.Outlined.Remove to AiriTheme.colorScheme.onSurfaceVariant
@@ -348,10 +384,21 @@ private fun GroupHeader(group: StepGroup, open: Boolean, onToggle: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
+            .testTag("agent-trace-group")
             .clickable(role = Role.Button, onClickLabel = toggle, onClick = onToggle)
-            .heightIn(min = 40.dp),
+            .heightIn(min = 40.dp)
+            .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Same box and inset as a step row, so headers and rows share one icon column.
+        Box(
+            Modifier.size(22.dp).clip(AIRIShapes.md)
+                .background(AiriTheme.colorScheme.onSurface.copy(alpha = 0.07f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(kindIcon(group.steps.first().kind), contentDescription = null, tint = colors.muted, modifier = Modifier.size(14.dp))
+        }
+        Spacer(Modifier.width(8.dp))
         Text(
             labels.joinToString(" · "),
             fontSize = 14.sp,
@@ -435,7 +482,7 @@ fun ComputerWorkingBar(
     val duration = DateUtils.formatElapsedTime(elapsed)
     val title = when (timeline.outcome) {
         RunOutcome.WORKING -> stringResource(R.string.activity_working_for, duration)
-        RunOutcome.WAITING -> stringResource(R.string.agent_lifecycle_waiting_approval)
+        RunOutcome.WAITING -> stringResource(R.string.activity_paused, duration)
         RunOutcome.DONE ->
             if (elapsed > 0L) stringResource(R.string.activity_worked_for, duration)
             else stringResource(R.string.agent_lifecycle_response_ready)

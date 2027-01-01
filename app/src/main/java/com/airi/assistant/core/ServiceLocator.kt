@@ -394,7 +394,14 @@ object ServiceLocator {
     }
 
     val remoteControlAndroidAdapter: com.airi.assistant.remote.FirestoreRemoteControlAndroidAdapter by lazy {
-        com.airi.assistant.remote.FirestoreRemoteControlAndroidAdapter(authService)
+        com.airi.assistant.remote.FirestoreRemoteControlAndroidAdapter(
+            authService = authService,
+            isOnline = {
+                runCatching {
+                    com.airi.assistant.execution.network.ConnectivityMonitor.isOnline(requireContext())
+                }.getOrDefault(true)
+            },
+        )
     }
 
     val connectorRegistry: ConnectorRegistry by lazy {
@@ -978,7 +985,20 @@ object ServiceLocator {
             DocumentProcessorAgent(requireContext()),
             ProductivityAgent(calendarTool, alarmTool, notesTool),
             MemoryAgent(memoryManager),
-            CloudBrowserAgent(requireContext())
+            CloudBrowserAgent(requireContext()),
+            com.airi.assistant.agent.subagent.impl.ScheduledTaskAgent(
+                findAgent = { id -> SubAgentRegistry.getAll().firstOrNull { it.capability.agentId == id } },
+                localModel = { prompt, system -> llamaManager.generateIsolated(prompt, system) },
+                grantedCalendar = {
+                    listOf(
+                        android.Manifest.permission.READ_CALENDAR,
+                        android.Manifest.permission.WRITE_CALENDAR
+                    ).filter {
+                        requireContext().checkSelfPermission(it) ==
+                            android.content.pm.PackageManager.PERMISSION_GRANTED
+                    }
+                }
+            )
         )
         SubAgentRegistry.initialize(agents)
         // Expose the Android agent for confirmation-gate injection by ChatViewModel.init

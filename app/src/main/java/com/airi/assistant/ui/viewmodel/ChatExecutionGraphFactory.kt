@@ -14,6 +14,7 @@ import com.airi.assistant.connector.ConnectorRuntimeManager
 import com.airi.assistant.connector.ConnectorToolBridge
 import com.airi.assistant.execution.HybridOrchestrator
 import com.airi.assistant.execution.accounting.TokenAccountant
+import com.airi.assistant.execution.prefs.AttachmentCloudConsentPreferences
 import com.airi.assistant.execution.backend.CloudBackend
 import com.airi.assistant.execution.backend.LocalLlamaBackend
 import com.airi.assistant.execution.prefs.ExecModePreferences
@@ -62,7 +63,9 @@ internal object ChatExecutionGraphFactory {
             localBackend = local,
             cloudBackend = cloud,
             runtimeRouter = router,
-            hybridOrchestrator = HybridOrchestrator(router, execModePreferences),
+            hybridOrchestrator = HybridOrchestrator(router, execModePreferences) {
+                AttachmentCloudConsentPreferences(context).termsAccepted()
+            },
         )
     }
 

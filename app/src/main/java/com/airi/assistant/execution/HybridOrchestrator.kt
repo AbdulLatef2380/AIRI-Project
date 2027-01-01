@@ -55,7 +55,9 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 class HybridOrchestrator(
     private val router: RuntimeRouter,
-    private val prefs:  ExecModePreferences
+    private val prefs:  ExecModePreferences,
+    /** Read on every request, so accepting or withdrawing the notice applies at once. */
+    private val cloudTermsAccepted: () -> Boolean,
 ) : AgentOrchestrator {
 
     // ── Execution ownership ───────────────────────────────────────────────────
@@ -219,6 +221,20 @@ class HybridOrchestrator(
 
         // ── Step 1: Route ──────────────────────────────────────────────────
         val decision = router.route(ownedRequest, context)
+        // Tell the person when the cloud model could not be used because the device is offline,
+        // so the answer that follows is known to come from the on-device model.
+        if (decision.reason == com.airi.assistant.execution.router.RoutingPolicy.DecisionReason.NETWORK_UNAVAILABLE ||
+            decision.reason == com.airi.assistant.execution.router.RoutingPolicy.DecisionReason.CLOUD_ONLY_OFFLINE_FALLBACK
+        ) {
+            com.airi.assistant.core.ExecutionTraceGateway.emit(
+                com.airi.assistant.ui.activity.ActivityEvent(
+                    message = "Offline: answering with the on-device model",
+                    detail = "The cloud model needs a connection.",
+                    category = com.airi.assistant.ui.activity.ActivityCategory.ROUTING,
+                    severity = com.airi.assistant.ui.activity.ActivitySeverity.INFO,
+                )
+            )
+        }
 
         if (generationGate.isCancelled()) {
             cancelAndThrow("after routing")
@@ -228,7 +244,10 @@ class HybridOrchestrator(
         // The primary backend can be local while a cloud backend appears later as a
         // fallback. Prepare the cloud copy once, then skip blocked cloud attempts
         // without preventing a local primary from running.
-        val cloudRequest = if (decision.allBackends.any { it.origin.isCloudBound() }) {
+        val termsMissing = decision.allBackends.any { it.origin.isCloudBound() } && !cloudTermsAccepted()
+        val cloudRequest = if (termsMissing) {
+            null
+        } else if (decision.allBackends.any { it.origin.isCloudBound() }) {
             applyPrivacyGate(genId, ownedRequest)
         } else {
             ownedRequest
@@ -261,6 +280,16 @@ class HybridOrchestrator(
             recoveryAction = ExecutionFailure.RecoveryAction.START_NEW_REQUEST,
         )
         var lastOrigin  = decision.primary.origin
+        if (termsMissing) {
+            lastError = "Accept the cloud terms to use a cloud model."
+            lastFailure = ExecutionFailure(
+                type = ExecutionFailure.Type.UNKNOWN,
+                stage = ExecutionFailure.Stage.PREPARATION,
+                code = "cloud_terms_not_accepted",
+                recoveryAction = ExecutionFailure.RecoveryAction.START_NEW_REQUEST,
+                safeMessage = lastError,
+            )
+        }
         move(ExecutionLifecycleState.EXECUTING)
 
         for ((idx, backend) in allBackends.withIndex()) {

@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.screens
 
+import com.airi.assistant.ui.theme.AiriTextMuted
+import com.airi.assistant.ui.theme.AiriTextTertiary
 import com.airi.assistant.ui.components.rememberConfirmAction
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import android.app.ActivityManager
@@ -144,7 +146,7 @@ fun LibraryScreen(onBack: () -> Unit) {
                         activeProject?.let { project ->
                             Text(
                                 project.name,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 color = AiriTheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -399,7 +401,7 @@ private fun ProjectFileRow(
                     )
                     Text(
                         "${file.mimeType} · ${file.sizeBytes / 1024} KB · ${file.lifecycle.name}",
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         color = AiriTheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -433,7 +435,7 @@ private fun ProjectFileRow(
                             file.extractionState.name,
                             file.indexState.name
                         ),
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         color = AiriTheme.onSurfaceVariant
                     )
                     if (file.previewText.isNotBlank()) {
@@ -467,7 +469,7 @@ private fun ProjectFileRow(
                     if (file.error.isNotBlank()) {
                         Text(
                             file.error,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             color = AiriTheme.error
                         )
                     }
@@ -558,7 +560,7 @@ private fun ProjectFileEditDialog(
                         Text(
                             proposal.diff.preview,
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             maxLines = 12,
                             color = AiriTheme.onSurfaceVariant,
                             modifier = Modifier
@@ -632,7 +634,7 @@ private fun DeletedProjectFileRow(
                 )
                 Text(
                     file.mimeType,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = AiriTheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -669,7 +671,7 @@ private fun LibraryArtifactRow(artifact: ArtifactManager.Artifact) {
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(artifact.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AiriTheme.onBackground)
-                Text(stringResource(R.string.artifact_size_version, artifact.type.name, artifact.sizeBytes / 1024, artifact.version), fontSize = 11.sp, color = AiriTheme.onSurfaceVariant)
+                Text(stringResource(R.string.artifact_size_version, artifact.type.name, artifact.sizeBytes / 1024, artifact.version), fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
                 if (artifact.description.isNotBlank()) {
                     Text(artifact.description, fontSize = 12.sp, color = AiriTheme.onSurfaceVariant, maxLines = 2)
                 }
@@ -677,7 +679,7 @@ private fun LibraryArtifactRow(artifact: ArtifactManager.Artifact) {
                     Spacer(Modifier.size(4.dp))
                     Text(
                         stringResource(R.string.library_artifact_execution_evidence),
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = CosmicAccent
                     )
@@ -688,7 +690,7 @@ private fun LibraryArtifactRow(artifact: ArtifactManager.Artifact) {
                             artifact.runId,
                             artifact.stepId
                         ),
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         color = AiriTheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -701,7 +703,7 @@ private fun LibraryArtifactRow(artifact: ArtifactManager.Artifact) {
                                 artifact.toolId ?: "—",
                                 artifact.modelId ?: "—"
                             ),
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             color = AiriTheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -710,7 +712,7 @@ private fun LibraryArtifactRow(artifact: ArtifactManager.Artifact) {
                     if (artifact.provenanceSummary.isNotBlank()) {
                         Text(
                             artifact.provenanceSummary,
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             color = AiriTheme.onSurfaceVariant,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -722,8 +724,8 @@ private fun LibraryArtifactRow(artifact: ArtifactManager.Artifact) {
                                 R.string.library_artifact_integrity,
                                 artifact.contentHash.take(12)
                             ),
-                            fontSize = 10.sp,
-                            color = AiriTheme.onSurfaceVariant.copy(alpha = 0.72f)
+                            fontSize = 12.sp,
+                            color = AiriTextMuted
                         )
                     }
                 }
@@ -792,12 +794,12 @@ private fun DeviceStorageSummary(context: android.content.Context, refreshKey: A
                         current?.appBytes?.let(::formatStorageBytes) ?: "—"
                     ),
                     color = AiriTheme.onSurfaceVariant,
-                    fontSize = 11.sp
+                    fontSize = 12.sp
                 )
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text(stringResource(R.string.library_free_total, current?.availableBytes?.let(::formatStorageBytes) ?: "—", current?.totalBytes?.let(::formatStorageBytes) ?: "—"), color = CosmicAccent, fontSize = 11.sp)
-                Text(stringResource(R.string.library_ram_total_available, current?.totalRamBytes?.let(::formatStorageBytes) ?: "—", current?.availableRamBytes?.let(::formatStorageBytes) ?: "—"), color = AiriTheme.onSurfaceVariant, fontSize = 10.sp)
+                Text(stringResource(R.string.library_free_total, current?.availableBytes?.let(::formatStorageBytes) ?: "—", current?.totalBytes?.let(::formatStorageBytes) ?: "—"), color = CosmicAccent, fontSize = 12.sp)
+                Text(stringResource(R.string.library_ram_total_available, current?.totalRamBytes?.let(::formatStorageBytes) ?: "—", current?.availableRamBytes?.let(::formatStorageBytes) ?: "—"), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
             }
         }
     }
@@ -820,7 +822,7 @@ private fun LibraryNoProjectState() {
             Icons.Outlined.CollectionsBookmark,
             contentDescription = null,
             modifier = Modifier.size(56.dp),
-            tint = AiriTheme.onSurfaceVariant.copy(alpha = 0.4f)
+            tint = AiriTextTertiary
         )
         Spacer(Modifier.size(14.dp))
         Text(stringResource(R.string.library_select_project_title), fontSize = 18.sp, fontWeight = FontWeight.Medium, color = AiriTheme.onBackground)
@@ -835,7 +837,7 @@ private fun EmptyLibraryState(isFiltering: Boolean) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(Icons.Outlined.CollectionsBookmark, contentDescription = null, modifier = Modifier.size(56.dp), tint = AiriTheme.onSurfaceVariant.copy(alpha = 0.4f))
+        Icon(Icons.Outlined.CollectionsBookmark, contentDescription = null, modifier = Modifier.size(56.dp), tint = AiriTextTertiary)
         Spacer(Modifier.size(14.dp))
         Text(
             stringResource(if (isFiltering) R.string.library_no_matching_files else R.string.library_no_files),

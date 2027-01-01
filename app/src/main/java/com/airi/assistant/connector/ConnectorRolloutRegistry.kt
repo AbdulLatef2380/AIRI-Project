@@ -53,6 +53,7 @@ object ConnectorRolloutRegistry {
         "microsoft_outlook", "microsoft_calendar", "microsoft_onedrive", "microsoft_teams", "microsoft_sharepoint", "microsoft_todo",
         "github", "telegram", "notion", "gitlab", "linear", "slack", "discord", "asana", "todoist", "figma", "dropbox",
         "airtable", "zoom",
+        "google_meet", "google_slides", "google_forms", "google_youtube", "google_analytics", "google_search_console", "google_classroom", "miro", "jira", "monday", "sentry", "cloudflare", "supabase", "neon", "intercom", "webflow", "paypal", "stripe", "wix", "posthog",
     )
 
     /** Non-catalog runtimes are evaluated independently from catalog readiness. */
@@ -67,7 +68,7 @@ object ConnectorRolloutRegistry {
     private val communication = setOf("slack", "discord")
     private val files = setOf("dropbox", "box")
     private val productivity = setOf("trello", "asana", "clickup", "monday", "todoist")
-    private val development = setOf("gitlab", "bitbucket", "jira", "linear")
+    private val development = setOf("gitlab", "jira", "linear")
     private val automation = setOf("airtable")
     private val designAndMeetings = setOf("figma", "canva", "zoom", "google_docs", "google_sheets", "google_contacts", "google_tasks", "google_meet")
 
@@ -98,7 +99,9 @@ object ConnectorRolloutRegistry {
             authMode = mode,
             requiredAdapter = if (id == "zapier") {
                 "ServerSideZapierOAuthBroker"
-            } else if (id in setOf("gitlab", "linear", "slack", "discord", "asana", "todoist", "figma", "airtable", "zoom")) {
+            } else if (com.airi.assistant.connector.mcp.remote.McpServerSpecs.get(runtimeId) != null) {
+                "RemoteMcpConnector"
+            } else if (id in setOf("gitlab", "slack", "discord", "asana", "todoist", "figma", "airtable", "zoom")) {
                 "ProviderTokenConnector"
             } else if (id == "dropbox") {
                 "DropboxConnector"
@@ -147,6 +150,8 @@ object ConnectorRolloutRegistry {
         // Pasted-credential connectors are not offered to normal users (P0 item 6).
         // ...unless the connector now has a public-client OAuth path that THIS build can complete.
         !ManualCredentialEntryPolicy.userEntryAllowed(id, debugBuild) ->
+            // Hosted MCP sign-in needs no build configuration.
+            com.airi.assistant.connector.mcp.remote.McpServerSpecs.get(ConnectorRuntimeDescriptors.runtimeIdFor(id)) != null ||
             (com.airi.assistant.connector.oauth.engine.PkceProviderSpecs.get(id)
                 ?.let { com.airi.assistant.connector.oauth.GenericPkceAuthorization.isConfiguredForBuild(it) } == true) ||
                 (com.airi.assistant.connector.oauth.broker.BrokerProviderSpecs.get(id)

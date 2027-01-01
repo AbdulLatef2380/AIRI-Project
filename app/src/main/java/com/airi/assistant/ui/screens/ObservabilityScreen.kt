@@ -82,7 +82,7 @@ fun ObservabilityScreen(onBack: () -> Unit) {
                             Text(
                                 label,
                                 fontSize = 12.sp,
-                                color    = if (selectedTab == idx) CosmicAccent else AiriTheme.onSurface.copy(alpha = 0.5f)
+                                color    = if (selectedTab == idx) CosmicAccent else AiriTextTertiary
                             )
                         }
                     )
@@ -114,8 +114,8 @@ private fun EventsTab() {
         ) {
             Text(
                 stringResource(R.string.obs_events_count, entries.size),
-                color    = AiriTheme.onBackground.copy(alpha = 0.4f),
-                fontSize = 11.sp,
+                color    = AiriTextTertiary,
+                fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace
             )
             IconButton(
@@ -176,22 +176,22 @@ private fun EventCard(entry: ExecutionHistoryStore.HistoryEntry) {
                     Text(
                         entry.eventType,
                         color      = accent,
-                        fontSize   = 11.sp,
+                        fontSize   = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = FontFamily.Monospace
                     )
                     Text(
                         entry.formattedTime,
-                        color      = AiriTheme.onBackground.copy(alpha = 0.35f),
-                        fontSize   = 10.sp,
+                        color      = AiriTextTertiary,
+                        fontSize   = 12.sp,
                         fontFamily = FontFamily.Monospace
                     )
                 }
                 if (entry.details.isNotBlank()) {
                     Text(
                         entry.details.take(120),
-                        color    = AiriTheme.onBackground.copy(alpha = 0.6f),
-                        fontSize = 10.sp,
+                        color    = AiriTextTertiary,
+                        fontSize = 12.sp,
                         maxLines = 2
                     )
                 }
@@ -301,14 +301,14 @@ private fun LiveHubTab() {
                         ) {
                             Text(
                                 time,
-                                color      = AiriTheme.onBackground.copy(alpha = 0.35f),
-                                fontSize   = 9.sp,
+                                color      = AiriTextTertiary,
+                                fontSize   = 12.sp,
                                 fontFamily = FontFamily.Monospace,
                                 modifier   = Modifier.width(54.dp)
                             )
                             Column {
-                                Text(err.agentId, color = SemanticError, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                                Text(err.reason.take(100), color = AiriTheme.onSurfaceVariant, fontSize = 9.sp)
+                                Text(err.agentId, color = SemanticError, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(err.reason.take(100), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
                             }
                         }
                     }
@@ -334,8 +334,8 @@ private fun MetricRow(label: String, value: String, color: Color = AiriTheme.onS
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment     = Alignment.CenterVertically
     ) {
-        Text(label, color = AiriTheme.onSurfaceVariant.copy(alpha = 0.45f), fontSize = 11.sp)
-        Text(value, color = color, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+        Text(label, color = AiriTextTertiary, fontSize = 12.sp)
+        Text(value, color = color, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
     }
 }
 
@@ -347,12 +347,12 @@ private fun AgentMetricRow(agentId: String, executions: Int, errors: Int, lastLa
         verticalAlignment     = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(agentId, color = AiriTheme.onBackground.copy(alpha = 0.75f), fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-            if (errors > 0) Text(stringResource(R.string.obs_error_count, errors, if (errors > 1) "s" else ""), color = SemanticError, fontSize = 9.sp)
+            Text(agentId, color = AiriTheme.onBackground.copy(alpha = 0.75f), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+            if (errors > 0) Text(stringResource(R.string.obs_error_count, errors, if (errors > 1) "s" else ""), color = SemanticError, fontSize = 12.sp)
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text(stringResource(R.string.obs_runs_count, executions), color = CosmicAccent, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-            if (lastLatencyMs != null) Text(stringResource(R.string.obs_latency_ms, lastLatencyMs), color = AiriTheme.outline, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+            Text(stringResource(R.string.obs_runs_count, executions), color = CosmicAccent, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+            if (lastLatencyMs != null) Text(stringResource(R.string.obs_latency_ms, lastLatencyMs), color = AiriTheme.outline, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
         }
     }
 }
@@ -374,7 +374,7 @@ private fun GraphTab() {
                     Column {
                         Text(
                             graph.description.take(80),
-                            color      = AiriTheme.onBackground.copy(alpha = 0.7f),
+                            color      = AiriTextMuted,
                             fontSize   = 12.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -397,8 +397,8 @@ private fun GraphTab() {
                         Spacer(Modifier.height(4.dp))
                         Text(
                             "${(graph.completionFraction * 100).toInt()}% · ${graph.doneNodes + graph.skippedNodes}/${graph.totalNodes} nodes",
-                            color      = AiriTheme.onBackground.copy(alpha = 0.4f),
-                            fontSize   = 10.sp,
+                            color      = AiriTextTertiary,
+                            fontSize   = 12.sp,
                             fontFamily = FontFamily.Monospace
                         )
                     }
@@ -431,20 +431,20 @@ private fun GraphNodeCard(node: com.airi.assistant.agent.planning.GoalNode) {
                 modifier              = Modifier.fillMaxWidth()
             ) {
                 Text(node.description, color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Text(status, color = fg, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                Text(status, color = fg, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
             }
             Spacer(Modifier.height(4.dp))
-            Text(stringResource(R.string.obs_action) + ": ${node.activeAction}", color = AiriTheme.onSurfaceVariant, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            Text(stringResource(R.string.obs_action) + ": ${node.activeAction}", color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
             if (node.dependsOn.isNotEmpty()) {
-                Text(stringResource(R.string.obs_depends) + ": ${node.dependsOn.joinToString()}", color = AiriTheme.onSurfaceVariant, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                Text(stringResource(R.string.obs_depends) + ": ${node.dependsOn.joinToString()}", color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
             }
             if (node.failReason != null) {
-                Text(stringResource(R.string.obs_error) + ": ${node.failReason}", color = SemanticError.copy(alpha = 0.8f), fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                Text(stringResource(R.string.obs_error) + ": ${node.failReason}", color = SemanticError, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
             }
             if (node.attempts > 0) {
-                Text(stringResource(R.string.obs_attempts) + ": ${node.attempts}", color = AiriTheme.outline, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                Text(stringResource(R.string.obs_attempts) + ": ${node.attempts}", color = AiriTheme.outline, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
             }
-            Text(stringResource(R.string.obs_recovery) + ": ${node.recoveryBranch::class.simpleName}", color = AiriTheme.outline, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+            Text(stringResource(R.string.obs_recovery) + ": ${node.recoveryBranch::class.simpleName}", color = AiriTheme.outline, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
         }
     }
 }
@@ -463,8 +463,8 @@ private fun TracesTab() {
         ) {
             Text(
                 stringResource(R.string.obs_spans_count, spans.size, snapshot.activeSpanCount),
-                color      = AiriTheme.onBackground.copy(alpha = 0.4f),
-                fontSize   = 11.sp,
+                color      = AiriTextTertiary,
+                fontSize   = 12.sp,
                 fontFamily = FontFamily.Monospace
             )
         }
@@ -527,7 +527,7 @@ private fun TraceSpanCard(span: TraceSpan) {
                     Text(
                         "${it}ms",
                         color      = accent,
-                        fontSize   = 11.sp,
+                        fontSize   = 12.sp,
                         fontFamily = FontFamily.Monospace
                     )
                 }
@@ -538,14 +538,14 @@ private fun TraceSpanCard(span: TraceSpan) {
                     Row(modifier = Modifier.fillMaxWidth()) {
                         Text(
                             "$k: ",
-                            color      = AiriTheme.onBackground.copy(alpha = 0.35f),
-                            fontSize   = 10.sp,
+                            color      = AiriTextTertiary,
+                            fontSize   = 12.sp,
                             fontFamily = FontFamily.Monospace
                         )
                         Text(
                             v.take(120),
-                            color      = AiriTheme.onBackground.copy(alpha = 0.65f),
-                            fontSize   = 10.sp,
+                            color      = AiriTextMuted,
+                            fontSize   = 12.sp,
                             fontFamily = FontFamily.Monospace
                         )
                     }
@@ -555,8 +555,8 @@ private fun TraceSpanCard(span: TraceSpan) {
                 Spacer(Modifier.height(2.dp))
                 Text(
                     stringResource(R.string.obs_parent, span.parentSpanId),
-                    color      = AiriTheme.onBackground.copy(alpha = 0.25f),
-                    fontSize   = 9.sp,
+                    color      = AiriTextTertiary,
+                    fontSize   = 12.sp,
                     fontFamily = FontFamily.Monospace
                 )
             }
@@ -574,7 +574,7 @@ private fun HubCard(title: String, content: @Composable ColumnScope.() -> Unit) 
             Text(
                 title.uppercase(),
                 color       = CosmicAccent,
-                fontSize    = 10.sp,
+                fontSize    = 12.sp,
                 fontWeight  = FontWeight.Bold,
                 fontFamily  = FontFamily.Monospace,
                 letterSpacing = 1.sp
@@ -592,10 +592,10 @@ private fun StatusCountChip(label: String, count: Int, color: Color, modifier: M
             modifier             = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalAlignment  = Alignment.CenterHorizontally
         ) {
-            Text(label, color = AiriTheme.onSurfaceVariant.copy(alpha = 0.45f), fontSize = 9.sp)
+            Text(label, color = AiriTextTertiary, fontSize = 12.sp)
             Text(
                 "$count",
-                color      = if (count > 0) color else AiriTheme.onSurface.copy(alpha = 0.3f),
+                color      = if (count > 0) color else AiriTextTertiary,
                 fontWeight = FontWeight.Bold,
                 fontSize   = 14.sp,
                 fontFamily = FontFamily.Monospace

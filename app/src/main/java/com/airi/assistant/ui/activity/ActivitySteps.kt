@@ -26,6 +26,7 @@ data class ActivityStep(
     val durationMs: Long?,
     val problem: StepProblem?,
     val actionId: String? = null,
+    val startedAtMs: Long = 0L,
 )
 
 data class ActivityTimeline(
@@ -46,7 +47,7 @@ private val INTERNAL_TAGS = setOf(
     "agent_step", "planning", "step_recovering", "next_model_request", "result_returned",
     "verification_started", "verification_passed", "verification_failed", "execution_root",
     "execution_started", "execution_completed", "execution_failed", "execution_timeout",
-    "execution_cancelled",
+    "execution_cancelled", "runtime_request_accepted", "runtime_intent_decision",
 )
 
 private val LIFECYCLE_END_TAGS =
@@ -87,6 +88,7 @@ fun buildActivityTimeline(projection: UnifiedExecutionTraceProjection, isWorking
             else if (failedCheck) StepProblem.VERIFICATION
             else problemFor(event.errorCode),
             actionId = event.actionId,
+            startedAtMs = event.startedAtMs.takeIf { it > 0L } ?: event.timestampMs,
         )
     }
 

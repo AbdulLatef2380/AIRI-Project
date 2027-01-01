@@ -99,7 +99,7 @@ internal fun ToolDraftCard(draft: ToolDraft, modifier: Modifier = Modifier) {
                 shown,
                 color = colors.codeText,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 lineHeight = 15.sp,
                 maxLines = if (open) Int.MAX_VALUE else PREVIEW_LINES,
                 overflow = TextOverflow.Clip,

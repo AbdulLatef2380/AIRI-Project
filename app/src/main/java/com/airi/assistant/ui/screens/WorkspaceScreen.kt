@@ -86,14 +86,14 @@ fun WorkspaceScreen(
                         Text(stringResource(R.string.workspace_title), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = AiriTheme.onBackground)
                         if (sessions.isNotEmpty()) {
                             Box(modifier = Modifier.clip(CircleShape).background(CosmicAccent.copy(0.18f)).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                                Text("${sessions.size}", fontSize = 11.sp, color = CosmicAccent)
+                                Text("${sessions.size}", fontSize = 12.sp, color = CosmicAccent)
                             }
                         }
                     }
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, tint = AiriTheme.onBackground) } },
                 actions = {
-                    IconButton(onClick = onOpenChat) { Icon(Icons.Outlined.Chat, null, tint = AiriTheme.onBackground.copy(0.7f)) }
+                    IconButton(onClick = onOpenChat) { Icon(Icons.Outlined.Chat, null, tint = AiriTextMuted) }
                     IconButton(onClick = { showNewWorkspace = true }) { Icon(Icons.Outlined.Add, null, tint = AiriTheme.onSurfaceVariant) }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
@@ -121,9 +121,9 @@ fun WorkspaceScreen(
                                 .clickable { workspaceRuntime.setActive(session.sessionId) }
                                 .padding(horizontal = 12.dp, vertical = 7.dp)
                         ) {
-                            Text(session.name.take(20), fontSize = 13.sp, color = if (isActive) CosmicAccent else AiriTheme.onSurface.copy(0.7f))
+                            Text(session.name.take(20), fontSize = 13.sp, color = if (isActive) CosmicAccent else AiriTextMuted)
                             Spacer(Modifier.width(6.dp))
-                            Icon(Icons.Outlined.Close, null, tint = AiriTheme.onBackground.copy(0.3f),
+                            Icon(Icons.Outlined.Close, null, tint = AiriTextTertiary,
                                 modifier = Modifier.size(12.dp).clickable { workspaceRuntime.closeSession(session.sessionId) })
                         }
                     }
@@ -190,7 +190,7 @@ fun WorkspaceScreen(
                     }) { Text(stringResource(R.string.create), color = CosmicAccent) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { showNewWorkspace = false }) { Text(stringResource(R.string.cancel), color = AiriTheme.onBackground.copy(0.5f)) }
+                    TextButton(onClick = { showNewWorkspace = false }) { Text(stringResource(R.string.cancel), color = AiriTextTertiary) }
                 },
                 containerColor = AiriTheme.surface
             )
@@ -208,7 +208,7 @@ private fun WorkspaceContextCard(context: com.airi.assistant.workspace.Workspace
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(context.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AiriTheme.onBackground)
             if (context.description.isNotBlank()) {
-                Text(context.description, fontSize = 12.sp, color = AiriTheme.onBackground.copy(alpha = 0.62f), maxLines = 2)
+                Text(context.description, fontSize = 12.sp, color = AiriTextMuted, maxLines = 2)
             }
             Text(
                 text = stringResource(
@@ -219,14 +219,14 @@ private fun WorkspaceContextCard(context: com.airi.assistant.workspace.Workspace
                     context.activeTaskCount,
                     context.failedTaskCount
                 ),
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 color = CosmicAccent
             )
             if (context.tags.isNotEmpty()) {
                 Text(
                     text = context.tags.joinToString(" · "),
-                    fontSize = 11.sp,
-                    color = AiriTheme.onBackground.copy(alpha = 0.58f)
+                    fontSize = 12.sp,
+                    color = AiriTextTertiary
                 )
             }
         }
@@ -271,14 +271,14 @@ private fun ProjectHomePanel(
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         text = stringResource(R.string.project_home_latest_task),
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         color = AiriTheme.onSurfaceVariant
                     )
                     Text(task.title, fontSize = 13.sp, color = AiriTheme.onSurface)
                     task.currentStepTitle?.let { stepTitle ->
                         Text(
                             text = stringResource(R.string.project_home_current_step, stepTitle),
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             color = AiriTheme.onSurfaceVariant
                         )
                     }
@@ -337,8 +337,8 @@ private fun ArtifactCard(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     stringResource(R.string.workspace_artifact_version, artifact.type.name, artifact.version, artifact.sizeBytes / 1024),
-                    fontSize = 11.sp,
-                    color = AiriTheme.onBackground.copy(0.4f),
+                    fontSize = 12.sp,
+                    color = AiriTextTertiary,
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
@@ -350,15 +350,15 @@ private fun ArtifactCard(
                 onOpen = { onPreview(artifact) },
             )
             if (!artifact.description.isBlank()) {
-                Text(artifact.description, fontSize = 12.sp, color = AiriTheme.onBackground.copy(0.55f))
+                Text(artifact.description, fontSize = 12.sp, color = AiriTextTertiary)
             }
             AnimatedVisibility(visible = isSelected) {
                 if (!artifact.previewSnippet.isNullOrBlank()) {
                     Text(
                         artifact.previewSnippet,
-                        fontSize   = 11.sp,
+                        fontSize   = 12.sp,
                         fontFamily = FontFamily.Monospace,
-                        color      = AiriTheme.onBackground.copy(0.6f),
+                        color      = AiriTextTertiary,
                         lineHeight = 16.sp,
                         maxLines   = 12,
                         modifier   = Modifier.fillMaxWidth().clip(AIRIShapes.xs)
@@ -367,7 +367,7 @@ private fun ArtifactCard(
                 }
                 
                 TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.workspace_preview), fontSize = 11.sp, color = CosmicAccent)
+                    Text(stringResource(R.string.workspace_preview), fontSize = 12.sp, color = CosmicAccent)
                 }
             }
         }
@@ -379,8 +379,8 @@ private fun WorkspaceEmptyState(onCreate: () -> Unit) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Icon(Icons.Outlined.WorkOutline, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(48.dp))
-            Text(stringResource(R.string.workspace_no_workspaces), fontSize = 16.sp, color = AiriTheme.onBackground.copy(0.6f))
-            Text(stringResource(R.string.workspace_no_workspaces_desc), fontSize = 13.sp, color = AiriTheme.onBackground.copy(0.35f))
+            Text(stringResource(R.string.workspace_no_workspaces), fontSize = 16.sp, color = AiriTextTertiary)
+            Text(stringResource(R.string.workspace_no_workspaces_desc), fontSize = 13.sp, color = AiriTextTertiary)
             Button(onClick = onCreate, colors = ButtonDefaults.buttonColors(containerColor = CosmicAccent.copy(0.85f)), shape = AIRIShapes.md) {
                 Icon(Icons.Outlined.Add, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
@@ -395,8 +395,8 @@ private fun ArtifactEmptyState(onCreateFromChat: () -> Unit) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(Icons.Outlined.FolderOpen, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(40.dp))
-            Text(stringResource(R.string.workspace_no_artifacts), fontSize = 15.sp, color = AiriTheme.onBackground.copy(0.5f))
-            Text(stringResource(R.string.workspace_no_artifacts_desc), fontSize = 13.sp, color = AiriTheme.onBackground.copy(0.3f))
+            Text(stringResource(R.string.workspace_no_artifacts), fontSize = 15.sp, color = AiriTextTertiary)
+            Text(stringResource(R.string.workspace_no_artifacts_desc), fontSize = 13.sp, color = AiriTextTertiary)
             OutlinedButton(onClick = onCreateFromChat, shape = AIRIShapes.sm,
                 border = androidx.compose.foundation.BorderStroke(1.dp, CosmicAccent.copy(0.4f))) {
                 Text(stringResource(R.string.workspace_open_chat), color = CosmicAccent, fontSize = 13.sp)

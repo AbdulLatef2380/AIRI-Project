@@ -106,6 +106,7 @@ class DocumentProcessorAgent(
             else              -> null
         }
 
+        emit(AgentEvent.ToolResult("document_extractor", extracted?.take(4_000)?.ifBlank { null } ?: "No file provided", !extracted.isNullOrBlank()))
         if (extracted.isNullOrBlank()) {
             emit(AgentEvent.PartialResult(
                 "I need a file to process. Please attach a document (via the attachment button) " +

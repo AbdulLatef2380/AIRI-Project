@@ -107,6 +107,27 @@ internal object PromptMediaGenerationProviders {
         }
     }
 
+    /**
+     * USD per second of 720p output from an OpenRouter `pricing_skus` map, or null when unknown.
+     * Keys differ per vendor: dollars per second, cents per second, or dollars per video token.
+     */
+    internal fun videoPricePerSecond(skus: Map<String, String>, withAudio: Boolean): Double? {
+        fun first(vararg keys: String) = keys.firstNotNullOfOrNull { skus[it]?.toDoubleOrNull() }
+        val audio = if (withAudio) "with_audio" else "without_audio"
+        return first("duration_seconds_${audio}_720p")
+            ?: first("duration_seconds_$audio", "duration_seconds_720p", "duration_seconds")
+            ?: first(
+                "cents_per_video_output_second_720p", "cents_per_second_output_720p",
+                "cents_per_second_output_high_720p", "cents_per_second_output",
+            )?.div(100)
+            // Token-priced models: tokens per second = width * height * 24 fps / 1024.
+            ?: first("video_tokens")?.times(1280 * 720 * 24 / 1024)
+    }
+
+    /** Text alone must be enough: editing, upscaling and avatar models need a source file. */
+    internal fun isTextToVideo(requiredInputs: List<String>, supportedTasks: List<String>): Boolean =
+        requiredInputs.all { it == "text" } && (supportedTasks.isEmpty() || "generate" in supportedTasks)
+
     fun imageAspectRatio(width: Int, height: Int): String {
         val shape = width.toDouble() / height
         return when {
@@ -203,7 +224,7 @@ internal object PromptMediaGenerationProviders {
                 delay(3_000)
                 responseJson = JSONObject(googleRequest("$GOOGLE_BASE/interactions/${safePathSegment(interactionId)}", null, apiKey))
             }
-            if (responseJson.optString("status") == "failed") throw IOException("Google media generation failed. Check the Google AI API quota and model availability.")
+            if (responseJson.optString("status") == "failed") throw IOException("Google media generation failed. ${MediaProviderError.detail(responseJson.toString(), apiKey)}".trim())
             val output = findMediaOutput(responseJson, mediaType) ?: initialOutput
                 ?: throw IOException("Google returned no ${if (music) "audio" else "video"} output.")
             val bytes = output.optString("data").takeIf { it.isNotBlank() }?.let { decodeBase64Bounded(it) }
@@ -247,13 +268,22 @@ internal object PromptMediaGenerationProviders {
                     val durations = model.optJSONArray("supported_durations")
                     val ratios = model.optJSONArray("supported_aspect_ratios")
                     val resolutions = model.optJSONArray("supported_resolutions")
-                    durations?.containsInt(duration) == true &&
+                    fun strings(key: String): List<String> =
+                        model.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+                    isTextToVideo(strings("required_input_modalities"), strings("supported_tasks")) &&
+                        durations?.containsInt(duration) == true &&
                         ratios?.containsString(aspect) == true &&
                         resolutions?.containsString("720p") == true
                 }
-            val selected = compatible.minByOrNull { candidate ->
-                candidate.optJSONObject("pricing_skus")?.optString("generate")?.toDoubleOrNull() ?: Double.POSITIVE_INFINITY
-            } ?: throw IOException("OpenRouter has no video model matching ${duration}s, $aspect, and 720p. Choose another duration or aspect ratio, or use Gemini.")
+            // A model whose price cannot be read is never picked: its cost would be unbounded.
+            val selected = compatible.mapNotNull { candidate ->
+                val skus = candidate.optJSONObject("pricing_skus") ?: return@mapNotNull null
+                val price = videoPricePerSecond(
+                    skus.keys().asSequence().associateWith { skus.optString(it) },
+                    candidate.optBoolean("generate_audio"),
+                ) ?: return@mapNotNull null
+                candidate to price
+            }.minByOrNull { it.second }?.first ?: throw IOException("OpenRouter has no video model matching ${duration}s, $aspect, and 720p. Choose another duration or aspect ratio, or use Gemini.")
             val model = selected.optString("id").takeIf(String::isNotBlank)
                 ?: throw IOException("OpenRouter returned a compatible model without an identifier.")
             selectedModelId = model
@@ -277,7 +307,7 @@ internal object PromptMediaGenerationProviders {
                 delay(15_000)
                 status = JSONObject(authorizedRequest(pollUrl, apiKey, null))
             }
-            if (status.optString("status") != "completed") throw IOException("OpenRouter video generation failed. Check provider quota and model availability.")
+            if (status.optString("status") != "completed") throw IOException("OpenRouter video generation failed. ${MediaProviderError.detail(status.toString(), apiKey)}".trim())
             val urls = status.optJSONArray("unsigned_urls")
             val videoUrl = urls?.optString(0)?.takeIf(String::isNotBlank)
                 ?: throw IOException("OpenRouter completed the job but returned no video download URL.")
@@ -291,20 +321,24 @@ internal object PromptMediaGenerationProviders {
     private suspend fun googleRequest(url: String, json: String?, key: String): String {
         val builder = Request.Builder().url(url).header("x-goog-api-key", key)
         if (json == null) builder.get() else builder.post(json.toRequestBody("application/json; charset=utf-8".toMediaType()))
-        return execute(builder.build())
+        return execute(builder.build(), key)
     }
 
     private suspend fun authorizedRequest(url: String, key: String, json: String?): String {
         val builder = Request.Builder().url(url).header("Authorization", "Bearer $key")
         if (json == null) builder.get() else builder.post(json.toRequestBody("application/json; charset=utf-8".toMediaType()))
-        return execute(builder.build())
+        return execute(builder.build(), key)
     }
 
-    private suspend fun execute(request: Request): String {
+    private suspend fun execute(request: Request, key: String): String {
         val call = client.newCall(request)
         val response = call.await()
         response.use {
-            if (!it.isSuccessful) throw IOException("Media provider returned HTTP ${it.code}. Check the API key, quota, and model access.")
+            if (!it.isSuccessful) {
+                // Bounded read: only the start of the reply is needed for the reason.
+                val error = runCatching { it.peekBody(MAX_ERROR_BYTES).string() }.getOrDefault("")
+                throw IOException(MediaProviderError.http(it.code, error, key))
+            }
             val body = it.body ?: throw IOException("Media provider returned an empty response.")
             return body.byteStream().use { input ->
                 val out = ByteArrayOutputStream()
@@ -350,7 +384,10 @@ internal object PromptMediaGenerationProviders {
         }
         val response = client.newCall(builder.get().build()).await()
         response.use {
-            if (!it.isSuccessful) throw IOException("Media download failed with HTTP ${it.code}.")
+            if (!it.isSuccessful) {
+                val error = runCatching { it.peekBody(MAX_ERROR_BYTES).string() }.getOrDefault("")
+                throw IOException("Media download failed. ${MediaProviderError.http(it.code, error, key)}")
+            }
             val type = it.body?.contentType()?.toString()?.substringBefore(';')?.lowercase().orEmpty()
             if (type.isNotBlank() && type !in setOf("video/mp4", "application/octet-stream")) {
                 throw IOException("Media provider returned an unexpected download content type.")
@@ -436,6 +473,7 @@ internal object PromptMediaGenerationProviders {
 
     private const val MAX_OUTPUT_BYTES = 25L * 1024L * 1024L
     private const val MAX_JSON_BYTES = 40L * 1024L * 1024L
+    private const val MAX_ERROR_BYTES = 16L * 1024
     private const val MAX_BASE64_CHARS = 36 * 1024 * 1024
     private val VIDEO_ASPECT_RATIOS = setOf("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9", "9:21")
 }

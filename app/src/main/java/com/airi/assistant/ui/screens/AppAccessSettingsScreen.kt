@@ -122,7 +122,7 @@ fun AppAccessSettingsScreen(onBack: () -> Unit) {
                         )
                         Text(
                             stringResource(R.string.app_access_ask_first_summary),
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             color = AiriTheme.onSurfaceVariant
                         )
                     }
@@ -135,7 +135,7 @@ fun AppAccessSettingsScreen(onBack: () -> Unit) {
                 }
                 Text(
                     text = stringResource(R.string.app_access_protected_note),
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = AiriTheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 10.dp)
                 )
@@ -203,7 +203,7 @@ private fun AppAccessRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(app.label, fontSize = 14.sp, color = AiriTheme.onSurface, maxLines = 1)
-            Text(status, fontSize = 11.sp, color = AiriTheme.onSurfaceVariant, maxLines = 1)
+            Text(status, fontSize = 12.sp, color = AiriTheme.onSurfaceVariant, maxLines = 1)
         }
         Switch(
             checked = verdict == AppAllowlist.Verdict.ALLOWED,

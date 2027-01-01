@@ -269,7 +269,7 @@ fun ModelSettingsScreen(
                             Text(
                                 "No downloaded models yet. Browse below to get started.",
                                 fontSize = 14.sp,
-                                color = AiriTheme.onBackground.copy(alpha = 0.45f),
+                                color = AiriTextTertiary,
                                 lineHeight = 20.sp
                             )
                         }
@@ -546,7 +546,7 @@ fun RefModelGroupAccordion(
                         title,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (hasActiveModel) CosmicAccentAlt else AiriTheme.onSurface.copy(alpha = 0.72f),
+                        color = if (hasActiveModel) CosmicAccentAlt else AiriTextMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -573,7 +573,7 @@ fun RefModelGroupAccordion(
                         imageVector = if (isExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                         contentDescription = if (isExpanded) stringResource(R.string.collapse) else stringResource(R.string.expand),
                         modifier = Modifier.size(20.dp),
-                        tint = AiriTheme.onBackground.copy(alpha = 0.55f)
+                        tint = AiriTextTertiary
                     )
                 }
             }
@@ -613,7 +613,7 @@ fun RefDownloadedModelCard(
             .padding(6.dp) // margin: 6
             .border(
                 width = 1.dp,
-                color = if (isActive) CosmicAccent.copy(alpha = 0.55f)
+                color = if (isActive) CosmicAccent
                         else AiriTheme.outline,
                 shape = AIRIShapes.xl // borderRadius: 24
             )
@@ -676,12 +676,12 @@ fun RefDownloadedModelCard(
                             Icons.Outlined.Memory,
                             contentDescription = null,
                             modifier = Modifier.size(10.dp),
-                            tint = AiriTheme.onBackground.copy(alpha = 0.45f)
+                            tint = AiriTextTertiary
                         )
                         Text(
                             model.size.toReadableSize(),
-                            fontSize = 11.sp,
-                            color = AiriTheme.onBackground.copy(alpha = 0.50f)
+                            fontSize = 12.sp,
+                            color = AiriTextTertiary
                         )
                     }
                     // statusDot: 8x8, borderRadius 4
@@ -784,7 +784,7 @@ fun RefDownloadedModelCard(
                         Icons.Outlined.Settings,
                         contentDescription = stringResource(R.string.model_settings_icon),
                         modifier = Modifier.size(20.dp),
-                        tint = AiriTheme.onBackground.copy(alpha = 0.65f)
+                        tint = AiriTextMuted
                     )
                 }
 
@@ -819,7 +819,7 @@ fun RefDownloadedModelCard(
                         imageVector = if (isExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                         contentDescription = if (isExpanded) stringResource(R.string.collapse) else stringResource(R.string.expand),
                         modifier = Modifier.size(16.dp),
-                        tint = AiriTheme.onBackground.copy(alpha = 0.55f)
+                        tint = AiriTextTertiary
                     )
                 }
             }
@@ -841,9 +841,9 @@ fun RefDownloadedModelCard(
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text(
                                 "Model",
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = AiriTheme.onBackground.copy(alpha = 0.45f),
+                                color = AiriTextTertiary,
                                 modifier = Modifier.padding(bottom = 4.dp)
                             )
                             Text(
@@ -856,7 +856,7 @@ fun RefDownloadedModelCard(
                                 Spacer(Modifier.height(6.dp))
                                 Text(
                                     model.path,
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     color = AiriTheme.outline,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
@@ -984,8 +984,8 @@ fun RefCatalogModelCard(
                             tint = AiriTheme.onSurfaceVariant)
                         Text(
                             entry.sizeBytes.toReadableSize(),
-                            fontSize = 11.sp,
-                            color = if (unsupportedByRam) SemanticError.copy(alpha = 0.7f)
+                            fontSize = 12.sp,
+                            color = if (unsupportedByRam) SemanticError
                                     else AiriTheme.onSurface.copy(alpha = 0.5f)
                         )
                     }
@@ -1019,9 +1019,9 @@ fun RefCatalogModelCard(
                         tint = AiriTheme.onSurfaceVariant)
                     Text(
                         "Requires ${entry.ramRequiredMb} MB RAM — may not run on this device",
-                        fontSize = 11.sp,
-                        color = SemanticError.copy(alpha = 0.75f),
-                        lineHeight = 14.sp
+                        fontSize = 12.sp,
+                        color = SemanticError,
+                        lineHeight = 16.sp
                     )
                 }
             }
@@ -1126,7 +1126,7 @@ fun RefCatalogModelCard(
                         imageVector = if (isExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                         contentDescription = if (isExpanded) stringResource(R.string.collapse) else stringResource(R.string.expand),
                         modifier = Modifier.size(16.dp),
-                        tint = AiriTheme.onBackground.copy(alpha = 0.55f)
+                        tint = AiriTextTertiary
                     )
                 }
             }
@@ -1150,7 +1150,7 @@ fun RefCatalogModelCard(
                                 entry.description,
                                 modifier = Modifier.padding(12.dp),
                                 fontSize = 13.sp,
-                                color = AiriTheme.onBackground.copy(alpha = 0.68f),
+                                color = AiriTextMuted,
                                 lineHeight = 19.sp
                             )
                         }
@@ -1207,9 +1207,9 @@ private fun RefDetailCard(
         Column(modifier = Modifier.padding(12.dp)) {
             Text(
                 label,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
-                color = AiriTheme.onBackground.copy(alpha = 0.40f),
+                color = AiriTextTertiary,
                 modifier = Modifier.padding(bottom = 3.dp)
             )
             Text(
@@ -1436,7 +1436,7 @@ fun ModelCard(
                             Icons.Outlined.Settings,
                             contentDescription = stringResource(R.string.model_settings_icon),
                             modifier = Modifier.size(18.dp),
-                            tint = AiriTheme.onBackground.copy(alpha = 0.7f)
+                            tint = AiriTextMuted
                         )
                     }
                 }
@@ -1893,7 +1893,7 @@ fun AddModelBottomSheet(
                             Text(
                                 stringResource(R.string.add_openai_compatible_server),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = AiriTheme.onBackground.copy(alpha = 0.6f)
+                                color = AiriTextTertiary
                             )
                         }
                     }
@@ -2077,8 +2077,8 @@ private fun EmbeddingModelSection(
                     }
                     Text(
                         embeddingPath?.substringAfterLast("/") ?: "No embedding model selected",
-                        fontSize  = 11.sp,
-                        color     = AiriTheme.onBackground.copy(alpha = 0.5f),
+                        fontSize  = 12.sp,
+                        color     = AiriTextTertiary,
                         maxLines  = 1,
                         overflow  = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         modifier  = Modifier.padding(start = 14.dp)
@@ -2099,8 +2099,8 @@ private fun EmbeddingModelSection(
         Text(
             "Choose a GGUF embedding model (bge, e5, gte, nomic-embed, etc.). " +
             "Enables AIRI to find relevant memories based on meaning, not just recency.",
-            fontSize   = 11.sp,
-            color      = AiriTheme.onBackground.copy(alpha = 0.45f),
+            fontSize   = 12.sp,
+            color      = AiriTextTertiary,
             lineHeight = 16.sp
         )
     }

@@ -204,7 +204,7 @@ fun PromptBuilderScreen(
                         Text(stringResource(R.string.prompt_builder_title), fontWeight = FontWeight.Bold)
                         Text(
                             stringResource(R.string.prompt_builder_subtitle),
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             color = AiriTheme.onSurfaceVariant,
                         )
                     }
@@ -536,7 +536,7 @@ private fun ChoiceChips(
             FilterChip(
                 selected = id in selected,
                 onClick = { onToggle(id) },
-                label = { Text(label, fontSize = 11.sp) },
+                label = { Text(label, fontSize = 12.sp) },
                 shape = AIRIShapes.pill,
             )
         }

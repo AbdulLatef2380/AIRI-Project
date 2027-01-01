@@ -316,7 +316,7 @@ private const val FILE_EXTENSIONS =
 
 /** Inline code that names something to open: a file, a path or a web address. */
 private val REFERENCE_CODE = Regex(
-    "(?:https?://|www\\.)\\S+|[^\\s()=]*\\.(?:$FILE_EXTENSIONS)|(?:\\.{0,2}/)[\\w.\\-]+(?:/[\\w.\\-]+)*/?|(?:[\\w.\\-]+/)+",
+    "(?:https?://|www\\.)\\S+|(?!\\.(?:pptx|docx|xlsx|pdf|csv)$)[^\\s()=]*\\.(?:$FILE_EXTENSIONS)|(?:\\.{0,2}/)[\\w.\\-]+(?:/[\\w.\\-]+)*/?|(?:[\\w.\\-]+/)+",
     RegexOption.IGNORE_CASE,
 )
 

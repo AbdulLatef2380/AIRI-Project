@@ -19,7 +19,7 @@ package com.airi.assistant.connector
 object ManualCredentialEntryPolicy {
     /** Connectors whose only current connect path is a pasted credential and which OAuth will replace. */
     val restrictedConnectorIds: Set<String> = setOf(
-        "gitlab", "linear", "slack", "discord", "asana", "todoist", "figma",
+        "gitlab", "slack", "discord", "asana", "todoist", "todoist_mcp", "figma",
         // P4: OAuth-only from day one; a pasted token is never offered to release users.
         "airtable", "zoom",
         "notion", "notion_mcp",

@@ -602,8 +602,8 @@ fun SecretManagerScreen(onBack: () -> Unit) {
                                         projectGitHubConfigured -> stringResource(R.string.secret_project_configured)
                                         else -> stringResource(R.string.secret_manager_not_set)
                                     },
-                                    fontSize = 11.sp,
-                                    color = if (projectGitHubConfigured) CosmicAccent.copy(alpha = 0.82f) else AiriTheme.onSurfaceVariant
+                                    fontSize = 12.sp,
+                                    color = if (projectGitHubConfigured) CosmicAccent else AiriTheme.onSurfaceVariant
                                 )
                             }
                             if (projectId != null) {
@@ -755,13 +755,13 @@ private fun SecretKeyCard(
                         preview,
                         fontSize   = 12.sp,
                         fontFamily = FontFamily.Monospace,
-                        color      = CosmicAccent.copy(0.80f)
+                        color      = CosmicAccent
                     )
                 } else {
                     Surface(shape = AIRIShapes.xs, color = AiriTheme.outline.copy(0.12f)) {
                         Text(
                             stringResource(R.string.secret_manager_not_set),
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             color    = AiriTheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )

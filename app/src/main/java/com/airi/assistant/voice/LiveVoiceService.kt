@@ -749,6 +749,11 @@ class LiveVoiceService : Service() {
             ownChat: Boolean = false,
             floating: Boolean = false,
         ) {
+            // Microphone audio must not leave the device before the cloud notice is accepted.
+            if (com.airi.assistant.ui.components.CloudConsentActivity.needed(context)) {
+                com.airi.assistant.ui.components.CloudConsentActivity.open(context)
+                return
+            }
             ContextCompat.startForegroundService(
                 context,
                 Intent(context, LiveVoiceService::class.java)

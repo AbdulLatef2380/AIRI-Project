@@ -319,7 +319,7 @@ private fun Hero(template: WebTemplate, height: Dp, showTagline: Boolean = false
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         if (showTagline) Text(
-            template.tagline, color = onHero.copy(alpha = 0.85f), fontSize = 11.sp,
+            template.tagline, color = onHero.copy(alpha = 0.85f), fontSize = 12.sp,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
     }

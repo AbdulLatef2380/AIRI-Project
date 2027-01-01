@@ -231,6 +231,8 @@ private fun AttachmentDeliveryEvidence.isProvenDelivery(): Boolean = when (statu
     AttachmentDeliveryStatus.SENT_SAMPLED_MEDIA -> payloadIncluded &&
         AttachmentDeliveryStage.EXECUTION_REQUEST_BUILT in stages &&
         AttachmentDeliveryStage.MODEL_RESPONSE_COMPLETED in stages
+    AttachmentDeliveryStatus.SENT_LOCAL_REFERENCE ->
+        AttachmentDeliveryStage.MODEL_RESPONSE_COMPLETED in stages
     AttachmentDeliveryStatus.PREPARED_EXTRACTED_TEXT,
     AttachmentDeliveryStatus.PREPARED_LOCAL_VISION,
     AttachmentDeliveryStatus.REJECTED_WITH_REASON -> false

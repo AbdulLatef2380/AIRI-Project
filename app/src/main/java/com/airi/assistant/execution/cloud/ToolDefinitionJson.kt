@@ -11,6 +11,14 @@ internal object ToolDefinitionJson {
         required = false,
     )
 
+    private val stepNote = ExecutionRequest.ToolParameter(
+        name = com.airi.assistant.agent.loop.tool.TextToolCallProtocol.STEP_NOTE,
+        type = "string",
+        description = "Only when starting or when a result changes the plan: one or two sentences to the user, " +
+            "in their language, on what was found and what you do next.",
+        required = false,
+    )
+
     fun openAiFunction(definition: ExecutionRequest.ToolDefinition): String = buildString {
         append("{\"type\":\"function\",\"function\":{")
         append("\"name\":").append(q(definition.name))
@@ -45,9 +53,8 @@ internal object ToolDefinitionJson {
         append(",\"properties\":{")
         // Offered on every tool so the activity log can say what a call does. Local models do not
         // get it: their contract is text and every line costs context.
-        val offered = if (definition.parameters.any { it.name == stepLabel.name }) {
-            definition.parameters
-        } else definition.parameters + stepLabel
+        val offered = definition.parameters +
+            listOf(stepLabel, stepNote).filter { extra -> definition.parameters.none { it.name == extra.name } }
         offered.forEachIndexed { index, parameter ->
             if (index > 0) append(",")
             append(q(parameter.name)).append(":").append(parameterSchema(parameter, uppercaseType))

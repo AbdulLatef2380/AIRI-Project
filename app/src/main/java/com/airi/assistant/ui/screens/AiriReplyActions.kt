@@ -108,8 +108,8 @@ internal fun AiriReplySheet(
                             Icon(action.icon, null, Modifier.size(22.dp))
                             Text(
                                 stringResource(action.label),
-                                fontSize = 11.sp,
-                                lineHeight = 14.sp,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
                                 maxLines = 2,
                                 textAlign = TextAlign.Center,
                             )

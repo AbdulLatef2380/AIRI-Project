@@ -77,6 +77,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && !launchedFromHistory(intent)) {
             intent?.let { dispatchOAuthCallback(it) }
             com.airi.assistant.core.SharedTextInbox.capture(intent)
+            com.airi.assistant.ui.run.TaskResultDeepLink.offer(intent?.dataString)
         }
         com.airi.assistant.ui.run.AgentRunDeepLink.offer(intent?.dataString)
 
@@ -96,10 +97,16 @@ class MainActivity : ComponentActivity() {
                 }
 
                 // App loads immediately — no blocking gate
-                AiriApp()
+                var intro by androidx.compose.runtime.saveable.rememberSaveable {
+                    mutableStateOf(savedInstanceState == null && intent?.action == Intent.ACTION_MAIN)
+                }
+                androidx.compose.foundation.layout.Box {
+                    com.airi.assistant.ui.screens.AppLockGate { AiriApp() }
+                    if (intro) com.airi.assistant.ui.components.AiriSplash { intro = false }
+                }
 
                 // One dismissable
-                if (showAccessDialog) {
+                if (showAccessDialog && !intro) {
                     AlertDialog(
                         onDismissRequest = { showAccessDialog = false },
                         shape = RoundedCornerShape(20.dp),
@@ -149,6 +156,7 @@ class MainActivity : ComponentActivity() {
         dispatchOAuthCallback(intent)
         com.airi.assistant.core.SharedTextInbox.capture(intent)
         com.airi.assistant.ui.run.AgentRunDeepLink.offer(intent.dataString)
+        com.airi.assistant.ui.run.TaskResultDeepLink.offer(intent.dataString)
     }
 
     private fun launchedFromHistory(intent: Intent?): Boolean =

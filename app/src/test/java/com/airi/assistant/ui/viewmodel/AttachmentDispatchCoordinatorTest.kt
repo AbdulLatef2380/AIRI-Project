@@ -55,6 +55,28 @@ class AttachmentDispatchCoordinatorTest {
         )
 
     @Test
+    fun aFileForAnOnDeviceToolNeedsNoModelSupportOrCloudConsent() {
+        val clip = ChatAttachment(kind = ChatAttachment.Kind.VIDEO, displayName = "clip.mp4", mimeType = "video/mp4", sizeBytes = 10L)
+        val base = request(attachment = clip, cloudCanReceiveAttachments = true, candidateDescriptors = listOf(localTextDescriptor()))
+
+        assertTrue(coordinator.admit(base.copy(requestText = "قص أول 5 ثواني")) is AttachmentDispatchCoordinator.Decision.Accepted)
+        assertTrue(coordinator.admit(base.copy(requestText = "ماذا يحدث هنا؟")) is AttachmentDispatchCoordinator.Decision.Rejected)
+    }
+
+    @Test
+    fun readableTextSentToTheCloudStillNeedsConsent() {
+        val decision = coordinator.admit(
+            request(cloudCanReceiveAttachments = true, candidateDescriptors = listOf(localTextDescriptor()))
+                .copy(requestText = "اضغط الملف"),
+        )
+
+        assertEquals(
+            AttachmentDispatchFailure.CLOUD_ATTACHMENT_CONSENT_REQUIRED,
+            (decision as AttachmentDispatchCoordinator.Decision.Rejected).failure,
+        )
+    }
+
+    @Test
     fun rejectsWhileModelIsLoadingBeforeCapabilityAdmission() {
         val decision = coordinator.admit(request(modelLoading = true))
         assertEquals(

@@ -124,6 +124,12 @@ object RoutingPolicy {
             return Selection(candidates, "Explicit cloud target=${request.requestedProviderId}", DecisionReason.EXPLICIT_CLOUD_TARGET)
         }
 
+        // The person made the on-device model the main one: never hand the turn to the
+        // cloud behind their back, online or offline.
+        if (prefs.localPrimary) {
+            return Selection(listOf(local), "On-device model is the main model", DecisionReason.HARD_LOCAL_GATE)
+        }
+
         val cloudBudgetExceeded = prefs.isCloudBudgetExhausted ||
             (prefs.maxDailyCloudTokens > 0 &&
                 request.estimatedTotalTokens > (prefs.maxDailyCloudTokens - prefs.cloudTokensUsedToday).coerceAtLeast(0))

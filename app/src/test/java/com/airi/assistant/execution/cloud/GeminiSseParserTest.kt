@@ -91,4 +91,18 @@ class GeminiSseParserTest {
     fun malformedPayloadIsNotTreatedAsAnEmptySuccessfulEvent() {
         assertTrue(GeminiSseParser.parse("{not json").malformed)
     }
+
+    @Test
+    fun aRefusedPromptIsMarkedAsBlockedWhateverItsReason() {
+        val event = GeminiSseParser.parse("""{"promptFeedback":{"blockReason":"OTHER"}}""")
+
+        assertEquals(true, event.promptBlocked)
+        assertEquals(false, GeminiSseParser.parse("""{"error":{"code":429}}""").promptBlocked)
+    }
+
+    @Test
+    fun androidVideoTypeNamesMatchTheProviderNames() {
+        assertEquals("video/mov", com.airi.assistant.execution.VideoMimeAliases.canonical("video/quicktime"))
+        assertEquals("video/mp4", com.airi.assistant.execution.VideoMimeAliases.canonical("video/mp4"))
+    }
 }

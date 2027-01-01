@@ -18,7 +18,12 @@ import com.airi.assistant.connector.local.ClipboardConnector
 import com.airi.assistant.connector.local.ContactsConnector
 import com.airi.assistant.connector.local.DeviceAppsConnector
 import com.airi.assistant.connector.local.VoiceConnector
-import com.airi.assistant.connector.mcp.NotionMcpConnector
+import com.airi.assistant.connector.mcp.remote.AuthManagerMcpStore
+import com.airi.assistant.connector.mcp.remote.McpOAuthClient
+import com.airi.assistant.connector.mcp.remote.McpProtocolClient
+import com.airi.assistant.connector.mcp.remote.McpServerSpecs
+import com.airi.assistant.connector.mcp.remote.OkHttpMcpHttp
+import com.airi.assistant.connector.mcp.remote.RemoteMcpConnector
 import com.airi.assistant.connector.system.SystemInfoConnector
 import com.airi.assistant.core.ServiceLocator
 import com.airi.assistant.voice.VoskVoiceBackend
@@ -91,11 +96,17 @@ object ConnectorBootstrap {
             Log.e(TAG, "AP-06: SecureStorage unavailable — Telegram connector NOT registered (secure storage error)")
         }
 
-        
-        if (storage != null) {
-            registry.register(NotionMcpConnector(storage))
-        } else {
-            Log.e(TAG, "AP-06: SecureStorage unavailable — Notion connector NOT registered (secure storage error)")
+        // Hosted MCP servers (Notion, Linear): one-tap sign-in, tools reported by the server.
+        val mcpHttp = OkHttpMcpHttp()
+        val mcpStore = AuthManagerMcpStore(authManager)
+        val mcpOAuth = McpOAuthClient(mcpHttp, mcpStore)
+        McpServerSpecs.all.forEach { spec ->
+            registry.register(
+                RemoteMcpConnector(
+                    spec, mcpStore, mcpOAuth,
+                    McpProtocolClient(mcpHttp, spec.serverUrl, com.airi.assistant.BuildConfig.VERSION_NAME),
+                )
+            )
         }
 
         // AP-10: GoogleConnector — registered as connector #14.
@@ -119,7 +130,7 @@ object ConnectorBootstrap {
         registry.register(BoxConnector(authManager, freshAccessToken = brokerHookFor("box")))
         val pkceAuthorization = com.airi.assistant.connector.oauth.GenericPkceAuthorization(authManager)
         // Seven read-only provider adapters with isolated encrypted token slots.
-        ProviderTokenConnector.configs().forEach { config ->
+        ProviderTokenConnector.configs().filter { McpServerSpecs.get(it.id) == null }.forEach { config ->
             val oauthHook: (suspend (String) -> String?)? =
                 if (com.airi.assistant.connector.oauth.engine.PkceProviderSpecs.get(config.id) != null) {
                     { connectorId -> pkceAuthorization.freshAccessToken(connectorId) }
@@ -135,6 +146,10 @@ object ConnectorBootstrap {
 
         // Rehydrate only IDs whose encrypted connection flag was committed after a successful user-authorized connect.
         registry.restorePersistedConnections()
+        // Disconnect deletes the tokens, so a stored token means the user is still signed in.
+        McpServerSpecs.all
+            .filter { mcpStore.tokens(it.connectorId) != null }
+            .forEach { registry.restore(it.connectorId) }
     }
 
     private fun migrateLegacyReadProfiles(

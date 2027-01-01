@@ -47,13 +47,13 @@ class ConnectorAuthStrategyTest {
             "microsoft_todo" to ConnectorAuthMode.OAUTH2_PKCE,
             "zapier" to ConnectorAuthMode.OAUTH2_CONFIDENTIAL,
             "gitlab" to ConnectorAuthMode.OAUTH2_PKCE,
-            "linear" to ConnectorAuthMode.OAUTH2_PKCE,
+            "linear" to ConnectorAuthMode.MCP_CONFIGURATION,
             "slack" to ConnectorAuthMode.OAUTH2_PKCE,
             "airtable" to ConnectorAuthMode.OAUTH2_PKCE,
             "zoom" to ConnectorAuthMode.OAUTH2_PKCE,
-            "discord" to ConnectorAuthMode.API_KEY,
+            "discord" to ConnectorAuthMode.OAUTH2_PKCE,
             "asana" to ConnectorAuthMode.OAUTH2_CONFIDENTIAL,
-            "todoist" to ConnectorAuthMode.OAUTH2_CONFIDENTIAL,
+            "todoist" to ConnectorAuthMode.MCP_CONFIGURATION,
             "figma" to ConnectorAuthMode.OAUTH2_CONFIDENTIAL,
         )
         expected.forEach { (id, mode) ->
@@ -75,10 +75,10 @@ class ConnectorAuthStrategyTest {
         assertFalse(ConnectorRolloutRegistry.get("zapier")!!.canStartAuthorization)
     }
 
-    /** P2 item 20: only Telegram (no user OAuth exists) and Discord (identity/guilds only) may still ask for a credential. */
+    /** P2 item 20: only Telegram (no user OAuth exists) may still ask for a credential. */
     @Test
     fun no_ordinary_connector_asks_for_a_pasted_credential() {
-        val allowed = setOf("telegram", "discord")
+        val allowed = setOf("telegram")
         OfficialConnectorCatalog.all
             .filter { it.status != ConnectorAvailability.COMING_SOON && it.id !in allowed }
             .forEach { definition ->

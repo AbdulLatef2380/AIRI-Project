@@ -21,10 +21,8 @@ import com.airi.assistant.execution.modelcenter.PriceStatus
 import com.airi.assistant.execution.modelcenter.ProviderModelDescriptor
 import com.airi.assistant.ui.theme.*
 
-/** Music, speech, image, video, embedding, robotics and batch-only ids cannot hold a chat. */
-private val NON_CHAT = Regex("lyria|tts|transcribe|imagen|-image|veo|embed|robotics|computer-use|aqa|native-audio|-live|whisper|:batch")
-
-internal fun ProviderModelDescriptor.isChatModel(): Boolean = !NON_CHAT.containsMatchIn(modelId.lowercase())
+internal fun ProviderModelDescriptor.isChatModel(): Boolean =
+    com.airi.assistant.execution.cloud.ChatModelPolicy.isChatModel(modelId)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

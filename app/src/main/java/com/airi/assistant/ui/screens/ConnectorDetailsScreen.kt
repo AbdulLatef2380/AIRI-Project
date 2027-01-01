@@ -114,7 +114,7 @@ private fun detailConnectionState(
     availability == ConnectorAvailability.COMING_SOON || authMode == ConnectorAuthMode.COMING_SOON -> DetailConnectionState.COMING_SOON
     connected && healthy -> DetailConnectionState.CONNECTED
     connected -> DetailConnectionState.NEEDS_ATTENTION
-    availability == ConnectorAvailability.PARTIAL && authMode in setOf(ConnectorAuthMode.MCP_CONFIGURATION, ConnectorAuthMode.OAUTH2_CONFIDENTIAL) -> DetailConnectionState.CONFIGURATION_REQUIRED
+    availability == ConnectorAvailability.PARTIAL && authMode == ConnectorAuthMode.OAUTH2_CONFIDENTIAL -> DetailConnectionState.CONFIGURATION_REQUIRED
     authMode != ConnectorAuthMode.NONE -> DetailConnectionState.AUTHORIZATION_REQUIRED
     else -> DetailConnectionState.DISCONNECTED
 }
@@ -384,8 +384,8 @@ private fun CompactConnectorFacts(meta: ConnectorMeta, category: String, authMod
 @Composable
 private fun Fact(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 5.dp)) {
-        Text(label, color = AiriTheme.onSurfaceVariant, fontSize = 10.sp)
-        Text(value, color = AiriTheme.onBackground, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(label, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
+        Text(value, color = AiriTheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -401,7 +401,7 @@ private fun ActionRow(title: String, subtitle: String, icon: androidx.compose.ui
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = AiriTheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = AiriTheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1)
+            Text(subtitle, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1)
         }
         TextButton(onClick = onClick) { Text(stringResource(R.string.connector_action_open), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp) }
     }
@@ -519,7 +519,7 @@ private fun ConnectorReportDialog(
                         FilterChip(
                             selected = category == value,
                             onClick = { category = value },
-                            label = { Text(stringResource(label), fontSize = 11.sp) },
+                            label = { Text(stringResource(label), fontSize = 12.sp) },
                         )
                     }
                 }
@@ -536,13 +536,13 @@ private fun ConnectorReportDialog(
                 Text(
                     stringResource(R.string.connector_report_diagnostics, state.displayLabel(), authMode.displayLabel()),
                     color = AiriTheme.onSurfaceVariant,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     lineHeight = 15.sp,
                 )
                 Text(
                     stringResource(R.string.connector_report_privacy_note),
                     color = AiriTheme.onSurfaceVariant.copy(alpha = 0.8f),
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                 )
             }
         },
@@ -597,9 +597,9 @@ private fun DetailConnectionState.displayLabel(): String = when (this) {
 private fun primaryActionLabel(state: DetailConnectionState, strategy: com.airi.assistant.connector.ConnectorAuthStrategy): String = when (state) {
     DetailConnectionState.CONNECTED -> stringResource(R.string.connector_state_disconnect)
     DetailConnectionState.NEEDS_ATTENTION -> stringResource(R.string.connector_state_reconnect)
-    DetailConnectionState.AUTHORIZATION_REQUIRED -> if (strategy.mode == ConnectorAuthMode.MCP_CONFIGURATION) stringResource(R.string.connector_state_configure) else stringResource(R.string.connector_state_connect)
+    DetailConnectionState.AUTHORIZATION_REQUIRED -> stringResource(R.string.connector_state_connect)
     DetailConnectionState.CONFIGURATION_REQUIRED -> stringResource(R.string.connector_state_configure)
-    DetailConnectionState.DISCONNECTED -> if (strategy.mode == ConnectorAuthMode.MCP_CONFIGURATION) stringResource(R.string.connector_state_configure) else stringResource(R.string.connector_state_connect)
+    DetailConnectionState.DISCONNECTED -> stringResource(R.string.connector_state_connect)
     DetailConnectionState.COMING_SOON -> stringResource(R.string.connector_status_coming_soon)
 }
 

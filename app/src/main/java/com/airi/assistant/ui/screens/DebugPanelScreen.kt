@@ -32,7 +32,7 @@ private val DarkSurface: Color get() = AiriBg
 private val CardBg: Color get() = AiriSurfaceColor
 private val LabelColor: Color get() = AiriTextMuted
 private val PassGreen: Color get() = SemanticSuccess
-private val FailRed        = Color(0xFFFF4444)
+private val FailRed: Color get() = SemanticError
 private val MonoFont       = FontFamily.Monospace
 
 @Composable
@@ -184,7 +184,7 @@ private fun DebugSection(title: String, content: @Composable ColumnScope.() -> U
             Text(
                 title.uppercase(),
                 color = LabelColor,
-                fontSize = 10.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.2.sp
             )
@@ -220,7 +220,7 @@ private fun DebugBoolRow(label: String, value: Boolean) {
         Text(label, color = LabelColor, fontSize = 12.sp)
         Text(
             if (value) "true" else "false",
-            color = if (value) PassGreen else AiriTheme.onSurface.copy(alpha = 0.5f),
+            color = if (value) PassGreen else AiriTextTertiary,
             fontSize = 12.sp,
             fontFamily = MonoFont,
             fontWeight = FontWeight.SemiBold
@@ -250,7 +250,7 @@ private fun DiagTestRow(result: DiagnosticsRunner.TestResult) {
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
             )
-            Text(result.detail, color = LabelColor, fontSize = 10.sp, fontFamily = MonoFont)
+            Text(result.detail, color = LabelColor, fontSize = 12.sp, fontFamily = MonoFont)
         }
     }
 }

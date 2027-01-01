@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.screens
 
+import com.airi.assistant.ui.theme.AiriTextTertiary
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -476,7 +477,7 @@ private fun MarkdownArtifactView(markdown: String) {
                 line.startsWith("- ") || line.startsWith("* ") -> Row(
                     modifier = Modifier.padding(vertical = 2.dp)
                 ) {
-                    Text("• ", color = AiriTheme.onBackground.copy(alpha = 0.6f))
+                    Text("• ", color = AiriTextTertiary)
                     Text(line.drop(2), color = AiriTheme.onBackground)
                 }
                 line.isBlank() -> Spacer(Modifier.height(8.dp))

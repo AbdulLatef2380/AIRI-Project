@@ -29,6 +29,13 @@ object GoogleDataScopes {
         "google_docs" to setOf(ConnectorProviderScopes.GOOGLE_DOCS_READONLY),
         "google_sheets" to setOf(ConnectorProviderScopes.GOOGLE_SHEETS_READONLY),
         "google_contacts" to setOf(ConnectorProviderScopes.GOOGLE_CONTACTS_READONLY),
+        "google_meet" to setOf(ConnectorProviderScopes.GOOGLE_MEET_READONLY),
+        "google_slides" to setOf(ConnectorProviderScopes.GOOGLE_SLIDES_READONLY),
+        "google_forms" to setOf(ConnectorProviderScopes.GOOGLE_FORMS_READONLY),
+        "google_youtube" to setOf(ConnectorProviderScopes.GOOGLE_YOUTUBE_READONLY),
+        "google_analytics" to setOf(ConnectorProviderScopes.GOOGLE_ANALYTICS_READONLY),
+        "google_search_console" to setOf(ConnectorProviderScopes.GOOGLE_SEARCH_CONSOLE_READONLY),
+        "google_classroom" to setOf(ConnectorProviderScopes.GOOGLE_CLASSROOM_READONLY),
         "google_tasks" to setOf(ConnectorProviderScopes.GOOGLE_TASKS_READONLY),
     )
 
@@ -52,6 +59,13 @@ object GoogleDataScopes {
         ConnectorProviderScopes.GOOGLE_DOCS_READONLY,
         ConnectorProviderScopes.GOOGLE_SHEETS_READONLY,
         ConnectorProviderScopes.GOOGLE_CONTACTS_READONLY,
+        ConnectorProviderScopes.GOOGLE_MEET_READONLY,
+        ConnectorProviderScopes.GOOGLE_SLIDES_READONLY,
+        ConnectorProviderScopes.GOOGLE_FORMS_READONLY,
+        ConnectorProviderScopes.GOOGLE_YOUTUBE_READONLY,
+        ConnectorProviderScopes.GOOGLE_ANALYTICS_READONLY,
+        ConnectorProviderScopes.GOOGLE_SEARCH_CONSOLE_READONLY,
+        ConnectorProviderScopes.GOOGLE_CLASSROOM_READONLY,
         ConnectorProviderScopes.GOOGLE_TASKS_READONLY,
     )
 }

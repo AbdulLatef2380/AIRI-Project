@@ -3,8 +3,9 @@ package com.airi.assistant.agent.loop
 import com.airi.assistant.attachments.ArtifactToolRegistry
 
 /**
- * Prompt-media tools send the prompt to an outside service and can cost money,
- * so each call is shown to the person before anything leaves the device.
+ * The person accepts the cloud terms once and is not asked again per request. This dialog is
+ * only the fallback for a run that reaches a prompt-media tool without that acceptance
+ * (for example after it was withdrawn), so nothing leaves the device unapproved.
  */
 internal object ExternalMediaApproval {
     fun applies(toolName: String): Boolean = toolName in ArtifactToolRegistry.PROMPT_MEDIA_TOOLS

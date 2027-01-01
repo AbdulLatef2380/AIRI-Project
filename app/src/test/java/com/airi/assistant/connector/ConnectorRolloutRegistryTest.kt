@@ -66,8 +66,14 @@ class ConnectorRolloutRegistryTest {
     }
 
     @Test
+    fun linear_is_served_by_its_hosted_mcp_server_only() {
+        assertEquals("RemoteMcpConnector", ConnectorRolloutRegistry.get("linear")!!.requiredAdapter)
+        org.junit.Assert.assertNull(com.airi.assistant.connector.oauth.engine.PkceProviderSpecs.get("linear"))
+    }
+
+    @Test
     fun token_read_only_batch_is_live_and_authorizable() {
-        val ids = listOf("gitlab", "linear", "slack", "discord", "asana", "todoist", "figma", "airtable", "zoom")
+        val ids = listOf("gitlab", "slack", "discord", "asana", "figma", "airtable", "zoom")
         ids.forEach { id ->
             val entry = ConnectorRolloutRegistry.get(id)!!
             assertEquals(ConnectorAdapterReadiness.LIVE, entry.readiness)

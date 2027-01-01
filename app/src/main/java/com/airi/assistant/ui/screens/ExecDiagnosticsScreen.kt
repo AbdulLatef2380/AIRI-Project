@@ -52,7 +52,7 @@ private enum class DiagTab(val label: String) {
 
 // File-private color palette
 private val ExOk: Color get() = CosmicAccent
-private val ExWarn   = Color(0xFFFFB74D)   // amber
+private val ExWarn: Color get() = SemanticWarn   // amber
 private val ExError: Color get() = SemanticError   // red
 
 @Composable
@@ -139,7 +139,7 @@ fun ExecDiagnosticsScreen(
                             if (execDiag.isStreaming) "● Streaming" else "Idle",
                             color    = if (execDiag.isStreaming) CosmicAccent
                                        else AiriTheme.onSurface.copy(alpha = 0.38f),
-                            fontSize = 11.sp
+                            fontSize = 12.sp
                         )
                     }
                 },
@@ -173,7 +173,7 @@ fun ExecDiagnosticsScreen(
                         text = {
                             Text(
                                 tab.label,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 color = if (selectedTab == tab) CosmicAccent
                                         else AiriTheme.onSurface.copy(alpha = 0.45f)
                             )
@@ -294,7 +294,7 @@ private fun LiveTab(
                     Text(
                         "(last ${tokenRateHistory.size} ${if (tokenRateHistory.size == 1) "turn" else "turns"})",
                         color    = exSubtle(),
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         modifier = Modifier.padding(bottom = 3.dp)
                     )
                 }
@@ -313,12 +313,12 @@ private fun LiveTab(
                     Text(
                         "%.1f".format(tokenRateHistory.min()),
                         color    = exSubtle(),
-                        fontSize = 10.sp
+                        fontSize = 12.sp
                     )
                     Text(
                         "max %.1f".format(tokenRateHistory.max()),
                         color    = exSubtle(),
-                        fontSize = 10.sp
+                        fontSize = 12.sp
                     )
                 }
             }
@@ -340,7 +340,7 @@ private fun LiveTab(
                         .fillMaxWidth()
                         .height(8.dp)
                         .clip(CircleShape)
-                        .background(AiriTheme.onSurface.copy(alpha = 0.06f))
+                        .background(AiriTheme.onSurface.copy(alpha = 0.08f))
                 ) {
                     Box(
                         modifier = Modifier
@@ -358,13 +358,13 @@ private fun LiveTab(
                     Text(
                         "$kvUsed used",
                         color    = barColor,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
                     )
                     Text(
                         "total $kvMax",
                         color    = exSubtle(),
-                        fontSize = 11.sp
+                        fontSize = 12.sp
                     )
                 }
             }
@@ -394,7 +394,7 @@ private fun BudgetTab(
             Text(
                 "Local tracking for awareness only. Actual billing is handled by providers.",
                 color = exDim(),
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 lineHeight = 15.sp
             )
             Spacer(Modifier.height(8.dp))
@@ -489,14 +489,14 @@ private fun HistoryTab(history: List<ExecTransitionEvent>) {
                         Text(
                             event.reason,
                             color = exDim(),
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             lineHeight = 15.sp
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
                             formatMs(event.timestampMs),
                             color = exSubtle(),
-                            fontSize = 9.sp,
+                            fontSize = 12.sp,
                             fontFamily = FontFamily.Monospace
                         )
                     }

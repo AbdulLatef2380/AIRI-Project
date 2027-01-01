@@ -98,6 +98,11 @@ class MemoryAgent(
             )
         )
 
+        emit(AgentEvent.ToolResult("memory_store", when (result) {
+            is MemoryManager.ExplicitMemoryResult.Stored -> "Saved: ${content.take(200)}"
+            MemoryManager.ExplicitMemoryResult.Duplicate -> "Already saved"
+            is MemoryManager.ExplicitMemoryResult.Rejected -> "Not saved: ${result.reason}"
+        }, result !is MemoryManager.ExplicitMemoryResult.Rejected))
         when (result) {
             is MemoryManager.ExplicitMemoryResult.Stored -> {
                 Log.i(TAG, "MEMORY_STORED id=${result.memoryId} contentChars=${content.length}")
@@ -151,6 +156,7 @@ class MemoryAgent(
 
         emit(AgentEvent.Progress("Found ${memories.size} memory record(s).", 70, "recall_done"))
 
+        emit(AgentEvent.ToolResult("memory_recall", "${memories.size} record(s)\n" + memories.take(10).joinToString("\n") { "- ${it.content.take(200)}" }))
         if (memories.isEmpty()) {
             emit(AgentEvent.PartialResult(
                 "I don't have any stored memories yet. You can ask me to remember something.",
@@ -221,6 +227,7 @@ class MemoryAgent(
 
         val deletedCount = memoryManager.clearSessionMemories(owningSession)
 
+        emit(AgentEvent.ToolResult("memory_delete", "Deleted $deletedCount record(s)"))
         Log.i(TAG, "AIRI SESSION_MEMORY_CLEARED deleted=$deletedCount")
         emit(AgentEvent.PartialResult(
             "Stored memories for this conversation have been cleared. Other conversations and chat history were left unchanged.",
@@ -252,6 +259,7 @@ class MemoryAgent(
             limit = 20
         )
 
+        emit(AgentEvent.ToolResult("memory_list", "${longTerm.size} record(s)\n" + longTerm.take(20).joinToString("\n") { "- ${it.content.take(120)}" }))
         if (longTerm.isEmpty()) {
             emit(AgentEvent.PartialResult(
                 "I don't have any stored memories yet. Ask me to \"remember\" something to save it.",

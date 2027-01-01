@@ -125,7 +125,7 @@ internal fun CloudVoiceCard() {
                         fontSize = 12.sp, color = AiriTheme.onBackground
                     )
                 }
-                Text(stringResource(R.string.cloud_voice_fallback_hint), fontSize = 11.sp, color = AiriTheme.onSurfaceVariant)
+                Text(stringResource(R.string.cloud_voice_fallback_hint), fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
             }
     }
 

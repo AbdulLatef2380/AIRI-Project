@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.service.voice.VoiceInteractionSession
+import com.airi.assistant.ui.components.CloudConsentActivity
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -114,8 +115,22 @@ class AiriSession(context: Context) : VoiceInteractionSession(context) {
             onAllowBubble = ::openOverlaySettings,
             onMicPermission = ::openAppSettings,
             onOpenApp = ::openApp,
+            // Typing means silence: close every microphone, including the wake word, until the bar closes.
+            onType = { stopAll(); HotwordService.stop(context.applicationContext) },
             onDismiss = ::hide,
         )
+        // A session window does not move for the keyboard by itself, so lift the bar above it.
+        window.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            window.window?.setDecorFitsSystemWindows(false)
+            bar.root.setOnApplyWindowInsetsListener { view, insets ->
+                val space = insets.getInsets(
+                    android.view.WindowInsets.Type.ime() or android.view.WindowInsets.Type.systemBars(),
+                )
+                view.setPadding(space.left, space.top, space.right, space.bottom)
+                insets
+            }
+        }
         question = bar.input
         send = bar.askScreen
         answer = bar.reply
@@ -214,7 +229,20 @@ class AiriSession(context: Context) : VoiceInteractionSession(context) {
         this.screenshot = screenshot
     }
 
+    /** Opens the cloud notice instead of sending when a cloud model would be used without it. */
+    private fun askCloudConsent(voice: Boolean): Boolean {
+        if (!CloudConsentActivity.needed(context)) return false
+        val usesCloud = ActiveModelRoute.target(context.applicationContext).modelId.isNotBlank() ||
+            (voice && BarVoiceMode.choose(RealtimeSetup.decision(context), true) == BarVoiceMode.LIVE)
+        if (!usesCloud) return false
+        stopAll()
+        runCatching { CloudConsentActivity.open(context) }
+        hide()
+        return true
+    }
+
     private fun ask(voiced: Boolean, withScreen: Boolean = AssistantAttachments.items.isEmpty()) {
+        if (askCloudConsent(voice = voiced)) return
         val files = AssistantAttachments.items.toList()
         val images = files.mapNotNull { it.image }
         val words = question?.text?.toString()?.trim().orEmpty()
@@ -397,6 +425,7 @@ class AiriSession(context: Context) : VoiceInteractionSession(context) {
     private fun startConversation() {
         if (ownsLiveSession) return
         stopAll()
+        if (askCloudConsent(voice = true)) return
         val cloudAllowed = ActiveModelRoute.cloudAllowed()
         if (BarVoiceMode.choose(RealtimeSetup.decision(context), cloudAllowed) == BarVoiceMode.LIVE) {
             startLiveSession()

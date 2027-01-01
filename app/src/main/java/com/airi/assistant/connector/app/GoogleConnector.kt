@@ -54,6 +54,13 @@ class GoogleConnector(private val googleAuthService: GoogleAuthService) : Connec
         "docs_read" to "google_docs",
         "sheets_read" to "google_sheets",
         "contacts_list" to "google_contacts",
+        "meet_list" to "google_meet",
+        "slides_read" to "google_slides",
+        "forms_read" to "google_forms",
+        "youtube_playlists" to "google_youtube",
+        "analytics_accounts" to "google_analytics",
+        "search_console_sites" to "google_search_console",
+        "classroom_courses" to "google_classroom",
         "tasks_list" to "google_tasks",
     )
     override fun meta() = ConnectorMeta(
@@ -113,6 +120,27 @@ class GoogleConnector(private val googleAuthService: GoogleAuthService) : Connec
         ConnectorAgentAction("contacts_list", "List authorized Google contacts.", surfaceId = "google_contacts", providerGrants = listOf(
             ConnectorProviderGrant(ConnectorProviderGrantKind.OAUTH_SCOPE, ConnectorProviderScopes.GOOGLE_CONTACTS_READONLY)
         ), parameters = mapOf("max_results" to ConnectorAgentParameter(type = "int", description = "Maximum contacts to list", minInt = 1, maxInt = 100))),
+        ConnectorAgentAction("meet_list", "Read authorized Google Meet meetings.", surfaceId = "google_meet", providerGrants = listOf(
+            ConnectorProviderGrant(ConnectorProviderGrantKind.OAUTH_SCOPE, ConnectorProviderScopes.GOOGLE_MEET_READONLY)
+        ), parameters = emptyMap()),
+        ConnectorAgentAction("slides_read", "Read authorized Google Slides presentations.", surfaceId = "google_slides", providerGrants = listOf(
+            ConnectorProviderGrant(ConnectorProviderGrantKind.OAUTH_SCOPE, ConnectorProviderScopes.GOOGLE_SLIDES_READONLY)
+        ), parameters = mapOf("presentation_id" to ConnectorAgentParameter(type = "string", description = "Google Slides document id", required = true))),
+        ConnectorAgentAction("forms_read", "Read authorized Google Forms forms.", surfaceId = "google_forms", providerGrants = listOf(
+            ConnectorProviderGrant(ConnectorProviderGrantKind.OAUTH_SCOPE, ConnectorProviderScopes.GOOGLE_FORMS_READONLY)
+        ), parameters = mapOf("form_id" to ConnectorAgentParameter(type = "string", description = "Google Forms document id", required = true))),
+        ConnectorAgentAction("youtube_playlists", "Read authorized YouTube playlists.", surfaceId = "google_youtube", providerGrants = listOf(
+            ConnectorProviderGrant(ConnectorProviderGrantKind.OAUTH_SCOPE, ConnectorProviderScopes.GOOGLE_YOUTUBE_READONLY)
+        ), parameters = emptyMap()),
+        ConnectorAgentAction("analytics_accounts", "Read authorized Google Analytics analytics.", surfaceId = "google_analytics", providerGrants = listOf(
+            ConnectorProviderGrant(ConnectorProviderGrantKind.OAUTH_SCOPE, ConnectorProviderScopes.GOOGLE_ANALYTICS_READONLY)
+        ), parameters = emptyMap()),
+        ConnectorAgentAction("search_console_sites", "Read authorized Search Console sites.", surfaceId = "google_search_console", providerGrants = listOf(
+            ConnectorProviderGrant(ConnectorProviderGrantKind.OAUTH_SCOPE, ConnectorProviderScopes.GOOGLE_SEARCH_CONSOLE_READONLY)
+        ), parameters = emptyMap()),
+        ConnectorAgentAction("classroom_courses", "Read authorized Google Classroom courses.", surfaceId = "google_classroom", providerGrants = listOf(
+            ConnectorProviderGrant(ConnectorProviderGrantKind.OAUTH_SCOPE, ConnectorProviderScopes.GOOGLE_CLASSROOM_READONLY)
+        ), parameters = emptyMap()),
         ConnectorAgentAction("tasks_list", "List authorized Google Tasks.", surfaceId = "google_tasks", providerGrants = listOf(
             ConnectorProviderGrant(ConnectorProviderGrantKind.OAUTH_SCOPE, ConnectorProviderScopes.GOOGLE_TASKS_READONLY)
         ), parameters = mapOf("max_results" to ConnectorAgentParameter(type = "int", description = "Maximum tasks to list", minInt = 1, maxInt = 100))),
@@ -197,6 +225,13 @@ class GoogleConnector(private val googleAuthService: GoogleAuthService) : Connec
             "docs_read" -> executeDocsRead(token, input)
             "sheets_read" -> executeSheetsRead(token, input)
             "contacts_list" -> executeContactsList(token, input)
+            "meet_list" -> executeGoogleRead(token, input, "google_meet", "Google Meet", "conferenceRecords", null) { max, id -> "https://meet.googleapis.com/v2/conferenceRecords?pageSize=$max" }
+            "slides_read" -> executeGoogleRead(token, input, "google_slides", "Google Slides", "slides", "presentation_id") { max, id -> "https://slides.googleapis.com/v1/presentations/$id" }
+            "forms_read" -> executeGoogleRead(token, input, "google_forms", "Google Forms", "items", "form_id") { max, id -> "https://forms.googleapis.com/v1/forms/$id" }
+            "youtube_playlists" -> executeGoogleRead(token, input, "google_youtube", "YouTube", "items", null) { max, id -> "https://www.googleapis.com/youtube/v3/playlists?part=snippet&mine=true&maxResults=$max" }
+            "analytics_accounts" -> executeGoogleRead(token, input, "google_analytics", "Google Analytics", "accountSummaries", null) { max, id -> "https://analyticsadmin.googleapis.com/v1beta/accountSummaries?pageSize=$max" }
+            "search_console_sites" -> executeGoogleRead(token, input, "google_search_console", "Search Console", "siteEntry", null) { max, id -> "https://www.googleapis.com/webmasters/v3/sites" }
+            "classroom_courses" -> executeGoogleRead(token, input, "google_classroom", "Google Classroom", "courses", null) { max, id -> "https://classroom.googleapis.com/v1/courses?pageSize=$max" }
             "tasks_list" -> executeTasksList(token, input)
             else -> ConnectorOutput.Failure(code = "unknown_action", message = "Unknown Google action: ${input.action}")
         }
@@ -364,6 +399,30 @@ class GoogleConnector(private val googleAuthService: GoogleAuthService) : Connec
 
     // ── HTTP helper ───────────────────────────────────────────────────────────
 
+    private fun executeGoogleRead(
+        token: String,
+        input: ConnectorInput,
+        surfaceId: String,
+        label: String,
+        countKey: String,
+        idParam: String?,
+        url: (Int, String) -> String,
+    ): ConnectorOutput {
+        val max = input.params["max_results"]?.toIntOrNull()?.coerceIn(1, 50) ?: 25
+        val id = idParam?.let { input.params[it]?.trim() }.orEmpty()
+        // The id goes into the request path, so only Google's id alphabet is accepted.
+        if (idParam != null && !id.matches(Regex("[A-Za-z0-9_-]{10,200}"))) {
+            return ConnectorOutput.Failure(code = "invalid_argument", message = "A valid $idParam is required")
+        }
+        return try {
+            val response = get(url(max, id), token)
+            ConnectorOutput.Success(response.toString(2), data = mapOf("count" to (response.optJSONArray(countKey)?.length() ?: 0).toString()))
+        } catch (e: Exception) {
+            Log.w(TAG, "$surfaceId request failed")
+            googleRequestFailure("$label read", e, surfaceId)
+        }
+    }
+
     private fun get(url: String, token: String): JSONObject {
         val request = Request.Builder()
             .url(url)
@@ -379,16 +438,22 @@ class GoogleConnector(private val googleAuthService: GoogleAuthService) : Connec
 
     private fun googleRequestFailure(operation: String, error: Exception, surfaceId: String): ConnectorOutput.Failure =
         if (error is GoogleApiHttpException) {
-            val authorizationInvalid = error.statusCode == 401 || error.statusCode == 403
+            // 403 also means a disabled API, missing permission or quota: signing in again won't fix those.
+            val authorizationInvalid = error.statusCode == 401
             if (authorizationInvalid) googleAuthService.clearDataAccessToken(surfaceId)
             ConnectorOutput.Failure(
-                code = if (authorizationInvalid) "authorization_required" else "api_error",
+                code = when {
+                    authorizationInvalid -> "authorization_required"
+                    error.statusCode == 403 -> "permission_denied"
+                    error.statusCode == 429 -> "rate_limited"
+                    else -> "api_error"
+                },
                 message = if (authorizationInvalid) {
                     "Google authorization for this product surface must be renewed."
                 } else {
                     "$operation request was rejected (HTTP ${error.statusCode})."
                 },
-                retryable = error.statusCode >= 500
+                retryable = error.statusCode == 429 || error.statusCode >= 500
             )
         } else {
             ConnectorOutput.Failure(

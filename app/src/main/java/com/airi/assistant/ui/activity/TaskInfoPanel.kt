@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.activity
 
+import com.airi.assistant.ui.theme.AiriTextTertiary
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.foundation.layout.heightIn
@@ -225,7 +226,7 @@ fun TaskInfoBottomSheet(
                                 Text(
                                     stringResource(R.string.task_info_created_at, formatDateTime(created)),
                                     color = AiriTheme.onSurfaceVariant,
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
@@ -412,7 +413,7 @@ private fun BackgroundTasksRow(summary: TaskSummary, onClick: () -> Unit) {
                 fontSize = 15.sp,
             )
             if (failed > 0) {
-                Text(stringResource(R.string.task_background_failed, failed), color = SemanticError, fontSize = 11.sp)
+                Text(stringResource(R.string.task_background_failed, failed), color = SemanticError, fontSize = 12.sp)
             }
         }
         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = AiriTheme.onSurfaceVariant)
@@ -683,7 +684,7 @@ private fun MetricCard(section: TaskSection, value: Int, modifier: Modifier, onC
         Icon(
             section.icon,
             null,
-            tint = AiriTheme.onSurfaceVariant.copy(alpha = 0.22f),
+            tint = AiriTextTertiary,
             modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(40.dp),
         )
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

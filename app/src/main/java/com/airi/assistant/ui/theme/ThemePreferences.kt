@@ -35,6 +35,16 @@ class ThemePreferences(context: Context) {
             _themeMode.value = value
         }
 
+    private val _accent = MutableStateFlow(
+        AiriAccent.entries.firstOrNull { it.name == prefs.getString(KEY_ACCENT, null) } ?: AiriAccent.NEUTRAL
+    )
+    val accent: StateFlow<AiriAccent> = _accent.asStateFlow()
+
+    fun setAccent(value: AiriAccent) {
+        prefs.edit().putString(KEY_ACCENT, value.name).apply()
+        _accent.value = value
+    }
+
     private fun readFromDisk(): ThemeMode {
         val raw = prefs.getString(KEY_THEME_MODE, null)
         val explicit = prefs.getBoolean(KEY_THEME_MODE_EXPLICIT, false)
@@ -47,6 +57,7 @@ class ThemePreferences(context: Context) {
 
     companion object {
         private const val PREFS_FILE      = "airi_theme_prefs"
+        private const val KEY_ACCENT      = "accent"
         private const val KEY_THEME_MODE  = "theme_mode"
         private const val KEY_THEME_MODE_EXPLICIT = "theme_mode_explicit"
 

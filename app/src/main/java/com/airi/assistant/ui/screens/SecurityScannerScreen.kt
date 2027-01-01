@@ -174,7 +174,7 @@ fun SecurityScannerScreen(onBack: () -> Unit) {
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(r.label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = AiriTheme.onBackground)
-                                    Text(r.detail, fontSize = 11.sp, color = AiriTheme.onSurfaceVariant)
+                                    Text(r.detail, fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
                                 }
                             }
                         }

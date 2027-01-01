@@ -14,7 +14,7 @@ class GoogleScopeReleasePolicyTest {
         assertFalse(GoogleScopeReleasePolicy.surfaceEnabled("google_gmail", debugBuild = false))
         assertFalse(GoogleScopeReleasePolicy.surfaceEnabled("google_drive", debugBuild = false))
         assertNotNull(GoogleScopeReleasePolicy.blockedReason("google_gmail", debugBuild = false))
-        assertEquals(setOf("google_gmail", "google_drive"), GoogleScopeReleasePolicy.pendingSurfaces())
+        assertEquals(setOf("google_gmail", "google_drive", "google_meet", "google_slides", "google_forms", "google_youtube", "google_analytics", "google_search_console", "google_classroom"), GoogleScopeReleasePolicy.pendingSurfaces())
     }
 
     @Test

@@ -94,7 +94,7 @@ fun CloudModelStoreSection(
                 Text(stringResource(R.string.cloud_models_title), fontWeight = FontWeight.Bold,
                     color = AiriTheme.onBackground, fontSize = 15.sp)
                 Text(stringResource(R.string.cloud_models_subtitle),
-                    color = AiriTheme.onSurfaceVariant.copy(alpha = 0.45f), fontSize = 11.sp)
+                    color = AiriTextTertiary, fontSize = 12.sp)
             }
         }
         CloudInferenceModePicker(
@@ -141,7 +141,7 @@ fun CloudModelStoreSection(
                     Text(stringResource(R.string.cloud_custom_endpoint_label), color = AiriTheme.onBackground, fontSize = 13.sp,
                         fontWeight = FontWeight.Medium)
                     Text(stringResource(R.string.cloud_custom_endpoint_desc),
-                        color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+                        color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
                 }
                 Icon(
                     if (showAdvanced) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
@@ -250,8 +250,8 @@ private fun CloudInferenceModePicker(
                         modifier = Modifier.size(18.dp))
                     Spacer(Modifier.height(4.dp))
                     Text(label,
-                        color = if (selected) CosmicAccent else AiriTheme.onSurface.copy(alpha = 0.5f),
-                        fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        color = if (selected) CosmicAccent else AiriTextTertiary,
+                        fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
@@ -266,7 +266,7 @@ private fun CloudInferenceModePicker(
     Text(
         modeDesc,
         color = AiriTheme.outline,
-        fontSize = 10.sp,
+        fontSize = 12.sp,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
     )
 }

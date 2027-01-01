@@ -115,7 +115,7 @@ internal fun SessionHistoryList(
                 else -> R.string.history_no_sessions
             }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(stringResource(message), color = AiriTheme.onSurfaceVariant.copy(.6f), textAlign = TextAlign.Center)
+                Text(stringResource(message), color = AiriTextTertiary, textAlign = TextAlign.Center)
             }
         } else {
             LazyColumn(
@@ -127,7 +127,7 @@ internal fun SessionHistoryList(
                     item(key = "section-${section.name}") {
                         Text(
                             stringResource(sectionTitle(section)),
-                            color = AiriTheme.onSurfaceVariant.copy(.7f),
+                            color = AiriTextMuted,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.fillMaxWidth().padding(start = 8.dp, top = 12.dp, bottom = 2.dp).semantics { heading() },
@@ -211,7 +211,7 @@ private fun HistoryBottomBar(query: String, onQueryChange: (String) -> Unit, onN
                 decorationBox = { field ->
                     Box(contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) {
-                            Text(searchLabel, color = AiriTheme.onSurfaceVariant.copy(.6f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(searchLabel, color = AiriTextTertiary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         field()
                     }
@@ -232,7 +232,7 @@ private fun HistoryBottomBar(query: String, onQueryChange: (String) -> Unit, onN
                 .clickable(role = Role.Button, onClick = onNewChat),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Outlined.Edit, newChatLabel, tint = AiriTheme.onBackground.copy(alpha = 0.7f), modifier = Modifier.size(24.dp))
+            Icon(Icons.Outlined.Edit, newChatLabel, tint = AiriTextMuted, modifier = Modifier.size(24.dp))
         }
     }
 }

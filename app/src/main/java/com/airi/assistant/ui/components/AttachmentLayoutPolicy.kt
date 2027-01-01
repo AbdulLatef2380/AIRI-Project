@@ -59,8 +59,8 @@ object AttachmentLayoutPolicy {
     const val FALLBACK_AVAILABLE_DP = 280f
 
     // Composer
-    const val COMPOSER_THUMB_DP = 80f
-    const val COMPOSER_BADGE_GUTTER_DP = 8f
+    const val COMPOSER_THUMB_DP = 58f
+    const val COMPOSER_BADGE_GUTTER_DP = 3f
     const val COMPOSER_TILE_HEIGHT_DP = 68f
     const val COMPOSER_TILE_MIN_WIDTH_DP = 188f
     const val COMPOSER_TILE_MAX_WIDTH_DP = 248f
@@ -123,17 +123,10 @@ object AttachmentLayoutPolicy {
                 heightIsExact = false,
                 iconBoxDp = TRACE_ICON_DP,
             )
-            AttachmentLayoutFamily.COMPOSER -> if (visual) {
+            // Every composer attachment is the same small square, whatever its kind.
+            AttachmentLayoutFamily.COMPOSER -> {
                 val side = minOf(COMPOSER_THUMB_DP, available)
                 AttachmentLayoutSpec(family, AttachmentLayoutVariant.MEDIA_THUMB, side, side, heightIsExact = true, iconBoxDp = 24f)
-            } else {
-                val width = (available * COMPOSER_TILE_WIDTH_FRACTION)
-                    .coerceIn(COMPOSER_TILE_MIN_WIDTH_DP, COMPOSER_TILE_MAX_WIDTH_DP)
-                    .coerceAtMost(available)
-                AttachmentLayoutSpec(
-                    family, documentVariant(kind), width, COMPOSER_TILE_HEIGHT_DP,
-                    heightIsExact = false, iconBoxDp = DOC_ICON_BOX_DP,
-                )
             }
             AttachmentLayoutFamily.MESSAGE, AttachmentLayoutFamily.OUTPUT -> if (visual) {
                 val maxWidth = minOf(available, mediaMaxWidth(family))

@@ -89,6 +89,8 @@ import com.airi.assistant.ui.screens.AppInfoScreen
 import com.airi.assistant.ui.screens.CreditsScreen
 import com.airi.assistant.ui.screens.FreePlanScreen
 import com.airi.assistant.ui.screens.ProPlanScreen
+import com.airi.assistant.ui.screens.NotificationsScreen
+import com.airi.assistant.ui.screens.SecurityScreen
 import com.airi.assistant.ui.screens.PermissionsScreen
 import com.airi.assistant.ui.screens.ArtifactPreviewScreen
 import com.airi.assistant.ui.screens.UpdateScreen
@@ -158,6 +160,8 @@ object AiriRoute {
     const val CREDITS                = "screen_credits"
     const val FREE_PLAN             = "screen_free_plan"
     const val PRO_PLAN              = "screen_pro_plan"
+    const val NOTIFICATIONS_SCREEN   = "screen_notifications"
+    const val SECURITY_SCREEN        = "screen_security"
     const val PERMISSIONS_SCREEN     = "screen_permissions"
     const val UPDATE_SCREEN          = "screen_update"
     const val VOICE_PERSONALIZATION  = "screen_voice_personalization"
@@ -239,7 +243,16 @@ fun AiriApp() {
         com.airi.assistant.ui.run.AgentRunDeepLink.consume(id)
     }
 
+    val pendingTaskResult by com.airi.assistant.ui.run.TaskResultDeepLink.pending.collectAsStateWithLifecycle()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
+    // On a cold start the graph is not set yet, so wait for the first destination.
+    val navReady = navBackStackEntry != null
+    LaunchedEffect(pendingTaskResult, navReady) {
+        // The tasks screen reads and consumes the id.
+        if (navReady && pendingTaskResult != null) {
+            navController.navigate(AiriRoute.AGENT_TASKS) { launchSingleTop = true }
+        }
+    }
     val currentRoute = navBackStackEntry?.destination?.route
 
     // Chat is "active" (has messages) — bottom nav hides during active conversation
@@ -549,6 +562,14 @@ fun AiriApp() {
 
                     composable(AiriRoute.PRO_PLAN) {
                         ProPlanScreen(onBack = { navController.popBackStack() })
+                    }
+
+                    composable(AiriRoute.NOTIFICATIONS_SCREEN) {
+                        NotificationsScreen(onBack = { navController.popBackStack() })
+                    }
+
+                    composable(AiriRoute.SECURITY_SCREEN) {
+                        SecurityScreen(onBack = { navController.popBackStack() })
                     }
 
                     composable(AiriRoute.PERMISSIONS_SCREEN) {

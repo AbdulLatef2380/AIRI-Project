@@ -53,6 +53,8 @@ data class UnifiedExecutionTraceEvent(
     val runId: String? = null,
     val stepId: String? = null,
     val messageId: Long? = null,
+    /** When the action began; [timestampMs] may move to a later progress event. */
+    val startedAtMs: Long = 0L,
 )
 
 /** Immutable execution tree node with a parent event and ordered child steps. */
@@ -443,7 +445,10 @@ internal object UnifiedExecutionTraceProjector {
                 val approvalOutcome = actionEntries.lastOrNull {
                     it.kind == ExecutionTraceKind.APPROVAL_CANCELLED || it.kind == ExecutionTraceKind.APPROVAL_TIMEOUT
                 }
-                val terminal = if (approvalWaiting != null &&
+                val approved = approvalWaiting != null && actionEntries.any {
+                    it.kind == ExecutionTraceKind.APPROVAL_APPROVED && it.sequence > approvalWaiting.sequence
+                }
+                val terminal = if (approvalWaiting != null && !approved &&
                     (approvalOutcome == null || approvalOutcome.sequence < approvalWaiting.sequence)
                 ) {
                     approvalWaiting
@@ -451,8 +456,9 @@ internal object UnifiedExecutionTraceProjector {
                     // A real outcome wins; otherwise an explicit failure of a lifecycle step (for example a
                     // rejected TOOL_VALIDATED); otherwise the request itself, as before.
                     actionEntries.lastOrNull {
-                        it.kind in key.family.terminalKinds && it.kind != ExecutionTraceKind.TOOL_REQUESTED
-                    } ?: actionEntries.lastOrNull {
+                        it.kind in key.family.terminalKinds && it.kind != ExecutionTraceKind.TOOL_REQUESTED &&
+                            !(approved && it.kind == ExecutionTraceKind.WAITING_FOR_APPROVAL)
+                    } ?: actionEntries.lastOrNull { approved && it.kind == ExecutionTraceKind.TOOL_STARTED } ?: actionEntries.lastOrNull {
                         key.family == ActionFamily.TOOL &&
                             (it.status == ExecutionTraceStatus.FAILED || it.status == ExecutionTraceStatus.CANCELLED)
                     } ?: actionEntries.lastOrNull { it.kind in key.family.terminalKinds }
@@ -488,6 +494,7 @@ internal object UnifiedExecutionTraceProjector {
                         actionId = key.actionId,
                         sequence = first.sequence,
                         timestampMs = displayTimestamp,
+                        startedAtMs = first.timestampMs,
                         title = safeTraceText(titleResolver(if (key.family == ActionFamily.STEP) "agent_step" else source.machineTag, title)),
                         status = source.kind.toTaskStatus(source.status),
                         // File tool details can contain extracted document or archive
@@ -544,6 +551,7 @@ internal object UnifiedExecutionTraceProjector {
         ExecutionTraceKind.TOOL_DISPATCHED, ExecutionTraceKind.RESULT_RETURNED,
         ExecutionTraceKind.WAITING_FOR_APPROVAL,
         ExecutionTraceKind.APPROVAL_CANCELLED,
+        ExecutionTraceKind.APPROVAL_APPROVED,
         ExecutionTraceKind.APPROVAL_TIMEOUT -> ActionFamily.TOOL
         else -> ActionFamily.OTHER
     }

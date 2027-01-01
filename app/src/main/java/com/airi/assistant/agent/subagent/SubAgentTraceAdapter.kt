@@ -1,6 +1,7 @@
 package com.airi.assistant.agent.subagent
 
 import com.airi.assistant.core.ExecutionStatusBus
+import com.airi.assistant.core.LiveStepStore
 import com.airi.assistant.execution.privacy.PrivacyGuard
 
 /**
@@ -19,6 +20,7 @@ class SubAgentTraceAdapter(
     private val parentId = context.parentId
     private val rootActionId = context.actionId.ifBlank { "subagent:$agentId" }
     private val activeActions = linkedMapOf<String, String>()
+    private val startedAt = HashMap<String, Long>()
     private var partialText = StringBuilder()
     private var partialEmissions = 0
     private var nextActionSequence = 0L
@@ -45,6 +47,7 @@ class SubAgentTraceAdapter(
             is AgentEvent.ToolCall -> {
                 val actionId = actionId("tool:${event.toolName}")
                 activeActions[actionId] = event.toolName
+                startedAt[actionId] = System.currentTimeMillis()
                 ExecutionStatusBus.onToolRequested(
                     executionId = executionId,
                     actionId = actionId,
@@ -61,6 +64,21 @@ class SubAgentTraceAdapter(
                     inputParams = event.params,
                     parentId = parentId ?: rootActionId,
                 )
+                LiveStepStore.putAgent(executionId, actionId, agentId)
+            }
+            is AgentEvent.ToolResult -> {
+                val actionId = activeActions.entries.firstOrNull { it.value == event.toolName }?.key ?: return
+                activeActions.remove(actionId)
+                LiveStepStore.putOutput(
+                    executionId, actionId,
+                    PrivacyGuard.redactForStorage(event.output, LiveStepStore.MAX_OUTPUT_CHARS),
+                )
+                val durationMs = System.currentTimeMillis() - (startedAt.remove(actionId) ?: System.currentTimeMillis())
+                if (event.success) {
+                    ExecutionStatusBus.onToolCompleted(executionId, actionId, event.toolName, durationMs)
+                } else {
+                    ExecutionStatusBus.onToolFailed(executionId, actionId, event.toolName, durationMs, errorCode = "subagent_tool_failed")
+                }
             }
             is AgentEvent.Delegate -> {
                 val actionId = actionId("delegate:${event.targetAgentId}")
@@ -82,6 +100,7 @@ class SubAgentTraceAdapter(
                     inputParams = mapOf("targetAgentId" to safeTarget),
                     parentId = parentId ?: rootActionId,
                 )
+                LiveStepStore.putAgent(executionId, actionId, agentId)
             }
             is AgentEvent.PartialResult -> {
                 partialText.append(event.text)
@@ -181,6 +200,7 @@ class SubAgentTraceAdapter(
             detail = "Sub-agent execution started.",
             parentId = parentId,
         )
+        LiveStepStore.putAgent(executionId, rootActionId, agentId)
         rootStarted = true
     }
 

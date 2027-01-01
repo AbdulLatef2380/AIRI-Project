@@ -70,6 +70,7 @@ class AiriBrowserActivity : Activity(), AiriBrowser.Host {
     private lateinit var store: BrowserStore
     private lateinit var address: AutoCompleteTextView
     private lateinit var progress: ProgressBar
+    private lateinit var fab: View
     private lateinit var pageHolder: FrameLayout
     private lateinit var chrome: LinearLayout
     private lateinit var findRow: LinearLayout
@@ -78,10 +79,7 @@ class AiriBrowserActivity : Activity(), AiriBrowser.Host {
     private lateinit var lock: ImageView
     private lateinit var agentBanner: TextView
     private lateinit var shortcuts: View
-    private lateinit var outside: TextView
     private lateinit var askCard: LinearLayout
-    private lateinit var back: ImageView
-    private lateinit var forward: ImageView
     private var shownAsk: AiriBrowser.Ask? = null
     private var agentPanel: Dialog? = null
     private val scope = kotlinx.coroutines.MainScope()
@@ -163,6 +161,7 @@ class AiriBrowserActivity : Activity(), AiriBrowser.Host {
             textSize = 15f
             setSelectAllOnFocus(true)
         }
+        swipeTabs(address)
         address.background = null
         address.setPadding(dp(8), 0, dp(4), 0)
         lock = ImageView(this).apply {
@@ -206,22 +205,25 @@ class AiriBrowserActivity : Activity(), AiriBrowser.Host {
             setOnClickListener { airiActions() }
         }
 
-        outside = label("↗", 22f).apply {
-            gravity = Gravity.CENTER
-            contentDescription = getString(R.string.airi_browser_external)
-            ripple(this)
-            setOnClickListener { openExternal(tab.url) }
-        }
-
+        val more = icon(R.drawable.ic_browser_more, R.string.airi_browser_menu) { menu(it) }
         val top = row()
         top.setPadding(dp(2), dp(6), dp(2), dp(6))
         top.addView(icon(R.drawable.ic_browser_home, R.string.airi_browser_home) { AiriBrowser.home(this, tab) })
         top.addView(omnibox, weighted())
-        top.addView(outside, LinearLayout.LayoutParams(dp(44), dp(44)))
+        top.addView(icon(R.drawable.ic_browser_add, R.string.airi_browser_new_tab) { AiriBrowser.newTab(this) })
+        top.addView(tabButton, LinearLayout.LayoutParams(dp(44), dp(44)))
+        top.addView(more)
 
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
         progress.progressTintList = ColorStateList.valueOf(ACCENT)
         pageHolder = FrameLayout(this)
+        fab = airi
+        val page = FrameLayout(this).apply {
+            addView(pageHolder, FrameLayout.LayoutParams(-1, -1))
+            addView(airi, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.BOTTOM or Gravity.END).apply {
+                setMargins(dp(16), dp(16), dp(16), dp(20))
+            })
+        }
         agentBanner = label(getString(R.string.airi_browser_agent_tab), 12f).apply {
             gravity = Gravity.CENTER
             setBackgroundColor(Color.rgb(58, 46, 110))
@@ -251,7 +253,7 @@ class AiriBrowserActivity : Activity(), AiriBrowser.Host {
             addView(findRow)
             addView(progress, LinearLayout.LayoutParams(-1, dp(2)))
             addView(agentBanner)
-            addView(pageHolder, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(page, LinearLayout.LayoutParams(-1, 0, 1f))
             shortcuts = homeShortcuts()
             addView(shortcuts)
             askCard = LinearLayout(this@AiriBrowserActivity).apply {
@@ -261,17 +263,6 @@ class AiriBrowserActivity : Activity(), AiriBrowser.Host {
                 setPadding(dp(16), dp(12), dp(16), dp(4))
             }
             addView(askCard, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(8), dp(4), dp(8), dp(4)) })
-            back = icon(R.drawable.ic_browser_back, R.string.airi_browser_back) { if (tab.web.canGoBack()) tab.web.goBack() }
-            forward = icon(R.drawable.ic_browser_forward, R.string.airi_browser_forward) { if (tab.web.canGoForward()) tab.web.goForward() }
-            val bar = row()
-            bar.background = rounded(SURFACE, 24)
-            listOf(back, forward, airi, tabButton, icon(R.drawable.ic_browser_more, R.string.airi_browser_menu) { menu(it) })
-                .forEach { item ->
-                    val slot = FrameLayout(this@AiriBrowserActivity)
-                    slot.addView(item, FrameLayout.LayoutParams(dp(46), dp(46), Gravity.CENTER))
-                    bar.addView(slot, LinearLayout.LayoutParams(0, dp(58), 1f))
-                }
-            addView(bar, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(8), dp(4), dp(8), dp(6)) })
         }
         val root = FrameLayout(this).apply {
             setBackgroundColor(BACKGROUND)
@@ -336,6 +327,12 @@ class AiriBrowserActivity : Activity(), AiriBrowser.Host {
             (web.parent as? ViewGroup)?.removeView(web)
             pageHolder.removeAllViews()
             pageHolder.addView(web)
+            fab.animate().translationY(0f).setDuration(160).start()
+            web.setOnScrollChangeListener { _, _, y, _, oldY ->
+                if (abs(y - oldY) > dp(3)) {
+                    fab.animate().translationY(if (y > oldY) dp(96).toFloat() else 0f).setDuration(180).start()
+                }
+            }
             web.alpha = 0f
             web.animate().alpha(1f).setDuration(160).start()
         }
@@ -346,10 +343,7 @@ class AiriBrowserActivity : Activity(), AiriBrowser.Host {
         progressed(t)
         progress.visibility = if (t.progress in 0..99) View.VISIBLE else View.INVISIBLE
         shortcuts.visibility = if (t.url.isEmpty()) View.VISIBLE else View.GONE
-        back.alpha = if (web.canGoBack()) 1f else 0.3f
-        forward.alpha = if (web.canGoForward()) 1f else 0.3f
         showAsk()
-        outside.visibility = if (t.url.isEmpty()) View.GONE else View.VISIBLE
         tabCount.text = AiriBrowser.tabs.size.toString()
         agentBanner.visibility = if (AiriBrowser.isAgentTab(t)) View.VISIBLE else View.GONE
         web.onResume()
@@ -424,7 +418,11 @@ class AiriBrowserActivity : Activity(), AiriBrowser.Host {
             val view = icon(res, description) { run(block) }
             view.isEnabled = enabled
             view.alpha = if (enabled) 1f else 0.3f
-            actions.addView(view, weighted().apply { height = dp(48) })
+            view.background = android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(ACCENT), rounded(SURFACE_HIGH, 22), null)
+            val slot = FrameLayout(this)
+            slot.addView(view, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER))
+            actions.addView(slot, LinearLayout.LayoutParams(0, dp(60), 1f))
         }
         val bookmarked = store.read(BrowserStore.BOOKMARKS).any { it.url == t.url }
         action(R.drawable.ic_browser_back, R.string.airi_browser_back, t.web.canGoBack()) { t.web.goBack() }
@@ -440,6 +438,7 @@ class AiriBrowserActivity : Activity(), AiriBrowser.Host {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t.url)
             startActivity(Intent.createChooser(send, null))
         }
+        action(R.drawable.ic_browser_refresh, R.string.airi_browser_reload, t.url.isNotEmpty()) { t.web.reload() }
         column.addView(actions)
 
         fun divider() = column.addView(
@@ -463,38 +462,93 @@ class AiriBrowserActivity : Activity(), AiriBrowser.Host {
         }
         divider()
         item(R.drawable.ic_browser_add, R.string.airi_browser_new_tab) { AiriBrowser.newTab(this) }
+        if (AiriBrowser.canReopen) item(R.drawable.ic_browser_refresh, R.string.airi_browser_reopen) { AiriBrowser.reopen(this) }
+        divider()
         item(R.drawable.ic_browser_history, R.string.airi_browser_history) { showPages(R.string.airi_browser_history, BrowserStore.HISTORY) }
         item(R.drawable.ic_browser_star, R.string.airi_browser_bookmarks) { showPages(R.string.airi_browser_bookmarks, BrowserStore.BOOKMARKS) }
         item(R.drawable.ic_browser_download, R.string.airi_browser_downloads) {
-            runCatching { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) }
+            showDownloads()
         }
         divider()
         if (t.url.isNotEmpty()) {
-            item(0, R.string.airi_browser_ask) { airiActions() }
+            item(R.drawable.ic_browser_spark, R.string.airi_browser_ask) { airiActions() }
             item(R.drawable.ic_browser_search, R.string.airi_browser_find) { findRow.visibility = View.VISIBLE }
-            item(0, R.string.airi_browser_translate) {
+            item(R.drawable.ic_browser_text, R.string.airi_browser_reader) { showReader() }
+            item(R.drawable.ic_browser_link, R.string.airi_browser_links) { showLinks() }
+            item(R.drawable.ic_browser_translate, R.string.airi_browser_translate) {
                 val language = resources.configuration.locales[0].language
                 go("https://translate.google.com/translate?sl=auto&tl=$language&u=" + Uri.encode(t.url))
             }
-            item(0, R.string.airi_browser_desktop, !t.web.settings.userAgentString.contains("Mobile")) { toggleDesktop(t.web) }
+            item(R.drawable.ic_browser_desktop, R.string.airi_browser_desktop, !t.web.settings.userAgentString.contains("Mobile")) { toggleDesktop(t.web) }
             item(R.drawable.ic_browser_download, R.string.airi_browser_print) {
                 val name = t.title.ifBlank { "AIRI" }
                 (getSystemService(Context.PRINT_SERVICE) as PrintManager)
                     .print(name, t.web.createPrintDocumentAdapter(name), null)
             }
-            item(0, R.string.airi_browser_external) { openExternal(t.url) }
+            item(R.drawable.ic_browser_external, R.string.airi_browser_external) { openExternal(t.url) }
             divider()
         }
-        item(0, R.string.airi_browser_ads, store.blockAds) {
-            store.blockAds = !store.blockAds
-            AiriBrowser.blockAds = store.blockAds
-            tab.web.reload()
+        item(R.drawable.ic_browser_settings, R.string.airi_browser_settings) { showSettings() }
+        popup.showAsDropDown(anchor, 0, -anchor.height)
+    }
+
+    private fun showSettings() {
+        val ads = (if (store.blockAds) "✓ " else "") + getString(R.string.airi_browser_ads)
+        val items = arrayOf(
+            "${getString(R.string.airi_browser_engine)}: ${store.engine}",
+            "${getString(R.string.airi_browser_text_size)}: ${store.textZoom}%",
+            ads,
+            getString(R.string.airi_browser_connectors),
+            getString(R.string.airi_browser_clear),
+        )
+        AlertDialog.Builder(this).setTitle(R.string.airi_browser_settings)
+            .setItems(items) { _, i ->
+                when (i) {
+                    0 -> pickEngine()
+                    1 -> pickTextSize()
+                    2 -> {
+                        store.blockAds = !store.blockAds
+                        AiriBrowser.blockAds = store.blockAds
+                        tab.web.reload()
+                    }
+                    3 -> openConnectors()
+                    else -> confirm(R.string.airi_browser_clear) { clearData() }
+                }
+            }
+            .setNegativeButton(R.string.airi_browser_close, null)
+            .show()
+    }
+
+    /** The page's main text in a native view, so no page script or style runs in it. */
+    private fun showReader() {
+        val title = tab.title
+        val script = "(function(){var e=document.querySelector('article')||document.querySelector('main')||document.body;" +
+            "return e?e.innerText.slice(0,60000):''})()"
+        tab.web.evaluateJavascript(script) { raw ->
+            val body = runCatching { org.json.JSONTokener(raw).nextValue() as? String }.getOrNull()?.trim().orEmpty()
+            if (body.isEmpty()) return@evaluateJavascript message(R.string.airi_browser_empty)
+            val dialog = Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar)
+            val text = TextView(this).apply {
+                this.text = body.replace(Regex("\\n{3,}"), "\n\n")
+                textSize = 18f * store.textZoom / 100
+                setTextColor(INK)
+                setLineSpacing(0f, 1.5f)
+                textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+                setTextIsSelectable(true)
+                setPadding(dp(20), dp(8), dp(20), dp(32))
+            }
+            dialog.setContentView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(BACKGROUND)
+                fitsSystemWindows = true
+                addView(row(
+                    icon(R.drawable.ic_browser_close, R.string.airi_browser_close) { dialog.dismiss() },
+                    label(title, 16f),
+                ))
+                addView(ScrollView(this@AiriBrowserActivity).apply { addView(text) })
+            })
+            dialog.show()
         }
-        item(0, R.string.airi_browser_connectors) { openConnectors() }
-        item(0, R.string.airi_browser_text_size) { pickTextSize() }
-        item(0, R.string.airi_browser_engine) { pickEngine() }
-        item(0, R.string.airi_browser_clear) { confirm(R.string.airi_browser_clear) { clearData() } }
-        popup.showAtLocation(anchor, Gravity.BOTTOM or Gravity.END, dp(8), dp(84))
     }
 
     /** History and bookmarks, without the scheme so typing a domain matches. */
@@ -563,7 +617,7 @@ class AiriBrowserActivity : Activity(), AiriBrowser.Host {
 
     /** AIRI's actions on the selected text, or on the whole page when nothing is selected. */
     private fun airiActions() {
-        if (tab.url.isEmpty()) return message(R.string.airi_browser_open_page_first)
+        if (tab.url.isEmpty()) return askHere(R.string.airi_browser_home_research, R.string.airi_browser_search_task)
         val inPanel = 4 // the first four answer over the page; the rest need the chat
         val actions = listOf(
             R.string.airi_browser_summarize to R.string.airi_browser_ask_prompt,
@@ -838,7 +892,50 @@ class AiriBrowserActivity : Activity(), AiriBrowser.Host {
         R.string.airi_browser_home_research to R.string.airi_browser_home_research_prompt,
         R.string.airi_browser_home_compare to R.string.airi_browser_home_compare_prompt,
         R.string.airi_browser_home_memory to R.string.airi_browser_home_memory_prompt,
-    ).map { (title, prompt) -> title to { toChat(getString(prompt)) } })
+    ).map { (title, prompt) ->
+        title to {
+            when (title) {
+                R.string.airi_browser_home_research -> askHere(title, R.string.airi_browser_search_task)
+                R.string.airi_browser_home_compare -> askHere(title, prompt)
+                else -> toChat(getString(prompt))
+            }
+        }
+    })
+
+    /** AIRI searches in its own tab and answers in a panel over the browser. */
+    private fun askHere(title: Int, prompt: Int) {
+        val input = EditText(this)
+        AlertDialog.Builder(this).setTitle(title).setView(input)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val task = input.text.toString().trim()
+                if (task.isNotEmpty()) runAgent(task, getString(prompt).trimEnd() + " " + task)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showLinks() {
+        val t = tab
+        t.web.evaluateJavascript(AiriBrowser.linksScript()) { raw ->
+            val links = runCatching { org.json.JSONTokener(raw).nextValue() as? String }.getOrNull().orEmpty()
+                .lines().filter { it.isNotBlank() }
+            if (links.isEmpty()) return@evaluateJavascript message(R.string.airi_browser_empty)
+            val all = links.joinToString("\n")
+            AlertDialog.Builder(this).setTitle(R.string.airi_browser_links)
+                .setItems(links.toTypedArray()) { _, i ->
+                    BrowserInput.resolve(links[i].substringAfterLast(" | "))?.let { AiriBrowser.newTab(this, it) }
+                }
+                .setPositiveButton(R.string.airi_browser_ask) { _, _ ->
+                    toChat("\n\n" + com.airi.assistant.ai.CapabilityIntentDetector.QUOTED_DATA_MARK +
+                        getString(R.string.airi_browser_page_data) + "\n" + all)
+                }
+                .setNeutralButton(R.string.airi_browser_copy) { _, _ ->
+                    (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                        .setPrimaryClip(ClipData.newPlainText(null, all))
+                }
+                .show()
+        }
+    }
 
     private fun toggleDesktop(web: WebView) {
         val desktop = web.settings.userAgentString.contains("Mobile")
@@ -1017,17 +1114,179 @@ class AiriBrowserActivity : Activity(), AiriBrowser.Host {
         AiriBrowser.tabs.forEach { it.web.onResume() }
     }
 
-    private fun showPages(title: Int, key: String) {
-        val pages = store.read(key)
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setItems(pages.map { it.title.ifBlank { it.url } }.toTypedArray()) { _, i ->
-                // Stored pages were already loaded once; re-check the host only.
-                val url = pages[i].url
-                if (BrowserInput.isPublicHost(Uri.parse(url).host)) tab.web.loadUrl(url)
+    /** A sideways drag on the address bar moves to the neighbouring tab; taps still edit. */
+    private fun swipeTabs(view: View) {
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        var startX = 0f
+        var dragging = false
+        view.setOnTouchListener { v, e ->
+            val dx = e.rawX - startX
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = e.rawX
+                    dragging = false
+                    false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!dragging && !v.hasFocus() && abs(dx) > slop * 3) {
+                        dragging = true
+                        v.cancelLongPress()
+                        v.parent.requestDisallowInterceptTouchEvent(true)
+                    }
+                    if (dragging) v.translationX = dx / 4
+                    dragging
+                }
+                MotionEvent.ACTION_UP -> {
+                    v.animate().translationX(0f).setDuration(150).start()
+                    if (dragging) {
+                        // Dragging towards the start of the line goes to the next tab, also in RTL.
+                        val rtl = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+                        val step = if ((dx < 0) != rtl) 1 else -1
+                        AiriBrowser.tabs.getOrNull(AiriBrowser.tabs.indexOf(tab) + step)?.let {
+                            capture(tab)
+                            AiriBrowser.select(this, it)
+                        }
+                    }
+                    dragging
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    v.animate().translationX(0f).setDuration(150).start()
+                    false
+                }
+                else -> false
             }
-            .setNegativeButton(R.string.airi_browser_close, null)
-            .show()
+        }
+    }
+
+    /** This app's downloads: tap to open, or delete after confirming. */
+    private fun showDownloads() {
+        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val dialog = Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar)
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun render() {
+            list.removeAllViews()
+            val found = mutableListOf<Triple<Long, String, Int>>()
+            runCatching {
+                manager.query(DownloadManager.Query())?.use { c ->
+                    while (c.moveToNext()) {
+                        found.add(Triple(
+                            c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)),
+                            c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)).orEmpty(),
+                            c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)),
+                        ))
+                    }
+                }
+            }
+            if (found.isEmpty()) list.addView(label(getString(R.string.airi_browser_empty)).apply {
+                setTextColor(MUTED)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(48), 0, 0)
+            })
+            found.sortedByDescending { it.first }.forEach { (id, name, status) ->
+                val state = when (status) {
+                    DownloadManager.STATUS_SUCCESSFUL -> ""
+                    DownloadManager.STATUS_FAILED -> "✕ "
+                    else -> "… "
+                }
+                val title = label(state + name).apply {
+                    setPaddingRelative(dp(12), dp(14), dp(8), dp(14))
+                    setOnClickListener {
+                        runCatching {
+                            val uri = requireNotNull(manager.getUriForDownloadedFile(id))
+                            startActivity(Intent(Intent.ACTION_VIEW)
+                                .setDataAndType(uri, manager.getMimeTypeForDownloadedFile(id))
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                        }.onFailure { message(R.string.airi_browser_no_app) }
+                    }
+                }
+                val remove = icon(R.drawable.ic_browser_delete, R.string.airi_browser_remove) {
+                    confirm(R.string.airi_browser_remove, name) {
+                        manager.remove(id)
+                        render()
+                    }
+                }
+                list.addView(row().apply {
+                    addView(title, weighted())
+                    addView(remove)
+                })
+            }
+        }
+        dialog.setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(BACKGROUND)
+            fitsSystemWindows = true
+            setPadding(dp(8), dp(6), dp(8), 0)
+            addView(row(
+                icon(R.drawable.ic_browser_close, R.string.airi_browser_close) { dialog.dismiss() },
+                label(getString(R.string.airi_browser_downloads), 18f),
+            ))
+            addView(ScrollView(this@AiriBrowserActivity).apply { addView(list) })
+        })
+        render()
+        dialog.show()
+    }
+
+    /** Full-screen history or bookmarks: type to filter, remove one entry at a time. */
+    private fun showPages(title: Int, key: String) {
+        val dialog = Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar)
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var query = ""
+        fun render() {
+            list.removeAllViews()
+            val found = store.read(key).filter { it.title.contains(query, true) || it.url.contains(query, true) }
+            if (found.isEmpty()) list.addView(label(getString(R.string.airi_browser_empty)).apply {
+                setTextColor(MUTED)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(48), 0, 0)
+            })
+            found.take(100).forEach { page ->
+                val text = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPaddingRelative(dp(12), dp(10), dp(8), dp(10))
+                    addView(label(page.title.ifBlank { page.url }))
+                    addView(label(page.url.removePrefix("https://"), 12f).apply { setTextColor(MUTED) })
+                    setOnClickListener {
+                        // Stored pages were already loaded once; re-check the host only.
+                        if (BrowserInput.isPublicHost(Uri.parse(page.url).host)) {
+                            dialog.dismiss()
+                            tab.web.loadUrl(page.url)
+                        }
+                    }
+                }
+                val remove = icon(R.drawable.ic_browser_close, R.string.airi_browser_remove) {
+                    store.write(key, store.read(key).filter { it.url != page.url })
+                    render()
+                }
+                list.addView(row().apply {
+                    addView(text, weighted())
+                    addView(remove)
+                })
+            }
+        }
+        val header = row(
+            icon(R.drawable.ic_browser_close, R.string.airi_browser_close) { dialog.dismiss() },
+            label(getString(title), 18f),
+        )
+        val search = EditText(this).setUp(R.string.airi_browser_search_pages, EditorInfo.IME_ACTION_SEARCH) {}
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                query = s.toString().trim()
+                render()
+            }
+        })
+        dialog.setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(BACKGROUND)
+            fitsSystemWindows = true
+            setPadding(dp(8), dp(6), dp(8), 0)
+            addView(header)
+            addView(search)
+            addView(ScrollView(this@AiriBrowserActivity).apply { addView(list) })
+        })
+        render()
+        dialog.show()
     }
 
     private fun confirm(title: Int, message: String? = null, other: Pair<Int, () -> Unit>? = null, action: () -> Unit) {
@@ -1040,6 +1299,7 @@ class AiriBrowserActivity : Activity(), AiriBrowser.Host {
 
     private fun clearData() {
         store.write(BrowserStore.HISTORY, emptyList())
+        AiriBrowser.forgetClosed()
         CookieManager.getInstance().removeAllCookies(null)
         WebStorage.getInstance().deleteAllData()
         AiriBrowser.tabs.forEach { it.web.clearCache(true); it.web.clearHistory() }
@@ -1146,6 +1406,7 @@ class AiriBrowserActivity : Activity(), AiriBrowser.Host {
         AiriBrowser.tabs.forEach {
             val context = it.web.context as MutableContextWrapper
             if (context.baseContext === this) {
+                it.web.setOnScrollChangeListener(null)
                 (it.web.parent as? ViewGroup)?.removeView(it.web)
                 context.baseContext = applicationContext
             }

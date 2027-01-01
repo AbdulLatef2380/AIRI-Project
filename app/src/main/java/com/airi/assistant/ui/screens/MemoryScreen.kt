@@ -279,8 +279,8 @@ fun MemoryScreen(
                             if (memoryCount > 0) {
                                 Text(
                                     stringResource(R.string.memory_stored_count, memoryCount),
-                                    fontSize = 11.sp,
-                                    color    = CosmicAccent.copy(0.75f)
+                                    fontSize = 12.sp,
+                                    color    = CosmicAccent
                                 )
                             }
                         }
@@ -378,7 +378,7 @@ fun MemoryScreen(
                             Surface(shape = CircleShape, color = CosmicAccent.copy(0.18f)) {
                                 Text(
                                     "${displayMessages.size}",
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     color = CosmicAccent,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -430,14 +430,14 @@ private fun MemoryEntryCard(
                 ) {
                     Text(
                         if (isUser) "U" else "A",
-                        fontSize = 9.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (isUser) CosmicAccent else AiriTheme.onSurfaceVariant
                     )
                 }
                 Text(
                         if (isUser) stringResource(R.string.memory_role_user) else stringResource(R.string.memory_role_assistant),
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (isUser) CosmicAccent else AiriTheme.onBackground
                 )
@@ -447,13 +447,13 @@ private fun MemoryEntryCard(
                 ) {
                     Text(
                         if (msg.isMemory) stringResource(R.string.memory_badge_long_term) else stringResource(R.string.memory_badge_context),
-                        fontSize = 9.sp,
+                        fontSize = 12.sp,
                         color = if (msg.isMemory) CosmicAccent else AiriTheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                Text(timeStr, fontSize = 10.sp, color = AiriTheme.onSurfaceVariant.copy(0.55f))
+                Text(timeStr, fontSize = 12.sp, color = AiriTextTertiary)
                 if (onEdit != null) {
                     IconButton(
                         onClick = onEdit,
@@ -495,13 +495,13 @@ private fun MemoryEntryCard(
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         stringResource(R.string.memory_why_saved),
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = CosmicAccent
                     )
                     Text(
                         provenance,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         color = AiriTheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -512,8 +512,8 @@ private fun MemoryEntryCard(
                             msg.memoryScope.lowercase(),
                             confidencePercent
                         ),
-                        fontSize = 10.sp,
-                        color = AiriTheme.onSurfaceVariant.copy(alpha = 0.72f)
+                        fontSize = 12.sp,
+                        color = AiriTextMuted
                     )
                 }
             }
@@ -637,11 +637,11 @@ private fun KnowledgeProfilesDialog(
                                     Text(if (profile.active) "مفعل" else "معطل", color = if (profile.active) CosmicAccent else AiriTheme.onSurfaceVariant, fontSize = 12.sp)
                                 }
                                 Text(profile.usage, color = AiriTheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(if (profile.privacyLevel <= CLOUD_CONTEXT_PRIVACY_LEVEL) "مصرح بإدراجها في سياق النموذج السحابي" else "محلية على الجهاز فقط", color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+                                Text(if (profile.privacyLevel <= CLOUD_CONTEXT_PRIVACY_LEVEL) "مصرح بإدراجها في سياق النموذج السحابي" else "محلية على الجهاز فقط", color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
                                 Divider(color = AiriTheme.outline.copy(.6f))
                                 Text(profile.content, color = AiriTheme.onBackground.copy(.78f), fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 19.sp)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                                    Text(stringResource(R.string.knowledge_use), color = AiriTheme.onSurfaceVariant, fontSize = 11.sp); Spacer(Modifier.width(8.dp)); Switch(profile.active, { onToggle(profile.id, it) })
+                                    Text(stringResource(R.string.knowledge_use), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp); Spacer(Modifier.width(8.dp)); Switch(profile.active, { onToggle(profile.id, it) })
                                 }
                             }
                         }

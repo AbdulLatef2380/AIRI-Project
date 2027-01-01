@@ -14,26 +14,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
 /**
- * MediaGenerationAgent — AI image generation through the chat model's provider.
+ * MediaGenerationAgent: image generation through the chat model's provider and saved key,
+ * on the same artifact path as the generate_image_from_prompt tool.
  *
- * REAL EXECUTION:
- *   Backend: the same provider and key as the chat model.
- *     URL: https://image.pollinations.ai/prompt/{encoded_prompt}
- *     - Free tier, no API key required, suitable for production use.
- *     - Downloads and verifies JPEG/PNG bytes before returning an AIRI artifact.
- *     - Parameters: width, height, model, seed.
- *
- *   When the user explicitly provides an OpenAI key via SecureApiKeyStore,
- *   the agent upgrades to DALL-E 3 automatically.
- *
- * QUOTA:
- *   - Each generation is counted as one agent execution.
- *   - Premium users get larger images (1024×1024 vs 512×512 free).
- *
- * PRIVACY:
- *   - Blocked in PRIVACY_MAXIMUM mode (would send prompt to cloud).
- *   - The image prompt is logged at WARN level (not DEBUG) so it is
- *     visible in the AIRI stream without being noisy.
+ * It sends nothing under PRIVACY_MAXIMUM or before the cloud terms are accepted.
  */
 class MediaGenerationAgent(
     private val context: Context
@@ -76,6 +60,11 @@ class MediaGenerationAgent(
 
         if (context.privacyLevel == SubAgentContext.PRIVACY_MAXIMUM) {
             emit(AgentEvent.Failed("Image generation blocked: privacy=MAXIMUM", recoverable = false))
+            return@flow
+        }
+
+        if (!com.airi.assistant.execution.prefs.AttachmentCloudConsentPreferences(this@MediaGenerationAgent.context).termsAccepted()) {
+            emit(AgentEvent.Failed("Image generation needs the cloud terms to be accepted first.", recoverable = true))
             return@flow
         }
 
@@ -131,6 +120,7 @@ class MediaGenerationAgent(
 
         val durationMs = System.currentTimeMillis() - start
 
+        emit(AgentEvent.ToolResult("image_generator", artifact?.let { "Image created: ${it.artifactId}" } ?: "Image generation failed", artifact != null))
         if (artifact != null) {
             Log.i(TAG, "MEDIA_GENERATION_COMPLETE success=true durationMs=$durationMs")
             emit(AgentEvent.PartialResult(
@@ -154,13 +144,11 @@ class MediaGenerationAgent(
 
     // ── Internals ──────────────────────────────────────────────────────────────
 
+    // Only the leading order is removed; words inside the description stay whole.
     private fun cleanPrompt(input: String): String =
-        input
-            .replace(Regex("(?i)(generate image|create image|draw|paint|make a picture|" +
-                "show me an image|render|generate art|create art|make art|" +
-                "design an image|create a photo|generate a photo|image of|" +
-                "picture of|photo of|visualize|create visual|of)"), " ")
-            .replace(Regex("\\s{2,}"), " ")
+        input.trim()
+            .replace(Regex("(?i)^(?:please\\s+)?(?:(?:generate|create|make|design|show me|draw|paint|render|visualize)\\b\\s*)" +
+                "(?:(?:a|an)\\s+)?(?:(?:image|picture|photo|art|visual)\\b\\s*(?:of\\b)?)?"), "")
             .trim()
             .ifBlank { input }
 

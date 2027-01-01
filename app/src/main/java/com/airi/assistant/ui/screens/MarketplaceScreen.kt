@@ -365,7 +365,7 @@ private fun FeaturedSkillCard(skill: MarketplaceSkill, onInstall: (MarketplaceSk
                 ) { Text(skill.category.emoji, fontSize = 18.sp) }
                 Column {
                     Text(skill.name, fontWeight = FontWeight.SemiBold, color = AiriTheme.onBackground, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(stringResource(R.string.marketplace_version_prefix, skill.version), fontSize = 10.sp, color = AiriTheme.onSurfaceVariant)
+                    Text(stringResource(R.string.marketplace_version_prefix, skill.version), fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
                 }
             }
             Text(skill.description, fontSize = 12.sp, color = AiriTheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp)
@@ -394,7 +394,7 @@ private fun SkillListRow(skill: MarketplaceSkill, onInstall: (MarketplaceSkill) 
         ) { Text(skill.category.emoji, fontSize = 20.sp) }
         Column(Modifier.weight(1f)) {
             Text(skill.name, fontWeight = FontWeight.SemiBold, color = AiriTheme.onBackground, fontSize = 14.sp)
-            Text(skill.description, fontSize = 11.sp, color = AiriTheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(skill.description, fontSize = 12.sp, color = AiriTheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         TextButton(onClick = { onInstall(skill) }) {
             Text(stringResource(R.string.marketplace_install), color = CosmicAccent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -438,7 +438,7 @@ private fun InstalledSkillRow(
             ) { Text(skill.category.emoji, fontSize = 18.sp) }
             Column(Modifier.weight(1f)) {
                 Text(skill.name, fontWeight = FontWeight.SemiBold, color = AiriTheme.onBackground, fontSize = 14.sp)
-                Text(stringResource(R.string.marketplace_version_prefix, skill.version), fontSize = 11.sp, color = AiriTheme.onSurfaceVariant)
+                Text(stringResource(R.string.marketplace_version_prefix, skill.version), fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
             }
             if (skill.hasUpdate) {
                 IconButton(onClick = { onUpdate(skill) }) {
@@ -487,7 +487,7 @@ private fun UpdateSkillRow(skill: MarketplaceSkill, onUpdate: (MarketplaceSkill)
             ) { Text(skill.category.emoji, fontSize = 18.sp) }
             Column(Modifier.weight(1f)) {
                 Text(skill.name, fontWeight = FontWeight.SemiBold, color = AiriTheme.onBackground, fontSize = 14.sp)
-                Text(stringResource(R.string.marketplace_update_available, skill.version), fontSize = 11.sp, color = CosmicAccent)
+                Text(stringResource(R.string.marketplace_update_available, skill.version), fontSize = 12.sp, color = CosmicAccent)
             }
             Button(
                 onClick = { onUpdate(skill) },

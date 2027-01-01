@@ -1,5 +1,18 @@
 package com.airi.assistant.ui.util
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.res.stringResource
+import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.DataObject
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.BorderStroke
+import android.content.Intent
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -59,7 +72,6 @@ fun CodeBlockCard(
     val highlightedCode = remember(code, language, syntaxPalette) {
         CodeSyntaxHighlighter.highlight(code, language, syntaxPalette)
     }
-    val lineCount = remember(code) { code.count { it == '\n' } + 1 }
     var copied by remember { mutableStateOf(false) }
     var copyFailed by remember { mutableStateOf(false) }
 
@@ -93,30 +105,49 @@ fun CodeBlockCard(
         copyFailed = !success
     }
 
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+    val kind = language.trim().lowercase()
+    val (typeLabel, typeIcon) = when (kind) {
+        "", "text", "txt", "plaintext" -> R.string.block_text to Icons.Outlined.Description
+        "writing", "markdown", "md" -> R.string.block_writing to Icons.Outlined.EditNote
+        "bash", "sh", "shell", "zsh", "powershell" -> R.string.block_command to Icons.Outlined.Terminal
+        "json", "yaml", "yml", "xml", "csv", "toml" -> R.string.block_data to Icons.Outlined.DataObject
+        else -> R.string.block_code to Icons.Outlined.Code
+    }
+    val prose = typeLabel == R.string.block_text || typeLabel == R.string.block_writing
+    // The header follows the text inside for prose; code is always left to right.
+    val rtl = prose && code.firstOrNull { it.isLetter() && it.code > 127 }?.let {
+        Character.getDirectionality(it) == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC ||
+            Character.getDirectionality(it) == Character.DIRECTIONALITY_RIGHT_TO_LEFT
+    } == true
+    val canCopy = (target?.canPerform(ContentUnitAction.COPY) == true && (onContentAction != null || onCopyCodeResult != null)) ||
+        (target == null && (onCopyCode != null || onCopyCodeResult != null))
+
+    fun share() {
+        if (target?.canPerform(ContentUnitAction.SHARE) == true && onContentAction != null) {
+            onContentAction(target, ContentUnitAction.SHARE)
+        } else {
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, target?.copyPayload ?: code)
+            runCatching { context.startActivity(Intent.createChooser(send, null)) }
+        }
+    }
+
+    CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
         Surface(
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(20.dp),
             color = codeBack,
+            border = BorderStroke(1.dp, codeFore.copy(alpha = 0.10f)),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+            Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 12.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(typeIcon, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text(
-                        language.ifBlank { "text" },
-                        color = codeFore,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
+                        stringResource(typeLabel) + if (prose) "" else " · $kind",
+                        color = codeFore, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                         modifier = Modifier.weight(1f),
                     )
-                    Text(
-                        text = context.resources.getQuantityString(R.plurals.code_line_count, lineCount, lineCount),
-                        color = AiriTheme.onSurfaceVariant,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                    if ((target?.canPerform(ContentUnitAction.COPY) == true && (onContentAction != null || onCopyCodeResult != null)) ||
-                        (target == null && (onCopyCode != null || onCopyCodeResult != null))
-                    ) {
+                    if (canCopy) {
                         IconButton(onClick = ::copy, modifier = Modifier.size(40.dp)) {
                             Icon(
                                 imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
@@ -132,31 +163,29 @@ fun CodeBlockCard(
                                     copyFailed -> AiriTheme.error
                                     else -> AiriTheme.onSurfaceVariant
                                 },
+                                modifier = Modifier.size(18.dp),
                             )
                         }
-                        if (target?.canPerform(ContentUnitAction.SHARE) == true && onContentAction != null) {
-                            IconButton(
-                                onClick = { onContentAction(target, ContentUnitAction.SHARE) },
-                                modifier = Modifier.size(40.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Share,
-                                    contentDescription = context.getString(R.string.artifact_share),
-                                    tint = AiriTheme.onSurfaceVariant,
-                                )
-                            }
+                        IconButton(onClick = ::share, modifier = Modifier.size(40.dp)) {
+                            Icon(
+                                Icons.Outlined.Share,
+                                contentDescription = context.getString(R.string.artifact_share),
+                                tint = AiriTheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
                     }
                 }
                 SelectionContainer {
                     Text(
-                        text = highlightedCode,
+                        text = if (prose) AnnotatedString(code) else highlightedCode,
                         style = TextStyle(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                            lineHeight = 20.sp,
+                            fontFamily = if (prose) FontFamily.Default else FontFamily.Monospace,
+                            fontSize = if (prose) 15.sp else 13.sp,
+                            lineHeight = if (prose) 25.sp else 20.sp,
                             color = codeFore,
-                            textDirection = TextDirection.Ltr,
+                            textDirection = if (prose) TextDirection.Content else TextDirection.Ltr,
+                            textAlign = TextAlign.Start,
                         ),
                         softWrap = true,
                         modifier = Modifier
@@ -169,7 +198,7 @@ fun CodeBlockCard(
                                     }
                                 },
                             )
-                            .padding(top = 4.dp, bottom = 4.dp),
+                            .padding(top = 4.dp, end = 8.dp),
                     )
                 }
             }

@@ -683,6 +683,8 @@ class ProductionAgentOrchestrator(
                                 }
                                 // "llm_backend" delegation is surfaced to caller via onEvent
                             }
+                            // The trace adapter records results; nothing to add here.
+                            is AgentEvent.ToolResult -> Unit
                             is AgentEvent.ToolCall -> {
                                 toolsUsed.add(event.toolName)
                                 Log.d(TAG, "AIRI TOOL_CALL tool=${event.toolName} task=${task.id}")

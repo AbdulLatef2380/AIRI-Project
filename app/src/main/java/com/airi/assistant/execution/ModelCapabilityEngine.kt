@@ -744,5 +744,5 @@ object ModelCapabilityEngine {
     private fun String?.normalizeId(): String = this.orEmpty().trim().lowercase()
 
     private fun String?.normalizeMime(): String =
-        this.orEmpty().trim().lowercase().substringBefore(';')
+        VideoMimeAliases.canonical(this.orEmpty().trim().lowercase().substringBefore(';'))
 }

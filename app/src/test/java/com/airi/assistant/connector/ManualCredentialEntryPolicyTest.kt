@@ -1,6 +1,7 @@
 package com.airi.assistant.connector
 
 import com.airi.assistant.support.ProjectFiles
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -9,7 +10,10 @@ class ManualCredentialEntryPolicyTest {
     @Test fun releaseBuildHidesPastedCredentialEntryForRestrictedConnectors() {
         ManualCredentialEntryPolicy.restrictedConnectorIds.forEach {
             assertFalse(it, ManualCredentialEntryPolicy.userEntryAllowed(it, debugBuild = false))
-            assertFalse(it, ConnectorRolloutRegistry.isAuthorizationAvailable(it, debugBuild = false))
+            // Hosted MCP connectors still connect in release, through the browser and never a Token.
+            val oneTap = com.airi.assistant.connector.mcp.remote.McpServerSpecs
+                .get(ConnectorRuntimeDescriptors.runtimeIdFor(it)) != null
+            assertEquals(it, oneTap, ConnectorRolloutRegistry.isAuthorizationAvailable(it, debugBuild = false))
         }
     }
 
@@ -28,9 +32,8 @@ class ManualCredentialEntryPolicyTest {
     /** Source contract: every credential dialog opener goes through the policy gate. */
     @Test fun viewModelDialogOpenersAreGated() {
         val src = ProjectFiles.text("src/main/java/com/airi/assistant/ui/viewmodel/IntegrationsViewModel.kt")
-        val notion = src.substringAfter("fun openNotionDialog()").substringBefore("fun openProviderTokenDialog")
         val provider = src.substringAfter("fun openProviderTokenDialog").substringBefore("private fun manualEntryAllowed")
-        assertTrue(notion.contains("manualEntryAllowed("))
+        assertFalse("Notion signs in through MCP OAuth only", src.contains("openNotionDialog"))
         assertTrue(provider.contains("manualEntryAllowed("))
     }
 
@@ -44,7 +47,7 @@ class ManualCredentialEntryPolicyTest {
     @Test fun restrictedSetIsTheTokenConnectorsPlusAirtableZoomAndNotion() {
         assertTrue(
             ManualCredentialEntryPolicy.restrictedConnectorIds ==
-                setOf("gitlab", "linear", "slack", "discord", "asana", "todoist", "figma", "airtable", "zoom", "notion", "notion_mcp")
+                setOf("gitlab", "slack", "discord", "asana", "todoist", "figma", "airtable", "zoom", "notion", "notion_mcp")
         )
     }
 

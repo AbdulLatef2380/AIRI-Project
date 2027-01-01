@@ -276,7 +276,7 @@ private fun PrivacyExplanationCard() {
     Column(
         modifier = Modifier
             .clip(AIRIShapes.md)
-            .background(AiriTheme.onSurface.copy(alpha = 0.05f))
+            .background(AiriTheme.onSurface.copy(alpha = 0.08f))
             .border(1.dp, AiriTheme.outline, AIRIShapes.md)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -310,7 +310,7 @@ private fun PermissionCard(
     Column(
         modifier = Modifier
             .clip(AIRIShapes.md)
-            .background(AiriTheme.onSurface.copy(alpha = 0.05f))
+            .background(AiriTheme.onSurface.copy(alpha = 0.08f))
             .border(
                 1.dp,
                 if (isGranted) CosmicAccent.copy(alpha = 0.35f) else AiriTheme.outline,

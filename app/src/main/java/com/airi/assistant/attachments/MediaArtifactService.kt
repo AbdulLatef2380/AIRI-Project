@@ -60,20 +60,50 @@ object ImagePromptEnhancer {
             "cinematic but natural lighting, rich yet controlled color palette, " +
             "beautiful material detail, clear focal point, refined edges, professional " +
             "editorial art direction, high detail, balanced negative space"
-    private const val DEFAULT_NEGATIVE_DIRECTION =
-        "Avoid blurry details, muddy colors, deformed anatomy, duplicated subjects, " +
-            "random text, watermarks, logos, and unnecessary borders."
+    private const val REALISTIC_DIRECTION =
+        "photorealistic photograph, natural lighting, true-to-life materials and proportions, high detail"
+    private const val DRAWING_DIRECTION =
+        "hand-drawn illustration, confident linework, cohesive colors, clear focal point"
+    private const val THREE_D_DIRECTION =
+        "3D render, believable materials, soft studio lighting, clear depth, high detail"
+
+    private fun style(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE)
+
+    // "Style: Drawing" / "الأسلوب: رسم" is what the creation-mode chip appends.
+    private const val CHIP = "(?:\\bstyle|الأسلوب)\\s*:\\s*"
+
+    private val threeD = style("\\b3[- ]?d\\b|ثلاثي(?:ة)? ال[أا]بعاد")
+    private val drawing = style("$CHIP(?:drawing|رسم)|\\b(?:drawing|sketch|hand[- ]drawn|illustration)\\b|رسمة|رسم يدوي")
+    private val realistic = style("\\b(?:(?:photo[- ]?)?realistic|photograph(?:y|ic)?)\\b|واقعي|فوتوغرافي")
+    private val otherStyle = style(
+        "\\b(?:style|watercolou?r|oil painting|painting|anime|cartoon|pixel art|minimalist|flat design|vector|line art)\\b" +
+            "|بأسلوب|بنمط|ألوان مائية|زيتي|[أا]نمي|كرتون|بكسل|تصميم مسطح",
+    )
+    private val wantsLogo = style("\\blogos?\\b|شعار|لوغو|لوجو")
 
     fun enhance(userPrompt: String): String {
         val subject = userPrompt.trim()
         require(subject.isNotEmpty()) { "Image prompt must not be blank" }
+        val direction = when {
+            threeD.containsMatchIn(subject) -> THREE_D_DIRECTION
+            drawing.containsMatchIn(subject) -> DRAWING_DIRECTION
+            realistic.containsMatchIn(subject) -> REALISTIC_DIRECTION
+            // A style named in other words is left exactly as the user wrote it.
+            otherStyle.containsMatchIn(subject) -> null
+            else -> DEFAULT_ART_DIRECTION
+        }
+        val logos = if (wantsLogo.containsMatchIn(subject)) "" else " logos,"
         return buildString {
             append(subject)
-            append("\n\nArt direction: ")
-            append(DEFAULT_ART_DIRECTION)
-            append(". Honor any medium, mood, composition, aspect ratio, and style explicitly requested above.")
-            append("\nQuality constraints: ")
-            append(DEFAULT_NEGATIVE_DIRECTION)
+            if (direction != null) {
+                append("\n\nArt direction: ")
+                append(direction)
+                append(". Honor any medium, mood, composition, aspect ratio, and style explicitly requested above.")
+            }
+            append("\n\nQuality constraints: Avoid blurry details, muddy colors, deformed anatomy, ")
+            append("duplicated subjects, random text, watermarks,")
+            append(logos)
+            append(" and unnecessary borders.")
         }
     }
 }
@@ -435,101 +465,191 @@ class MediaArtifactService(
     ): MediaArtifactLink {
         require(startMs >= 0L)
         val input = copyToCache(source, "airi_audio_in_")
-        val output = File.createTempFile("airi_audio_out_", ".m4a", context.cacheDir)
+        val output = File.createTempFile("airi_audio_out_", ".bin", context.cacheDir)
         return try {
-            val durationMs = MediaMetadataRetriever().run {
-                setDataSource(input.absolutePath)
-                extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val range = trimRange(input, startMs, endMs)
+            // MP3 cannot be carried in an MP4 container; its frames are self-contained and are copied as they are.
+            val mime = if (audioMime(input) == MediaFormat.MIMETYPE_AUDIO_MPEG) {
+                copyMp3Frames(input, output, range)
+                "audio/mpeg"
+            } else {
+                remuxTracks(input, output, range, audioOnly = true)
+                "audio/mp4"
             }
-            val end = (endMs ?: durationMs).coerceAtMost(durationMs)
-            require(end > startMs) { "Audio range is empty" }
-            remuxAudio(input, output, startMs * 1000L, end * 1000L)
+            require(output.length() > 0L) { "Audio output was not produced" }
             require(output.length() <= ArtifactManager.MAX_BINARY_ARTIFACT_BYTES) { "Audio exceeds the 25MB safety limit" }
+            val name = outputName.substringAfterLast('/').substringBeforeLast('.').ifBlank { "airi-audio" } +
+                if (mime == "audio/mpeg") ".mp3" else ".m4a"
             val artifact = artifactManager.createBinaryArtifact(
                 sessionId = sessionId,
-                name = outputName.substringAfterLast('/').ifBlank { "airi-audio.m4a" },
+                name = name,
                 type = ArtifactManager.ArtifactType.AUDIO,
                 bytes = output.readBytes(),
-                mimeType = "audio/mp4",
-                description = "Processed audio (${startMs}–${end} ms)",
+                mimeType = mime,
+                description = "Processed audio (${range.describe()})",
                 agentId = "media_processor",
             )
-            link(artifact, "audio/mp4", runId, traceId)
+            check(artifactManager.verifyArtifact(artifact.id)) { "Audio artifact was not verified on disk" }
+            link(artifact, mime, runId, traceId)
         } finally {
             input.delete()
             output.delete()
         }
     }
 
-    suspend fun processVideo(sessionId: String, source: Uri, outputName: String = "airi-video.mp4", runId: String? = null, traceId: String? = null): MediaArtifactLink {
+    suspend fun processVideo(
+        sessionId: String,
+        source: Uri,
+        outputName: String = "airi-video.mp4",
+        startMs: Long = 0L,
+        endMs: Long? = null,
+        runId: String? = null,
+        traceId: String? = null,
+    ): MediaArtifactLink {
+        require(startMs >= 0L)
         val input = copyToCache(source, "airi_video_in_")
         val output = File.createTempFile("airi_video_out_", ".mp4", context.cacheDir)
         return try {
-            remuxTracks(input, output)
+            val range = trimRange(input, startMs, endMs)
+            remuxTracks(input, output, range, audioOnly = false)
             require(output.isFile && output.length() > 0L) { "Video output was not produced" }
             require(output.length() <= ArtifactManager.MAX_BINARY_ARTIFACT_BYTES) { "Video exceeds the 25MB safety limit" }
-            val artifact = artifactManager.createBinaryArtifact(sessionId, outputName.substringAfterLast('/').ifBlank { "airi-video.mp4" }, ArtifactManager.ArtifactType.VIDEO, output.readBytes(), "video/mp4", "Processed video", "media_processor")
+            val artifact = artifactManager.createBinaryArtifact(sessionId, outputName.substringAfterLast('/').ifBlank { "airi-video.mp4" }, ArtifactManager.ArtifactType.VIDEO, output.readBytes(), "video/mp4", "Processed video (${range.describe()})", "media_processor")
             check(artifactManager.verifyArtifact(artifact.id)) { "Video artifact was not verified on disk" }
             link(artifact, "video/mp4", runId, traceId)
         } finally { input.delete(); output.delete() }
     }
 
-    private fun remuxTracks(input: File, output: File) {
-        val extractor = MediaExtractor(); var muxer: MediaMuxer? = null
-        try {
-            extractor.setDataSource(input.absolutePath)
-            require(extractor.trackCount > 0) { "No media tracks found" }
-            val createdMuxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-            muxer = createdMuxer
-            val tracks = (0 until extractor.trackCount).associateWith { createdMuxer.addTrack(extractor.getTrackFormat(it)) }
-            createdMuxer.start(); (0 until extractor.trackCount).forEach(extractor::selectTrack)
-            val buffer = ByteBuffer.allocate(512 * 1024); val info = MediaCodec.BufferInfo()
-            while (true) {
-                val track = extractor.sampleTrackIndex; if (track < 0) break
-                buffer.clear(); val size = extractor.readSampleData(buffer, 0); if (size <= 0) break
-                info.offset = 0; info.size = size; info.presentationTimeUs = extractor.sampleTime
-                info.flags = if ((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
-                createdMuxer.writeSampleData(tracks.getValue(track), buffer, info); extractor.advance()
-            }
-        } finally { runCatching { muxer?.stop() }; runCatching { muxer?.release() }; extractor.release() }
+    private fun trimRange(input: File, startMs: Long, endMs: Long?): MediaTrimRange {
+        val retriever = MediaMetadataRetriever()
+        val durationMs = try {
+            retriever.setDataSource(input.absolutePath)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+        } finally {
+            retriever.release()
+        }
+        return MediaTrimRange.of(startMs, endMs, durationMs)
     }
 
-    private fun remuxAudio(input: File, output: File, startUs: Long, endUs: Long) {
+    private fun videoRotation(input: File): Int {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(input.absolutePath)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+        } finally {
+            retriever.release()
+        }
+    }
+
+    private fun MediaExtractor.mimeOf(track: Int): String =
+        getTrackFormat(track).getString(MediaFormat.KEY_MIME).orEmpty()
+
+    private fun audioMime(input: File): String {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(input.absolutePath)
+            (0 until extractor.trackCount).map { extractor.mimeOf(it) }.firstOrNull { it.startsWith("audio/") }
+                ?: throw IllegalArgumentException("No audio track found")
+        } finally {
+            extractor.release()
+        }
+    }
+
+    private fun copyMp3Frames(input: File, output: File, range: MediaTrimRange) {
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(input.absolutePath)
+            val track = (0 until extractor.trackCount).first { extractor.mimeOf(it) == MediaFormat.MIMETYPE_AUDIO_MPEG }
+            extractor.selectTrack(track)
+            extractor.seekTo(range.startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            val buffer = ByteBuffer.allocate(256 * 1024)
+            FileOutputStream(output).use { stream ->
+                while (true) {
+                    val time = extractor.sampleTime
+                    if (time < 0L || time >= range.endUs) break
+                    buffer.clear()
+                    val size = extractor.readSampleData(buffer, 0)
+                    if (size < 0) break
+                    if (time >= range.startUs) stream.write(buffer.array(), buffer.arrayOffset(), size)
+                    extractor.advance()
+                }
+            }
+        } finally {
+            extractor.release()
+        }
+    }
+
+    /** Copies the encoded samples inside [range] into an MP4 container without re-encoding. */
+    private fun remuxTracks(input: File, output: File, range: MediaTrimRange, audioOnly: Boolean) {
         val extractor = MediaExtractor()
         var muxer: MediaMuxer? = null
         try {
             extractor.setDataSource(input.absolutePath)
-            val audioTrack = (0 until extractor.trackCount).firstOrNull { index ->
-                extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/")
-            } ?: throw IllegalArgumentException("No audio track found")
-            extractor.selectTrack(audioTrack)
-            extractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
-            muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-            val muxerTrack = muxer.addTrack(extractor.getTrackFormat(audioTrack))
-            muxer.start()
-            val buffer = ByteBuffer.allocate(256 * 1024)
-            val info = android.media.MediaCodec.BufferInfo()
+            // Data tracks (timed metadata and the like) are refused by the muxer, so only sound and picture are copied.
+            val wanted = (0 until extractor.trackCount).filter {
+                val mime = extractor.mimeOf(it)
+                mime.startsWith("audio/") || (!audioOnly && mime.startsWith("video/"))
+            }.let { if (audioOnly) it.take(1) else it }
+            require(wanted.isNotEmpty()) { "No media tracks found" }
+
+            // A video can only start on a key frame, so the cut moves back to the one at or before the start.
+            var baseUs = range.startUs
+            wanted.firstOrNull { extractor.mimeOf(it).startsWith("video/") }?.let { video ->
+                extractor.selectTrack(video)
+                extractor.seekTo(range.startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                baseUs = extractor.sampleTime.coerceAtLeast(0L)
+                extractor.unselectTrack(video)
+            }
+
+            val created = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = created
+            if (!audioOnly) created.setOrientationHint(videoRotation(input))
+            var bufferSize = 2 * 1024 * 1024
+            val outputTracks = wanted.associateWith { index ->
+                val format = extractor.getTrackFormat(index)
+                if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                    bufferSize = maxOf(bufferSize, format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE))
+                }
+                created.addTrack(format)
+            }
+            created.start()
+            wanted.forEach(extractor::selectTrack)
+            extractor.seekTo(baseUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+
+            val buffer = ByteBuffer.allocate(bufferSize)
+            val info = MediaCodec.BufferInfo()
+            var written = 0
             while (true) {
-                val timestamp = extractor.sampleTime
-                if (timestamp < 0L || timestamp > endUs) break
+                val track = extractor.sampleTrackIndex
+                if (track < 0) break
+                val time = extractor.sampleTime
+                if (time >= range.endUs) {
+                    // Only this track has reached the end; the others may still have samples before it.
+                    extractor.unselectTrack(track)
+                    continue
+                }
                 buffer.clear()
                 val size = extractor.readSampleData(buffer, 0)
-                if (size <= 0) break
-                info.offset = 0
-                info.size = size
-                info.presentationTimeUs = timestamp - startUs
-                // MediaExtractor and MediaCodec expose different flag domains.
-                // Only the sync/key-frame semantic is valid for MediaMuxer.
-                info.flags = if ((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
-                    MediaCodec.BUFFER_FLAG_KEY_FRAME
-                } else {
-                    0
+                if (size < 0) break
+                if (time >= baseUs) {
+                    info.offset = 0
+                    info.size = size
+                    info.presentationTimeUs = time - baseUs
+                    // MediaExtractor and MediaCodec expose different flag domains.
+                    info.flags = if ((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                        MediaCodec.BUFFER_FLAG_KEY_FRAME
+                    } else {
+                        0
+                    }
+                    created.writeSampleData(outputTracks.getValue(track), buffer, info)
+                    written++
                 }
-                muxer.writeSampleData(muxerTrack, buffer, info)
                 extractor.advance()
             }
+            require(written > 0) { "The requested range contains no media" }
+            // A muxer that cannot finish leaves a file no player can open, so this failure is not swallowed.
+            created.stop()
         } finally {
-            runCatching { muxer?.stop() }
             runCatching { muxer?.release() }
             extractor.release()
         }

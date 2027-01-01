@@ -145,7 +145,7 @@ internal fun RealtimeVoiceDock() {
                         )
                     }
                 }
-                Text(stringResource(R.string.realtime_voice_next), fontSize = 11.sp, color = AiriTheme.onSurfaceVariant)
+                Text(stringResource(R.string.realtime_voice_next), fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
             }
 
             Row(

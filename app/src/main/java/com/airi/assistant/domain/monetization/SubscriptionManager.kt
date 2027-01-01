@@ -118,7 +118,7 @@ class SubscriptionManager(
 
     fun canSendMessage(): Boolean {
         resetIfNewDay()
-        if (isPremium()) return true
+        if (!PricingConfig.LIMITS_ENFORCED || isPremium()) return true
         val count   = prefs.getInt(KEY_MESSAGES, 0)
         val allowed = count < PricingConfig.FREE_DAILY_MESSAGES
         EventBus.emitSync(AppEvent.SubscriptionChecked(getCurrentTier().name, allowed, "message"))
@@ -152,7 +152,7 @@ class SubscriptionManager(
 
     fun canExecuteAgent(): Boolean {
         resetIfNewDay()
-        if (isPremium()) return true
+        if (!PricingConfig.LIMITS_ENFORCED || isPremium()) return true
         // Free chat is available, but autonomous Agent execution is Pro-only.
         val count   = prefs.getInt(KEY_AGENTS, 0)
         val allowed = false
@@ -172,7 +172,7 @@ class SubscriptionManager(
 
     fun canUseSkill(): Boolean {
         resetIfNewDay()
-        if (isPremium()) return true
+        if (!PricingConfig.LIMITS_ENFORCED || isPremium()) return true
         val count   = prefs.getInt(KEY_SKILLS, 0)
         val allowed = count < PricingConfig.FREE_DAILY_SKILL_USES
         EventBus.emitSync(AppEvent.SubscriptionChecked(getCurrentTier().name, allowed, "skill"))
@@ -194,7 +194,7 @@ class SubscriptionManager(
 
     fun canAccessFeature(featureName: String): Boolean {
         val requiresPremium = isPremiumFeature(featureName)
-        val allowed         = !requiresPremium || isPremium()
+        val allowed         = !PricingConfig.LIMITS_ENFORCED || !requiresPremium || isPremium()
         if (!allowed) EventBus.emitSync(AppEvent.PremiumRequired(featureName))
         return allowed
     }
@@ -202,7 +202,7 @@ class SubscriptionManager(
     // ── Soft limit phase (0=normal, 1=hint, 2=warning, 3=hard block) ─────────
 
     fun getSoftLimitPhase(): Int {
-        if (isPremium()) return 0
+        if (!PricingConfig.LIMITS_ENFORCED || isPremium()) return 0
         resetIfNewDay()
         val used = prefs.getInt(KEY_MESSAGES, 0)
         return when {
@@ -216,7 +216,7 @@ class SubscriptionManager(
     // ── AI Power Level (1.0 = full; decreases with free usage) ───────────────
 
     fun getPowerLevel(): Float {
-        if (isPremium()) return 1.0f
+        if (!PricingConfig.LIMITS_ENFORCED || isPremium()) return 1.0f
         resetIfNewDay()
         val used  = prefs.getInt(KEY_MESSAGES, 0)
         val limit = PricingConfig.FREE_DAILY_MESSAGES
@@ -240,7 +240,7 @@ class SubscriptionManager(
     // ── Remaining fast responses display ─────────────────────────────────────
 
     fun getRemainingFastResponses(): Int {
-        if (isPremium()) return Int.MAX_VALUE
+        if (!PricingConfig.LIMITS_ENFORCED || isPremium()) return Int.MAX_VALUE
         resetIfNewDay()
         val used = prefs.getInt(KEY_MESSAGES, 0)
         return (PricingConfig.FREE_DAILY_MESSAGES - used).coerceAtLeast(0)

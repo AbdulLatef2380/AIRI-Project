@@ -199,7 +199,7 @@ fun LoginScreen(
                 )
                 Text(
                     text     = stringResource(R.string.login_or_divider),
-                    color    = AiriTheme.onBackground.copy(alpha = 0.45f),
+                    color    = AiriTextTertiary,
                     fontSize = 13.sp
                 )
                 Divider(
@@ -323,7 +323,7 @@ fun LoginScreen(
             Spacer(Modifier.height(40.dp))
             Text(
                 text      = stringResource(R.string.login_terms_privacy),
-                fontSize  = 11.sp,
+                fontSize  = 12.sp,
                 color     = AiriTheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 lineHeight = 17.sp

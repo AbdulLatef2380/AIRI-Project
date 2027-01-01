@@ -181,6 +181,13 @@ object ContributorBudgetPolicy {
     const val CLOUD_TOOL_CHARS_MAX: Int = 16_000
 
     /** True when [providerId] names the on-device runtime (blank means local). */
+    /**
+     * Characters of the newest tool result an on-device model gets to read. One character per
+     * free token keeps it near half the window even for Arabic text; a fixed 500 made pages unreadable.
+     */
+    fun localToolResultChars(availableForContent: Int): Int =
+        availableForContent.coerceIn(500, 8_000)
+
     fun isLocalProvider(providerId: String): Boolean =
         providerId.isBlank() || providerId.equals("local", ignoreCase = true)
 

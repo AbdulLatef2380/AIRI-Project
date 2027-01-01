@@ -32,6 +32,8 @@ encrypted on the device; AIRI's servers never keep it (Broker providers: only a 
 | GitLab | `read_api` | read issues/projects | read | needs client id |
 | GitLab | `read_user` | identify the account | read | needs client id |
 | Airtable | `schema.bases:read` | list bases | read | needs client id |
+| Discord | `identify` | identify the account | read | needs client id |
+| Discord | `guilds` | list servers you belong to | read | needs client id |
 | Todoist | `data:read` | read tasks/projects | read | needs Broker |
 | GitHub (App) | fine-grained app permissions (no scopes) | read repositories you choose | read, enforced in AIRI | needs client id |
 | Zoom | scopes come from the app registration | list upcoming meetings | read | needs client id |

@@ -5,14 +5,14 @@ import java.io.File
 
 /** Atomic, cross-process execution reservation. OS file locks are released on process death. */
 class DurableTaskExecutionLease private constructor(
-    private val slot: ProjectResourceLock,
+    private val slot: ProjectResourceLock?,
     private val project: ProjectResourceLock?,
 ) : Closeable {
     override fun close() {
         try {
             project?.close()
         } finally {
-            slot.close()
+            slot?.close()
         }
     }
 
@@ -33,10 +33,12 @@ class DurableTaskExecutionLease private constructor(
             runId: String,
             maxConcurrentRuns: Int,
             acquireProjectWriteLock: Boolean = true,
+            /** False for work that does not compete for a background run slot. */
+            reserveSlot: Boolean = true,
         ): Attempt {
             require(maxConcurrentRuns > 0)
             var slot: ProjectResourceLock? = null
-            for (index in 0 until maxConcurrentRuns) {
+            for (index in 0 until if (reserveSlot) maxConcurrentRuns else 0) {
                 slot = ProjectResourceLock.tryAcquire(
                     File(directory, "execution-slots"),
                     projectId = "airi-execution-slot-$index",
@@ -45,7 +47,8 @@ class DurableTaskExecutionLease private constructor(
                 )
                 if (slot != null) break
             }
-            val reservedSlot = slot ?: return Attempt.Waiting(TaskQueueWaitReason.CONCURRENCY_LIMIT)
+            if (reserveSlot && slot == null) return Attempt.Waiting(TaskQueueWaitReason.CONCURRENCY_LIMIT)
+            val reservedSlot = slot
             if (acquireProjectWriteLock && task.resourceAccess == TaskResourceAccess.WRITE && !task.projectId.isNullOrBlank()) {
                 val projectLock = try {
                     ProjectResourceLock.tryAcquire(
@@ -55,11 +58,11 @@ class DurableTaskExecutionLease private constructor(
                         runId = runId,
                     )
                 } catch (error: Throwable) {
-                    reservedSlot.close()
+                    reservedSlot?.close()
                     throw error
                 }
                 if (projectLock == null) {
-                    reservedSlot.close()
+                    reservedSlot?.close()
                     return Attempt.Waiting(TaskQueueWaitReason.PROJECT_RESOURCE_LOCK)
                 }
                 return Attempt.Acquired(DurableTaskExecutionLease(reservedSlot, projectLock))

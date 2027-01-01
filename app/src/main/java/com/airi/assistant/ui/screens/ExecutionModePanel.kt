@@ -43,7 +43,7 @@ import com.airi.assistant.R
 private val CloudColor: Color get() = CosmicAccentAlt  // light blue
 private val LocalColor: Color get() = SemanticSuccess  // green
 private val HybridColor: Color get() = CosmicAccentAlt  // purple
-private val WarnAmber   = Color(0xFFFFB74D)
+private val WarnAmber: Color get() = SemanticWarn
 
 @Composable
 private fun dimWhite() = AiriTheme.onSurface.copy(alpha = 0.55f)
@@ -90,7 +90,7 @@ fun ExecutionModePanel(
         ) {
             Column {
                 Spacer(Modifier.height(12.dp))
-                Divider(color = AiriTheme.onBackground.copy(alpha = 0.05f))
+                Divider(color = AiriTheme.onBackground.copy(alpha = 0.14f))
                 Spacer(Modifier.height(12.dp))
 
                 Row(
@@ -108,7 +108,7 @@ fun ExecutionModePanel(
                         Text(
                             stringResource(R.string.internet_permission_desc),
                             color = dimWhite(),
-                            fontSize = 11.sp
+                            fontSize = 12.sp
                         )
                     }
                     Switch(
@@ -129,7 +129,7 @@ fun ExecutionModePanel(
         ) {
             Column {
                 Spacer(Modifier.height(12.dp))
-                Divider(color = AiriTheme.onBackground.copy(alpha = 0.05f))
+                Divider(color = AiriTheme.onBackground.copy(alpha = 0.14f))
                 Spacer(Modifier.height(12.dp))
 
                 // Provider preference
@@ -141,7 +141,7 @@ fun ExecutionModePanel(
                 )
 
                 Spacer(Modifier.height(12.dp))
-                Divider(color = AiriTheme.onBackground.copy(alpha = 0.05f))
+                Divider(color = AiriTheme.onBackground.copy(alpha = 0.14f))
                 Spacer(Modifier.height(12.dp))
 
                 // Offline fallback toggle
@@ -160,7 +160,7 @@ fun ExecutionModePanel(
                         Text(
                             stringResource(R.string.offline_fallback_desc),
                             color = dimWhite(),
-                            fontSize = 11.sp
+                            fontSize = 12.sp
                         )
                     }
                     Switch(
@@ -182,7 +182,7 @@ fun ExecutionModePanel(
             }
         }
         Spacer(Modifier.height(12.dp))
-        Divider(color = AiriTheme.onBackground.copy(alpha = 0.05f))
+        Divider(color = AiriTheme.onBackground.copy(alpha = 0.14f))
         Spacer(Modifier.height(12.dp))
         SettingsCategoryHeader(icon = Icons.Outlined.Shield, title = stringResource(R.string.privacy_level))
         Spacer(Modifier.height(8.dp))
@@ -216,7 +216,7 @@ fun ExecutionModePanel(
                         ExecutionMode.HYBRID -> stringResource(R.string.exec_mode_hybrid_name)
                     }),
                     color = WarnAmber,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     lineHeight = 15.sp
                 )
             }
@@ -274,8 +274,8 @@ private fun ExecModeOption(
                         ExecutionMode.HYBRID -> stringResource(R.string.exec_mode_hybrid_desc)
                     },
                     color    = if (selected) dimWhite() else subtleWhite(),
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
                 )
             }
             if (selected) {
@@ -334,8 +334,8 @@ private fun PrivacyLevelOption(
                     PrivacyLevel.PERFORMANCE -> stringResource(R.string.privacy_performance_desc)
                 },
                 color    = subtleWhite(),
-                fontSize = 10.sp,
-                lineHeight = 13.sp
+                fontSize = 12.sp,
+                lineHeight = 16.sp
             )
         }
     }
@@ -392,8 +392,8 @@ private fun CloudProviderSelector(
                         Text(
                             text = stringResource(R.string.preferred_provider_badge),
                             color = CosmicAccent,
-                            fontSize = 9.sp,
-                            lineHeight = 11.sp,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -418,16 +418,16 @@ private fun providerLabel(provider: CloudProvider): String = when (provider) {
 private fun HistoricalModelUsage(stats: Map<String, TokenAccountant.HistoricalStats>) {
     if (stats.isEmpty()) return
     Spacer(Modifier.height(12.dp))
-    Text(stringResource(R.string.exec_historical_usage), color = dimWhite(), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+    Text(stringResource(R.string.exec_historical_usage), color = dimWhite(), fontSize = 12.sp, fontWeight = FontWeight.Medium)
     Spacer(Modifier.height(4.dp))
     stats.values.sortedByDescending { it.totalTokens }.take(3).forEach { stat ->
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("${stat.providerId} · ${stat.modelId}", color = subtleWhite(), fontSize = 10.sp,
+            Text("${stat.providerId} · ${stat.modelId}", color = subtleWhite(), fontSize = 12.sp,
                 modifier = Modifier.weight(1f))
-            Text(stringResource(R.string.exec_tokens, stat.totalTokens), color = dimWhite(), fontSize = 10.sp)
+            Text(stringResource(R.string.exec_tokens, stat.totalTokens), color = dimWhite(), fontSize = 12.sp)
         }
     }
 }
@@ -445,8 +445,8 @@ private fun CloudTokenUsageBar(used: Int, cap: Int) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(stringResource(R.string.cloud_usage_label), color = dimWhite(), fontSize = 11.sp)
-            Text(stringResource(R.string.tokens_capacity, used, cap), color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.cloud_usage_label), color = dimWhite(), fontSize = 12.sp)
+            Text(stringResource(R.string.tokens_capacity, used, cap), color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(6.dp))
         Box(
@@ -454,7 +454,7 @@ private fun CloudTokenUsageBar(used: Int, cap: Int) {
                 .fillMaxWidth()
                 .height(4.dp)
                 .clip(CircleShape)
-                .background(AiriTheme.onSurface.copy(alpha = 0.06f))
+                .background(AiriTheme.onSurface.copy(alpha = 0.08f))
         ) {
             Box(
                 modifier = Modifier

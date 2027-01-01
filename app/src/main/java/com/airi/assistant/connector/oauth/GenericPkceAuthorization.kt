@@ -106,11 +106,11 @@ class GenericPkceAuthorization(
 
         fun buildConfigClientId(connectorId: String): String = when (connectorId) {
             "slack" -> BuildConfig.SLACK_CLIENT_ID
-            "linear" -> BuildConfig.LINEAR_CLIENT_ID
             "gitlab" -> BuildConfig.GITLAB_CLIENT_ID
             "airtable" -> BuildConfig.AIRTABLE_CLIENT_ID
             "zoom" -> BuildConfig.ZOOM_CLIENT_ID
             "dropbox" -> BuildConfig.DROPBOX_CLIENT_ID
+            "discord" -> BuildConfig.DISCORD_CLIENT_ID
             else -> ""
         }
     }

@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.screens
 
+import com.airi.assistant.ui.theme.AiriTextTertiary
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -95,13 +96,13 @@ fun SettingsNavigationRow(label: String, sublabel: String = "", onClick: () -> U
         Column(modifier = Modifier.weight(1f)) {
             Text(label, fontSize = 14.sp, color = AiriTheme.onBackground)
             if (sublabel.isNotEmpty()) {
-                Text(sublabel, fontSize = 11.sp, color = AiriTheme.onSurfaceVariant)
+                Text(sublabel, fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
             }
         }
         Icon(
             imageVector        = Icons.Outlined.ChevronRight,
             contentDescription = null,
-            tint               = AiriTheme.onSurfaceVariant.copy(alpha = 0.35f),
+            tint               = AiriTextTertiary,
             modifier           = Modifier.size(18.dp)
         )
     }
@@ -129,7 +130,7 @@ fun SettingsActionRow(
                     color    = if (destructive) AiriTheme.error else AiriTheme.onSurface
             )
             if (sublabel.isNotEmpty()) {
-                Text(sublabel, fontSize = 11.sp, color = AiriTheme.onSurfaceVariant)
+                Text(sublabel, fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
             }
         }
     }
@@ -242,7 +243,7 @@ fun SkillsSection(onNavigate: (String) -> Unit) {
         Text(
             text     = stringResource(R.string.settings_skills_desc),
             fontSize = 12.sp,
-            color    = AiriTheme.onBackground.copy(alpha = 0.6f)
+            color    = AiriTextTertiary
         )
         Spacer(Modifier.height(8.dp))
         SettingsNavigationRow(

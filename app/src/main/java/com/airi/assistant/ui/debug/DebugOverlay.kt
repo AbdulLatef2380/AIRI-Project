@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.debug
 
+import com.airi.assistant.ui.theme.SemanticError
+import com.airi.assistant.ui.theme.AiriTextTertiary
 import com.airi.assistant.ui.theme.SemanticSuccess
 import com.airi.assistant.ui.theme.CosmicAccentAlt
 import android.content.Context
@@ -27,7 +29,7 @@ import com.airi.assistant.ui.theme.AiriTheme
 
 private val GREEN: Color get() = SemanticSuccess
 private val BLUE: Color get() = CosmicAccentAlt
-private val RED    = Color(0xFFFF4444)
+private val RED: Color get() = SemanticError
 private val MONO   = FontFamily.Monospace
 
 const val DEBUG_OVERLAY_PREFS = "airi_debug"
@@ -89,15 +91,15 @@ private fun DebugCard(event: VerificationEvent) {
                 Text(
                     "● ${event.type}",
                     color      = typeColor,
-                    fontSize   = 11.sp,
+                    fontSize   = 12.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = MONO
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
                     event.queryType,
-                    color    = AiriTheme.onSurface.copy(alpha = 0.6f),
-                    fontSize = 10.sp,
+                    color    = AiriTextTertiary,
+                    fontSize = 12.sp,
                     fontFamily = MONO
                 )
             }
@@ -114,8 +116,8 @@ private fun DebugCard(event: VerificationEvent) {
 @Composable
 private fun OverlayRow(label: String, value: String, valueColor: Color) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, color = AiriTheme.onSurface.copy(alpha = 0.45f), fontSize = 10.sp, fontFamily = MONO,
+        Text(label, color = AiriTextTertiary, fontSize = 12.sp, fontFamily = MONO,
             modifier = Modifier.width(44.dp))
-        Text(value, color = valueColor, fontSize = 10.sp, fontFamily = MONO, fontWeight = FontWeight.SemiBold)
+        Text(value, color = valueColor, fontSize = 12.sp, fontFamily = MONO, fontWeight = FontWeight.SemiBold)
     }
 }

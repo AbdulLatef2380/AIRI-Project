@@ -90,7 +90,7 @@ class CreditMeteringEngine(
         val budget  = if (premium) PREMIUM_DAILY_CREDITS else FREE_DAILY_CREDITS
 
         val remaining = CreditBudgetPolicy.remaining(meter.dailyTotal, budget)
-        if (!CreditBudgetPolicy.canConsume(meter.dailyTotal, budget, weight)) {
+        if (PricingConfig.LIMITS_ENFORCED && !CreditBudgetPolicy.canConsume(meter.dailyTotal, budget, weight)) {
             val denial = ConsumeResult.Denied(
                 action         = action,
                 dailyTotal     = meter.dailyTotal,
@@ -119,7 +119,7 @@ class CreditMeteringEngine(
 
         // Soft-limit checkpoints
         val usedFraction = updated.dailyTotal.toFloat() / budget.toFloat()
-        when {
+        if (PricingConfig.LIMITS_ENFORCED) when {
             usedFraction >= 0.9f && (updated.dailyTotal - weight).toFloat() / budget < 0.9f ->
                 EventBus.emitSync(AppEvent.UsageLimitReached("daily_credits_90pct", updated.dailyTotal, budget))
             usedFraction >= 0.75f && (updated.dailyTotal - weight).toFloat() / budget < 0.75f ->

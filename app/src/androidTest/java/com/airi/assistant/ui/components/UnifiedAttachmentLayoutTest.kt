@@ -383,7 +383,7 @@ class UnifiedAttachmentLayoutTest {
         host(360, rtl = false, fontScale = 2f) { ComposerStrip(listOf(item), removable = true) }
         val tile = bounds(AttachmentTestTags.item("big"))
         val stem = bounds(AttachmentTestTags.fileStem("big"))
-        assertTrue("tile ${tile.h} must keep the 68dp minimum", tile.h >= 68f - tolerance)
+        assertTrue("tile ${tile.h} must keep the 58dp side", tile.h >= 58f - tolerance)
         assertTrue("name text clipped by the tile", stem.bottom.value <= tile.bottom.value + tolerance && stem.top.value >= tile.top.value - tolerance)
     }
 

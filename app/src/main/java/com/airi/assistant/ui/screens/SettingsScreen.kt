@@ -208,8 +208,8 @@ fun SettingsScreen(
                             )
                             Text(
                                 stringResource(R.string.settings_storage_unavailable_body),
-                                fontSize = 11.sp,
-                                color = SemanticWarn.copy(alpha = 0.80f),
+                                fontSize = 12.sp,
+                                color = SemanticWarn,
                                 lineHeight = 15.sp
                             )
                         }
@@ -236,8 +236,8 @@ fun SettingsScreen(
                         )
                         Text(
                             stringResource(R.string.settings_storage_recovered_body),
-                            fontSize = 11.sp,
-                            color = SemanticWarn.copy(alpha = 0.80f),
+                            fontSize = 12.sp,
+                            color = SemanticWarn,
                             lineHeight = 15.sp
                         )
                         TextButton(onClick = { runCatching { ServiceLocator.secureStorage.acknowledgeRecovery() } }) {
@@ -262,7 +262,7 @@ fun SettingsScreen(
                 )
                 SettingsDivider()
                 SettingsNavItem(
-                    icon     = Icons.Outlined.Settings,
+                    icon     = Icons.Outlined.Lock,
                     iconTint = AiriTheme.onSurfaceVariant,
                     label    = stringResource(R.string.privacy_data_title),
                     onClick  = { onNavigate(AiriRoute.SETTINGS_PRIVACY) }
@@ -284,7 +284,7 @@ fun SettingsScreen(
                 SettingsDivider()
                 val browserContext = androidx.compose.ui.platform.LocalContext.current
                 SettingsNavItem(
-                    icon     = Icons.Outlined.Apps,
+                    icon     = Icons.Outlined.Public,
                     iconTint = CosmicAccent,
                     label    = stringResource(R.string.airi_browser_title),
                     onClick  = {
@@ -382,6 +382,20 @@ fun SettingsScreen(
                 )
                 SettingsDivider()
                 SettingsNavItem(
+                    icon     = Icons.Outlined.Notifications,
+                    iconTint = CosmicAccent,
+                    label    = stringResource(R.string.notif_title),
+                    onClick  = { onNavigate(AiriRoute.NOTIFICATIONS_SCREEN) }
+                )
+                SettingsDivider()
+                SettingsNavItem(
+                    icon     = Icons.Outlined.Lock,
+                    iconTint = SemanticSuccess,
+                    label    = stringResource(R.string.sec_title),
+                    onClick  = { onNavigate(AiriRoute.SECURITY_SCREEN) }
+                )
+                SettingsDivider()
+                SettingsNavItem(
                     icon     = Icons.Outlined.Security,
                     iconTint = SemanticSuccess,
                     label    = stringResource(R.string.settings_permissions),
@@ -463,6 +477,13 @@ fun SettingsScreen(
                     iconTint = AiriTheme.onSurfaceVariant,
                     label    = stringResource(R.string.settings_debug_panel),
                     onClick  = { onNavigate(AiriRoute.DEBUG_PANEL) }
+                )
+                SettingsDivider()
+                SettingsNavItem(
+                    icon     = Icons.Outlined.BugReport,
+                    iconTint = AiriTheme.onSurfaceVariant,
+                    label    = stringResource(R.string.debug_verification_layer),
+                    onClick  = { onNavigate(AiriRoute.DEBUG_SCREEN) }
                 )
                 SettingsDivider()
                 // Secret Manager
@@ -607,7 +628,7 @@ fun SettingsNavItem(
             modifier = Modifier
                 .size(34.dp)
                 .clip(RoundedCornerShape(9.dp))
-                .background(AiriTheme.onSurface.copy(alpha = 0.06f)),
+                .background(AiriTheme.onSurface.copy(alpha = 0.08f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(icon, contentDescription = null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
@@ -647,7 +668,7 @@ fun SettingsNavItem(
                         Text(
                             text = badge,
                             color = AiriTheme.onSurfaceVariant,
-                            fontSize = 9.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                         )
@@ -677,7 +698,7 @@ fun SettingsNavItem(
         Icon(
             Icons.AutoMirrored.Outlined.ArrowForward,
             contentDescription = null,
-            tint = AiriTheme.onSurfaceVariant.copy(alpha = 0.72f),
+            tint = AiriTextMuted,
             modifier = Modifier.size(18.dp)
         )
     }

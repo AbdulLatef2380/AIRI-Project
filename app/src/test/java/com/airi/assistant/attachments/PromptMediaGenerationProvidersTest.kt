@@ -72,4 +72,12 @@ class PromptMediaGenerationProvidersTest {
         assertEquals("image/png", PromptMediaGenerationProviders.imageMimeType(png))
         assertNull(PromptMediaGenerationProviders.imageMimeType(ByteArray(12)))
     }
+
+    @Test fun videoPricesAreReadFromTheCataloguesRealKeys() {
+        val price = PromptMediaGenerationProviders::videoPricePerSecond
+        assertEquals(0.05, price(mapOf("duration_seconds_with_audio_720p" to "0.05", "duration_seconds_with_audio" to "0.08"), true)!!, 1e-9)
+        assertEquals(0.03, price(mapOf("cents_per_video_output_second_720p" to "3"), true)!!, 1e-9)
+        assertEquals(0.1512, price(mapOf("video_tokens" to "0.000007"), true)!!, 1e-9)
+        assertNull(price(mapOf("generate" to "1"), true))
+    }
 }

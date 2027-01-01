@@ -124,10 +124,10 @@ fun RunCard(model: RunCardModel, onOpen: () -> Unit, modifier: Modifier = Modifi
                 if (model.status == RunCardStatus.RUNNING) {
                     CircularProgressIndicator(Modifier.size(11.dp), strokeWidth = 1.5.dp, color = AiriTheme.onSurface)
                 }
-                Text(statusText, color = statusColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                Text(steps, color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+                Text(statusText, color = statusColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(steps, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
                 if (elapsedMs > 0L || model.status == RunCardStatus.RUNNING) {
-                    Text(timer, color = AiriTheme.outline, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                    Text(timer, color = AiriTheme.outline, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                 }
             }
         }

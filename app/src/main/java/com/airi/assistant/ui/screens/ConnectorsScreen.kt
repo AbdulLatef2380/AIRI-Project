@@ -167,7 +167,7 @@ fun ConnectorsScreen(
                             Text(
                                 text = stringResource(R.string.connectors_connected_count, connectedCount),
                                 color = SemanticSuccess,
-                                fontSize = 11.sp
+                                fontSize = 12.sp
                             )
                         }
                     }
@@ -278,13 +278,13 @@ fun ConnectorsScreen(
                                     tab.icon,
                                     contentDescription = null,
                                     modifier = Modifier.size(14.dp),
-                                    tint = if (isSelected) AiriTheme.onSurfaceVariant else AiriTheme.onSurface.copy(0.45f)
+                                    tint = if (isSelected) AiriTheme.onSurfaceVariant else AiriTextTertiary
                                 )
                                 val label = tab.labelResId?.let { stringResource(it) } ?: tab.labelText ?: ""
                                 Text(
                                     label,
                                     fontSize = 12.sp,
-                                    color = if (isSelected) AiriTheme.onSurfaceVariant else AiriTheme.onSurface.copy(0.45f)
+                                    color = if (isSelected) AiriTheme.onSurfaceVariant else AiriTextTertiary
                                 )
                                 if (tabCount > 0) {
                                     Box(
@@ -299,8 +299,8 @@ fun ConnectorsScreen(
                                     ) {
                             Text(
                                 tabCount.toString(),
-                                            fontSize = 9.sp,
-                                            color = if (isSelected) AiriTheme.onSurfaceVariant else AiriTheme.onSurface.copy(0.45f),
+                                            fontSize = 12.sp,
+                                            color = if (isSelected) AiriTheme.onSurfaceVariant else AiriTextTertiary,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
@@ -321,7 +321,7 @@ fun ConnectorsScreen(
                     Tab(
                         selected = selectedCategory == category,
                         onClick = { selectedCategory = category },
-                        text = { Text(category, fontSize = 11.sp) }
+                        text = { Text(category, fontSize = 12.sp) }
                     )
                 }
             }
@@ -340,7 +340,7 @@ fun ConnectorsScreen(
                         Spacer(Modifier.height(12.dp))
                         Text(
                             stringResource(R.string.connectors_empty_category),
-                            color = AiriTheme.onSurfaceVariant.copy(alpha = 0.35f),
+                            color = AiriTextTertiary,
                             fontSize = 14.sp
                         )
                     }
@@ -480,7 +480,7 @@ private fun ConnectorCard(
                         Text(
                             statusLabel,
                             color = statusColor,
-                            fontSize = 11.sp
+                            fontSize = 12.sp
                         )
                     }
                 }
@@ -531,7 +531,7 @@ private fun ConnectorCard(
                     }
                         Text(
                             presentation.description,
-                        color    = AiriTheme.onBackground.copy(0.55f),
+                        color    = AiriTextTertiary,
                         fontSize = 13.sp,
                             lineHeight = 18.sp
                         )
@@ -544,7 +544,7 @@ private fun ConnectorCard(
                     )
                     Text(
                         presentation.howToUse,
-                        color = AiriTheme.onBackground.copy(0.55f),
+                        color = AiriTextTertiary,
                         fontSize = 13.sp,
                         lineHeight = 18.sp
                     )
@@ -557,7 +557,7 @@ private fun ConnectorCard(
                     )
                     Text(
                         presentation.projectAccess,
-                        color = AiriTheme.onBackground.copy(0.55f),
+                        color = AiriTextTertiary,
                         fontSize = 13.sp,
                         lineHeight = 18.sp
                     )
@@ -565,7 +565,7 @@ private fun ConnectorCard(
                     Text(
                         stringResource(R.string.connectors_authentication, presentation.authentication),
                         color = AiriTheme.onSurfaceVariant,
-                        fontSize = 11.sp
+                        fontSize = 12.sp
                     )
                     if (presentation.capabilities.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
@@ -576,7 +576,7 @@ private fun ConnectorCard(
                             fontWeight = FontWeight.SemiBold
                         )
                         presentation.capabilities.forEach { capability ->
-                            Text("• $capability", color = AiriTheme.onBackground.copy(0.55f), fontSize = 12.sp)
+                            Text("• $capability", color = AiriTextTertiary, fontSize = 12.sp)
                         }
                     }
                     if (row.meta.tags.isNotEmpty()) {
@@ -590,7 +590,7 @@ private fun ConnectorCard(
                                     Text(
                                         tag,
                                         color = AiriTheme.onSurfaceVariant,
-                                        fontSize = 10.sp,
+                                        fontSize = 12.sp,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
                                 }

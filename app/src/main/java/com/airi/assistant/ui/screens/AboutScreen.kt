@@ -174,8 +174,8 @@ private fun VersionChip(label: String, value: String) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(label, fontSize = 11.sp, color = AiriTheme.onSurfaceVariant)
-            Text(value, fontSize = 11.sp, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold)
+            Text(label, fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
+            Text(value, fontSize = 12.sp, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold)
         }
     }
 }

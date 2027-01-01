@@ -14,8 +14,8 @@ object TextToolCallProtocol {
     sealed class ParseResult {
         data object NotAToolCall : ParseResult()
         data class Invalid(val reason: ParseFailureReason) : ParseResult()
-        data class Call(val name: String, val args: Map<String, String>, val id: String = "", val label: String? = null) : ParseResult() {
-            val toolCall: ToolCall get() = ToolCall(name, args, id, label)
+        data class Call(val name: String, val args: Map<String, String>, val id: String = "", val label: String? = null, val note: String? = null) : ParseResult() {
+            val toolCall: ToolCall get() = ToolCall(name, args, id, label, note)
         }
         data class Calls(val calls: List<ToolCall>) : ParseResult()
     }
@@ -35,6 +35,9 @@ object TextToolCallProtocol {
     /** Optional argument offered to cloud models on every tool; see ToolDefinitionJson. */
     const val STEP_LABEL = "step_label"
     private const val MAX_LABEL_CHARS = 100
+    /** Optional sentence or two shown in the chat above the action; never a tool argument. */
+    const val STEP_NOTE = "step_note"
+    private const val MAX_NOTE_CHARS = 500
 
     private val envelopeFenceRegex = Regex(
         "^```([A-Za-z0-9_+\\-]*)[ \\t]*\\r?\\n(.*?)\\r?\\n```$",
@@ -127,7 +130,7 @@ object TextToolCallProtocol {
     private fun parseSingle(toolCall: JSONObject?): ParseResult {
         toolCall ?: return ParseResult.Invalid(ParseFailureReason.MISSING_TOOL_CALL_OBJECT)
         val call = parseCall(toolCall) ?: return ParseResult.Invalid(ParseFailureReason.MISSING_TOOL_NAME)
-        return ParseResult.Call(call.toolName, call.params, call.id, call.label)
+        return ParseResult.Call(call.toolName, call.params, call.id, call.label, call.note)
     }
 
     private fun parseCalls(array: JSONArray?): ParseResult {
@@ -154,10 +157,14 @@ object TextToolCallProtocol {
         val argsJson = argsObj as? JSONObject ?: JSONObject()
         // The label is taken out here, before validation, fingerprints and approval see the call.
         val args = buildMap {
-            for (key in argsJson.keys()) if (key != STEP_LABEL) put(key, argsJson.opt(key)?.toString().orEmpty())
+            for (key in argsJson.keys()) if (key != STEP_LABEL && key != STEP_NOTE) put(key, argsJson.opt(key)?.toString().orEmpty())
         }
         val label = (argsJson.opt(STEP_LABEL) as? String)?.trim()?.lineSequence()?.first()?.take(MAX_LABEL_CHARS)
-        return ToolCall(name, args, toolCall.optString("id", ""), label?.takeIf { it.isNotBlank() })
+        val note = (argsJson.opt(STEP_NOTE) as? String)?.trim()?.take(MAX_NOTE_CHARS)
+        return ToolCall(
+            name, args, toolCall.optString("id", ""),
+            label?.takeIf { it.isNotBlank() }, note?.takeIf { it.isNotBlank() },
+        )
     }
 
     private fun callToJson(call: ToolCall): JSONObject = JSONObject().apply {

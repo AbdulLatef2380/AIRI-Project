@@ -437,7 +437,7 @@ private fun TemplateDetail(
         }
         item {
             Column(
-                Modifier.fillMaxWidth().clip(AiriTightShape).background(AiriTheme.onSurface.copy(alpha = 0.06f)).padding(12.dp),
+                Modifier.fillMaxWidth().clip(AiriTightShape).background(AiriTheme.onSurface.copy(alpha = 0.08f)).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(

@@ -54,7 +54,7 @@ private val TermSurface: Color get() = AiriSurfaceColor
 private val TermBorder: Color get() = AiriBorder
 private val TermInput: Color get() = CosmicAccentAlt   // user input — cyan
 private val TermOutput: Color get() = AiriText   // output — off-white
-private val TermError      = Color(0xFFFF6B6B)   // errors — red
+private val TermError: Color get() = SemanticError   // errors — red
 private val TermWarn: Color get() = SemanticWarn   // warnings — amber
 private val TermSuccess: Color get() = SemanticSuccess   // ok status — green
 private val TermPrompt: Color get() = CosmicAccent     // prompt $ — shared accent
@@ -166,7 +166,7 @@ fun TerminalScreen(onBack: () -> Unit) {
                                     ) {
                                         Text(
                                             stringResource(R.string.terminal_running_badge),
-                                            fontSize = 9.sp,
+                                            fontSize = 12.sp,
                                             fontFamily = FontFamily.Monospace,
                                             color = TermSuccess,
                                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
@@ -230,7 +230,7 @@ fun TerminalScreen(onBack: () -> Unit) {
                                 modifier = Modifier.weight(1f)
                             )
                             if (searchQuery.isNotBlank()) {
-                                Text(stringResource(R.string.terminal_matches, displayLines.size), fontSize = 10.sp, color = TermComment, fontFamily = FontFamily.Monospace)
+                                Text(stringResource(R.string.terminal_matches, displayLines.size), fontSize = 12.sp, color = TermComment, fontFamily = FontFamily.Monospace)
                                 Spacer(Modifier.width(8.dp))
                                 IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(20.dp)) {
                                     Icon(Icons.Outlined.Close, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
@@ -267,7 +267,7 @@ fun TerminalScreen(onBack: () -> Unit) {
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text("$", fontSize = 11.sp, color = TermPrompt, fontFamily = FontFamily.Monospace)
+                                        Text("$", fontSize = 12.sp, color = TermPrompt, fontFamily = FontFamily.Monospace)
                                         Text(cmd, fontSize = 12.sp, color = TermOutput.copy(0.75f), fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
                                         Icon(Icons.Outlined.NorthWest, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
                                     }
@@ -319,7 +319,7 @@ fun TerminalScreen(onBack: () -> Unit) {
                                 )
                                 Text(
                                     stringResource(R.string.terminal_running_ellipsis),
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = TermSuccess.copy(0.65f)
                                 )

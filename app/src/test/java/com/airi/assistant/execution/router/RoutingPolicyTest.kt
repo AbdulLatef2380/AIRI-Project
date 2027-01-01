@@ -302,6 +302,23 @@ class RoutingPolicyTest {
         assertEquals(listOf(local), selection.backends)
     }
 
+    @Test
+    fun localPrimaryStaysOnDeviceOnlineAndOffline() {
+        val local = backend("local", ExecOrigin.LOCAL, available = true, CapabilityProfile.LOCAL_CPU)
+        val cloud = backend("cloud", ExecOrigin.CLOUD, available = true, CapabilityProfile.CLOUD_STREAMING)
+
+        for (online in listOf(true, false)) {
+            val selection = RoutingPolicy.select(
+                request = ExecutionRequest(prompt = "x".repeat(2_000)),
+                signals = signals(online),
+                prefs = prefs(mode = ExecutionMode.HYBRID).copy(localPrimary = true),
+                local = local,
+                cloud = cloud,
+            )
+            assertEquals(listOf(local), selection.backends)
+        }
+    }
+
     private fun prefs(
         mode: ExecutionMode,
         offlineFallback: Boolean = true,
@@ -346,7 +363,8 @@ class RoutingPolicyTest {
         override val offlineFallbackEnabled: Boolean,
         override val isCloudBudgetExhausted: Boolean = false,
         override val maxDailyCloudTokens: Int = 50_000,
-        override val cloudTokensUsedToday: Int = 0
+        override val cloudTokensUsedToday: Int = 0,
+        override val localPrimary: Boolean = false
     ) : RoutingPreferences
 
     private data class FakeBackend(

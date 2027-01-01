@@ -121,7 +121,12 @@ object CanonicalIntentClassifier {
         }
         val liveRead = capabilityIntent.requiresTools && !deviceAction && !terminalExecute && !fileWrite
         val startsAction = actionVerbs.any(text::startsWith)
-        val possibleAction = deviceAction || terminalExecute || fileWrite || startsAction || connectorRead || connectorWrite
+        // A request to make an image, video, deck or site is an action even when it is two words long
+        // ("ارسم قطة") or phrased as a question. A SIMPLE turn is refused the generate_* tools.
+        val generation = capabilityIntent.capabilities.any { it.name.endsWith("_GENERATE") } ||
+            com.airi.assistant.ai.ArtifactOperationIntent.requestedTools(input).isNotEmpty()
+        val possibleAction = deviceAction || terminalExecute || fileWrite || startsAction || connectorRead ||
+            connectorWrite || generation
         if (possibleAction) {
             val capability = when {
                 deviceAction -> "device_action"
@@ -129,6 +134,7 @@ object CanonicalIntentClassifier {
                 fileWrite -> "file_write"
                 connectorWrite -> "connector_write"
                 connectorRead -> "connector_read"
+                generation -> "media_generation"
                 startsAction && text.contains("settings") -> "open_settings"
                 startsAction -> "user_action"
                 else -> null
@@ -143,7 +149,7 @@ object CanonicalIntentClassifier {
                 canonicalCapability = capability,
                 typedSlots = slots,
                 confidence = if (capability == "user_action") ChatIntent.Confidence.MEDIUM else ChatIntent.Confidence.HIGH,
-                risk = if (deviceAction || terminalExecute || fileWrite || startsAction || connectorWrite) ChatIntent.Risk.SIDE_EFFECT else ChatIntent.Risk.READ,
+                risk = if (deviceAction || terminalExecute || fileWrite || startsAction || connectorWrite || generation) ChatIntent.Risk.SIDE_EFFECT else ChatIntent.Risk.READ,
                 rationale = "capability_or_imperative_detected",
             )
         }

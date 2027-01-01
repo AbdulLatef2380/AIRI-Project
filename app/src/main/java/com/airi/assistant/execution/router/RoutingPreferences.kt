@@ -12,4 +12,6 @@ interface RoutingPreferences {
     val isCloudBudgetExhausted: Boolean
     val maxDailyCloudTokens: Int
     val cloudTokensUsedToday: Int
+    /** True after the person picked an on-device model as the main model. */
+    val localPrimary: Boolean get() = false
 }

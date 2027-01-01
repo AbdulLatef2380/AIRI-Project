@@ -178,15 +178,15 @@ fun PaywallScreen(
                                 )
                                 Text(
                                     text       = "AI Power",
-                                    fontSize   = 11.sp,
-                                    color      = AiriTheme.onBackground.copy(alpha = 0.55f),
+                                    fontSize   = 12.sp,
+                                    color      = AiriTextTertiary,
                                     fontWeight = FontWeight.Medium
                                 )
                             }
                             Text(
                                 text     = "${100 - usagePercent}% remaining",
-                                fontSize = 11.sp,
-                                color    = if (usagePercent >= 80) goldColor else AiriTheme.onSurface.copy(alpha = 0.45f)
+                                fontSize = 12.sp,
+                                color    = if (usagePercent >= 80) goldColor else AiriTextTertiary
                             )
                         }
                         androidx.compose.material3.LinearProgressIndicator(
@@ -259,7 +259,7 @@ fun PaywallScreen(
                             Text(
                                 text       = stringResource(if (annualSelected) R.string.plan_annual else R.string.plan_monthly),
                                 fontSize   = 12.sp,
-                                color      = AiriTheme.onBackground.copy(alpha = 0.55f),
+                                color      = AiriTextTertiary,
                                 fontWeight = FontWeight.Medium,
                                 letterSpacing = 1.sp
                             )
@@ -273,7 +273,7 @@ fun PaywallScreen(
                                 Text(
                                     text     = if (annualSelected) "/year" else "/month",
                                     fontSize = 14.sp,
-                                    color    = AiriTheme.onBackground.copy(alpha = 0.5f),
+                                    color    = AiriTextTertiary,
                                     modifier = Modifier.padding(bottom = 6.dp, start = 4.dp)
                                 )
                             }
@@ -284,7 +284,7 @@ fun PaywallScreen(
                         ) {
                             Text(
                                 text       = "PREMIUM",
-                                fontSize   = 10.sp,
+                                fontSize   = 12.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color      = accentColor,
                                 letterSpacing = 1.5.sp,
@@ -306,7 +306,7 @@ fun PaywallScreen(
                         text       = stringResource(R.string.paywall_included),
                         fontSize   = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color      = AiriTheme.onBackground.copy(alpha = 0.6f),
+                        color      = AiriTextTertiary,
                         letterSpacing = 0.5.sp
                     )
 
@@ -417,7 +417,7 @@ fun PaywallScreen(
                 ) {
                     AnimatedVisibility(visible = isRestoring) {
                         CircularProgressIndicator(
-                            color       = AiriTheme.onSurfaceVariant.copy(alpha = 0.5f),
+                            color       = AiriTextTertiary,
                             strokeWidth = 1.5.dp,
                             modifier    = Modifier.size(14.dp)
                         )
@@ -425,7 +425,7 @@ fun PaywallScreen(
                     }
                     Text(
                         text  = "Restore Purchases",
-                        color = AiriTheme.onSurfaceVariant.copy(alpha = 0.45f),
+                        color = AiriTextTertiary,
                         fontSize = 13.sp
                     )
                 }
@@ -436,7 +436,7 @@ fun PaywallScreen(
                     else
                         "Subscription renews automatically at \$7.99/month. Cancel anytime in Google Play. " +
                            "Payment is charged to your Google account at confirmation of purchase.",
-                    fontSize  = 10.sp,
+                    fontSize  = 12.sp,
                     color     = AiriTheme.outline.copy(alpha = 0.28f),
                     textAlign = TextAlign.Center,
                     lineHeight = 15.sp,
@@ -484,7 +484,7 @@ private fun BenefitRow(
             Text(
                 text    = description,
                 fontSize = 12.sp,
-                color   = AiriTheme.onBackground.copy(alpha = 0.45f),
+                color   = AiriTextTertiary,
                 lineHeight = 17.sp
             )
         }

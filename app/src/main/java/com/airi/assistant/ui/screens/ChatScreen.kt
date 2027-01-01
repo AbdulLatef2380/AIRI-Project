@@ -819,13 +819,18 @@ fun ChatScreen(
         voiceState = VoiceSessionState.IDLE
     }
 
+    // One acceptance covers every cloud send; local-only use never sees the notice.
+    val cloudGate = com.airi.assistant.ui.components.rememberCloudNoticeGate()
+    fun whenCloudAccepted(send: () -> Unit) {
+        if (viewModel.attachmentsMayReachCloud()) cloudGate(send) else send()
+    }
     val voicePrefs by VoicePreferencesStore.snapshotFlow.collectAsStateWithLifecycle()
     LaunchedEffect(voiceChatInput) {
         val input = voiceChatInput
         if (input.isNotBlank() && (modelState.isModelReady || modelState.isCloudReady) && !agentState.isWorking) {
             voiceChatInput = ""
             voiceState = VoiceSessionState.IDLE
-            viewModel.sendMessage(input)
+            whenCloudAccepted { viewModel.sendMessage(input) }
             if (liveChatActiveRef.value || voicePrefs?.voiceEnabled == true) {
                 speakNextResponse = true
             }
@@ -1218,6 +1223,7 @@ fun ChatScreen(
                     hasUserSentMessage = messages.any { it.isUser },
                     sessionKey = currentSessionId.toString(),
                     onSend        = { text, onAccepted ->
+                        whenCloudAccepted {
                             val toSend = pendingAttachments
                             if (toSend.isNotEmpty()) {
                                 val dispatch: () -> Unit = {
@@ -1269,6 +1275,7 @@ fun ChatScreen(
                             viewModel.clearCurrentComposerDraft()
                             onAccepted()
                         }
+                        }
                     },
                     onCancel      = {
                         // The stop button is a hard user interrupt: stop model,
@@ -1291,7 +1298,7 @@ fun ChatScreen(
                         voiceState = VoiceSessionState.IDLE
                         liveChatActiveRef.value = false
                     },
-                    onSmartReply  = { reply -> viewModel.clearSmartReplies(); viewModel.sendMessage(reply) },
+                    onSmartReply  = { reply -> whenCloudAccepted { viewModel.clearSmartReplies(); viewModel.sendMessage(reply) } },
                     // Edit first: the full request goes into the composer instead of being sent.
                     onSmartReplyEdit    = { reply -> viewModel.clearSmartReplies(); viewModel.prefillInput(reply) },
                     onSmartReplyDismiss = viewModel::clearSmartReplies,
@@ -1463,7 +1470,7 @@ fun ChatScreen(
                             modifier = Modifier.weight(1f),
                             singleLine = true,
                             placeholder = { Text(stringResource(R.string.chat_search_hint), fontSize = 13.sp) },
-                            label = { Text(stringResource(R.string.chat_search), fontSize = 11.sp) },
+                            label = { Text(stringResource(R.string.chat_search), fontSize = 12.sp) },
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = CosmicAccent,
                                 unfocusedBorderColor = Color.Transparent
@@ -1473,7 +1480,7 @@ fun ChatScreen(
                             Text(
                                 text = filteredChatMessages.size.toString(),
                                 color = AiriTheme.onSurfaceVariant,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 modifier = Modifier.padding(horizontal = 4.dp)
                             )
                         }
@@ -1518,7 +1525,7 @@ fun ChatScreen(
                 finalAnswerVerification = agentState.finalAnswerVerification.takeIf { generationBelongsToCurrentSession || !agentState.isWorking },
                 sessionLoadState = sessionLoadState,
                 onRetrySession = { id -> id?.let(viewModel::loadSession) },
-                onRetryMessage = viewModel::retryMessage,
+                onRetryMessage = { id, words -> whenCloudAccepted { viewModel.retryMessage(id, words) } },
                 onLoadOlderMessages = viewModel::loadOlderMessages,
                 focusRequest = messageFocus,
                 onFocusHandled = { request -> viewModel.consumeMessageFocus(request) },
@@ -1548,7 +1555,7 @@ fun ChatScreen(
                 onExportMarkdown   = { exportMdLauncher.launch(ChatExporter.buildFileName("md")) },
                 onFeedback         = { uid, liked -> viewModel.submitFeedback(uid, liked) },
                 onOpenRun          = { runId -> onNavigate(AiriRoute.agentRun(runId)) },
-                onFollowUp         = { words -> viewModel.clearSmartReplies(); viewModel.sendMessage(words) },
+                onFollowUp         = { words -> whenCloudAccepted { viewModel.clearSmartReplies(); viewModel.sendMessage(words) } },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = if (showChatSearch) 72.dp else 0.dp)
@@ -1999,7 +2006,7 @@ private fun AiriChatTopBar(
                     Icon(
                         Icons.Outlined.KeyboardArrowDown,
                         contentDescription = null,
-                        tint = AiriTheme.onBackground.copy(alpha = 0.50f),
+                        tint = AiriTextTertiary,
                         modifier = Modifier.size(14.dp)
                     )
                 }
@@ -2045,7 +2052,7 @@ private fun AiriChatTopBar(
                 Icon(
                     Icons.Outlined.History,
                     contentDescription = stringResource(R.string.cd_history),
-                    tint = AiriTheme.onBackground.copy(alpha = 0.65f),
+                    tint = AiriTextMuted,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -2141,7 +2148,7 @@ private fun AiriChatTopBar(
                         Icon(
                             Icons.Outlined.MoreVert,
                             contentDescription = stringResource(R.string.more_options),
-                            tint = AiriTheme.onBackground.copy(alpha = 0.65f)
+                            tint = AiriTextMuted
                         )
                     }
                 }
@@ -2238,7 +2245,7 @@ private fun AiriModelPickerSheet(
             if (localModels.isNotEmpty()) {
                 Text(
                     stringResource(R.string.chat_on_device_label),
-                    color = AiriTheme.onBackground.copy(0.45f), fontSize = 11.sp,
+                    color = AiriTextTertiary, fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                     textAlign = TextAlign.End
@@ -2280,7 +2287,7 @@ private fun AiriModelPickerSheet(
             }
             Text(
                 stringResource(R.string.chat_cloud_label),
-                color = AiriTheme.onBackground.copy(0.45f), fontSize = 11.sp,
+                color = AiriTextTertiary, fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 textAlign = TextAlign.End
@@ -2396,7 +2403,7 @@ private fun ModelPickerRow(
             horizontalAlignment = Alignment.End
         ) {
             Text(name, color = AiriTheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            Text(subtitle, color = AiriTheme.onBackground.copy(0.45f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = AiriTextTertiary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(
             modifier = Modifier.size(36.dp).clip(AIRIShapes.sm)
@@ -2442,12 +2449,12 @@ private fun AiriHistoryPanel(
                         .size(32.dp)
                         .clip(CircleShape)
                         .clickable { onDismiss() }
-                        .background(AiriTheme.onBackground.copy(alpha = 0.06f)),
+                        .background(AiriTheme.onBackground.copy(alpha = 0.08f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(Icons.Outlined.Close,
                         contentDescription = stringResource(R.string.cd_close),
-                        tint = AiriTheme.onBackground.copy(alpha = 0.7f),
+                        tint = AiriTextMuted,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -2678,50 +2685,11 @@ fun ChatMessageList(
                     .padding(horizontal = 28.dp)
                     .verticalScroll(rememberScrollState())
             ) {
-                val orbAlpha = 0.22f
-                Spacer(Modifier.height(28.dp))
-                Image(
-                    painter = painterResource(R.mipmap.ic_launcher_foreground),
-                    contentDescription = stringResource(R.string.app_name),
-                    modifier = Modifier
-                        .size(28.dp)
-                        .graphicsLayer { alpha = orbAlpha }
-                )
-                Spacer(Modifier.height(12.dp))
-                val greetings = listOf(
-                    stringResource(R.string.chat_greeting_one),
-                    stringResource(R.string.chat_greeting_two),
-                    stringResource(R.string.chat_greeting_three)
-                )
-                // Keep the greeting tied to the current resources so an in-place
-                // language change never leaves stale Arabic/English text behind.
-                val greeting = greetings.first()
-                Text(
-                    text = greeting,
-                    color = AiriTheme.onBackground.copy(alpha = 0.92f),
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 22.sp,
-                    textAlign = TextAlign.Center,
-                    lineHeight = 30.sp
-                )
-                Spacer(Modifier.height(22.dp))
-                val greetingName = profileDisplayName.trim().take(48)
-                Text(
-                    text = if (greetingName.isBlank()) {
-                        stringResource(R.string.chat_how_can_help)
-                    } else {
-                        stringResource(R.string.chat_how_can_help_name, greetingName)
-                    },
-                    color = AiriTheme.onBackground.copy(alpha = 0.92f),
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 22.sp,
-                    textAlign = TextAlign.Center,
-                    lineHeight = 30.sp
-                )
+                EmptyChatHero(profileDisplayName.trim().take(48))
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = stringResource(R.string.chat_empty_state_tagline),
-                    color = AiriTheme.onSurfaceVariant.copy(alpha = 0.60f),
+                    color = AiriTextTertiary,
                     fontSize = 13.sp,
                     textAlign = TextAlign.Center
                 )
@@ -2942,7 +2910,7 @@ private fun InlineApprovalCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
         shape = AIRIShapes.xl,
         color = AiriTheme.surface,
-        border = BorderStroke(1.dp, if (request.isDestructive) Color(0xFFFF6B6B).copy(alpha = 0.45f) else CosmicAccent.copy(alpha = 0.45f)),
+        border = BorderStroke(1.dp, if (request.isDestructive) SemanticError.copy(alpha = 0.45f) else CosmicAccent.copy(alpha = 0.45f)),
         tonalElevation = 2.dp,
     ) {
         Column(
@@ -2978,7 +2946,7 @@ private fun InlineApprovalCard(
             }
             Text(
                 text = request.actionDescription,
-                color = AiriTheme.onBackground.copy(alpha = 0.72f),
+                color = AiriTextMuted,
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
             )
@@ -2995,7 +2963,7 @@ private fun InlineApprovalCard(
             if (request.isDestructive) {
                 Text(
                     text = stringResource(R.string.run_approval_irreversible),
-                    color = Color(0xFFFF6B6B).copy(alpha = 0.9f),
+                    color = SemanticError,
                     fontSize = 12.sp,
                 )
             }
@@ -3092,7 +3060,7 @@ private fun FinalAnswerVerificationBadge(state: FinalAnswerUiState) {
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, color = AiriTheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                Text(subtitle, color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+                Text(subtitle, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
             }
             Icon(
                 imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
@@ -3109,14 +3077,14 @@ private fun FinalAnswerVerificationBadge(state: FinalAnswerUiState) {
                     Text(
                         stringResource(R.string.execution_review_no_details),
                         color = AiriTheme.onSurfaceVariant,
-                        fontSize = 11.sp
+                        fontSize = 12.sp
                     )
                 } else {
                     state.details.forEach { detail ->
                         Text(
                             "• ${executionVerificationDetailMessage(detail)}",
                             color = AiriTheme.onSurfaceVariant,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             modifier = Modifier.padding(vertical = 1.dp)
                         )
                     }
@@ -3266,7 +3234,7 @@ fun UserBubble(
                                 }
                             } else {
                                 BidiAwareMarkdownRenderer(
-                                    text = renderedText,
+                                    text = renderedText.replace(Regex("@airi-theme: *[\\w-]+")) { "\u2066${it.value}\u2069" },
                                     textColor = AiriTheme.onSurface,
                                     fillWidth = false
                                 )
@@ -3827,23 +3795,6 @@ fun AiBubble(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Spacer(Modifier.width(8.dp))
-                Surface(
-                    shape = AIRIShapes.sm,
-                    color = AiriTheme.surfaceVariant,
-                    border = BorderStroke(1.dp, AiriTheme.outline.copy(alpha = 0.55f)),
-                ) {
-                    Text(
-                        text = stringResource(
-                            if (isProPlan) R.string.plan_pro_badge
-                            else R.string.plan_free_badge
-                        ),
-                        color = if (isProPlan) SemanticSuccess else AiriTheme.onSurfaceVariant,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                    )
-                }
                 if (avatarAtEnd) {
                     Spacer(Modifier.width(8.dp))
                     Image(
@@ -3978,7 +3929,7 @@ fun AiBubble(
                     Text(
                         text = stringResource(R.string.chat_auto_continued, continuationHops),
                         color = AiriTheme.onSurfaceVariant,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         modifier = Modifier.padding(top = 4.dp, start = 4.dp),
                     )
                 }
@@ -4034,7 +3985,7 @@ fun AiBubble(
                                 Spacer(Modifier.width(4.dp))
                                 Text(
                                     text = " ${agentTag ?: "Agent"} · ${trace.stepCount} ${if (traceExpanded) "▲" else "▼"}",
-                                    color = CosmicAccent.copy(0.85f), fontSize = 10.sp, fontWeight = FontWeight.Medium
+                                    color = CosmicAccent, fontSize = 12.sp, fontWeight = FontWeight.Medium
                                 )
                             }
                             Icon(
@@ -4045,15 +3996,15 @@ fun AiBubble(
                             )
                         }
                         if (traceExpanded) {
-                            Divider(color = AiriTheme.onBackground.copy(0.05f))
+                            Divider(color = AiriTheme.onBackground.copy(alpha = 0.14f))
                             Column(modifier = Modifier.padding(10.dp)) {
                                 trace.steps.forEachIndexed { i, step ->
                                     Row(modifier = Modifier.padding(vertical = 2.dp)) {
-                                        Text("${i+1}.", color = CosmicAccent.copy(0.6f), fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(14.dp))
+                                        Text("${i+1}.", color = CosmicAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(14.dp))
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(step.displayName, color = AiriTheme.onBackground.copy(0.85f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                            Text(step.displayName, color = AiriTheme.onBackground.copy(0.85f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                             val detail = step.error ?: step.outputSummary.take(80)
-                                            if (detail.isNotBlank()) Text(detail, color = if (step.error != null) SemanticError.copy(0.8f) else Color.White.copy(0.4f), fontSize = 10.sp)
+                                            if (detail.isNotBlank()) Text(detail, color = if (step.error != null) SemanticError else Color.White.copy(0.4f), fontSize = 12.sp)
                                         }
                                     }
                                 }
@@ -4066,7 +4017,7 @@ fun AiBubble(
                         modifier = Modifier.clip(AIRIShapes.xl).background(CosmicAccent.copy(0.12f))
                             .border(0.5.dp, CosmicAccent.copy(0.35f), AIRIShapes.xl).padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
-                        Text(" $agentTag", color = CosmicAccent.copy(0.85f), fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                        Text(" $agentTag", color = CosmicAccent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 }
                 if (execOrigin.isVisible) {
@@ -4185,7 +4136,7 @@ private fun ExternalLinkWarningDialog(
         Surface(
             shape = AIRIShapes.xl,
             color = AiriTheme.surface,
-            border = BorderStroke(1.dp, Color(0xFFFFB74D).copy(alpha = 0.55f)),
+            border = BorderStroke(1.dp, SemanticWarn.copy(alpha = 0.55f)),
             tonalElevation = 8.dp,
         ) {
             Column(
@@ -4193,8 +4144,8 @@ private fun ExternalLinkWarningDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Surface(shape = CircleShape, color = Color(0xFFFFB74D).copy(alpha = 0.16f)) {
-                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.padding(9.dp).size(22.dp))
+                    Surface(shape = CircleShape, color = SemanticWarn.copy(alpha = 0.16f)) {
+                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, tint = SemanticWarn, modifier = Modifier.padding(9.dp).size(22.dp))
                     }
                     Text(stringResource(R.string.assistant_link_warning_title), color = AiriTheme.onBackground, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 }
@@ -4206,7 +4157,7 @@ private fun ExternalLinkWarningDialog(
                     OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f), shape = AIRIShapes.md) {
                         Text(stringResource(R.string.assistant_link_cancel))
                     }
-                    Button(onClick = onContinue, modifier = Modifier.weight(1f), shape = AIRIShapes.md, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFB74D), contentColor = Color.Black)) {
+                    Button(onClick = onContinue, modifier = Modifier.weight(1f), shape = AIRIShapes.md, colors = ButtonDefaults.buttonColors(containerColor = SemanticWarn, contentColor = AiriBg)) {
                         Text(stringResource(R.string.assistant_link_continue), fontWeight = FontWeight.Bold)
                     }
                 }
@@ -4307,13 +4258,13 @@ private fun ExecutionErrorBubble(
                     Text(
                         text = stageSummary,
                         color = AiriTheme.onSurfaceVariant,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         lineHeight = 15.sp
                     )
                     Text(
                         text = stringResource(R.string.chat_execution_error_code, code),
                         color = AiriTheme.onSurfaceVariant,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         lineHeight = 15.sp,
                     )
                 }
@@ -4322,15 +4273,15 @@ private fun ExecutionErrorBubble(
                     Text(
                         text = PrivacyGuard.redactForTrace(error.detail, 240),
                         color = AiriTheme.onSurfaceVariant,
-                        fontSize = 10.sp,
-                        lineHeight = 14.sp
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
                     )
                 }
                 if (error.toolFailures.isNotEmpty()) {
                     Text(
                         text = stringResource(R.string.chat_execution_tool_failure_summary),
                         color = AiriTheme.onSurfaceVariant,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         lineHeight = 15.sp
                     )
                 }
@@ -4338,7 +4289,7 @@ private fun ExecutionErrorBubble(
                     Text(
                         text = recoveryInstruction,
                         color = AiriTheme.onSurfaceVariant,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         lineHeight = 15.sp
                     )
                 }
@@ -4346,7 +4297,7 @@ private fun ExecutionErrorBubble(
                     Text(
                         text = stringResource(R.string.chat_execution_provider_pause_action),
                         color = AiriTheme.onSurfaceVariant,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         lineHeight = 15.sp,
                     )
                 }
@@ -4354,7 +4305,7 @@ private fun ExecutionErrorBubble(
                     Text(
                         text = stringResource(R.string.chat_partial_response_saved),
                         color = AiriTheme.onSurfaceVariant,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         lineHeight = 15.sp
                     )
                 }
@@ -4422,39 +4373,6 @@ fun AiStreamingBubble(
 /** Requests that ask for an explanation get the explanation canvas while waiting. */
 private val EXPLAIN_REQUEST = Regex("(اشرح|إشرح|شرح|وضّح|وضح لي|\\bexplain\\b)", RegexOption.IGNORE_CASE)
 
-@Composable
-private fun AiriThinkingRow(label: String) {
-    val animationsEnabled = ValueAnimator.areAnimatorsEnabled()
-    // In RTL Arabic, the AIRI mark is the visual first element on the right,
-    // followed by the thinking label. LTR locales keep the same semantic order.
-    CompositionLocalProvider(LocalLayoutDirection provides LocalLayoutDirection.current) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 2.dp)
-                    .semantics { contentDescription = label },
-            // Do not use Arrangement.End here: in an RTL composition it is
-            // the physical left. AIRI's thinking indicator belongs to the
-            // same physical side as its reply/header.
-            horizontalArrangement = Arrangement.Absolute.Right,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Image(
-                painter = painterResource(R.mipmap.ic_launcher_foreground),
-                contentDescription = stringResource(R.string.app_name),
-                modifier = Modifier.size(24.dp),
-            )
-            Spacer(Modifier.width(5.dp))
-            ThinkingAnimation(
-                modifier = Modifier,
-                stageText = label,
-                animate = animationsEnabled,
-                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
-            )
-        }
-    }
-}
-
 private fun formatAttachmentBytes(bytes: Long?): String? = bytes?.takeIf { it >= 0L }?.let {
     when {
         it >= 1024L * 1024L -> "${"%.1f".format(it / (1024.0 * 1024.0))} MB"
@@ -4465,7 +4383,7 @@ private fun formatAttachmentBytes(bytes: Long?): String? = bytes?.takeIf { it >=
 
 @Composable
 private fun BlinkingCursor() {
-    Text("▍", color = CosmicAccent.copy(0.85f), fontSize = 15.sp, lineHeight = 23.sp)
+    Text("▍", color = CosmicAccent, fontSize = 15.sp, lineHeight = 23.sp)
 }
 
 @Composable
@@ -4492,7 +4410,7 @@ private fun SkillDirectiveChip(
                 Text(
                     text = skillName,
                     color = if (isRemovalArmed) CosmicAccent else AiriTheme.onSurfaceVariant,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -4735,7 +4653,7 @@ fun AiriChatInputBar(
                                 if (text.isEmpty()) {
                                     Text(
                                         text = stringResource(R.string.chat_assign_task_hint),
-                                        color = AiriTheme.onBackground.copy(0.35f),
+                                        color = AiriTextTertiary,
                                         fontSize = 17.sp
                                     )
                                 }
@@ -4827,7 +4745,7 @@ fun AiriChatInputBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFFFFB347).copy(alpha = 0.10f))
+                    .background(SemanticWarn.copy(alpha = 0.10f))
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -4840,7 +4758,7 @@ fun AiriChatInputBar(
                 Text(
                     stringResource(R.string.char_limit_warning),
                     fontSize = 12.sp,
-                    color    = Color(0xFFFFB347),
+                    color    = SemanticWarn,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -4989,7 +4907,7 @@ fun AiriChatInputBar(
             if (attachments.isNotEmpty()) {
                 UnifiedAttachmentCollection(
                     attachments = attachments,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 13.dp, bottom = 8.dp),
                     compact = true,
                     processingState = when {
                         isDispatchingAttachment -> com.airi.assistant.ui.components.AttachmentProcessingState.PREPARING
@@ -5078,7 +4996,7 @@ fun AiriChatInputBar(
                                             suggestion.subtitle
                                         },
                                         color = AiriTheme.onSurfaceVariant,
-                                        fontSize = 11.sp,
+                                        fontSize = 12.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -5105,7 +5023,7 @@ fun AiriChatInputBar(
                         Icon(
                             Icons.Outlined.Fullscreen,
                             contentDescription = null,
-                            tint = AiriTheme.onBackground.copy(0.45f),
+                            tint = AiriTextTertiary,
                             modifier = Modifier.size(17.dp)
                         )
                     }
@@ -5293,8 +5211,8 @@ fun AiriChatInputBar(
                                 .size(44.dp)
                                 .shadow(4.dp, CircleShape, ambientColor = CosmicAccent.copy(alpha = 0.28f), spotColor = CosmicAccent.copy(alpha = 0.24f))
                                 .clip(CircleShape)
-                                .background(Brush.linearGradient(listOf(CosmicAccent.copy(alpha = 0.24f), AiriTheme.surface)))
-                                .border(1.dp, CosmicAccent.copy(alpha = 0.42f), CircleShape)
+                                .background(AiriTheme.surfaceVariant)
+                                .border(1.dp, AiriTheme.outline, CircleShape)
                                 .semantics {
                                     contentDescription = attachmentDescription
                                     role = Role.Button
@@ -5305,7 +5223,7 @@ fun AiriChatInputBar(
                             Icon(
                                 Icons.Outlined.Add,
                                 attachmentDescription,
-                                tint = AiriTheme.onBackground.copy(if (!isDispatchingAttachment && !isLongTextConversionInFlight) 0.7f else 0.3f),
+                                tint = AiriTheme.onBackground.copy(if (!isDispatchingAttachment && !isLongTextConversionInFlight) 1f else 0.4f),
                                 modifier = Modifier.size(22.dp),
                             )
                         }
@@ -5351,7 +5269,7 @@ fun AiriChatInputBar(
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Icon(Icons.Outlined.Hub, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
-                                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, tint = AiriTheme.onBackground.copy(0.45f), modifier = Modifier.size(12.dp))
+                                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, tint = AiriTextTertiary, modifier = Modifier.size(12.dp))
                                 }
                             }
                         }
@@ -5459,7 +5377,7 @@ fun AiriChatInputBar(
                 Text(
                     text = stringResource(R.string.attach_section_media),
                     color = AiriTheme.onSurfaceVariant,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
                 )
@@ -5506,7 +5424,7 @@ fun AiriChatInputBar(
                 Text(
                     text = stringResource(R.string.attach_section_actions),
                     color = AiriTheme.onSurfaceVariant,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
                 )
@@ -5726,7 +5644,7 @@ private fun AttachListRow(
                 Text(
                     text = description,
                     color = AiriTheme.onSurfaceVariant,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     lineHeight = 15.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -5747,7 +5665,7 @@ private fun ModelErrorDialog(error: String, errorType: String, onDismiss: () -> 
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(error)
-                Text(errorType, color = AiriTheme.onBackground.copy(0.45f), fontSize = 12.sp)
+                Text(errorType, color = AiriTextTertiary, fontSize = 12.sp)
             }
         },
         confirmButton = {
@@ -5796,7 +5714,7 @@ private fun GenerationSettingsDialog(viewModel: ChatViewModel, onDismiss: () -> 
         title = { Text(stringResource(R.string.generation_settings), fontWeight = FontWeight.Bold) },
         text = {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(stringResource(R.string.generation_settings_description), color = AiriTheme.onBackground.copy(0.5f), fontSize = 12.sp)
+                    Text(stringResource(R.string.generation_settings_description), color = AiriTextTertiary, fontSize = 12.sp)
                     Column {
                         val temperatureLabel = "%.1f".format(temperature)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -5805,7 +5723,7 @@ private fun GenerationSettingsDialog(viewModel: ChatViewModel, onDismiss: () -> 
                         }
                         Slider(value = temperature, onValueChange = { viewModel.setTemperature(it) }, valueRange = 0.1f..1.0f,
                             colors = SliderDefaults.colors(thumbColor = CosmicAccent, activeTrackColor = CosmicAccent))
-                        Text(stringResource(R.string.temperature_hint), color = AiriTheme.onBackground.copy(0.35f), fontSize = 11.sp)
+                        Text(stringResource(R.string.temperature_hint), color = AiriTextTertiary, fontSize = 12.sp)
                     }
                 Column {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -5820,7 +5738,7 @@ private fun GenerationSettingsDialog(viewModel: ChatViewModel, onDismiss: () -> 
                     Spacer(Modifier.height(4.dp))
                     OutlinedTextField(
                         value = systemPrompt, onValueChange = { viewModel.setSystemPrompt(it) },
-                        placeholder = { Text(stringResource(R.string.leave_empty_default), color = AiriTheme.onBackground.copy(0.3f), fontSize = 12.sp) },
+                        placeholder = { Text(stringResource(R.string.leave_empty_default), color = AiriTextTertiary, fontSize = 12.sp) },
                         minLines = 2, maxLines = 4,
                         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicAccent, unfocusedBorderColor = AiriTheme.outline, focusedTextColor = AiriTheme.onSurface, unfocusedTextColor = AiriTheme.onBackground)
                     )
@@ -5832,7 +5750,7 @@ private fun GenerationSettingsDialog(viewModel: ChatViewModel, onDismiss: () -> 
                 Text(stringResource(R.string.save))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel), color = AiriTheme.onBackground.copy(0.6f)) } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel), color = AiriTextTertiary) } }
     )
 }
 
@@ -5882,4 +5800,60 @@ private fun android.content.Context.userFacingVoiceError(error: String): String 
         else -> R.string.voice_error_generic
     }
     return getString(resourceId)
+}
+
+/** AIRI atom that spins for a few seconds every minute, above a time-of-day greeting. */
+@Composable
+private fun EmptyChatHero(name: String) {
+    var hour by remember { mutableStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) }
+    val spin = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(600)
+        while (true) {
+            spin.snapTo(0f)
+            spin.animateTo(1f, androidx.compose.animation.core.tween(5_000, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            kotlinx.coroutines.delay(55_000)
+            hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        }
+    }
+    val (title, lines) = when (hour) {
+        in 5..11 -> R.string.hello_morning to R.array.hello_morning_lines
+        in 12..16 -> R.string.hello_afternoon to R.array.hello_afternoon_lines
+        in 17..21 -> R.string.hello_evening to R.array.hello_evening_lines
+        else -> R.string.hello_night to R.array.hello_night_lines
+    }
+    val choices = androidx.compose.ui.res.stringArrayResource(lines)
+    val pick = remember { (0 until 60).random() }
+    val greeting = stringResource(title)
+
+    Image(
+        painter = painterResource(R.drawable.airi_atom),
+        contentDescription = stringResource(R.string.app_name),
+        modifier = Modifier
+            .size(112.dp)
+            .graphicsLayer {
+                val p = spin.value
+                rotationZ = p * 720f
+                val pulse = 1f + 0.10f * kotlin.math.sin(p * Math.PI).toFloat()
+                scaleX = pulse
+                scaleY = pulse
+            }
+    )
+    Spacer(Modifier.height(20.dp))
+    Text(
+        text = if (name.isBlank()) greeting else stringResource(R.string.hello_with_name, greeting, name),
+        color = AiriTheme.onBackground,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 26.sp,
+        lineHeight = 34.sp,
+        textAlign = TextAlign.Center
+    )
+    Spacer(Modifier.height(8.dp))
+    Text(
+        text = choices[pick % choices.size],
+        color = AiriTheme.onBackground.copy(alpha = 0.80f),
+        fontSize = 17.sp,
+        lineHeight = 26.sp,
+        textAlign = TextAlign.Center
+    )
 }

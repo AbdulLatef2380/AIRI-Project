@@ -39,3 +39,25 @@ object AgentRunDeepLink {
         _pending.compareAndSet(runId, null)
     }
 }
+
+/** `airi://agent/task/{id}`: the task-complete notification opens the tasks screen. */
+object TaskResultDeepLink {
+    private const val PREFIX = "airi://agent/task/"
+    private val SAFE_ID = Regex("[A-Za-z0-9._-]{1,128}")
+
+    fun build(taskId: String): String = PREFIX + taskId
+
+    fun parse(uri: String?): String? =
+        uri?.takeIf { it.startsWith(PREFIX) }?.removePrefix(PREFIX)?.takeIf(SAFE_ID::matches)
+
+    private val _pending = MutableStateFlow<String?>(null)
+    val pending: StateFlow<String?> = _pending.asStateFlow()
+
+    fun offer(uri: String?) {
+        parse(uri)?.let { _pending.value = it }
+    }
+
+    fun consume(taskId: String) {
+        _pending.compareAndSet(taskId, null)
+    }
+}

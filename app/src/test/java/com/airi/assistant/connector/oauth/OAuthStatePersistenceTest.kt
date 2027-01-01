@@ -57,7 +57,7 @@ class OAuthStatePersistenceTest {
 
     @Test
     fun consumedStateCannotBeRedeemedAfterProcessDeath() {
-        val auth = OAuthStateRegistry.issuePkce("linear")
+        val auth = OAuthStateRegistry.issuePkce("airtable")
         assertNotNull(OAuthStateRegistry.consumeRequest(auth.state))
         OAuthStateRegistry.simulateProcessDeathForTesting()
         OAuthStateRegistry.install(store)

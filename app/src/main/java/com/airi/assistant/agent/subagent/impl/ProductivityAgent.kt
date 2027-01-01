@@ -96,10 +96,15 @@ class ProductivityAgent(
             ProductivityType.TASK           -> executeTaskItem(input)
         }
 
-        events.collect { event -> emit(event) }
+        // Callers keep Complete.result, so it must carry what was found, not just a label.
+        var answer = ""
+        events.collect { event ->
+            if (event is AgentEvent.PartialResult && event.isFinal) answer = event.text
+            emit(event)
+        }
 
         emit(AgentEvent.Complete(
-            result     = "${type.displayName} handled.",
+            result     = answer.ifBlank { "${type.displayName} handled." },
             durationMs = System.currentTimeMillis() - start,
             toolsUsed  = listOf(type.toolId)
         ))
@@ -128,6 +133,7 @@ class ProductivityAgent(
         }
 
         val summary = calendarTool.summarize(events)
+        emit(AgentEvent.ToolResult("calendar_tool", summary))
         emit(AgentEvent.Progress("Found ${events.size} event(s).", 90, "done"))
         emit(AgentEvent.PartialResult(summary, isFinal = true))
     }
@@ -154,6 +160,7 @@ class ProductivityAgent(
             description = "Created by AIRI"
         )
 
+        emit(AgentEvent.ToolResult("calendar_tool", if (eventId >= 0) "Event created: $title" else "Could not create the event", eventId >= 0))
         if (eventId >= 0) {
             val formatted = android.text.format.DateFormat.format("EEE, MMM d 'at' h:mm a", startMs)
             emit(AgentEvent.PartialResult(
@@ -180,6 +187,7 @@ class ProductivityAgent(
         emit(AgentEvent.Progress("Setting alarm…", 60, "set_alarm"))
 
         val parsed = alarmTool.parseTime(input)
+        if (parsed == null) emit(AgentEvent.ToolResult("alarm_tool", "Could not read a time", false))
         if (parsed == null) {
             emit(AgentEvent.Failed(
                 reason      = "Couldn't parse a time from \"$input\". Try: \"set alarm for 7am\".",
@@ -192,6 +200,7 @@ class ProductivityAgent(
         val label = extractLabel(input) ?: "AIRI Alarm"
         val result = alarmTool.setAlarmViaIntent(hour, minute, label)
 
+        emit(AgentEvent.ToolResult("alarm_tool", if (result.success) "Alarm set: $label" else result.message, result.success))
         if (result.success) {
             emit(AgentEvent.PartialResult("Alarm set for ${result.label} — \"$label\"", isFinal = true))
         } else {
@@ -212,6 +221,7 @@ class ProductivityAgent(
         emit(AgentEvent.Progress("Setting timer…", 60, "set_timer"))
 
         val seconds = alarmTool.parseDuration(input)
+        if (seconds == null || seconds <= 0) emit(AgentEvent.ToolResult("alarm_tool", "Could not read a duration", false))
         if (seconds == null || seconds <= 0) {
             emit(AgentEvent.Failed(
                 reason      = "Couldn't parse a duration from \"$input\". Try: \"set timer for 10 minutes\".",
@@ -223,6 +233,7 @@ class ProductivityAgent(
         val label = extractLabel(input) ?: "AIRI Timer"
         val result = alarmTool.setTimerViaIntent(seconds, label)
 
+        emit(AgentEvent.ToolResult("alarm_tool", if (result.success) "Timer set: $label" else result.message, result.success))
         if (result.success) {
             emit(AgentEvent.PartialResult("Timer set for ${result.label} — \"$label\"", isFinal = true))
         } else {
@@ -245,6 +256,7 @@ class ProductivityAgent(
         emit(AgentEvent.Progress("Saving note…", 60, "save_note"))
 
         val note = notesTool.createNote(title = title, body = body)
+        emit(AgentEvent.ToolResult("notes_tool", "Saved: ${note.title}"))
         emit(AgentEvent.PartialResult(
             "Note saved: \"${note.title}\" (${note.formattedDate})", isFinal = true
         ))
@@ -265,6 +277,7 @@ class ProductivityAgent(
         emit(AgentEvent.Progress("Adding task…", 60, "add_task"))
 
         val note = notesTool.createNote(title = title, body = body, tags = listOf("task"))
+        emit(AgentEvent.ToolResult("notes_tool", "Saved: ${note.title}"))
         emit(AgentEvent.PartialResult("Task added: \"${note.title}\"", isFinal = true))
     }
 

@@ -125,7 +125,7 @@ fun SkillDetailsScreen(
                             Text(tool.name, color = AiriTheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1)
                         }
                     }
-                    if (manifest.requiresConfirmation) Text(stringResource(R.string.skill_requires_confirmation), color = SemanticWarn, fontSize = 11.sp)
+                    if (manifest.requiresConfirmation) Text(stringResource(R.string.skill_requires_confirmation), color = SemanticWarn, fontSize = 12.sp)
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -140,7 +140,7 @@ fun SkillDetailsScreen(
 }
 
 @Composable private fun DetailBadge(text: String, color: Color) {
-    Surface(shape = AIRIShapes.pill, color = color.copy(alpha = 0.13f)) { Text(text, color = color, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)) }
+    Surface(shape = AIRIShapes.pill, color = color.copy(alpha = 0.13f)) { Text(text, color = color, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)) }
 }
 
 private fun skillIconFor(id: String) = when {

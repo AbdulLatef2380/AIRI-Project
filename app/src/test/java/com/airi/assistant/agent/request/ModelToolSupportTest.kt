@@ -20,6 +20,8 @@ class ModelToolSupportTest {
     @Test fun localModelNeedsVerification() {
         assertEquals(ModelToolSupport.NONE, ModelToolSupport.resolve("local"))
         assertEquals(ModelToolSupport.TEXT_PROTOCOL, ModelToolSupport.resolve("local", localToolsVerified = true))
+        assertEquals(ModelToolSupport.NONE, ModelToolSupport.resolve(""))
+        assertEquals(ModelToolSupport.TEXT_PROTOCOL, ModelToolSupport.resolve("", localToolsVerified = true))
         assertFalse(ModelToolSupport.NONE.canCallTools)
     }
 }

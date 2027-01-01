@@ -84,6 +84,7 @@ class AIRIApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.airi.assistant.security.SecurityPrefs.install(this)
         com.airi.assistant.core.MainThreadStallMonitor.install(this)
         ServiceLocator.deviceActionRuntimeEnabled = com.airi.assistant.BuildConfig.DEVICE_ACTION_RUNTIME_ENABLED
         // Encrypted step details survive a restart; loading happens off the main thread.

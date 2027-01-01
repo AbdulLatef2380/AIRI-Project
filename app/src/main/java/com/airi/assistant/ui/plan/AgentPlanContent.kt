@@ -108,7 +108,7 @@ fun AgentPlanContent(
                     Text(
                         goal.take(80),
                         fontSize = 12.sp,
-                        color    = AiriTheme.onSurface.copy(alpha = 0.65f),
+                        color    = AiriTextMuted,
                         maxLines = 2
                     )
                 }
@@ -117,14 +117,14 @@ fun AgentPlanContent(
             if (steps.isNotEmpty()) {
                 Text(
                     "$done / ${steps.size}",
-                    fontSize = 11.sp,
-                    color    = AiriTheme.onSurface.copy(alpha = 0.45f)
+                    fontSize = 12.sp,
+                    color    = AiriTextTertiary
                 )
             }
             Icon(
                 Icons.Outlined.Close,
                 contentDescription = stringResource(R.string.agent_plan_dismiss_cd),
-                tint     = AiriTheme.onSurface.copy(alpha = 0.4f),
+                tint     = AiriTextTertiary,
                 modifier = Modifier
                     .size(18.dp)
                     .clickable { viewModel.collapse() }
@@ -146,7 +146,7 @@ fun AgentPlanContent(
                 modifier = Modifier.fillMaxWidth().height(60.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(stringResource(R.string.agent_plan_initialising), fontSize = 12.sp, color = AiriTheme.onSurface.copy(alpha = 0.35f))
+                Text(stringResource(R.string.agent_plan_initialising), fontSize = 12.sp, color = AiriTextTertiary)
             }
         } else {
             LazyColumn(
@@ -195,7 +195,7 @@ private fun PlanStepRow(step: PlanStepModel) {
         Box(modifier = Modifier.padding(top = 2.dp)) {
             when (step.status) {
                 PlanStepStatus.QUEUED   -> Icon(Icons.Outlined.HourglassEmpty, null,
-                    tint = AiriTheme.onSurface.copy(alpha = 0.3f), modifier = Modifier.size(14.dp))
+                    tint = AiriTextTertiary, modifier = Modifier.size(14.dp))
                 PlanStepStatus.RUNNING   -> CircularProgressIndicator(
                     modifier = Modifier.size(14.dp), color = CosmicAccent, strokeWidth = 1.5.dp)
                 PlanStepStatus.COMPLETED -> Icon(Icons.Outlined.Check, null,
@@ -205,7 +205,7 @@ private fun PlanStepRow(step: PlanStepModel) {
                 PlanStepStatus.RETRYING  -> CircularProgressIndicator(
                     modifier = Modifier.size(14.dp), color = SemanticWarn, strokeWidth = 1.5.dp)
                 PlanStepStatus.CANCELLED   -> Icon(Icons.Outlined.PlayArrow, null,
-                    tint = AiriTheme.onSurface.copy(alpha = 0.25f), modifier = Modifier.size(14.dp))
+                    tint = AiriTextTertiary, modifier = Modifier.size(14.dp))
             }
         }
 
@@ -232,8 +232,8 @@ private fun PlanStepRow(step: PlanStepModel) {
                     val elapsed = ((nowMs - step.startedAtMs) / 1000L).coerceAtLeast(0L)
                     Text(
                         stringResource(R.string.agent_plan_elapsed_seconds, elapsed),
-                        fontSize = 10.sp,
-                        color    = CosmicAccent.copy(0.55f),
+                        fontSize = 12.sp,
+                        color    = CosmicAccent,
                         fontFamily = FontFamily.Monospace,
                         modifier = Modifier.padding(start = 4.dp)
                     )
@@ -244,8 +244,8 @@ private fun PlanStepRow(step: PlanStepModel) {
             if (step.status == PlanStepStatus.RUNNING && !step.detail.isNullOrBlank()) {
                 Text(
                     "→ ${step.detail}",
-                    fontSize = 10.sp,
-                    color    = CosmicAccent.copy(0.6f),
+                    fontSize = 12.sp,
+                    color    = CosmicAccent,
                     modifier = Modifier.padding(top = 2.dp)
                 )
             }
@@ -254,8 +254,8 @@ private fun PlanStepRow(step: PlanStepModel) {
             if (step.status == PlanStepStatus.FAILED && !step.subLabel.isNullOrBlank()) {
                 Text(
                     step.subLabel,
-                    fontSize = 10.sp,
-                    color    = SemanticError.copy(0.65f),
+                    fontSize = 12.sp,
+                    color    = SemanticError,
                     modifier = Modifier.padding(top = 2.dp)
                 )
             }

@@ -93,7 +93,7 @@ internal fun RunReplayBar(
                     if (offset != null) {
                         Text(
                             DateUtils.formatElapsedTime(offset / 1000L),
-                            color = AiriTheme.outline, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                            color = AiriTheme.outline, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
                         )
                     }
                 }

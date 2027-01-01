@@ -77,6 +77,8 @@ fun ProfileScreen(
     val scope             = rememberCoroutineScope()
     val snackbar          = remember { SnackbarHostState() }
 
+    val userIdLabel = stringResource(R.string.profile_user_id_label)
+    val emailLabel = stringResource(R.string.profile_email_label)
     fun copyAccountValue(label: String, value: String) {
         if (value.isBlank()) return
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -451,7 +453,7 @@ fun ProfileScreen(
             Text(
                 text = stringResource(R.string.profile_photo_local_only),
                 color = AiriTheme.onSurfaceVariant.copy(alpha = 0.78f),
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
             )
 
@@ -492,7 +494,7 @@ fun ProfileScreen(
                         value     = email.ifBlank { "—" },
                         isEditable = false,
                         maxLines  = 1,
-                        onClick   = { copyAccountValue("Email", email) }
+                        onClick   = { copyAccountValue(emailLabel, email) }
                     )
 
                     Divider(
@@ -507,7 +509,7 @@ fun ProfileScreen(
                         value     = uid.ifBlank { "—" },
                         isEditable = false,
                         maxLines  = 1,
-                        onClick   = { copyAccountValue("User ID", uid) }
+                        onClick   = { copyAccountValue(userIdLabel, uid) }
                     )
                 }
             }
@@ -618,10 +620,12 @@ private fun AccountInfoRow(
         Spacer(Modifier.width(12.dp))
 
         Row(
+            modifier = Modifier.weight(1f, fill = false),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
+                modifier  = Modifier.weight(1f, fill = false),
                 text      = value,
                 color     = AiriTheme.onBackground,
                 fontSize  = 13.sp,
@@ -633,14 +637,14 @@ private fun AccountInfoRow(
                 Icon(
                     imageVector         = Icons.Outlined.ChevronLeft,
                     contentDescription  = null,
-                    tint                = AiriTheme.onSurfaceVariant.copy(0.45f),
+                    tint                = AiriTextTertiary,
                     modifier            = Modifier.size(16.dp)
                 )
             } else if (value.isNotBlank() && value != "—") {
                 Icon(
                     imageVector = Icons.Outlined.ContentCopy,
                     contentDescription = stringResource(R.string.profile_copy_value_cd, label),
-                    tint = AiriTheme.onSurfaceVariant.copy(0.45f),
+                    tint = AiriTextTertiary,
                     modifier = Modifier.size(15.dp)
                 )
             }

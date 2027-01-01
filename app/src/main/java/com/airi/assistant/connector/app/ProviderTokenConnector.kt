@@ -63,6 +63,8 @@ class ProviderTokenConnector(
         val readLimitParameter: String? = "per_page",
         /** P4 (#25): additional bounded, read-only actions beyond the generic `read`. */
         val readActions: List<ReadAction> = emptyList(),
+        /** Provider endpoint that revokes an OAuth grant on disconnect; null when none is wired. */
+        val revokeUrl: String? = null,
     )
 
     /**
@@ -152,6 +154,8 @@ class ProviderTokenConnector(
                     .ifBlank { response.json.optString("login") }
                     .ifBlank { response.json.optString("display_name") }
                     .ifBlank { response.json.optString("name") }
+                    // Slack auth.test names the account "user".
+                    .ifBlank { response.json.optString("user") }
                     .ifBlank { "authorized account" }
                 update(true, "Connected as $identity")
             } else update(false, "Provider rejected credentials (HTTP ${response.code})", "The ${config.provider} credential was rejected")
@@ -163,8 +167,35 @@ class ProviderTokenConnector(
     }
 
     override suspend fun disconnect() {
+        // Must run first: revoking needs the token that the local cleanup below removes.
+        val revoked = withContext(Dispatchers.IO) { revokeAtProvider() }
         val cleared = authManager.revokeToken(id) && authManager.clearCredential(id, "token") && authManager.setExplicitlyDisconnected(id, true)
-        update(false, if (cleared) "Disconnected" else "Disconnected; credential cleanup needs attention")
+        update(
+            false,
+            when {
+                !cleared -> "Disconnected; credential cleanup needs attention"
+                !revoked -> "Disconnected here; remove AIRI from your ${config.provider} apps to revoke access"
+                else -> "Disconnected"
+            },
+        )
+    }
+
+    /**
+     * True when there was nothing to revoke or the provider confirmed it. Only OAuth grants (those
+     * with a refresh token) are revoked: a pasted developer token is the developer's to manage.
+     */
+    private suspend fun revokeAtProvider(): Boolean {
+        val url = config.revokeUrl ?: return true
+        if (authManager.getRefreshToken(id).isNullOrBlank()) return true
+        return try {
+            val token = freshAccessToken?.invoke(id) ?: return false
+            val response = request(url, token, null)
+            response.code in 200..299 && response.json.optBoolean("revoked", false)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
     }
 
     override suspend fun execute(input: ConnectorInput): ConnectorOutput = withContext(Dispatchers.IO) {
@@ -250,12 +281,13 @@ class ProviderTokenConnector(
 
         /**
          * Token headers: an OAuth access token (P2/P3 Connect Account) and a pasted developer token
-         * use DIFFERENT headers at GitLab, Linear and Figma. The prefix of the provider's own token
+         * use DIFFERENT headers at GitLab and Figma. The prefix of the provider's own token
          * format selects the header; anything else is treated as an OAuth bearer token.
          * UNVERIFIED against live providers (no network in the authoring session).
          */
+        // Bot tokens have three dot-separated parts; OAuth access tokens have no dots.
+        internal fun discordHeader(token: String) = if (token.count { it == '.' } == 2) "Authorization" to "Bot $token" else "Authorization" to "Bearer $token"
         internal fun gitlabHeader(token: String) = if (token.startsWith("glpat-")) "PRIVATE-TOKEN" to token else "Authorization" to "Bearer $token"
-        internal fun linearHeader(token: String) = if (token.startsWith("lin_api_")) "Authorization" to token else "Authorization" to "Bearer $token"
         internal fun figmaHeader(token: String) = if (token.startsWith("figd_")) "X-Figma-Token" to token else "Authorization" to "Bearer $token"
 
         private val DIGITS = Regex("[0-9]{1,20}")
@@ -266,11 +298,7 @@ class ProviderTokenConnector(
                 // membership=true: the user's own projects, not every public project on gitlab.com.
                 "https://gitlab.com/api/v4/projects?membership=true&simple=true", ::gitlabHeader, ConnectorAuthenticationType.PERSONAL_ACCESS_TOKEN, listOf("git", "code", "projects"),
                 readActions = listOf(ReadAction("issues_assigned", "List open GitLab issues assigned to the authorized user.", "https://gitlab.com/api/v4/issues?scope=assigned_to_me&state=opened", limitParameter = "per_page"))),
-            Config("linear", "Linear", "Linear", "https://linear.app", "https://linear.app/developers/graphql", "Linear API key", "https://api.linear.app/graphql", null, ::linearHeader, ConnectorAuthenticationType.API_KEY, listOf("issues", "projects"),
-                requestBody = "{\"query\":\"{ viewer { id name } }\"}",
-                readActions = listOf(ReadAction("issues_assigned", "List Linear issues assigned to the authorized user.", "https://api.linear.app/graphql",
-                    requestBody = "{\"query\":\"{ viewer { assignedIssues(first: %LIMIT%) { nodes { identifier title state { name } } } } }\"}"))),
-            Config("discord", "Discord", "Discord", "https://discord.com", "https://discord.com/developers/docs/resources/user", "Discord bot token", "https://discord.com/api/v10/users/@me", "https://discord.com/api/v10/users/@me/guilds", { "Authorization" to "Bot $it" }, ConnectorAuthenticationType.API_KEY, listOf("chat", "communities"), readLimitParameter = "limit"),
+            Config("discord", "Discord", "Discord", "https://discord.com", "https://discord.com/developers/docs/resources/user", "Discord bot token", "https://discord.com/api/v10/users/@me", "https://discord.com/api/v10/users/@me/guilds", ::discordHeader, ConnectorAuthenticationType.API_KEY, listOf("chat", "communities"), readLimitParameter = "limit"),
             Config("asana", "Asana", "Asana", "https://asana.com", "https://developers.asana.com/reference/users-me", "Asana personal access token", "https://app.asana.com/api/1.0/users/me", "https://app.asana.com/api/1.0/users/me", { "Authorization" to "Bearer $it" }, ConnectorAuthenticationType.PERSONAL_ACCESS_TOKEN, listOf("tasks", "projects"), readLimitParameter = null,
                 readActions = listOf(
                     ReadAction("workspaces", "List the Asana workspaces the authorized user belongs to.", "https://app.asana.com/api/1.0/workspaces"),
@@ -279,12 +307,13 @@ class ProviderTokenConnector(
                 )),
             Config("todoist", "Todoist", "Todoist", "https://todoist.com", "https://developer.todoist.com/rest/v2/", "Todoist API token", "https://api.todoist.com/api/v1/user", "https://api.todoist.com/api/v1/tasks", { "Authorization" to "Bearer $it" }, ConnectorAuthenticationType.API_KEY, listOf("tasks", "todo"), readLimitParameter = "limit",
                 readActions = listOf(ReadAction("projects", "List the authorized user's Todoist projects.", "https://api.todoist.com/api/v1/projects", limitParameter = "limit"))),
-            Config("slack", "Slack", "Slack", "https://slack.com", "https://api.slack.com/methods/auth.test", "Slack OAuth access token", "https://slack.com/api/auth.test", "https://slack.com/api/conversations.list", { "Authorization" to "Bearer $it" }, ConnectorAuthenticationType.API_KEY, listOf("chat", "messaging"), readLimitParameter = "limit",
-                readActions = listOf(ReadAction("users", "List members of the authorized Slack workspace.", "https://slack.com/api/users.list", limitParameter = "limit"))),
+            Config("slack", "Slack", "Slack", "https://slack.com", "https://api.slack.com/methods/auth.test", "Slack user token (xoxp-)", "https://slack.com/api/auth.test", "https://slack.com/api/conversations.list", { "Authorization" to "Bearer $it" }, ConnectorAuthenticationType.API_KEY, listOf("chat", "messaging"), readLimitParameter = "limit",
+                readActions = listOf(ReadAction("users", "List members of the authorized Slack workspace.", "https://slack.com/api/users.list", limitParameter = "limit")),
+                revokeUrl = "https://slack.com/api/auth.revoke"),
             Config("figma", "Figma", "Figma", "https://www.figma.com", "https://www.figma.com/developers/api#auth", "Figma personal access token", "https://api.figma.com/v1/me", null, ::figmaHeader, ConnectorAuthenticationType.PERSONAL_ACCESS_TOKEN, listOf("design", "files"), readLimitParameter = null,
                 readActions = listOf(ReadAction("file", "Read top-level metadata of one Figma file by its file key.", "https://api.figma.com/v1/files/{file_key}?depth=1", pathParams = mapOf("file_key" to FIGMA_KEY)))),
             // P4 (#24): Airtable and Zoom are public-client PKCE providers (specs in PkceProviderSpecs).
-            Config("airtable", "Airtable", "Airtable", "https://www.airtable.com", "https://airtable.com/developers/web/api/oauth-reference", "Airtable OAuth access token", "https://api.airtable.com/v0/meta/whoami",
+            Config("airtable", "Airtable", "Airtable", "https://www.airtable.com", "https://airtable.com/developers/web/api/oauth-reference", "Airtable personal access token", "https://api.airtable.com/v0/meta/whoami",
                 "https://api.airtable.com/v0/meta/bases", { "Authorization" to "Bearer $it" }, ConnectorAuthenticationType.OAUTH2, listOf("data", "automation"), readLimitParameter = null),
             Config("zoom", "Zoom", "Zoom", "https://zoom.us", "https://developers.zoom.us/docs/integrations/oauth/", "Zoom OAuth access token", "https://api.zoom.us/v2/users/me",
                 "https://api.zoom.us/v2/users/me/meetings?type=upcoming", { "Authorization" to "Bearer $it" }, ConnectorAuthenticationType.OAUTH2, listOf("meetings", "video"), readLimitParameter = "page_size"),

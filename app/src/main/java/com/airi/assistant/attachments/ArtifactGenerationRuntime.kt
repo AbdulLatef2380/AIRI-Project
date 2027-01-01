@@ -127,17 +127,19 @@ class DefaultArtifactGenerationRuntime(
                 filename ?: "airi-artifacts.zip",
                 run,
                 trace,
+                attachment = { AttachmentReference.resolve(it, context.filesDir) },
             )
             "process_image", "generate_image" -> MediaArtifactService(context, artifactManager).processImage(
                 request.sessionId,
-                Uri.parse(args.getValue("uri")),
+                mediaSource(args.getValue("uri")),
                 filename ?: "airi-image.jpg",
                 runId = run,
                 traceId = trace,
             )
             "generate_image_from_prompt" -> MediaArtifactService(context, artifactManager).generateImageFromPrompt(
                 request.sessionId, args.getValue("prompt"),
-                width = args["width"]?.toIntOrNull() ?: 1024, height = args["height"]?.toIntOrNull() ?: 1024,
+                width = when (args["aspect_ratio"]) { "16:9" -> 1536; "9:16" -> 864; else -> 1024 },
+                height = when (args["aspect_ratio"]) { "16:9" -> 864; "9:16" -> 1536; else -> 1024 },
                 outputName = filename ?: "airi-generated-image.jpg", runId = run, traceId = trace,
             )
             "generate_music_from_prompt" -> MediaArtifactService(context, artifactManager).generateMusicFromPrompt(
@@ -153,10 +155,14 @@ class DefaultArtifactGenerationRuntime(
                 trace,
             )
             "process_audio", "generate_audio" -> MediaArtifactService(context, artifactManager).processAudio(
-                request.sessionId, Uri.parse(args.getValue("uri")), filename ?: "airi-audio.m4a", runId = run, traceId = trace,
+                request.sessionId, mediaSource(args.getValue("uri")), filename ?: "airi-audio.m4a",
+                startMs = secondsToMs(args["start_seconds"]) ?: 0L, endMs = secondsToMs(args["end_seconds"]),
+                runId = run, traceId = trace,
             )
             "process_video", "generate_video" -> MediaArtifactService(context, artifactManager).processVideo(
-                request.sessionId, Uri.parse(args.getValue("uri")), filename ?: "airi-video.mp4", run, trace,
+                request.sessionId, mediaSource(args.getValue("uri")), filename ?: "airi-video.mp4",
+                startMs = secondsToMs(args["start_seconds"]) ?: 0L, endMs = secondsToMs(args["end_seconds"]),
+                runId = run, traceId = trace,
             )
             else -> throw IllegalArgumentException("Unsupported artifact generation tool")
         }
@@ -217,5 +223,25 @@ provenance = result.notice?.takeIf { it.isNotBlank() } ?: "generated_media",
         } finally {
             if (!accepted) artifactManager.deleteArtifact(output.artifactId)
         }
+    }
+
+    private fun mediaSource(value: String): Uri = MediaSource.uri(context, value)
+
+    private fun secondsToMs(value: String?): Long? = value?.trim()?.takeIf { it.isNotEmpty() }?.let {
+        val seconds = requireNotNull(it.toDoubleOrNull()) { "Time must be a number of seconds" }
+        require(seconds >= 0.0 && seconds <= 86_400.0) { "Time is out of range" }
+        (seconds * 1000).toLong()
+    }
+}
+
+/** A model-supplied media address. Only attached files and granted content URIs: never a raw file path. */
+internal object MediaSource {
+    fun uri(context: Context, value: String): Uri {
+        if (AttachmentReference.isReference(value)) {
+            return Uri.fromFile(AttachmentReference.resolve(value, context.filesDir))
+        }
+        val uri = Uri.parse(value.trim())
+        require(uri.scheme == "content") { "Use the uri from the attachment metadata" }
+        return uri
     }
 }

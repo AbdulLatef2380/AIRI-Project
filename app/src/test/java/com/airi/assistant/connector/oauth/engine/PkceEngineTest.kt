@@ -47,8 +47,8 @@ class PkceEngineTest {
     @Test fun redirect_follows_each_providers_documented_rule() {
         val host = "airi-app.web.app"
         assertEquals(OAuthRedirectResolver.Resolution.Uri("airi://oauth/callback"), OAuthRedirectResolver.resolve(PkceProviderSpecs.slack, "", false))
-        assertEquals(OAuthRedirectResolver.Resolution.AppLinkHostRequired, OAuthRedirectResolver.resolve(PkceProviderSpecs.linear, "", true))
-        assertEquals(OAuthRedirectResolver.Resolution.Uri("https://$host/oauth/callback"), OAuthRedirectResolver.resolve(PkceProviderSpecs.linear, host, false))
+        assertEquals(OAuthRedirectResolver.Resolution.AppLinkHostRequired, OAuthRedirectResolver.resolve(PkceProviderSpecs.airtable, "", true))
+        assertEquals(OAuthRedirectResolver.Resolution.Uri("https://$host/oauth/callback"), OAuthRedirectResolver.resolve(PkceProviderSpecs.airtable, host, false))
         assertEquals(OAuthRedirectResolver.Resolution.AppLinkHostRequired, OAuthRedirectResolver.resolve(PkceProviderSpecs.airtable, "", true))
         // unverified providers: debug may fall back to the custom scheme, release may not
         assertEquals(OAuthRedirectResolver.Resolution.AppLinkHostRequired, OAuthRedirectResolver.resolve(PkceProviderSpecs.zoom, "", false))
@@ -79,7 +79,7 @@ class PkceEngineTest {
     private val exchanger = PkceCodeExchanger(transport) { 5_000L }
 
     @Test fun exchange_sends_verifier_and_never_a_secret() {
-        val spec = PkceProviderSpecs.linear
+        val spec = PkceProviderSpecs.airtable
         transport.script(spec.tokenUrl, Reply.Http(200, """{"access_token":"AT","expires_in":86399,"refresh_token":"RT","scope":"read","token_type":"Bearer"}"""))
         val r = runBlocking { exchanger.exchange(spec, "cid", "https://h/oauth/callback", "CODE", "VERIFIER") } as CodeExchangeResult.Success
         val form = transport.calls.single().second
@@ -126,7 +126,7 @@ class PkceEngineTest {
         }
     }
 
-    @Test fun dropbox_refresh_without_secret_stays_disabled_until_verified() {
-        assertFalse(PkceProviderSpecs.dropbox.refreshWithoutSecret)
+    @Test fun dropbox_pkce_refresh_needs_no_secret() {
+        assertTrue(PkceProviderSpecs.dropbox.refreshWithoutSecret)
     }
 }

@@ -110,6 +110,7 @@ class CloudBrowserAgent(
                     params = mapOf("url" to navigation.normalizedUrl, "reason" to navigation.reason),
                     reasoning = "Browser operation requires explicit approval"
                 ))
+                emit(AgentEvent.ToolResult("browser_approval_required", navigation.reason, false))
                 emit(AgentEvent.Failed(navigation.reason, recoverable = true))
                 return@flow
             }
@@ -119,6 +120,7 @@ class CloudBrowserAgent(
                     params = mapOf("url" to navigation.normalizedUrl, "reason" to navigation.reason),
                     reasoning = "Browser operation requires user control"
                 ))
+                emit(AgentEvent.ToolResult("browser_user_takeover", navigation.reason, false))
                 emit(AgentEvent.PartialResult(
                     "This browser action needs you to take control: ${navigation.reason}",
                     isFinal = true
@@ -150,6 +152,7 @@ class CloudBrowserAgent(
                 null
             }
 
+        emit(AgentEvent.ToolResult("cloud_browser", bodyText?.take(4_000)?.ifBlank { null } ?: "Could not retrieve the page", !bodyText.isNullOrBlank()))
         if (bodyText.isNullOrBlank()) {
             emit(AgentEvent.PartialResult(
                 "Could not retrieve content from $url. The page may be behind a login or use JavaScript rendering.",

@@ -29,6 +29,8 @@ object PricingConfig {
 
     // Future integrations: remain false until the user configures providers.
     const val BILLING_ENABLED = false
+    // Usage limits follow billing: nobody is blocked while there is no way to upgrade.
+    const val LIMITS_ENFORCED = BILLING_ENABLED
     // AIRI is privacy-first and local-first; advertising is not part of the
     // product plan, including for FREE users.
     const val ADS_ENABLED = false

@@ -41,8 +41,18 @@ object ToolSchemaPromptBudget {
             // A small on-device window cannot hold full schemas: keep the tool with a
             // one-line signature instead of hiding it from the model.
             val overflows = length + chunk.length + OMITTED_SUFFIX_RESERVE > budget
-            val signature = if (overflows && budget < SMALL_WINDOW_CHARS) renderSignature(tool) else null
+            // Required tools also keep their parameter meanings when that still fits, so a small
+            // model does not have to guess what a field is for.
+            val signature = if (overflows && budget < SMALL_WINDOW_CHARS) {
+                val rich = renderSignature(tool, withParameterHints = required)
+                if (length + rich.length + OMITTED_SUFFIX_RESERVE <= budget) rich
+                else renderSignature(tool, withParameterHints = false)
+            } else null
+            // A required tool cut to its signature keeps the content format, or a small
+            // on-device model writes the whole deck as one slide.
+            val hinted = if (required && signature != null) FORMAT_HINTS[tool.name]?.let { signature + it } else null
             val effectiveChunk = when {
+                hinted != null && length + hinted.length + OMITTED_SUFFIX_RESERVE <= budget -> hinted
                 signature != null && length + signature.length + OMITTED_SUFFIX_RESERVE <= budget -> signature
                 required && length + chunk.length > budget -> renderRequiredToolCompact(tool, budget - length)
                 else -> chunk
@@ -105,11 +115,19 @@ object ToolSchemaPromptBudget {
     }
 
     /** `name(required*, optional)`: enough to call the tool; dispatch validates the rest. */
-    private fun renderSignature(tool: ToolSchema): String {
+    private fun renderSignature(tool: ToolSchema, withParameterHints: Boolean = false): String {
         val arguments = tool.parameters.entries.joinToString(", ") { (name, parameter) ->
-            if (parameter.required) "$name*" else name
+            val mark = if (parameter.required) "*" else ""
+            "$name$mark:${parameter.type}"
         }
-        return "• ${tool.name}($arguments): ${tool.description.substringBefore('.').take(60)}\n"
+        val hints = if (withParameterHints) {
+            tool.parameters.entries
+                .filter { it.value.description.isNotBlank() }
+                .joinToString("") { (name, parameter) ->
+                    "  $name: ${parameter.description.take(PARAMETER_HINT_CHARS)}\n"
+                }
+        } else ""
+        return "• ${tool.name}($arguments): ${tool.description.substringBefore('.').take(60)}\n$hints"
     }
 
     private fun renderRequiredToolCompact(tool: ToolSchema, remaining: Int): String {
@@ -119,6 +137,12 @@ object ToolSchemaPromptBudget {
         return minimal.take(remaining)
     }
 
+    private val FORMAT_HINTS = mapOf(
+        "generate_presentation" to
+            "  content format: separate slides with a --- line; first line = title, next lines = bullets.\n",
+    )
+
     private const val OMITTED_SUFFIX_RESERVE = 110
     private const val SMALL_WINDOW_CHARS = 4_000
+    private const val PARAMETER_HINT_CHARS = 90
 }

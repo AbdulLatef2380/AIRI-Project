@@ -44,16 +44,16 @@ fun AgentPlanCard(step: PlanStepModel, depth: Int = 0, modifier: Modifier = Modi
                     color = labelColor(step.status), maxLines = 2
                 )
                 if (!step.subLabel.isNullOrBlank())
-                    Text(step.subLabel, fontSize = 11.sp, color = AiriTheme.onSurface.copy(alpha = 0.4f), maxLines = 1)
+                    Text(step.subLabel, fontSize = 12.sp, color = AiriTextTertiary, maxLines = 1)
                 if (step.retryCount > 0)
-                    Text(stringResource(R.string.agent_plan_retry_count, step.retryCount), fontSize = 10.sp, color = SemanticWarn.copy(alpha = 0.8f))
+                    Text(stringResource(R.string.agent_plan_retry_count, step.retryCount), fontSize = 12.sp, color = SemanticWarn)
             }
-            step.elapsedLabel?.let { Text(it, fontSize = 10.sp, color = AiriTheme.onSurface.copy(alpha = 0.3f), modifier = Modifier.padding(start = 8.dp)) }
+            step.elapsedLabel?.let { Text(it, fontSize = 12.sp, color = AiriTextTertiary, modifier = Modifier.padding(start = 8.dp)) }
         }
         AnimatedVisibility(visible = expanded && hasDetail, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             Column(modifier = Modifier.padding(start = (28 + depth * 16).dp, end = 12.dp, bottom = 6.dp)) {
                 if (!step.detail.isNullOrBlank())
-                    Text(step.detail, fontSize = 11.sp, color = AiriTheme.onSurface.copy(alpha = 0.5f), lineHeight = 16.sp,
+                    Text(step.detail, fontSize = 12.sp, color = AiriTextTertiary, lineHeight = 16.sp,
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
                             .background(AiriTheme.outline).padding(8.dp))
                 step.children.forEach { AgentPlanCard(step = it, depth = depth + 1) }
@@ -70,10 +70,10 @@ private fun StepIndicator(status: PlanStepStatus) {
                 color = if (status == PlanStepStatus.RETRYING) SemanticWarn else CosmicAccent)
             PlanStepStatus.COMPLETED -> Box(modifier = Modifier.size(14.dp).clip(CircleShape)
                 .background(SemanticSuccess.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-                Text("", fontSize = 9.sp, color = SemanticSuccess) }
+                Text("", fontSize = 12.sp, color = SemanticSuccess) }
             PlanStepStatus.FAILED -> Box(modifier = Modifier.size(14.dp).clip(CircleShape)
                 .background(SemanticError.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-                Text("", fontSize = 9.sp, color = SemanticError) }
+                Text("", fontSize = 12.sp, color = SemanticError) }
             PlanStepStatus.CANCELLED -> Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(AiriTheme.onSurface.copy(alpha = 0.15f)))
             PlanStepStatus.QUEUED    -> Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(AiriTheme.onSurface.copy(alpha = 0.2f)))
         }

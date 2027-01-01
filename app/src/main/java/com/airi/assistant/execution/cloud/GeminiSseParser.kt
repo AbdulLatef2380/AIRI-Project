@@ -20,6 +20,8 @@ internal object GeminiSseParser {
         val retryAfterMs: Long? = null,
         val finishReason: String? = null,
         val malformed: Boolean = false,
+        /** The prompt itself was refused, so there is no candidate at all. */
+        val promptBlocked: Boolean = false,
     )
 
     data class ToolCall(val name: String, val argumentsJson: String, val thoughtSignature: String = "")
@@ -82,6 +84,7 @@ internal object GeminiSseParser {
             hasError = !promptBlockReason.isNullOrBlank(),
             errorStatus = promptBlockReason,
             finishReason = finishReason,
+            promptBlocked = !promptBlockReason.isNullOrBlank(),
         )
     }
 

@@ -60,7 +60,8 @@ oauth_state = read("app/src/main/java/com/airi/assistant/connector/oauth/OAuthSt
 runtime_descriptors = read("app/src/main/java/com/airi/assistant/connector/ConnectorRuntimeDescriptor.kt")
 primary_contract = read("app/src/main/java/com/airi/assistant/connector/PrimaryConnectorContract.kt")
 remaining_contract = read("app/src/main/java/com/airi/assistant/connector/ProviderAdapterContract.kt")
-mcp_connector = read("app/src/main/java/com/airi/assistant/connector/mcp/McpConnector.kt")
+mcp_connector = read("app/src/main/java/com/airi/assistant/connector/mcp/remote/RemoteMcpConnector.kt")
+mcp_tool = read("app/src/main/java/com/airi/assistant/connector/mcp/remote/McpRemoteTool.kt")
 connector_details = read("app/src/main/java/com/airi/assistant/ui/screens/ConnectorDetailsScreen.kt")
 integrations_vm = read("app/src/main/java/com/airi/assistant/ui/viewmodel/IntegrationsViewModel.kt")
 isolation_policy = read("app/src/main/java/com/airi/assistant/ui/viewmodel/ConnectorScreenIsolationPolicy.kt")
@@ -121,7 +122,7 @@ check("connector detail UI is a data presentation layer, not an auth bypass", [
 check("connector authorization UI state is isolated by connector identity", [
     ("active connector target exists", "private var activeConnectorId: String?" in integrations_vm),
     ("authorization selects the active target", "activeConnectorId = id" in integrations_vm),
-    ("dialog models carry connector identity", 'val connectorId: String = "telegram"' in integrations_vm and 'val connectorId: String = "notion"' in integrations_vm and "data class GithubProjectAuthorizationUiState(" in integrations_vm and "val projectId: String?" in integrations_vm and "val authorizationState: GithubAuthorizationState" in integrations_vm),
+    ("dialog models carry connector identity", 'val connectorId: String = "telegram"' in integrations_vm and 'data class ProviderToken(\n            val connectorId: String,' in integrations_vm and "data class GithubProjectAuthorizationUiState(" in integrations_vm and "val projectId: String?" in integrations_vm and "val authorizationState: GithubAuthorizationState" in integrations_vm),
     ("provider token dialog carries connector identity", re.search(r"data class ProviderToken\(\s*val connectorId: String", integrations_vm) is not None),
     ("stale async results are rejected", "acceptsResult(current.connectorId, activeConnectorId)" in integrations_vm),
     ("Google callback is surface-bound", "acceptsResult(pendingGoogleSurfaceId, activeConnectorId)" in integrations_vm),
@@ -167,7 +168,7 @@ check("Microsoft Outlook/Calendar/OneDrive/Teams vertical slice has a typed OAut
     ("callback consumes state", "OAuthStateRegistry.consumeRequest" in auth_manager),
     ("refresh token rotation", "rotatedRefresh" in microsoft_tokens),
     ("encrypted credential manager is used", "ConnectorAuthManager" in microsoft_tokens),
-    ("Graph health check", 'graphGet("/me?' in microsoft_adapter),
+    ("Graph health check", 'authorizedGet("/me?' in microsoft_adapter),
     ("action-scoped least-privilege delegated permissions", "MICROSOFT_MAIL_READ_BASIC" in microsoft_adapter and "MICROSOFT_CALENDARS_READ_BASIC" in microsoft_adapter and "actionScopes" in microsoft_adapter),
     ("broad mail/calendar scopes are not requested", '"Mail.Read"' not in microsoft_adapter and '"Calendars.Read"' not in microsoft_adapter),
     ("read-only mail and calendar actions", "outlook_mail_read" in microsoft_adapter and "outlook_calendar_read" in microsoft_adapter),
@@ -185,9 +186,9 @@ check("Microsoft Outlook/Calendar/OneDrive/Teams vertical slice has a typed OAut
 check("seven primary catalog surfaces have one real runtime gate", [
     ("primary contract is explicit", "object PrimaryConnectorContracts" in primary_contract),
     ("exactly seven surfaces", 'PrimaryConnectorContract("zapier"' in primary_contract),
-    ("Notion MCP tools are exposed", "override fun agentActions()" in mcp_connector),
-    ("MCP dispatch uses a unique exposed action routed to invoke_tool", 'id = "mcp_tool_${tool.name}"' in mcp_connector and 'runtimeAction = "invoke_tool"' in mcp_connector and 'fixedParams = mapOf("tool" to tool.name)' in mcp_connector),
-    ("MCP health precedes connected state", "connected = ok, healthy = ok" in mcp_connector),
+    ("Remote MCP tools are exposed", "override fun agentActions()" in mcp_connector),
+    ("MCP dispatch uses a unique exposed action routed to invoke_tool", '"mcp_" + name' in mcp_tool and 'runtimeAction = RUNTIME_ACTION' in mcp_tool and 'fixedParams = mapOf(TOOL_PARAM to name)' in mcp_tool),
+    ("MCP health precedes connected state", "client.listTools(it)" in mcp_connector and "ConnectorState(true, true" in mcp_connector),
 ])
 check("all remaining catalog connectors have declarative provider contracts", [
     ("remaining contract registry exists", "object RemainingProviderAdapterContracts" in remaining_contract),

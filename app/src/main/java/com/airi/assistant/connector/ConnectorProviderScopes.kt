@@ -10,6 +10,13 @@ object ConnectorProviderScopes {
     const val GOOGLE_DOCS_READONLY = "https://www.googleapis.com/auth/documents.readonly"
     const val GOOGLE_SHEETS_READONLY = "https://www.googleapis.com/auth/spreadsheets.readonly"
     const val GOOGLE_CONTACTS_READONLY = "https://www.googleapis.com/auth/contacts.readonly"
+    const val GOOGLE_MEET_READONLY = "https://www.googleapis.com/auth/meetings.space.readonly"
+    const val GOOGLE_SLIDES_READONLY = "https://www.googleapis.com/auth/presentations.readonly"
+    const val GOOGLE_FORMS_READONLY = "https://www.googleapis.com/auth/forms.body.readonly"
+    const val GOOGLE_YOUTUBE_READONLY = "https://www.googleapis.com/auth/youtube.readonly"
+    const val GOOGLE_ANALYTICS_READONLY = "https://www.googleapis.com/auth/analytics.readonly"
+    const val GOOGLE_SEARCH_CONSOLE_READONLY = "https://www.googleapis.com/auth/webmasters.readonly"
+    const val GOOGLE_CLASSROOM_READONLY = "https://www.googleapis.com/auth/classroom.courses.readonly"
     const val GOOGLE_TASKS_READONLY = "https://www.googleapis.com/auth/tasks.readonly"
 
     const val MICROSOFT_USER_READ = "User.Read"

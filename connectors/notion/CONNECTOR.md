@@ -3,7 +3,7 @@ id: notion
 name: Notion
 provider: Notion
 category: Productivity
-authentication: OAUTH2_AND_API
+authentication: MCP
 status: PARTIAL
 author: AIRI
 website: https://developers.notion.com

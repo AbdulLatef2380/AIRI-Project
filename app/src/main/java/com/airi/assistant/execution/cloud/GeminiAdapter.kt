@@ -154,6 +154,14 @@ class GeminiAdapter(
                             httpCode = 200,
                         )
                     }
+                    if (event.promptBlocked) {
+                        return@withContext CloudProviderAdapter.AdapterResult.Failure(
+                            error = "Gemini blocked the request by content policy",
+                            errorType = CloudErrorType.CONTENT_FILTERED,
+                            retryable = false,
+                            httpCode = 200,
+                        )
+                    }
                     if (event.hasError) {
                         val mapped = CloudErrorMapper.mapStructuredProviderError(
                             code = event.errorCode,
@@ -214,6 +222,7 @@ class GeminiAdapter(
             }
             if (fullText.isBlank()) {
                 trace?.markProviderResponse(false, attachmentIds)
+                emptyAnswerFailure(finishReason)?.let { return@withContext it }
                 val mapped = CloudErrorMapper.map(200, lastPayload)
                 return@withContext CloudProviderAdapter.AdapterResult.Failure(
                     error = if (mapped.type == CloudErrorType.UNKNOWN) "Provider returned no text" else mapped.message,
@@ -257,6 +266,25 @@ class GeminiAdapter(
             try { conn?.disconnect() } catch (_: Exception) {}
         }
     }
+
+    /** Why Gemini finished without any text or tool call, when its finish reason says so. */
+    private fun emptyAnswerFailure(finishReason: String?): CloudProviderAdapter.AdapterResult.Failure? =
+        when (finishReason?.uppercase()) {
+            // The model produced an unreadable tool call; the same request usually succeeds on a new try.
+            "MALFORMED_FUNCTION_CALL" -> CloudProviderAdapter.AdapterResult.Failure(
+                error = "Gemini produced an invalid tool call",
+                errorType = CloudErrorType.TEMPORARY_OVERLOAD,
+                retryable = true,
+                httpCode = 200,
+            )
+            "RECITATION" -> CloudProviderAdapter.AdapterResult.Failure(
+                error = "Gemini stopped the answer because it repeated protected material",
+                errorType = CloudErrorType.CONTENT_FILTERED,
+                retryable = false,
+                httpCode = 200,
+            )
+            else -> null
+        }
 
     private fun buildRequestBody(req: ExecutionRequest): String = buildString {
         append("{")

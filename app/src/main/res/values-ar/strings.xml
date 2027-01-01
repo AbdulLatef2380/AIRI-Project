@@ -3595,7 +3595,7 @@
     <string name="approval_review_required">هذا الطلب يحتاج مراجعتك</string>
     <string name="attachment_cloud_provider_changed">تغيّر المزوّد السحابي. لم يُرسل شيء؛ راجع ثم أرسل من جديد.</string>
     <string name="cloud_terms_title">سيتم إرسال بياناتك إلى السحابة</string>
-    <string name="cloud_terms_body">عند تنشيط نموذج سحابي لن تكون المعالجة على جهازك. تُرسل رسائلك وصورك ومستنداتك وبقية مرفقاتك (وما قد تحويه من مفاتيح أو كلمات مرور) وأوصاف الوسائط والنص الذي ينطقه الصوت السحابي إلى المزوّد الذي تختاره، دون سؤالك في كل مرة. قد تستهلك الصور والفيديو والموسيقى والبحث في الويب حصتك أو تُحتسب عليها رسوم. الوضع المحلي لا يرسل شيئاً. يمكنك سحب موافقتك من إعدادات الخصوصية.</string>
+    <string name="cloud_terms_body">بالضغط على «أوافق» فإنك تقبل شروط الاستخدام وسياسة الخصوصية. عند تنشيط نموذج سحابي لن تكون المعالجة على جهازك. تُرسل رسائلك وصورك ومستنداتك وبقية مرفقاتك (وما قد تحويه من مفاتيح أو كلمات مرور) وأوصاف الوسائط والنص الذي ينطقه الصوت السحابي إلى المزوّد الذي تختاره، دون سؤالك في كل مرة. قد تستهلك الصور والفيديو والموسيقى والبحث في الويب حصتك أو تُحتسب عليها رسوم. الوضع المحلي لا يرسل شيئاً. يمكنك سحب موافقتك من إعدادات الخصوصية.</string>
     <string name="cloud_terms_accept">أوافق</string>
     <string name="cloud_terms_later">إلغاء</string>
     <string name="media_kind_image">الصور</string>
@@ -4301,4 +4301,116 @@
     <string name="agent_trace_title_runtime_response_produced">تم إنتاج الرد</string>
     <string name="task_tool_load_skill">تحميل مهارة</string>
     <string name="agent_docked_dismiss">إخفاء شريط المهمة</string>
+    <string name="airi_browser_reopen">إعادة فتح التبويب المغلق</string>
+    <string name="airi_browser_search_pages">بحث</string>
+    <string name="airi_browser_empty">لا يوجد شيء هنا بعد</string>
+    <string name="airi_browser_remove">حذف</string>
+    <string name="airi_browser_settings">الإعدادات</string>
+    <string name="airi_browser_reader">وضع القراءة</string>
+    <string name="airi_browser_links">روابط الصفحة</string>
+    <string name="airi_browser_search_task">باستخدام وكيل المتصفح، ابحث في الويب واقرأ أفضل المصادر وأجب مع ذكر روابطها: </string>
+    <string name="computer_approval_title">يحتاج موافقتك</string>
+    <string name="computer_approval_allow">اسمح مرة واحدة</string>
+    <string name="computer_approval_deny">ارفض</string>
+    <string name="computer_approval_in_tasks">راجع هذا الطلب من شاشة المهام.</string>
+    <string name="computer_branch">خيط فرعي: %1$s</string>
+    <string name="activity_paused">متوقف مؤقتاً · %1$s</string>
+    <string name="activity_long_open">فتح في كمبيوتر AIRI</string>
+    <string name="activity_waiting_on">بانتظار موافقتك على: %1$s</string>
+    <string name="plus_starter_website">"أنشئ موقعًا عن: "</string>
+    <string name="plus_starter_app">"أنشئ تطبيقًا يقوم بـ: "</string>
+    <string name="plus_starter_slides">"أنشئ عرضًا تقديميًا عن: "</string>
+    <string name="plus_starter_research">"ابحث بعمق في: "</string>
+    <string name="plus_starter_automation">"أنشئ أتمتة تقوم بـ: "</string>
+    <string name="plus_starter_repo">"حلّل هذا المستودع: "</string>
+    <string name="plus_starter_code">"اكتب كودًا يقوم بـ: "</string>
+    <string name="tools_unavailable_this_turn">"تعذّر تشغيل أدوات الإنشاء لهذه الرسالة. أعد إرسالها، وإن تكرر ذلك فأعد تشغيل التطبيق."</string>
+    <string name="accent_color">لون التمييز</string>
+    <string name="accent_neutral">أبيض</string>
+    <string name="accent_blue">أزرق</string>
+    <string name="accent_cyan">سماوي</string>
+    <string name="accent_green">أخضر</string>
+    <string name="accent_lime">أخضر ليموني</string>
+    <string name="accent_yellow">أصفر</string>
+    <string name="accent_orange">برتقالي</string>
+    <string name="accent_pink">وردي</string>
+    <string name="accent_magenta">أرجواني</string>
+    <string name="accent_violet">بنفسجي</string>
+    <string name="skill_cat_ai">الذكاء الاصطناعي</string>
+    <string name="skill_cat_communication">التواصل</string>
+    <string name="skill_cat_data">البيانات</string>
+    <string name="skill_cat_developer">المطوّرون</string>
+    <string name="skill_cat_documents">المستندات</string>
+    <string name="skill_cat_media">الوسائط</string>
+    <string name="skill_cat_productivity">الإنتاجية</string>
+    <string name="skill_cat_search">البحث</string>
+    <string name="notif_title">الإشعارات</string>
+    <string name="notif_on_banner">يمكن لـ AIRI تنبيهك عند الحاجة</string>
+    <string name="notif_off_banner">الإشعارات متوقفة على هذا الجهاز</string>
+    <string name="notif_allow">السماح بالإشعارات</string>
+    <string name="notif_status_on">مفعّل</string>
+    <string name="notif_status_off">متوقف</string>
+    <string name="notif_status_unused">لم يُستخدم بعد</string>
+    <string name="notif_group_needs">يحتاج إليك</string>
+    <string name="notif_group_work">عمل الوكيل</string>
+    <string name="notif_group_system">التذكيرات والنظام</string>
+    <string name="notif_ch_approvals">طلبات الموافقة</string>
+    <string name="notif_ch_runs">اكتمال التنفيذ</string>
+    <string name="notif_ch_background">المهام الخلفية</string>
+    <string name="notif_ch_tasks">تحديثات المهام</string>
+    <string name="notif_ch_generation">توليد الردود</string>
+    <string name="notif_ch_downloads">تنزيل النماذج</string>
+    <string name="notif_ch_reminders">التذكيرات</string>
+    <string name="notif_ch_reengage">تذكيرات العودة</string>
+    <string name="notif_ch_general">عام</string>
+    <string name="notif_ch_resources">موارد الجهاز</string>
+    <string name="notif_ch_voice">الجلسة الصوتية</string>
+    <string name="notif_ch_hotword">الاستماع لكلمة التنبيه</string>
+    <string name="notif_ch_wake">رصد كلمة التنبيه</string>
+    <string name="notif_ch_share">مشاركة الشاشة</string>
+    <string name="notif_ch_computer">التحكم بالجهاز</string>
+    <string name="sec_title">الأمان</string>
+    <string name="sec_confirm">أكّد هويتك</string>
+    <string name="sec_unlock">فتح AIRI</string>
+    <string name="sec_lock">قفل التطبيق</string>
+    <string name="sec_lock_detail">يطلب قفل الشاشة أو البصمة</string>
+    <string name="sec_no_credential">اضبط قفلاً للشاشة في جهازك أولاً</string>
+    <string name="sec_lockdown">وضع الإغلاق (جزئي)</string>
+    <string name="sec_lockdown_detail">يحظر معظم اتصالات التطبيق بالويب، ولا يشمل المتصفح الداخلي ولا خدمات Google. أعد تشغيل التطبيق بعد تفعيله.</string>
+    <string name="sec_log">سجل الأمان</string>
+    <string name="sec_log_empty">لا توجد سجلات بعد</string>
+    <string name="sec_all">تسجيل الخروج من جميع الأجهزة</string>
+    <string name="sec_all_detail">ستخرج من هذا الجهاز أيضاً. قد تبقى الأجهزة الأخرى مسجلة لمدة تصل إلى ساعة تقريباً.</string>
+    <string name="sec_all_failed">تعذر تسجيل الخروج. تحقق من الاتصال.</string>
+    <string name="sec_cancel">إلغاء</string>
+    <string name="block_text">نص</string>
+    <string name="block_writing">كتابة</string>
+    <string name="block_command">أمر</string>
+    <string name="block_data">بيانات</string>
+    <string name="block_code">كود</string>
+    <string name="hello_with_name">%1$s يا %2$s</string>
+    <string name="hello_morning">صباح الخير</string>
+    <string-array name="hello_morning_lines">
+        <item>يوم جديد، من أين نبدأ؟</item>
+        <item>ما الذي تود إنجازه اليوم؟</item>
+        <item>قهوتك جاهزة؟ وأنا كذلك.</item>
+    </string-array>
+    <string name="hello_afternoon">نهارك سعيد</string>
+    <string-array name="hello_afternoon_lines">
+        <item>كيف يمضي يومك؟</item>
+        <item>هل نكمل ما تبقى؟</item>
+        <item>ما الذي أخففه عنك؟</item>
+    </string-array>
+    <string name="hello_evening">مساء الخير</string>
+    <string-array name="hello_evening_lines">
+        <item>كيف كان يومك؟</item>
+        <item>ساعة هادئة تصلح لفكرة جميلة.</item>
+        <item>ما الذي نختم به اليوم؟</item>
+    </string-array>
+    <string name="hello_night">طابت ليلتك</string>
+    <string-array name="hello_night_lines">
+        <item>ما زلت ساهراً؟ أنا معك.</item>
+        <item>هدوء الليل يصفّي الأفكار، بمَ تفكر؟</item>
+        <item>مهمة قصيرة ثم ترتاح.</item>
+    </string-array>
 </resources>

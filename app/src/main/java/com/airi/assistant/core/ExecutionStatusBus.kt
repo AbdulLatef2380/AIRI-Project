@@ -306,6 +306,15 @@ object ExecutionStatusBus {
             val actionId = approvalActionOwners.remove(interruptId) ?: return
             val toolName = toolTraceLifecycles[executionId]?.toolName(executionId, actionId) ?: return
             toolTraceLifecycles[executionId]?.decideApproval(executionId, actionId, toolName, approved = true)
+            // Without this record the timeline keeps the action paused after it has resumed.
+            appendTrace(
+                executionId = executionId,
+                kind = ExecutionTraceKind.APPROVAL_APPROVED,
+                summary = "Approval granted",
+                actionId = actionId,
+                machineTag = "approval_approved",
+                parentId = toolTraceContexts[executionId]?.get(actionId)?.parentId,
+            )
             if (_status.value.executionId == executionId) {
                 _status.update { current ->
                     sanitizeAgentState(if (!belongsToActiveExecution(current, executionId) || current.approvalInterruptId != interruptId) current else current.copy(
@@ -976,6 +985,7 @@ object ExecutionStatusBus {
         parentId: String? = null,
     ) {
         if (!isOpenExecution(executionId) || actionId.isBlank()) return
+        LiveStepStore.putOutput(executionId, actionId, PrivacyGuard.redactForStorage(outputSummary, LiveStepStore.MAX_OUTPUT_CHARS))
         appendTrace(
             executionId = executionId,
             kind = ExecutionTraceKind.TOOL_OUTPUT,
@@ -1019,6 +1029,7 @@ object ExecutionStatusBus {
         parentId: String? = null,
     ) {
         if (!isOpenExecution(executionId) || actionId.isBlank()) return
+        keepForViewing(executionId, actionId, reason)
         appendTrace(
             executionId = executionId,
             kind = ExecutionTraceKind.TOOL_FAILED,

@@ -207,7 +207,7 @@ private fun CreditBalanceCard(snapshot: MeterSnapshot) {
                         fontSize = 28.sp, fontWeight = FontWeight.ExtraBold,
                         color = ringColor
                     )
-                    Text(stringResource(R.string.credits_remaining), fontSize = 11.sp, color = AiriTheme.onSurfaceVariant)
+                    Text(stringResource(R.string.credits_remaining), fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
                 }
             }
 
@@ -220,7 +220,7 @@ private fun CreditBalanceCard(snapshot: MeterSnapshot) {
             Spacer(Modifier.height(4.dp))
             Text(
                 stringResource(R.string.credits_resets_utc),
-                fontSize = 11.sp, color = AiriTheme.onSurfaceVariant
+                fontSize = 12.sp, color = AiriTheme.onSurfaceVariant
             )
         }
     }
@@ -299,7 +299,7 @@ private fun ActionUsageRow(action: ActionType, credits: Int, maxValue: Float) {
             Spacer(Modifier.height(4.dp))
             Box(
                 modifier = Modifier.fillMaxWidth().height(5.dp)
-                    .clip(RoundedCornerShape(3.dp)).background(AiriTheme.onSurface.copy(0.06f))
+                    .clip(RoundedCornerShape(3.dp)).background(AiriTheme.onSurface.copy(alpha = 0.08f))
             ) {
                 Box(
                     modifier = Modifier.fillMaxWidth(animatedWidth).fillMaxHeight()
@@ -322,7 +322,7 @@ private fun TokenProviderRow(provider: CloudProvider, stats: TokenAccountant.Pro
                 fontSize = 13.sp, color = AiriTheme.onBackground, fontWeight = FontWeight.Medium)
             Text(
                 "${stats.promptTokens}p + ${stats.completionTokens}c · ${stats.requestCount} calls",
-                fontSize = 11.sp, color = AiriTheme.onSurfaceVariant
+                fontSize = 12.sp, color = AiriTheme.onSurfaceVariant
             )
         }
         Column(horizontalAlignment = Alignment.End) {
@@ -330,7 +330,7 @@ private fun TokenProviderRow(provider: CloudProvider, stats: TokenAccountant.Pro
                 color = CosmicAccent)
             val cost = stats.estimatedCostUsd(provider)
             if (cost > 0.0) {
-                Text("~${"$%.4f".format(cost)}", fontSize = 10.sp, color = AiriTheme.onSurfaceVariant)
+                Text("~${"$%.4f".format(cost)}", fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
             }
         }
     }

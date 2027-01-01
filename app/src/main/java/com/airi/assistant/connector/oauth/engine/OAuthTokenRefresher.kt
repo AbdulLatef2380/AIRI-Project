@@ -58,7 +58,7 @@ class OAuthTokenRefresher(
             val error = json?.optString("error").orEmpty()
             if (error.isNotEmpty()) {
                 return@withLock when (error) {
-                    "invalid_grant", "bad_refresh_token", "invalid_client", "unauthorized_client" -> AccessTokenResult.NeedsReauth
+                    in TERMINAL_ERRORS -> AccessTokenResult.NeedsReauth
                     else -> AccessTokenResult.Transient(response.status)
                 }
             }
@@ -79,6 +79,11 @@ class OAuthTokenRefresher(
 
     private companion object {
         const val PERSIST_ATTEMPTS = 3
+        /** Errors that no retry can fix. The last three are Slack's, sent with HTTP 200. */
+        val TERMINAL_ERRORS = setOf(
+            "invalid_grant", "bad_refresh_token", "invalid_client", "unauthorized_client",
+            "invalid_refresh_token", "token_revoked", "account_inactive",
+        )
         /** Process-wide: two refresher instances must still never refresh one connection concurrently. */
         val locks = ConcurrentHashMap<String, Mutex>()
     }

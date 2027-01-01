@@ -112,7 +112,7 @@ class SkillService(
 
         return try {
             val actionId = skillActionId(executionId, skillLabel, input)
-            traceToolRequested(executionId, actionId, "skill:$skillLabel", null)
+            traceToolRequested(executionId, actionId, "skill:$skillLabel", null, input)
             val result    = skillExecutor.tryHandle(input, skillContext)
             val latencyMs = System.currentTimeMillis() - startTime
             if (result != null) {
@@ -120,7 +120,7 @@ class SkillService(
                     executionId = executionId,
                     actionId = actionId,
                     toolName = "skill:$skillLabel",
-                    outputSummary = "Skill completed",
+                    outputSummary = result.data.ifBlank { result.error ?: "Skill completed" },
                     provenance = "skill:$skillLabel",
                     parentId = null,
                 )
@@ -294,6 +294,7 @@ class SkillService(
                 actionId = actionId,
                 toolName = traceName,
                 detail = "Custom skill execution requested",
+                inputParams = mapOf("input" to input),
                 parentId = parentActionId,
             )
             ExecutionStatusBus.onToolStarted(
@@ -301,6 +302,7 @@ class SkillService(
                 actionId = actionId,
                 toolName = traceName,
                 detail = "Custom skill execution started",
+                inputParams = mapOf("input" to input),
                 parentId = parentActionId,
             )
         }
@@ -322,7 +324,7 @@ class SkillService(
                 executionId = executionId,
                 actionId = actionId,
                 toolName = traceName,
-                outputSummary = if (result.success) "Custom skill completed" else "Custom skill failed",
+                outputSummary = result.data.ifBlank { result.error ?: if (result.success) "Custom skill completed" else "Custom skill failed" },
                 provenance = "custom_skill",
                 parentId = parentActionId,
             )
@@ -355,13 +357,15 @@ class SkillService(
     fun getToolList(): List<Pair<String, String>>         = toolExecutor.getToolList()
     fun setSkillEnabled(name: String, enabled: Boolean)   = skillRegistry.setSkillEnabled(name, enabled)
 
-    private fun traceToolRequested(executionId: String, actionId: String, toolName: String, parentId: String?) {
+    private fun traceToolRequested(executionId: String, actionId: String, toolName: String, parentId: String?, input: String? = null) {
+        val params = input?.let { mapOf("input" to it) }.orEmpty()
         if (executionId.isBlank()) return
         ExecutionStatusBus.onToolRequested(
             executionId = executionId,
             actionId = actionId,
             toolName = toolName,
             detail = "Skill service tool request",
+            inputParams = params,
             parentId = parentId,
         )
         ExecutionStatusBus.onToolStarted(
@@ -369,6 +373,7 @@ class SkillService(
             actionId = actionId,
             toolName = toolName,
             detail = "Skill service tool started",
+            inputParams = params,
             parentId = parentId,
         )
     }

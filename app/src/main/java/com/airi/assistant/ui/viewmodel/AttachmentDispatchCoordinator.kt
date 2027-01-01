@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.viewmodel
 
+import com.airi.assistant.ai.ArtifactOperationIntent
 import com.airi.assistant.attachments.AttachmentContentExtractor
 import com.airi.assistant.domain.ChatAttachment
 import com.airi.assistant.execution.AttachmentRequirement
@@ -32,6 +33,7 @@ internal class AttachmentDispatchCoordinator {
         val cloudProvider: CloudProvider?,
         val candidateDescriptors: List<ModelCapabilityDescriptor>,
         val sessionId: String,
+        val requestText: String = "",
     )
 
     sealed interface Decision {
@@ -60,8 +62,10 @@ internal class AttachmentDispatchCoordinator {
         ) {
             return Decision.Rejected(AttachmentDispatchFailure.UNSUPPORTED_CONTENT)
         }
-        val hasVisualImage = request.attachments.any { it.isVisualImage }
         val visionReady = request.localVisionReady || request.cloudVisionReady
+        // Files that an on-device tool will process need neither model support nor cloud consent.
+        val forModel = request.attachments.filterNot { isForLocalTool(request.requestText, it, visionReady) }
+        val hasVisualImage = forModel.any { it.isVisualImage }
         AttachmentDispatchPolicy.preflight(
             modelLoading = request.modelLoading,
             generationInProgress = request.generationInProgress,
@@ -73,7 +77,7 @@ internal class AttachmentDispatchCoordinator {
             attachment.sizeBytes?.let { AttachmentDispatchPolicy.sizeFailure(it, attachment.contentType) }
         }?.let { return Decision.Rejected(it) }
 
-        val visualImageCount = request.attachments.count { it.isVisualImage }
+        val visualImageCount = forModel.count { it.isVisualImage }
         val imageRoute = AttachmentDispatchPolicy.imageRoute(
             imageCount = visualImageCount,
             localVisionReady = request.localVisionReady,
@@ -93,7 +97,7 @@ internal class AttachmentDispatchCoordinator {
         // Ask for cloud consent only when the selected route will actually
         // leave the device. Cloud readiness alone must not block local vision.
         val requiresCloudTransport = imageRoute == ImageDispatchRoute.CLOUD_VISION ||
-            (visualImageCount == 0 && request.cloudCanReceiveAttachments)
+            (visualImageCount == 0 && forModel.isNotEmpty() && request.cloudCanReceiveAttachments)
         if (requiresCloudTransport) {
             AttachmentDispatchPolicy.cloudConsentFailure(
                 request.cloudCanReceiveAttachments,
@@ -101,10 +105,10 @@ internal class AttachmentDispatchCoordinator {
             )?.let { return Decision.Rejected(it) }
         }
 
-        if (request.candidateDescriptors.isEmpty()) {
+        if (forModel.isNotEmpty() && request.candidateDescriptors.isEmpty()) {
             return Decision.Rejected(AttachmentDispatchFailure.CAPABILITY_UNKNOWN)
         }
-        val incompatible = request.attachments.firstNotNullOfOrNull { attachment ->
+        val incompatible = forModel.firstNotNullOfOrNull { attachment ->
             val requirement = requirementFor(attachment)
             val results = request.candidateDescriptors.map { descriptor ->
                 ModelCapabilityEngine.check(
@@ -161,6 +165,24 @@ internal class AttachmentDispatchCoordinator {
             cloudProvider = request.cloudProvider,
             sessionId = request.sessionId,
         )
+    }
+
+    /** True when [attachment] is handled on the phone by the tool the request names. */
+    fun isForLocalTool(requestText: String, attachment: ChatAttachment, visionReady: Boolean): Boolean {
+        val mime = attachment.normalizedMimeType.ifBlank {
+            when (attachment.contentType) {
+                AttachmentPolicy.ContentType.IMAGE -> "image/*"
+                AttachmentPolicy.ContentType.VIDEO -> "video/*"
+                else -> "application/octet-stream"
+            }
+        }
+        // Readable text still goes to the model (and so still needs consent before it leaves the phone).
+        if (attachment.isTextual ||
+            AttachmentContentExtractor.supports(attachment.normalizedMimeType, attachment.safeDisplayName)
+        ) return false
+        // A model that can see still gets the picture, so it can describe what it changed.
+        if (attachment.isVisualImage && visionReady) return false
+        return ArtifactOperationIntent.attachmentTool(requestText, mime) != null
     }
 
     private fun requirementFor(attachment: ChatAttachment): AttachmentRequirement = when (attachment.contentType) {

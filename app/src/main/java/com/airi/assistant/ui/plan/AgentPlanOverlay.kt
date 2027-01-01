@@ -1,5 +1,7 @@
 package com.airi.assistant.ui.plan
 
+import com.airi.assistant.ui.theme.AiriTextMuted
+import com.airi.assistant.ui.theme.AiriTextTertiary
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -126,7 +128,7 @@ fun AgentPlanOverlay(
                 SignalMark(accent, stage == ExecutionStage.EXECUTING || stage == ExecutionStage.RECOVERING)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.agent_plan_header, panelTitle), color = AiriTheme.onSurface.copy(alpha = 0.55f), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                    Text(stringResource(R.string.agent_plan_header, panelTitle), color = AiriTextTertiary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
                     Text(stageText, color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Text(stringResource(R.string.agent_plan_progress, completed, steps.size), color = AiriTheme.onSurface, fontSize = 13.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
@@ -134,12 +136,12 @@ fun AgentPlanOverlay(
                 Icon(
                     imageVector = if (isExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                     contentDescription = null,
-                    tint = AiriTheme.onSurface.copy(alpha = 0.65f),
+                    tint = AiriTextMuted,
                     modifier = Modifier.size(28.dp),
                 )
                 if (stage.isTerminal()) {
                     IconButton(onClick = planViewModel::dismissPanel, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Outlined.Close, stringResource(R.string.agent_plan_dismiss_cd), tint = AiriTheme.onSurface.copy(alpha = 0.62f))
+                        Icon(Icons.Outlined.Close, stringResource(R.string.agent_plan_dismiss_cd), tint = AiriTextMuted)
                     }
                 }
             }
@@ -156,15 +158,15 @@ fun AgentPlanOverlay(
             if (goal.isNotBlank()) {
                 Text(
                     goal.take(120),
-                    color = AiriTheme.onSurface.copy(alpha = 0.72f),
-                    fontSize = 11.sp,
+                    color = AiriTextMuted,
+                    fontSize = 12.sp,
                     maxLines = 2,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
             }
             AnimatedVisibility(visible = isExpanded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 if (steps.isEmpty()) {
-                    Text(stringResource(R.string.agent_plan_initialising), color = AiriTheme.onSurface.copy(alpha = 0.45f), fontSize = 12.sp, modifier = Modifier.padding(16.dp))
+                    Text(stringResource(R.string.agent_plan_initialising), color = AiriTextTertiary, fontSize = 12.sp, modifier = Modifier.padding(16.dp))
                 } else {
                     LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().heightIn(max = 184.dp), contentPadding = PaddingValues(bottom = 6.dp)) {
                         items(steps, key = { it.id }) { step -> AirisStepRow(step, accent) }
@@ -191,8 +193,8 @@ private fun MetricPill(label: String, value: String, color: Color) {
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, color = color, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp)
-        Text(value, color = AiriTheme.onSurface, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+        Text(label, color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp)
+        Text(value, color = AiriTheme.onSurface, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
     }
 }
 
@@ -213,9 +215,9 @@ private fun AirisStepRow(step: PlanStepModel, accent: Color) {
                 !step.detail.isNullOrBlank() -> step.detail.take(100)
                 else -> status
             }
-            Text(detail, color = color.copy(alpha = 0.72f), fontSize = 10.sp, maxLines = 2)
+            Text(detail, color = color.copy(alpha = 0.72f), fontSize = 12.sp, maxLines = 2)
         }
-        step.elapsedLabel?.let { Text(it, color = AiriTheme.onSurface.copy(alpha = 0.5f), fontSize = 10.sp, fontFamily = FontFamily.Monospace) }
+        step.elapsedLabel?.let { Text(it, color = AiriTextTertiary, fontSize = 12.sp, fontFamily = FontFamily.Monospace) }
     }
 }
 

@@ -574,7 +574,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     // Removed in agent-first migration. AgentService class is no longer used in sendMessage.
     private val skillService             = ServiceLocator.skillService
     private val promptService            = ServiceLocator.promptService
-    private val requestPlanningService   = com.airi.assistant.agent.request.AgentRequestPlanningService()
+    private val requestPlanningService   = com.airi.assistant.agent.request.AgentRequestPlanningService(
+        localToolsReady = {
+            llamaManager.contextBudget.nCtx >= com.airi.assistant.execution.CapabilityProfile.MIN_LOCAL_TOOL_CONTEXT_TOKENS
+        },
+    )
     private val subscriptionManager      = ServiceLocator.subscriptionManager
     private val permissionService        = ServiceLocator.permissionService
 
@@ -1618,6 +1622,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun finishGeneration(generationId: Long) {
         if (!isCurrentGeneration(generationId)) return
+        // Every normal path finalizes its chat task before this point. One that is still RUNNING here
+        // would keep the project lock and strip the tools from the next message.
+        activeDurableTaskId?.let { taskId ->
+            runCatching {
+                ServiceLocator.durableTaskManager.markWorkerInterrupted(taskId, "Chat generation ended early")
+            }.onFailure { Log.e("AIRI_DURABLE_CHAT", "Could not release chat task=$taskId", it) }
+            activeDurableTaskId = null
+        }
         AIGenerationService.stop(appContext)
         com.airi.assistant.execution.cloud.CustomEndpointPin.clear()
         val completedSessionId = activeGenerationSessionId
@@ -3463,7 +3475,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val cloudConfigured = RemoteModelRegistry.getActive() != null ||
             com.airi.assistant.execution.cloud.EmbeddedProviderConfig
                 .getActiveProvider(appContext) != null
-        if (execModePrefs.executionMode != ExecutionMode.LOCAL_ONLY &&
+        if (execModePrefs.executionMode != ExecutionMode.LOCAL_ONLY && !execModePrefs.localPrimary &&
             cloudConfigured && !execModePrefs.internetPermissionGranted
         ) {
             val message = appContext.getString(R.string.exec_cloud_blocked)
@@ -3557,7 +3569,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         // LOCAL_ONLY mode: treat remote as unavailable even if one is configured.
-        val activeRemote = if (execModePrefs.effectiveMode == ExecutionMode.LOCAL_ONLY) null
+        val activeRemote = if (execModePrefs.effectiveMode == ExecutionMode.LOCAL_ONLY || execModePrefs.localPrimary) null
                            else RemoteModelRegistry.getActive()
         if ((ModelManager.getCurrent() == null || !_modelState.value.isModelReady) && activeRemote == null) {
             val released = if (releasedForMemoryPressure) {
@@ -3850,6 +3862,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     recentContext = history.takeLast(10).map { it.content },
                 )
                 streamAccumulator.setLength(0); clearStreamingText()
+                activeDurableTaskId?.let { taskId ->
+                    runCatching { ServiceLocator.durableTaskManager.markCompleted(taskId, fastHit) }
+                        .onFailure { Log.e("AIRI_DURABLE_CHAT", "Could not close fast-path chat task=$taskId", it) }
+                    activeDurableTaskId = null
+                }
                 finishGeneration(generationId)
                 refreshSessions()
                 return@launch
@@ -3978,6 +3995,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 availableTools.filter {
                     it.sideEffectPolicy == com.airi.assistant.agent.loop.tool.ToolSchema.SideEffectPolicy.READ_ONLY
                 }
+            }
+            // Say so on screen too: otherwise the only visible sign is the model claiming it cannot.
+            if (!durableTaskStarted && activeTools.size < availableTools.size) {
+                _generationNotice.tryEmit(R.string.tools_unavailable_this_turn)
             }
             val runtimeInventory = capabilityPreparation.runtimeInventory
             val platformSnapshotBlock = capabilityPreparation.platformSnapshotBlock
@@ -5477,6 +5498,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             providerId = requestedProviderIdAtDispatch,
                             availableTools = allActiveTools,
                             localAvailableTokens = llamaManager.contextBudget.availableForContent,
+                                online = com.airi.assistant.assistant.ActiveModelRoute.cloudAllowed() &&
+                                    com.airi.assistant.execution.network.ConnectivityMonitor.isOnline(appContext),
                         )
                     } else {
                         allActiveTools.let { availableTools ->
@@ -5489,6 +5512,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 providerId = requestedProviderIdAtDispatch,
                                 availableTools = availableTools,
                                 localAvailableTokens = llamaManager.contextBudget.availableForContent,
+                                online = com.airi.assistant.assistant.ActiveModelRoute.cloudAllowed() &&
+                                    com.airi.assistant.execution.network.ConnectivityMonitor.isOnline(appContext),
                             ) ?: plannerTools
                         }
                     }
@@ -6232,6 +6257,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     /** Internal — applies mode change. All external callers use [requestSetExecutionMode]. */
     private fun setExecutionModeInternal(mode: ExecutionMode) {
         execModePrefs.executionMode = mode
+        if (mode != ExecutionMode.LOCAL_ONLY) execModePrefs.localPrimary = false
         _executionMode.value = mode
         RuntimeEventLog.post(
             subsystem = "EXEC_MODE",
@@ -6244,6 +6270,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     /** Legacy entry point — kept for call sites that don't require biometric gating. */
     fun setExecutionMode(mode: ExecutionMode) {
         execModePrefs.executionMode = mode
+        if (mode != ExecutionMode.LOCAL_ONLY) execModePrefs.localPrimary = false
         _executionMode.value = mode
         RuntimeEventLog.post(
             subsystem = "EXEC_MODE",
@@ -6276,7 +6303,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun refreshCloudReadiness() {
         val effectiveMode = execModePrefs.effectiveMode
-        if (effectiveMode == ExecutionMode.LOCAL_ONLY) {
+        if (effectiveMode == ExecutionMode.LOCAL_ONLY || execModePrefs.localPrimary) {
             _modelState.update { it.copy(isCloudReady = false, cloudModelName = "", activeCloudProvider = null) }
             return
         }
@@ -6407,6 +6434,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             return false
         }
         com.airi.assistant.execution.cloud.EmbeddedProviderConfig.setActiveProvider(appContext, config)
+        execModePrefs.localPrimary = false
         // Bridge to RemoteModelRegistry so sendMessage() routing finds it
         run {
             RemoteModelRegistry.add(remote)
@@ -6479,6 +6507,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // M-1: Write preferredProvider = CUSTOM so CloudBackend evaluates the
         // correct adapter (buildCustomAdapter → RemoteModelRegistry) instead of
         // defaulting to OPENAI which has no key and reports isAvailable = false.
+        execModePrefs.localPrimary = false
         execModePrefs.preferredProvider = CloudProvider.CUSTOM
         execModePrefs.internetPermissionGranted = true
         if (execModePrefs.executionMode == ExecutionMode.LOCAL_ONLY) {
@@ -6573,6 +6602,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         else providerConfigs.clearActiveProvider(appContext)
         RemoteModelRegistry.add(remote)
         if (!RemoteModelRegistry.setActive(remote.id)) return false
+        execModePrefs.localPrimary = false
         execModePrefs.preferredProvider = descriptor.provider
         if (remote.apiKey.isNotBlank() && descriptor.provider != CloudProvider.BRAVE) {
             keyStore.saveKey(descriptor.provider, remote.apiKey.trim())
@@ -6888,6 +6918,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 cloudProvider = cloudProvider,
                 candidateDescriptors = candidateDescriptors,
                 sessionId = _currentSessionId.value,
+                requestText = input,
             )
         )
         val admissionAccepted = when (admission) {
@@ -7097,6 +7128,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 ),
                 localVisionReady = localVisionForAttachment,
                 capabilitySupported = cloudDescriptor?.isReady(requirementCapability(requirement)) == true,
+                localToolRequested = attachmentDispatchCoordinator.isForLocalTool(input, attachment, visionReady),
             )
         }
         val attachmentTrace = com.airi.assistant.execution.AttachmentDeliveryTrace(
@@ -7127,7 +7159,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             withContext(Dispatchers.IO) {
                 val extractedChars = LinkedHashMap<String, Int>()
                 val context = buildTextAttachmentContext(
-                    attachments = persistedAttachments.filterNot { it in nativeBinaryAttachments },
+                    attachments = persistedAttachments.filterIndexed { index, attachment ->
+                        attachment !in nativeBinaryAttachments &&
+                            attachmentResolutions[index].transport != com.airi.assistant.execution.AttachmentTransport.LOCAL_TOOL
+                    },
                     onExtracted = { id, chars -> extractedChars[id] = chars },
                 )
                 context to extractedChars
@@ -7148,7 +7183,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val (textAttachmentContext, extractedCharsByAttachment) = textContextResult
 
         val visualImages = persistedAttachments.filter { it.isVisualImage }
-        val primaryImage = visualImages.firstOrNull()
+        // With no vision route, an image is here only to be processed by a tool: send it as a reference.
+        val primaryImage = visualImages.firstOrNull().takeIf { imageRoute != null }
         val extras = persistedAttachments.filterNot { it.isVisualImage }
 
         Log.i(
@@ -7160,7 +7196,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
         if (primaryImage != null) {
             val attachmentContext = listOf(
-                extras.joinToString(separator = "\n") { it.toTextMarker() },
+                // Every file is listed, the image included: a tool needs its reference.
+                persistedAttachments.joinToString(separator = "\n") { it.toTextMarker() },
                 textAttachmentContext
             ).filter { it.isNotBlank() }.joinToString(separator = "\n\n")
             val fullText = if (attachmentContext.isBlank()) trimmed
@@ -7340,7 +7377,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val file = attachment.persistedPath?.let(::File) ?: return null
         if (!file.isFile || file.length() > 20L * 1024L * 1024L) return null
         val bytes = readFileBounded(file, 20L * 1024L * 1024L) ?: return null
-        val mimeType = attachment.normalizedMimeType.substringBefore(';').trim().lowercase()
+        val mimeType = com.airi.assistant.execution.VideoMimeAliases.canonical(
+            attachment.normalizedMimeType.substringBefore(';').trim().lowercase()
+        )
         // This part is only reached after provider/model capability admission.
         // Keep byte sniffing strict for formats with a reliable signature, while
         // allowing the documented OpenAI/Gemini MIME families to be transported.
@@ -8069,19 +8108,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 is com.airi.assistant.ui.input.PlusMenuAction.TakePhoto       -> _pendingPlusPickerRequest.value = PlusPickerRequest.CAMERA
                 is com.airi.assistant.ui.input.PlusMenuAction.UploadFile      -> _pendingPlusPickerRequest.value = PlusPickerRequest.FILE
 
-                // Agent workflows — bootstrap message that triggers planning
-                is com.airi.assistant.ui.input.PlusMenuAction.CreateWebsite   -> sendMessage("Create a complete multi-page website. Describe the site you want:")
-                is com.airi.assistant.ui.input.PlusMenuAction.DevelopApp      -> sendMessage("Design and scaffold a full application. Describe the app:")
-                is com.airi.assistant.ui.input.PlusMenuAction.GenerateSlides  -> sendMessage("Generate a presentation. What is the topic?")
-                is com.airi.assistant.ui.input.PlusMenuAction.LaunchResearch  -> sendMessage("Enter deep research mode. What should I research?")
-                is com.airi.assistant.ui.input.PlusMenuAction.CreateAutomation-> sendMessage("Build a multi-step automated workflow. Describe what to automate:")
-                is com.airi.assistant.ui.input.PlusMenuAction.AnalyzeRepo     -> sendMessage("Analyse a repository. Provide the GitHub URL or paste the code:")
+                // Agent workflows: put a starter in the composer for the user to finish. Sending it as a
+                // message asked the model to build something with no subject yet.
+                is com.airi.assistant.ui.input.PlusMenuAction.CreateWebsite   -> prefillInput(appContext.getString(R.string.plus_starter_website))
+                is com.airi.assistant.ui.input.PlusMenuAction.DevelopApp      -> prefillInput(appContext.getString(R.string.plus_starter_app))
+                is com.airi.assistant.ui.input.PlusMenuAction.GenerateSlides  -> prefillInput(appContext.getString(R.string.plus_starter_slides))
+                is com.airi.assistant.ui.input.PlusMenuAction.LaunchResearch  -> prefillInput(appContext.getString(R.string.plus_starter_research))
+                is com.airi.assistant.ui.input.PlusMenuAction.CreateAutomation-> prefillInput(appContext.getString(R.string.plus_starter_automation))
+                is com.airi.assistant.ui.input.PlusMenuAction.AnalyzeRepo     -> prefillInput(appContext.getString(R.string.plus_starter_repo))
 
                 // Sandbox-backed workflows
                 is com.airi.assistant.ui.input.PlusMenuAction.CodeWorkspace   -> {
                     val session = com.airi.assistant.core.ServiceLocator.sandboxManager
                         .createSession("Code Workspace")
-                    sendMessage("Opening coding workspace (session: ${session?.sessionId}). What are we building?")
+                    prefillInput(appContext.getString(R.string.plus_starter_code))
                     _pendingPlusPickerRequest.value = PlusPickerRequest.SANDBOX
                 }
                 is com.airi.assistant.ui.input.PlusMenuAction.OpenSandbox     -> {
@@ -8221,9 +8261,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         modelImportJob?.cancel()
     }
 
+    /** An explicit on-device pick makes that model the main one until a cloud model is picked. */
+    private fun makeLocalModelPrimary() {
+        execModePrefs.localPrimary = true
+        refreshCloudReadiness()
+    }
+
     fun selectModel(modelId: String) {
         val model = ModelRegistry.getById(modelId) ?: return
         Log.i("AIRI", "MODEL_ACTIVATED name=${model.name} id=${model.id} type=${model.type.label} path=${model.path}")
+        makeLocalModelPrimary()
         modelLifecycleCoordinator.loadModel(model)
     }
 
@@ -8355,6 +8402,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         ModelRegistry.addModel(model)
         persistRegistry()
         refreshModelList()
+        makeLocalModelPrimary()
         modelLifecycleCoordinator.loadModel(model)
     }
 
@@ -8446,6 +8494,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         ModelRegistry.addModel(model)
         persistRegistry()
         refreshModelList()
+        makeLocalModelPrimary()
         modelLifecycleCoordinator.loadModel(model)
     }
 

@@ -79,6 +79,7 @@ class ResearchAgent(
         if (context.privacyLevel == SubAgentContext.PRIVACY_MAXIMUM) {
             emit(AgentEvent.Progress("Privacy mode: local knowledge only", 30, "privacy_gate"))
             val localPrompt = buildLocalPrompt(input, researchType)
+            emit(AgentEvent.ToolResult("search_tool", "Skipped: privacy mode, no network used"))
             emit(AgentEvent.Delegate(
                 targetAgentId = "llm_backend",
                 subInput      = localPrompt,
@@ -96,6 +97,7 @@ class ResearchAgent(
         emit(AgentEvent.Progress("Querying DuckDuckGo Instant Answers…", 35, "search"))
         val searchResult = searchTool.searchDuckDuckGo(query)
 
+        emit(AgentEvent.ToolResult("search_tool", listOfNotNull(searchResult.summary, searchResult.sourceUrl?.toString()).joinToString("\n").ifBlank { "No result" }, searchResult.success))
         if (searchResult.success && searchResult.summary.isNotBlank() &&
             !searchResult.summary.startsWith("No instant answer")) {
             Log.i(TAG, "RESEARCH_SEARCH_RESULT provider=duckduckgo summaryChars=${searchResult.summary.length}")

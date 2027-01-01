@@ -113,7 +113,7 @@ private fun AiriNavTabItem(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val iconTint = if (isSelected) AiriTheme.primary else AiriTheme.onSurfaceVariant
-    val labelColor = if (isSelected) AiriTheme.primary else AiriTheme.onSurface.copy(alpha = 0.62f)
+    val labelColor = if (isSelected) AiriTheme.primary else AiriTheme.onSurfaceVariant
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -131,7 +131,7 @@ private fun AiriNavTabItem(
                 .clip(RoundedCornerShape(12.dp))
                 .background(
                     when {
-                        isSelected -> AiriTheme.primary.copy(alpha = 0.10f)
+                        isSelected -> AiriTheme.primary.copy(alpha = 0.18f)
                         else -> Color.Transparent
                     }
                 ),
@@ -141,14 +141,14 @@ private fun AiriNavTabItem(
                 imageVector = item.icon,
                 contentDescription = null,
                 tint = iconTint,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(23.dp)
             )
         }
         Spacer(modifier = Modifier.height(3.dp))
         Text(
             text       = stringResource(item.labelRes),
             color      = labelColor,
-            fontSize   = 10.sp,
+            fontSize   = 12.sp,
             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
             maxLines   = 1
         )

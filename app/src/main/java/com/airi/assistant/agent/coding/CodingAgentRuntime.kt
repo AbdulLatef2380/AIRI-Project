@@ -110,13 +110,16 @@ private class TracingCodingToolExecutor(
         val actionId = "coding:${request.requestId.value.take(80)}"
         val startedAt = System.currentTimeMillis()
         if (executionId.isNotBlank()) {
-            ExecutionStatusBus.onToolRequested(executionId, actionId, toolName, "Coding pipeline request", parentId = context.parentId)
-            ExecutionStatusBus.onToolStarted(executionId, actionId, toolName, "Coding pipeline started", parentId = context.parentId)
+            ExecutionStatusBus.onToolRequested(executionId, actionId, toolName, "Coding pipeline request", inputParams = request.rawArguments, parentId = context.parentId)
+            ExecutionStatusBus.onToolStarted(executionId, actionId, toolName, "Coding pipeline started", inputParams = request.rawArguments, parentId = context.parentId)
         }
         return try {
             val outcome = delegate.execute(request)
             if (executionId.isNotBlank()) {
                 val duration = System.currentTimeMillis() - startedAt
+                if (outcome is ExecutionOutcome.Success) {
+                    ExecutionStatusBus.onToolOutput(executionId, actionId, toolName, outcome.text, parentId = context.parentId)
+                }
                 when (outcome) {
                     is ExecutionOutcome.Success -> ExecutionStatusBus.onToolCompleted(executionId, actionId, toolName, duration)
                     is ExecutionOutcome.Cancelled -> ExecutionStatusBus.onToolCancelled(executionId, actionId, toolName, duration)

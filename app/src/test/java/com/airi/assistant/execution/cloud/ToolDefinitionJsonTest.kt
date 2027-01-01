@@ -116,6 +116,7 @@ class ToolDefinitionJsonTest {
             ToolDefinitionJson.geminiDeclaration(definition),
         ).forEach { json ->
             assertTrue(json.contains("\"step_label\""))
+            assertTrue(json.contains("\"step_note\""))
             assertTrue(json.contains("\"required\":[\"query\"]"))
         }
     }

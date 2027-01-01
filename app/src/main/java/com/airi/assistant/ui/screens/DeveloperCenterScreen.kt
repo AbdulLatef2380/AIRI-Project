@@ -80,7 +80,7 @@ fun DeveloperCenterScreen(onBack: () -> Unit) {
                     Tab(
                         selected = selectedTab == idx,
                         onClick  = { selectedTab = idx },
-                        text = { Text(label, fontSize = 12.sp, color = if (selectedTab == idx) CosmicAccent else AiriTheme.onSurface.copy(0.45f)) }
+                        text = { Text(label, fontSize = 12.sp, color = if (selectedTab == idx) CosmicAccent else AiriTextTertiary) }
                     )
                 }
             }
@@ -120,7 +120,7 @@ private fun RuntimeTab() {
                     modifier = Modifier.padding(vertical = 3.dp)) {
                     Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(SemanticSuccess))
                     Text(agent.capability.agentId, fontSize = 12.sp, color = AiriTheme.onBackground.copy(alpha = 0.8f), modifier = Modifier.weight(1f))
-                    Text(agent.capability.description.take(40), fontSize = 10.sp, color = AiriTheme.onSurfaceVariant.copy(alpha = 0.35f))
+                    Text(agent.capability.description.take(40), fontSize = 12.sp, color = AiriTextTertiary)
                 }
             }
         }
@@ -129,7 +129,7 @@ private fun RuntimeTab() {
             events.take(10).forEach { event ->
                 Row(modifier = Modifier.padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ActivityFeedCategoryIcon(event.category, Modifier.size(14.dp))
-                    Text(event.message.take(80), fontSize = 10.sp, color = AiriTheme.onSurfaceVariant, lineHeight = 14.sp, modifier = Modifier.weight(1f))
+                    Text(event.message.take(80), fontSize = 12.sp, color = AiriTheme.onSurfaceVariant, lineHeight = 16.sp, modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -157,11 +157,11 @@ private fun ConnectorsTab() {
                                     R.string.dev_cert_pinning_deferred
                                 }
                             ),
-                            fontSize = 11.sp,
-                            color = if (LlmCertPins.PINNING_ENABLED) SemanticSuccess.copy(0.8f) else AiriTheme.onSurfaceVariant
+                            fontSize = 12.sp,
+                            color = if (LlmCertPins.PINNING_ENABLED) SemanticSuccess else AiriTheme.onSurfaceVariant
                         )
                     }
-                    Text(stringResource(R.string.dev_cert_pins), fontSize = 10.sp, color = AiriTheme.outline.copy(alpha = 0.25f), fontFamily = FontFamily.Monospace)
+                    Text(stringResource(R.string.dev_cert_pins), fontSize = 12.sp, color = AiriTheme.outline.copy(alpha = 0.25f), fontFamily = FontFamily.Monospace)
                 }
             }
         }
@@ -176,17 +176,17 @@ private fun ConnectorsTab() {
                         Text(entry.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = AiriTheme.onBackground)
                         Text(
                             if (entry.isConnected && entry.isHealthy) stringResource(R.string.dev_online) else (entry.errorMessage?.take(50) ?: if (entry.isConnected) stringResource(R.string.dev_needs_attention) else stringResource(R.string.dev_offline)),
-                            fontSize = 11.sp,
-                            color = if (entry.isConnected && entry.isHealthy) SemanticSuccess.copy(0.8f) else SemanticError.copy(0.7f)
+                            fontSize = 12.sp,
+                            color = if (entry.isConnected && entry.isHealthy) SemanticSuccess else SemanticError
                         )
                     }
-                    Text(entry.connectorId, fontSize = 10.sp, color = AiriTheme.outline.copy(alpha = 0.25f), fontFamily = FontFamily.Monospace)
+                    Text(entry.connectorId, fontSize = 12.sp, color = AiriTheme.outline.copy(alpha = 0.25f), fontFamily = FontFamily.Monospace)
                 }
             }
         }
         if (healthSummary.isEmpty()) {
             item { Box(Modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.developer_no_connector_health), color = AiriTheme.onSurfaceVariant.copy(alpha = 0.3f), fontSize = 13.sp) }
+                Text(stringResource(R.string.developer_no_connector_health), color = AiriTextTertiary, fontSize = 13.sp) }
             }
         }
     }
@@ -253,10 +253,10 @@ private fun DiagnosticsTab() {
     Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.developer_diagnostics), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AiriTheme.onBackground)
-            if (running) Text(stringResource(R.string.developer_running), fontSize = 11.sp, color = AiriTheme.onSurfaceVariant)
+            if (running) Text(stringResource(R.string.developer_running), fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
             else report?.let { r ->
                 Text(if (r.allPassed) stringResource(R.string.dev_all_passed) else stringResource(R.string.dev_failed_count, r.results.count { !it.passed }),
-                    fontSize = 11.sp, color = if (r.allPassed) SemanticSuccess else SemanticError)
+                    fontSize = 12.sp, color = if (r.allPassed) SemanticSuccess else SemanticError)
             }
         }
         report?.results?.forEach { test ->
@@ -264,9 +264,9 @@ private fun DiagnosticsTab() {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(if (test.passed) "" else "", fontSize = 12.sp, color = if (test.passed) SemanticSuccess else SemanticError, fontWeight = FontWeight.Bold)
-                        Text(test.name, fontSize = 11.sp, color = AiriTheme.onBackground, fontWeight = FontWeight.Medium)
+                        Text(test.name, fontSize = 12.sp, color = AiriTheme.onBackground, fontWeight = FontWeight.Medium)
                     }
-                    Text(test.detail, fontSize = 10.sp, color = AiriTheme.onSurfaceVariant, lineHeight = 13.sp, modifier = Modifier.padding(start = 18.dp))
+                    Text(test.detail, fontSize = 12.sp, color = AiriTheme.onSurfaceVariant, lineHeight = 16.sp, modifier = Modifier.padding(start = 18.dp))
                 }
             }
         } ?: if (!running) Text(stringResource(R.string.developer_no_results), fontSize = 12.sp, color = AiriTheme.onSurfaceVariant) else Unit
@@ -304,11 +304,11 @@ private fun HealthTab() {
                 if (health.diskFreeMb >= 0) "${health.diskFreeMb} MB" else "—")
             DevRow(stringResource(R.string.dev_network), if (health.networkConnected) " Online" else " Offline")
             if (health.lowMemoryWarning) {
-                Text(stringResource(R.string.dev_low_heap), fontSize = 11.sp, color = SemanticError,
+                Text(stringResource(R.string.dev_low_heap), fontSize = 12.sp, color = SemanticError,
                     modifier = Modifier.padding(top = 4.dp))
             }
             if (health.lowDiskWarning) {
-                Text(stringResource(R.string.dev_low_disk), fontSize = 11.sp, color = SemanticError,
+                Text(stringResource(R.string.dev_low_disk), fontSize = 12.sp, color = SemanticError,
                     modifier = Modifier.padding(top = 2.dp))
             }
         }
@@ -316,17 +316,17 @@ private fun HealthTab() {
             val ageMin = health.sessionAgeMs / 60_000L
             DevRow(stringResource(R.string.dev_session_age), "${ageMin} min")
             if (health.sessionAgeWarning) {
-                Text(stringResource(R.string.dev_long_session), fontSize = 11.sp,
-                    color = Color(0xFFFFB340), modifier = Modifier.padding(top = 2.dp))
+                Text(stringResource(R.string.dev_long_session), fontSize = 12.sp,
+                    color = SemanticWarn, modifier = Modifier.padding(top = 2.dp))
             }
         }
         DevCard(title = stringResource(R.string.dev_coroutines)) {
             DevRow(stringResource(R.string.dev_live_coroutines), health.liveCoroutineCount.toString())
             if (health.orphanCoroutineWarning) {
                 Text(stringResource(R.string.dev_potential_orphans, health.orphanKeys.take(3).joinToString()),
-                    fontSize = 11.sp, color = SemanticError, modifier = Modifier.padding(top = 2.dp))
+                    fontSize = 12.sp, color = SemanticError, modifier = Modifier.padding(top = 2.dp))
             } else {
-                Text(stringResource(R.string.dev_no_orphans), fontSize = 11.sp, color = SemanticSuccess,
+                Text(stringResource(R.string.dev_no_orphans), fontSize = 12.sp, color = SemanticSuccess,
                     modifier = Modifier.padding(top = 2.dp))
             }
         }
@@ -334,18 +334,18 @@ private fun HealthTab() {
             DevRow(stringResource(R.string.dev_stuck_agents), health.stuckAgentCount.toString())
             if (health.stuckAgentCount > 0) {
                 Text(stringResource(R.string.dev_stuck, health.stuckAgentIds.take(3).joinToString()),
-                    fontSize = 11.sp, color = SemanticError, modifier = Modifier.padding(top = 2.dp))
+                    fontSize = 12.sp, color = SemanticError, modifier = Modifier.padding(top = 2.dp))
             } else {
-                Text(stringResource(R.string.dev_all_agents), fontSize = 11.sp, color = SemanticSuccess,
+                Text(stringResource(R.string.dev_all_agents), fontSize = 12.sp, color = SemanticSuccess,
                     modifier = Modifier.padding(top = 2.dp))
             }
         }
         DevCard(title = stringResource(R.string.dev_event_bus)) {
             if (health.eventBusSaturated) {
                 Text(stringResource(R.string.dev_bus_saturated),
-                    fontSize = 11.sp, color = SemanticError)
+                    fontSize = 12.sp, color = SemanticError)
             } else {
-                Text(stringResource(R.string.dev_bus_normal), fontSize = 11.sp, color = SemanticSuccess)
+                Text(stringResource(R.string.dev_bus_normal), fontSize = 12.sp, color = SemanticSuccess)
             }
         }
         val throttleLevel by ServiceLocator.systemHealthCoordinator.throttleLevel
@@ -359,7 +359,7 @@ private fun HealthTab() {
             if (isEmergency) {
                 Text(
                     stringResource(R.string.dev_emergency_active),
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color    = SemanticError,
                     modifier = Modifier.padding(top = 2.dp)
                 )
@@ -367,8 +367,8 @@ private fun HealthTab() {
         }
         Text(
             stringResource(R.string.dev_last_check, java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(health.timestampMs))),
-            fontSize = 10.sp,
-            color = AiriTheme.onSurfaceVariant.copy(alpha = 0.35f),
+            fontSize = 12.sp,
+            color = AiriTextTertiary,
             fontFamily = FontFamily.Monospace,
             modifier = Modifier.align(Alignment.CenterHorizontally)
         )
@@ -402,7 +402,7 @@ private fun AuditLogTab() {
         } else if (entries.isEmpty()) {
             item {
                 Box(Modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.dev_no_audit_events), color = AiriTheme.onSurfaceVariant.copy(0.35f), fontSize = 13.sp)
+                    Text(stringResource(R.string.dev_no_audit_events), color = AiriTextTertiary, fontSize = 13.sp)
                 }
             }
         } else {
@@ -420,7 +420,7 @@ private fun AuditLogTab() {
                         ) {
                             Text(
                                 entry.tag.take(24),
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = CosmicAccent,
                                 fontFamily = FontFamily.Monospace
@@ -428,16 +428,16 @@ private fun AuditLogTab() {
                             Text(
                                 java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
                                     .format(java.util.Date(entry.timestampMs)),
-                                fontSize = 9.sp,
+                                fontSize = 12.sp,
                                 color = AiriTheme.outline.copy(0.4f),
                                 fontFamily = FontFamily.Monospace
                             )
                         }
                         Text(
                             "[${entry.level}] ${entry.message.take(120)}",
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             color = AiriTheme.onSurfaceVariant,
-                            lineHeight = 13.sp
+                            lineHeight = 16.sp
                         )
                     }
                 }
@@ -466,7 +466,7 @@ private fun DatabaseLabTab() {
         DevCard(title = stringResource(R.string.dev_database_lab)) {
             Text(
                 stringResource(R.string.dev_database_description),
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 color = AiriTheme.onSurfaceVariant
             )
             OutlinedTextField(
@@ -475,7 +475,7 @@ private fun DatabaseLabTab() {
                 modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
                 label = { Text(stringResource(R.string.dev_readonly_sql)) },
                 supportingText = { Text(stringResource(R.string.dev_sql_hint)) },
-                textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
+                textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
                 enabled = !running
             )
             Button(
@@ -500,33 +500,33 @@ private fun DatabaseLabTab() {
             is DatabaseLabManager.Execution.Success -> {
                 DevCard(title = stringResource(R.string.dev_result_summary, result.result.rows.size, result.result.elapsedMs)) {
                     if (result.result.truncated) {
-                        Text(stringResource(R.string.dev_result_limited), fontSize = 11.sp, color = Color(0xFFFFB340))
+                        Text(stringResource(R.string.dev_result_limited), fontSize = 12.sp, color = SemanticWarn)
                     }
                     Text(
                         result.result.columns.joinToString(" | "),
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace,
                         color = CosmicAccent
                     )
                     result.result.rows.forEach { row ->
                         Text(
                             row.joinToString(" | "),
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             fontFamily = FontFamily.Monospace,
                             color = AiriTheme.onSurfaceVariant,
                             maxLines = 3
                         )
                     }
                     if (result.result.rows.isEmpty()) {
-                        Text(stringResource(R.string.dev_no_rows), fontSize = 11.sp, color = AiriTheme.onSurfaceVariant)
+                        Text(stringResource(R.string.dev_no_rows), fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
                     }
                 }
             }
             is DatabaseLabManager.Execution.Rejected -> DevCard(title = stringResource(R.string.dev_query_blocked)) {
-                Text(result.reason, fontSize = 11.sp, color = SemanticError)
+                Text(result.reason, fontSize = 12.sp, color = SemanticError)
             }
             is DatabaseLabManager.Execution.Failed -> DevCard(title = stringResource(R.string.dev_query_failed)) {
-                Text(result.reason, fontSize = 11.sp, color = SemanticError)
+                Text(result.reason, fontSize = 12.sp, color = SemanticError)
             }
             null -> Unit
         }
@@ -547,8 +547,8 @@ private fun DevCard(title: String, content: @Composable ColumnScope.() -> Unit) 
 @Composable
 private fun DevRow(label: String, value: String) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, fontSize = 11.sp, color = AiriTheme.onSurfaceVariant.copy(alpha = 0.45f))
-        Text(value, fontSize = 11.sp, color = AiriTheme.onBackground.copy(alpha = 0.85f), fontFamily = FontFamily.Monospace)
+        Text(label, fontSize = 12.sp, color = AiriTextTertiary)
+        Text(value, fontSize = 12.sp, color = AiriTheme.onBackground.copy(alpha = 0.85f), fontFamily = FontFamily.Monospace)
     }
 }
 // Renders RuntimeProfiler data on the developer diagnostics tab.
@@ -566,17 +566,17 @@ private fun ProfilerTab() {
             DevCard(stringResource(R.string.dev_profiler_latency)) {
                 if (report.buckets.isEmpty()) {
                     Text(stringResource(R.string.dev_no_profiling_data),
-                        fontSize = 11.sp, color = AiriTheme.onSurfaceVariant.copy(0.5f))
+                        fontSize = 12.sp, color = AiriTextTertiary)
                 } else {
                     report.buckets.take(8).forEach { b ->
                         Column(modifier = Modifier.padding(bottom = 4.dp)) {
-                            Text(b.key, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = AiriTheme.onBackground)
+                            Text(b.key, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = AiriTheme.onBackground)
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 listOf("avg" to "${b.avgMs}ms", "p95" to "${b.p95Ms}ms", "max" to "${b.maxMs}ms", "n" to "${b.count}")
                                     .forEach { (l, v) ->
                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Text(v, fontSize = 11.sp, color = AiriTheme.onBackground.copy(0.85f), fontFamily = FontFamily.Monospace)
-                                            Text(l, fontSize = 9.sp, color = AiriTheme.outline.copy(0.45f))
+                                            Text(v, fontSize = 12.sp, color = AiriTheme.onBackground.copy(0.85f), fontFamily = FontFamily.Monospace)
+                                            Text(l, fontSize = 12.sp, color = AiriTheme.outline.copy(0.45f))
                                         }
                                     }
                             }
@@ -609,7 +609,7 @@ private fun ProfilerTab() {
 
         item {
             Text(stringResource(R.string.dev_refresh_hint),
-                fontSize = 10.sp, color = AiriTheme.outline.copy(0.3f),
+                fontSize = 12.sp, color = AiriTheme.outline.copy(0.3f),
                 modifier = Modifier.padding(top = 4.dp))
         }
     }

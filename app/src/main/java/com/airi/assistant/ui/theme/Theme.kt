@@ -1,5 +1,8 @@
 package com.airi.assistant.ui.theme
 
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.CompositionLocalProvider
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -26,37 +29,37 @@ import androidx.core.view.WindowCompat
 internal val DarkColorScheme = darkColorScheme(
     primary = Color(0xFFFFFFFF),
     onPrimary = Color(0xFF151515),
-    primaryContainer = Color(0xFF363636),
+    primaryContainer = Color(0xFF3D3D44),
     onPrimaryContainer = Color(0xFFF4F4F5),
-    inversePrimary = Color(0xFF151515),
-    secondary = Color(0xFFD4D4D6),
-    onSecondary = Color(0xFF151515),
-    secondaryContainer = Color(0xFF363636),
+    inversePrimary = Color(0xFF0B0B0C),
+    secondary = Color(0xFFB4B4BB),
+    onSecondary = Color(0xFF0B0B0C),
+    secondaryContainer = Color(0xFF3D3D44),
     onSecondaryContainer = Color(0xFFF4F4F5),
     tertiary = Color(0xFF30D158),
-    onTertiary = Color(0xFF151515),
-    tertiaryContainer = Color(0xFF262626),
+    onTertiary = Color(0xFF0B0B0C),
+    tertiaryContainer = Color(0xFF2D2D32),
     onTertiaryContainer = Color(0xFFF4F4F5),
-    background = Color(0xFF151515),
+    background = Color(0xFF0B0B0C),
     onBackground = Color(0xFFF4F4F5),
-    surface = Color(0xFF1C1C1C),
+    surface = Color(0xFF1F1F23),
     onSurface = Color(0xFFF4F4F5),
-    surfaceVariant = Color(0xFF262626),
-    onSurfaceVariant = Color(0xFFD4D4D6),
-    surfaceTint = Color(0xFF1C1C1C),
+    surfaceVariant = Color(0xFF2D2D32),
+    onSurfaceVariant = Color(0xFFB4B4BB),
+    surfaceTint = Color(0xFF1F1F23),
     inverseSurface = Color(0xFFF4F4F5),
-    inverseOnSurface = Color(0xFF151515),
-    outline = Color(0xFF303030),
-    outlineVariant = Color(0xFF303030),
-    surfaceBright = Color(0xFF262626),
-    surfaceDim = Color(0xFF151515),
-    surfaceContainerLowest = Color(0xFF151515),
-    surfaceContainerLow = Color(0xFF1C1C1C),
-    surfaceContainer = Color(0xFF1C1C1C),
-    surfaceContainerHigh = Color(0xFF262626),
-    surfaceContainerHighest = Color(0xFF262626),
+    inverseOnSurface = Color(0xFF0B0B0C),
+    outline = Color(0xFF46464E),
+    outlineVariant = Color(0xFF46464E),
+    surfaceBright = Color(0xFF2D2D32),
+    surfaceDim = Color(0xFF0B0B0C),
+    surfaceContainerLowest = Color(0xFF0B0B0C),
+    surfaceContainerLow = Color(0xFF1F1F23),
+    surfaceContainer = Color(0xFF1F1F23),
+    surfaceContainerHigh = Color(0xFF2D2D32),
+    surfaceContainerHighest = Color(0xFF2D2D32),
     error = Color(0xFFFF453A),
-    onError = Color(0xFF151515),
+    onError = Color(0xFF0B0B0C),
     errorContainer = Color(0xFF3A1F1E),
     onErrorContainer = Color(0xFFFFDAD6),
 )
@@ -64,35 +67,35 @@ internal val DarkColorScheme = darkColorScheme(
 internal val AmoledColorScheme = darkColorScheme(
     primary = Color(0xFFFFFFFF),
     onPrimary = Color(0xFF000000),
-    primaryContainer = Color(0xFF262626),
+    primaryContainer = Color(0xFF2F2F34),
     onPrimaryContainer = Color(0xFFF4F4F5),
     inversePrimary = Color(0xFF000000),
-    secondary = Color(0xFFD4D4D6),
+    secondary = Color(0xFFB4B4BB),
     onSecondary = Color(0xFF000000),
-    secondaryContainer = Color(0xFF262626),
+    secondaryContainer = Color(0xFF2F2F34),
     onSecondaryContainer = Color(0xFFF4F4F5),
     tertiary = Color(0xFF30D158),
     onTertiary = Color(0xFF000000),
-    tertiaryContainer = Color(0xFF1C1C1C),
+    tertiaryContainer = Color(0xFF242428),
     onTertiaryContainer = Color(0xFFF4F4F5),
     background = Color(0xFF000000),
     onBackground = Color(0xFFF4F4F5),
-    surface = Color(0xFF0E0E0E),
+    surface = Color(0xFF161618),
     onSurface = Color(0xFFF4F4F5),
-    surfaceVariant = Color(0xFF1C1C1C),
-    onSurfaceVariant = Color(0xFFD4D4D6),
-    surfaceTint = Color(0xFF0E0E0E),
+    surfaceVariant = Color(0xFF242428),
+    onSurfaceVariant = Color(0xFFB4B4BB),
+    surfaceTint = Color(0xFF161618),
     inverseSurface = Color(0xFFF4F4F5),
     inverseOnSurface = Color(0xFF000000),
-    outline = Color(0xFF262626),
-    outlineVariant = Color(0xFF262626),
-    surfaceBright = Color(0xFF1C1C1C),
+    outline = Color(0xFF3A3A40),
+    outlineVariant = Color(0xFF3A3A40),
+    surfaceBright = Color(0xFF242428),
     surfaceDim = Color(0xFF000000),
     surfaceContainerLowest = Color(0xFF000000),
-    surfaceContainerLow = Color(0xFF0E0E0E),
-    surfaceContainer = Color(0xFF0E0E0E),
-    surfaceContainerHigh = Color(0xFF1C1C1C),
-    surfaceContainerHighest = Color(0xFF1C1C1C),
+    surfaceContainerLow = Color(0xFF161618),
+    surfaceContainer = Color(0xFF161618),
+    surfaceContainerHigh = Color(0xFF242428),
+    surfaceContainerHighest = Color(0xFF242428),
     error = Color(0xFFFF453A),
     onError = Color(0xFF000000),
     errorContainer = Color(0xFF2A1514),
@@ -149,8 +152,8 @@ private val AIRITypography = Typography(
     bodyMedium     = TextStyle(fontWeight = FontWeight.Normal,   fontSize = 15.sp, lineHeight = 23.sp),
     bodySmall      = TextStyle(fontWeight = FontWeight.Normal,   fontSize = 13.sp, lineHeight = 19.sp),
     labelLarge     = TextStyle(fontWeight = FontWeight.Medium,   fontSize = 13.sp, lineHeight = 18.sp),
-    labelMedium    = TextStyle(fontWeight = FontWeight.Medium,   fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.3.sp),
-    labelSmall     = TextStyle(fontWeight = FontWeight.Medium,   fontSize = 10.sp, lineHeight = 14.sp, letterSpacing = 0.4.sp),
+    labelMedium    = TextStyle(fontWeight = FontWeight.Medium,   fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.3.sp),
+    labelSmall     = TextStyle(fontWeight = FontWeight.Medium,   fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.4.sp),
 )
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -158,6 +161,8 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is ContextWrapper -> baseContext.findActivity()
     else -> null
 }
+
+private const val AIRI_TEXT_SCALE = 1.08f
 
 /**
  * Root theme composable.
@@ -196,11 +201,21 @@ fun AiriTheme(content: @Composable () -> Unit) {
         }
     }
 
+    val accent by themePrefs.accent.collectAsState()
+    AiriPalette.accent = accent
+    val accented = colorScheme.copy(primary = CosmicAccent, onPrimary = CosmicOnAccent)
+
+    val density = LocalDensity.current
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = accented,
         typography  = AIRITypography,
-        content     = content,
-    )
+    ) {
+        // One knob for reading size: scales every sp on screen, on top of the system font setting.
+        CompositionLocalProvider(
+            LocalDensity provides Density(density.density, density.fontScale * AIRI_TEXT_SCALE),
+            content = content,
+        )
+    }
 }
 
 /**

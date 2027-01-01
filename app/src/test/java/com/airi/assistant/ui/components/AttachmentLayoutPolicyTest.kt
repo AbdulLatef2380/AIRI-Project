@@ -87,14 +87,11 @@ class AttachmentLayoutPolicyTest {
             val available = screen - 16f
             val thumb = AttachmentLayoutPolicy.resolve(AttachmentPresentationContext.COMPOSER, AttachmentPresentationKind.IMAGE, true, available)
             assertEquals(AttachmentLayoutVariant.MEDIA_THUMB, thumb.variant)
-            assertTrue(thumb.widthDp in 72f..88f && thumb.heightDp in 72f..88f)
+            assertEquals(58f, thumb.widthDp, 0.01f)
+            assertEquals(58f, thumb.heightDp, 0.01f)
             val tile = AttachmentLayoutPolicy.resolve(AttachmentPresentationContext.COMPOSER, AttachmentPresentationKind.DOCUMENT, false, available)
-            assertEquals(AttachmentLayoutVariant.DOC_TILE, tile.variant)
-            assertTrue(tile.heightDp in 64f..72f)
-            assertFalse("tile must grow with font scale", tile.heightIsExact)
-            assertTrue("thumbnail stays exact", thumb.heightIsExact)
-            assertTrue(tile.iconBoxDp in 36f..40f)
-            assertTrue(tile.widthDp in AttachmentLayoutPolicy.COMPOSER_TILE_MIN_WIDTH_DP..AttachmentLayoutPolicy.COMPOSER_TILE_MAX_WIDTH_DP)
+            assertEquals("files share the thumbnail shape", thumb, tile)
+            assertTrue(thumb.heightIsExact)
         }
     }
 

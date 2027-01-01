@@ -1,24 +1,22 @@
 package com.airi.assistant.ui.computer
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import kotlin.math.roundToInt
+import androidx.compose.material3.Slider
+import com.airi.assistant.ui.theme.AiriLive
+import androidx.compose.foundation.layout.fillMaxSize
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.text.format.DateUtils
 import android.widget.Toast
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -36,7 +34,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -74,7 +71,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -176,24 +172,35 @@ internal fun AiriComputerSheet(
     ) {
         Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("airi-computer")) {
             SheetHeader(timeline, achievements, artifacts)
-            PrimaryTabRow(selectedTabIndex = tab.ordinal, containerColor = Color.Transparent) {
-                ComputerTab.entries.forEach { entry ->
+            // A tab with nothing in it is not offered.
+            val hasResults = achievements.files.isNotEmpty() || achievements.commands.isNotEmpty() ||
+                achievements.sources.isNotEmpty() || artifacts.isNotEmpty()
+            val tabs = listOfNotNull(
+                ComputerTab.STEPS,
+                ComputerTab.SCREEN,
+                ComputerTab.ACHIEVEMENTS.takeIf { hasResults },
+                ComputerTab.TASKS.takeIf { hasTasks() },
+            )
+            val current = if (tab in tabs) tab else ComputerTab.STEPS
+            PrimaryTabRow(selectedTabIndex = tabs.indexOf(current), containerColor = Color.Transparent) {
+                tabs.forEach { entry ->
                     Tab(
-                        selected = entry == tab,
+                        selected = entry == current,
                         onClick = { onTab(entry) },
                         text = { Text(stringResource(tabLabel(entry)), maxLines = 1) },
                     )
                 }
             }
+            ApprovalCard(executionId)
             Column(Modifier.fillMaxWidth().height(bodyHeight)) {
-                when (tab) {
+                when (current) {
                     ComputerTab.SCREEN -> ScreenPane(executionId, timeline, step, pinnedStepId != null, snapshots, onPin)
                     ComputerTab.ACHIEVEMENTS -> AchievementsPane(achievements, artifacts, onOpenArtifact) {
                         onPin(it)
                         onTab(ComputerTab.SCREEN)
                     }
                     ComputerTab.TASKS -> TasksPane()
-                    ComputerTab.STEPS -> StepsPane(executionId, timeline.steps, step.id) {
+                    ComputerTab.STEPS -> StepsPane(executionId, timeline.steps, step.id, timeline.current != null) {
                         onPin(it)
                         onTab(ComputerTab.SCREEN)
                     }
@@ -342,9 +349,14 @@ private fun ScreenPane(
                 }
             }
         }
-        // Each step starts at its own top.
+        // The screen: a framed window holding what this step shows. Each step starts at its own top.
         key(step.id) {
-            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).testTag("airi-computer-screen")) {
+            Column(
+                Modifier.fillMaxWidth().weight(1f).clip(AIRIShapes.md)
+                    .border(1.dp, traceColors().frame, AIRIShapes.md)
+                    .verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 4.dp)
+                    .testTag("airi-computer-screen"),
+            ) {
                 StepFrame(executionId, step.actionId)
                 when (surface) {
                     ComputerSurface.WEB -> WebSurface(detail)
@@ -354,59 +366,54 @@ private fun ScreenPane(
                 }
             }
         }
-        Rail(timeline.steps, step.id, onPin)
-        SteerBox(executionId, running = timeline.current != null)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(enabled = index > 0, onClick = { onPin(timeline.steps[index - 1].id) }) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.activity_previous))
             }
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                if (pinned && timeline.current != null) {
-                    TextButton(onClick = { onPin(null) }) { Text(stringResource(R.string.activity_computer_live)) }
-                } else {
-                    Text("${index + 1} / ${timeline.steps.size}", style = MaterialTheme.typography.labelMedium)
-                }
-            }
             IconButton(enabled = index < timeline.steps.lastIndex, onClick = { onPin(timeline.steps[index + 1].id) }) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = stringResource(R.string.activity_next))
             }
-        }
-    }
-}
-
-/** One segment per step, coloured by what the step was. Tap a segment to see it. */
-@Composable
-private fun Rail(steps: List<ActivityStep>, shownId: String, onPin: (String?) -> Unit) {
-    val pulse = rememberInfiniteTransition(label = "rail").animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
-        label = "segment",
-    )
-    BoxWithConstraints(Modifier.fillMaxWidth().testTag("airi-computer-rail")) {
-        // Segments share the width until they would be too thin to hit; then the rail scrolls.
-        val segment = maxOf(maxWidth / steps.size.coerceAtLeast(1), 14.dp)
-        val scroll = rememberScrollState()
-        Row(Modifier.horizontalScroll(scroll)) {
-            steps.forEach { step ->
-                val label = "${stepLabel(step)}. ${stringResource(stateText(step.state))}"
-                val color = if (step.state == StepState.FAILED) traceFailureColor() else kindColor(step.kind)
-                val isShown = step.id == shownId
-                Box(
-                    Modifier.width(segment).height(32.dp)
-                        .clickable(role = Role.Button) { onPin(step.id) }
-                        .semantics { contentDescription = label; selected = isShown }
-                        .padding(horizontal = 1.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier.fillMaxWidth().height(if (isShown) 14.dp else 6.dp).clip(AIRIShapes.xs)
-                            .graphicsLayer { alpha = if (step.state == StepState.RUNNING) pulse.value else 1f }
-                            .background(if (step.state == StepState.INTERRUPTED) color.copy(alpha = 0.35f) else color),
-                    )
+            Text("${index + 1} / ${timeline.steps.size}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+            if (timeline.current != null) {
+                TextButton(enabled = pinned, onClick = { onPin(null) }) {
+                    Text(stringResource(R.string.activity_computer_live), color = if (pinned) AiriTheme.onSurfaceVariant else AiriLive)
                 }
             }
         }
+        if (timeline.steps.size > 1) {
+            Slider(
+                value = index.coerceAtLeast(0).toFloat(),
+                onValueChange = { onPin(timeline.steps[it.roundToInt()].id) },
+                valueRange = 0f..timeline.steps.lastIndex.toFloat(),
+                steps = (timeline.steps.size - 2).coerceAtLeast(0),
+                modifier = Modifier.testTag("airi-computer-rail"),
+            )
+        }
+        // The calls around the one on screen, one tap away.
+        val from = (index - 1).coerceAtMost(timeline.steps.size - 3).coerceAtLeast(0)
+        timeline.steps.drop(from).take(3).forEach { call -> CallRow(executionId, call, call.id == step.id) { onPin(call.id) } }
+        SteerBox(executionId, running = timeline.current != null)
+    }
+}
+
+@Composable
+private fun CallRow(executionId: String, step: ActivityStep, shown: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 4.dp).clip(AIRIShapes.md)
+            .background(if (shown) traceColors().frame else Color.Transparent)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { selected = shown }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(kindIconFor(step.kind), contentDescription = null, tint = kindColor(step.kind), modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            LiveStepStore.get(executionId, step.actionId)?.label ?: stepLabel(step),
+            style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(stringResource(stateText(step.state)), style = MaterialTheme.typography.labelSmall, color = stateColor(step.state))
     }
 }
 
@@ -431,14 +438,14 @@ private fun StepFrame(executionId: String, actionId: String?) {
 @Composable
 private fun WebSurface(detail: LiveStepDetail?) {
     val context = LocalContext.current
-    val inputs = detail?.inputs.orEmpty()
+    val inputs = detail?.inputs.orEmpty().filterKeys { it != LiveStepStore.AGENT_KEY }
     val output = detail?.output.orEmpty()
     val links = remember(detail) { (listOfNotNull(inputs["url"]) + extractLinks(output)).distinct() }
     var preview by rememberSaveable { mutableStateOf<String?>(null) }
 
     (inputs["url"] ?: inputs["query"])?.let { address ->
         Row(
-            Modifier.fillMaxWidth().clip(AIRIShapes.md).background(AiriTheme.onSurface.copy(alpha = 0.06f))
+            Modifier.fillMaxWidth().clip(AIRIShapes.md).background(AiriTheme.onSurface.copy(alpha = 0.08f))
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -553,7 +560,7 @@ private fun FileContents(name: String, before: String, after: String, cut: Boole
 
 @Composable
 private fun ToolSurface(detail: LiveStepDetail?) {
-    val inputs = detail?.inputs.orEmpty()
+    val inputs = detail?.inputs.orEmpty().filterKeys { it != LiveStepStore.AGENT_KEY }
     val output = detail?.output.orEmpty()
     if (inputs.isEmpty() && output.isEmpty()) {
         Note(R.string.activity_computer_empty)
@@ -778,14 +785,30 @@ private fun LineCounts(added: Int, removed: Int) {
 
 /** The run as one thread: a node per step, with the evidence that was actually recorded. */
 @Composable
-private fun StepsPane(executionId: String, steps: List<ActivityStep>, shownId: String, onShowStep: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().fillMaxHeight().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        steps.forEachIndexed { index, step ->
-            val detail = LiveStepStore.get(executionId, step.actionId)
+private fun StepsPane(executionId: String, steps: List<ActivityStep>, shownId: String, running: Boolean, onShowStep: (String) -> Unit) {
+    val revision by LiveStepStore.revision.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(top = 16.dp)) {
+        val segments = branchSteps(steps) { LiveStepStore.get(executionId, it.actionId)?.inputs?.get(LiveStepStore.AGENT_KEY) }
+        segments.forEach { segment ->
+        segment.agent?.let { agent ->
+            Text(
+                stringResource(R.string.computer_branch, agent),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(start = 24.dp, bottom = 8.dp),
+            )
+        }
+        segment.steps.forEachIndexed { index, step ->
+            val detail = remember(revision, step.actionId) { LiveStepStore.get(executionId, step.actionId) }
             val subject = detail?.let { it.inputs["query"] ?: it.inputs["command"] ?: it.inputs["url"] ?: fileNameOf(it) }
-            val color = if (step.state == StepState.FAILED) traceFailureColor() else kindColor(step.kind)
+            val color = when (step.state) {
+                StepState.FAILED -> traceFailureColor()
+                StepState.WAITING -> traceWarningColor()
+                StepState.RUNNING -> AiriLive
+                else -> kindColor(step.kind)
+            }
             Row(
-                Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+                Modifier.fillMaxWidth().padding(start = if (segment.agent != null) 24.dp else 0.dp).height(IntrinsicSize.Min)
                     .clickable(role = Role.Button) { onShowStep(step.id) },
             ) {
                 Column(Modifier.width(20.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -794,7 +817,7 @@ private fun StepsPane(executionId: String, steps: List<ActivityStep>, shownId: S
                             .background(if (step.id == shownId) color else Color.Transparent)
                             .border(3.dp, color, CircleShape),
                     )
-                    if (index < steps.lastIndex) {
+                    if (index < segment.steps.lastIndex) {
                         Box(Modifier.width(2.dp).weight(1f).background(traceColors().frame))
                     }
                 }
@@ -819,13 +842,40 @@ private fun StepsPane(executionId: String, steps: List<ActivityStep>, shownId: S
                         Text(
                             stringResource(R.string.computer_proof_saved, written.lines().size),
                             style = MaterialTheme.typography.labelSmall,
-                            color = traceSuccessColor(),
+                            color = AiriTheme.onSurfaceVariant,
+                        )
+                    }
+                    // What the call is producing: the end of its output, or the start of what it wrote.
+                    val preview = detail?.output?.takeIf(String::isNotBlank)?.trimEnd()?.lines()?.takeLast(3)
+                        ?: written?.lines()?.take(3)
+                    if (preview != null && (step.id == shownId || step.state != StepState.DONE)) {
+                        Text(
+                            preview.joinToString("\n"),
+                            color = traceColors().codeText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Content),
+                            maxLines = 3, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp).clip(AIRIShapes.md)
+                                .background(traceColors().code).padding(8.dp),
                         )
                     }
                 }
             }
         }
     }
+        }
+        SteerBox(executionId, running)
+    }
+}
+
+private val FINISHED_TASKS = setOf(DurableTaskStatus.COMPLETED, DurableTaskStatus.FAILED, DurableTaskStatus.CANCELLED)
+
+@Composable
+private fun hasTasks(): Boolean {
+    val source = remember {
+        runCatching { ServiceLocator.durableTaskManager.tasks }.getOrElse { MutableStateFlow(emptyList()) }
+    }
+    val tasks by source.collectAsStateWithLifecycle()
+    return tasks.isNotEmpty()
 }
 
 // ── Guidance and background tasks ────────────────────────────────────────────

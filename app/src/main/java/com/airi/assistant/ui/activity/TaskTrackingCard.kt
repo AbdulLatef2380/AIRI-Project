@@ -152,7 +152,7 @@ fun TaskTrackingCard(
                     Text(
                         task.status.name.lowercase().replace('_', ' '),
                         color = statusColor,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         modifier = Modifier.testTag("task-status"),
                     )
                 }
@@ -160,15 +160,15 @@ fun TaskTrackingCard(
                     Text(
                         stringResource(R.string.task_tracking_priority, task.priority),
                         color = AiriTheme.onSurfaceVariant,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         modifier = Modifier.weight(1f).testTag("task-priority"),
                     )
                     if (task.status == DurableTaskStatus.QUEUED) {
                         TextButton(onClick = { onPriorityChange(task.priority - 1) }) {
-                            Text(stringResource(R.string.task_tracking_priority_lower), fontSize = 10.sp)
+                            Text(stringResource(R.string.task_tracking_priority_lower), fontSize = 12.sp)
                         }
                         TextButton(onClick = { onPriorityChange(task.priority + 1) }) {
-                            Text(stringResource(R.string.task_tracking_priority_raise), fontSize = 10.sp)
+                            Text(stringResource(R.string.task_tracking_priority_raise), fontSize = 12.sp)
                         }
                     }
                 }
@@ -223,14 +223,14 @@ fun TaskTrackingCard(
                     Text(
                         stringResource(R.string.task_tracking_recent_events),
                         color = CosmicAccent,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     recentEvents.forEach { event ->
                         Text(
                             text = safeTaskText(event.summary, sensitiveHidden),
                             color = AiriTheme.onSurfaceVariant,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -298,7 +298,7 @@ fun TaskTrackingCard(
 @Composable
 private fun InfoLine(label: String, value: String, tag: String) {
     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-        Text(label, color = AiriTheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         Text(
             value,
             color = AiriTheme.onBackground,

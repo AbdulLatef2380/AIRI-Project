@@ -95,6 +95,7 @@ object LlmCertPins {
             builder.certificatePinner(pinner)
         }
 
+        builder.addNetworkInterceptor(com.airi.assistant.net.CredentialRedirectGuard)
         return builder.apply(customize).build()
     }
 }

@@ -24,18 +24,23 @@ object QuestionToolExposurePolicy {
 
     /**
      * Report 1, item 2 (stage 29): tools the on-device model may keep for a plain question.
-     * Offline-safe and tiny: no `web_search`, since the device may have no network and the
-     * schema is the largest of the three.
+     * Offline-safe and tiny. `web_search` is added only when the caller says the
+     * device is online and web access is allowed.
      */
     val LOCAL_QUESTION_TOOLS: Set<String> = setOf("current_time", "memory_recall")
 
     /** Minimum free content window (tokens) before the device model gets any tool block. */
     const val LOCAL_MIN_AVAILABLE_TOKENS = 3_072
 
-    private fun forProvider(providerId: String, localAvailableTokens: Int, tools: List<ToolSchema>): List<ToolSchema> {
+    /** Offline and a few tokens: still offered when the window is too small for a tool block. */
+    val SMALL_WINDOW_TOOLS: Set<String> = setOf("current_time")
+
+    private fun forProvider(providerId: String, localAvailableTokens: Int, online: Boolean, tools: List<ToolSchema>): List<ToolSchema> {
         val allowed = if (ContributorBudgetPolicy.isLocalProvider(providerId)) {
-            if (localAvailableTokens < LOCAL_MIN_AVAILABLE_TOKENS) return emptyList()
-            LOCAL_QUESTION_TOOLS
+            if (localAvailableTokens < LOCAL_MIN_AVAILABLE_TOKENS) {
+                return tools.filter { it.name in SMALL_WINDOW_TOOLS && !it.dangerous }
+            }
+            if (online) READ_ONLY_QUESTION_TOOLS else LOCAL_QUESTION_TOOLS
         } else READ_ONLY_QUESTION_TOOLS
         return tools.filter { it.name in allowed && !it.dangerous }
     }
@@ -46,9 +51,10 @@ object QuestionToolExposurePolicy {
         providerId: String,
         availableTools: List<ToolSchema>,
         localAvailableTokens: Int = 0,
+        online: Boolean = false,
     ): List<ToolSchema> {
         if (kind != ChatIntent.Kind.QUESTION || queryType != QueryType.SIMPLE) return emptyList()
-        return forProvider(providerId, localAvailableTokens, availableTools)
+        return forProvider(providerId, localAvailableTokens, online, availableTools)
     }
 
     /**
@@ -66,8 +72,9 @@ object QuestionToolExposurePolicy {
         providerId: String,
         availableTools: List<ToolSchema>,
         localAvailableTokens: Int = 0,
+        online: Boolean = false,
     ): List<ToolSchema>? {
         if (queryType != QueryType.UNKNOWN || capabilityRequiresTools || userSelectedSkills) return null
-        return forProvider(providerId, localAvailableTokens, availableTools)
+        return forProvider(providerId, localAvailableTokens, online, availableTools)
     }
 }

@@ -3538,7 +3538,7 @@
     <string name="viewer_save_failed">无法保存文件</string>
     <string name="computer_tab_screen">实时</string>
     <string name="computer_tab_achievements">产出</string>
-    <string name="computer_tab_steps">线索</string>
+    <string name="computer_tab_steps">Thread</string>
     <string name="computer_progress">已完成 %1$d/%2$d 步</string>
     <string name="computer_open_achievements">AIRI 电脑：查看成果</string>
     <string name="computer_share_report">分享工作报告</string>
@@ -3994,4 +3994,116 @@
     <string name="agent_trace_title_runtime_response_produced">已生成回复</string>
     <string name="task_tool_load_skill">加载技能</string>
     <string name="agent_docked_dismiss">隐藏任务栏</string>
+    <string name="airi_browser_reopen">重新打开已关闭的标签页</string>
+    <string name="airi_browser_search_pages">搜索</string>
+    <string name="airi_browser_empty">暂无内容</string>
+    <string name="airi_browser_remove">移除</string>
+    <string name="airi_browser_settings">设置</string>
+    <string name="airi_browser_reader">阅读模式</string>
+    <string name="airi_browser_links">页面链接</string>
+    <string name="airi_browser_search_task">Using the browser agent, search the web, read the best sources and answer with their links: </string>
+    <string name="computer_approval_title">Needs your approval</string>
+    <string name="computer_approval_allow">Allow once</string>
+    <string name="computer_approval_deny">Deny</string>
+    <string name="computer_approval_in_tasks">Review this request in the tasks screen.</string>
+    <string name="computer_branch">Branch: %1$s</string>
+    <string name="activity_paused">已暂停 · %1$s</string>
+    <string name="activity_long_open">在 AIRI 电脑中打开</string>
+    <string name="activity_waiting_on">等待你批准：%1$s</string>
+    <string name="plus_starter_website">"创建一个网站，主题是："</string>
+    <string name="plus_starter_app">"开发一个应用，功能是："</string>
+    <string name="plus_starter_slides">"创建一个演示文稿，主题是："</string>
+    <string name="plus_starter_research">"深入研究："</string>
+    <string name="plus_starter_automation">"创建一个自动化流程，用于："</string>
+    <string name="plus_starter_repo">"分析这个代码仓库："</string>
+    <string name="plus_starter_code">"编写代码，实现："</string>
+    <string name="tools_unavailable_this_turn">"本条消息无法启动创作工具。请重新发送；如果仍然出现，请重启应用。"</string>
+    <string name="accent_color">强调色</string>
+    <string name="accent_neutral">白色</string>
+    <string name="accent_blue">蓝色</string>
+    <string name="accent_cyan">青色</string>
+    <string name="accent_green">绿色</string>
+    <string name="accent_lime">青柠色</string>
+    <string name="accent_yellow">黄色</string>
+    <string name="accent_orange">橙色</string>
+    <string name="accent_pink">粉色</string>
+    <string name="accent_magenta">品红色</string>
+    <string name="accent_violet">紫色</string>
+    <string name="skill_cat_ai">人工智能</string>
+    <string name="skill_cat_communication">通讯</string>
+    <string name="skill_cat_data">数据</string>
+    <string name="skill_cat_developer">开发</string>
+    <string name="skill_cat_documents">文档</string>
+    <string name="skill_cat_media">媒体</string>
+    <string name="skill_cat_productivity">效率</string>
+    <string name="skill_cat_search">搜索</string>
+    <string name="notif_title">通知</string>
+    <string name="notif_on_banner">AIRI 可在需要时提醒你</string>
+    <string name="notif_off_banner">此设备的通知已关闭</string>
+    <string name="notif_allow">允许通知</string>
+    <string name="notif_status_on">已开启</string>
+    <string name="notif_status_off">已关闭</string>
+    <string name="notif_status_unused">尚未使用</string>
+    <string name="notif_group_needs">需要你处理</string>
+    <string name="notif_group_work">智能体工作</string>
+    <string name="notif_group_system">提醒与系统</string>
+    <string name="notif_ch_approvals">审批请求</string>
+    <string name="notif_ch_runs">运行完成</string>
+    <string name="notif_ch_background">后台任务</string>
+    <string name="notif_ch_tasks">任务动态</string>
+    <string name="notif_ch_generation">回复生成</string>
+    <string name="notif_ch_downloads">模型下载</string>
+    <string name="notif_ch_reminders">提醒</string>
+    <string name="notif_ch_reengage">回访提醒</string>
+    <string name="notif_ch_general">常规</string>
+    <string name="notif_ch_resources">设备资源</string>
+    <string name="notif_ch_voice">语音会话</string>
+    <string name="notif_ch_hotword">唤醒词监听</string>
+    <string name="notif_ch_wake">检测到唤醒词</string>
+    <string name="notif_ch_share">屏幕共享</string>
+    <string name="notif_ch_computer">设备操控</string>
+    <string name="sec_title">安全</string>
+    <string name="sec_confirm">确认身份</string>
+    <string name="sec_unlock">解锁 AIRI</string>
+    <string name="sec_lock">应用锁</string>
+    <string name="sec_lock_detail">需要屏幕锁或生物识别</string>
+    <string name="sec_no_credential">请先为设备设置屏幕锁</string>
+    <string name="sec_lockdown">锁定模式（部分）</string>
+    <string name="sec_lockdown_detail">阻止大部分应用联网请求，不包括内置浏览器和 Google 服务。开启后请重启应用。</string>
+    <string name="sec_log">安全日志</string>
+    <string name="sec_log_empty">暂无记录</string>
+    <string name="sec_all">退出所有设备</string>
+    <string name="sec_all_detail">本设备也会退出。其他设备可能在约一小时内仍保持登录。</string>
+    <string name="sec_all_failed">退出失败，请检查网络连接。</string>
+    <string name="sec_cancel">取消</string>
+    <string name="block_text">文本</string>
+    <string name="block_writing">写作</string>
+    <string name="block_command">命令</string>
+    <string name="block_data">数据</string>
+    <string name="block_code">代码</string>
+    <string name="hello_with_name">%1$s，%2$s</string>
+    <string name="hello_morning">早上好</string>
+    <string-array name="hello_morning_lines">
+        <item>新的一天，从哪里开始？</item>
+        <item>今天想完成什么？</item>
+        <item>咖啡好了吗？我也准备好了。</item>
+    </string-array>
+    <string name="hello_afternoon">下午好</string>
+    <string-array name="hello_afternoon_lines">
+        <item>今天过得怎么样？</item>
+        <item>把剩下的事做完？</item>
+        <item>需要我分担什么？</item>
+    </string-array>
+    <string name="hello_evening">晚上好</string>
+    <string-array name="hello_evening_lines">
+        <item>今天过得如何？</item>
+        <item>安静的时光，适合一个好点子。</item>
+        <item>今天用什么收尾？</item>
+    </string-array>
+    <string name="hello_night">夜深了</string>
+    <string-array name="hello_night_lines">
+        <item>还没睡？我陪着你。</item>
+        <item>夜里适合思考，在想什么？</item>
+        <item>做件小事就休息吧。</item>
+    </string-array>
 </resources>

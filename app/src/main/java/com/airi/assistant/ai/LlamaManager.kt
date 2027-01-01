@@ -1030,6 +1030,28 @@ class LlamaManager(private val context: Context) {
         }
     }
 
+    /**
+     * One isolated local answer for background work. Unlike [generateStream] it never reads or adds
+     * to the chat history; the next chat turn re-primes the native session from that history.
+     *
+     * @return null when no local model is loaded or it produced nothing.
+     */
+    suspend fun generateIsolated(prompt: String, systemPrompt: String): String? =
+        withContext(llamaDispatcher) {
+            lifecycleLock.withLock {
+                val model = ModelManager.getCurrent()
+                if (!isLoaded || model == null) return@withLock null
+                runCatching { LlamaNative.nativeClearCancel() }
+                val full = systemBlock(model.type, systemPrompt) +
+                    newUserTurnFragment(model.type, prompt, systemPrompt, embedSystem = true)
+                try {
+                    LlamaNative.generateResponse(full).trim().ifBlank { null }
+                } finally {
+                    invalidateSession()
+                }
+            }
+        }
+
     fun generateStream(
         prompt: String,
         systemPrompt: String = defaultSystemPrompt(),

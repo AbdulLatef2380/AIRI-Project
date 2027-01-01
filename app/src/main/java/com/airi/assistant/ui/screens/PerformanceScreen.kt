@@ -285,8 +285,8 @@ private fun PerformanceModeCard(
                         )
                         Text(
                             mode.description,
-                            color    = AiriTheme.onBackground.copy(alpha = 0.55f),
-                            fontSize = 11.sp
+                            color    = AiriTextTertiary,
+                            fontSize = 12.sp
                         )
                     }
                     Text(
@@ -295,8 +295,8 @@ private fun PerformanceModeCard(
                             PerformanceMode.BALANCED -> stringResource(R.string.perf_mode_label_balanced)
                             PerformanceMode.QUALITY  -> stringResource(R.string.perf_mode_label_quality)
                         },
-                        color    = if (selected) CosmicAccent else AiriTheme.onSurface.copy(alpha = 0.3f),
-                        fontSize = 11.sp,
+                        color    = if (selected) CosmicAccent else AiriTextTertiary,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -324,7 +324,7 @@ private fun PerfStatCard(
                 verticalAlignment     = Alignment.CenterVertically
             ) {
                 Text(label, color = AiriTheme.onSurfaceVariant, fontSize = 13.sp)
-                Text(value, color = CosmicAccent.copy(alpha = 0.9f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(value, color = CosmicAccent, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }
             if (idx < rows.lastIndex) {
                 Divider(color = AiriTheme.outline.copy(alpha = 0.04f), modifier = Modifier.padding(vertical = 2.dp))
@@ -486,7 +486,7 @@ private fun SpecDecodingCard() {
         } else {
             stringResource(R.string.spec_acceptance_empty)
         }
-        Text(accText, color = CosmicAccent.copy(alpha = 0.9f), fontSize = 12.sp,
+        Text(accText, color = CosmicAccent, fontSize = 12.sp,
              fontWeight = FontWeight.Medium)
 
         Spacer(Modifier.height(12.dp))

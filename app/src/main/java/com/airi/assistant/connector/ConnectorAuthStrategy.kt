@@ -129,7 +129,7 @@ object ConnectorAuthStrategies {
             runtimeId == "microsoft_graph" -> ConnectorAuthMode.OAUTH2_PKCE
             runtimeId == "box" -> ConnectorAuthMode.OAUTH2_CONFIDENTIAL
             runtimeId == "zapier" -> ConnectorAuthMode.OAUTH2_CONFIDENTIAL
-            runtimeId == "notion" || runtimeId == "notion_mcp" -> ConnectorAuthMode.MCP_CONFIGURATION
+            com.airi.assistant.connector.mcp.remote.McpServerSpecs.get(runtimeId) != null -> ConnectorAuthMode.MCP_CONFIGURATION
             // P2 (item 20): no ordinary connector asks for a pasted credential. Providers with a
             // public-client spec use PKCE; confidential-only providers use the Broker (strategy D).
             // The legacy credential dialogs stay available to debug builds as developer tooling.

@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.screens
 
+import com.airi.assistant.ui.theme.AiriTextTertiary
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import com.airi.assistant.R
 import androidx.compose.ui.res.stringResource
@@ -64,7 +65,7 @@ fun PlanningDashboardScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(stringResource(R.string.planning_no_active_plan), fontSize = 16.sp, color = AiriTheme.onSurfaceVariant)
                         Text(stringResource(R.string.planning_empty_hint),
-                            fontSize = 13.sp, color = AiriTheme.onSurfaceVariant.copy(alpha = 0.6f))
+                            fontSize = 13.sp, color = AiriTextTertiary)
                     }
                 }
             } else {
@@ -97,7 +98,7 @@ fun PlanningDashboardScreen(
                             supportingContent = {
                                 Text(
                                     java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(entry.timestamp)),
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     color = AiriTheme.onSurfaceVariant
                                 )
                             },

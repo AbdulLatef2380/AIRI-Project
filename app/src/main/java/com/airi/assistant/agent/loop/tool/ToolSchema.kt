@@ -284,20 +284,21 @@ object BuiltinTools {
     )
     val PROCESS_IMAGE = ToolSchema(
         name = "process_image", description = "Process a supplied image URI and save a verified AIRI image artifact. This does not generate an image from a prompt.",
-        parameters = mapOf("uri" to ToolSchema.Param("string", "Android content URI", minLength = 1, maxLength = 4096), "filename" to ARTIFACT_NAME), category = ToolSchema.Category.PRODUCTIVITY,
+        parameters = mapOf("uri" to ToolSchema.Param("string", "The airi-attachment:// uri from the attachment metadata, or an Android content URI", minLength = 1, maxLength = 4096), "filename" to ARTIFACT_NAME), category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
     )
     val GENERATE_IMAGE_FROM_PROMPT = ToolSchema(
         name = "generate_image_from_prompt", description = "Generate a polished contemporary image from the user's prompt, preserve the requested subject/style, and save it as a verified AIRI image artifact.",
         parameters = mapOf(
             "prompt" to ToolSchema.Param("string", "Image description sent to the configured image provider", minLength = 1, maxLength = 4_000),
+            "aspect_ratio" to ToolSchema.Param("string", "Image shape; set it when the user asks for one", required = false, allowedValues = setOf("1:1", "16:9", "9:16"), defaultValue = "1:1"),
             "filename" to ARTIFACT_NAME,
         ), category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
     )
     val PROCESS_AUDIO = ToolSchema(
-        name = "process_audio", description = "Trim/remux a supplied audio URI and save a verified AIRI audio artifact. This does not generate audio from a prompt.",
-        parameters = mapOf("uri" to ToolSchema.Param("string", "Android content URI", minLength = 1, maxLength = 4096), "filename" to ARTIFACT_NAME), category = ToolSchema.Category.PRODUCTIVITY,
+        name = "process_audio", description = "Trim an attached audio file with start_seconds/end_seconds and save a verified AIRI audio artifact. This does not generate audio from a prompt.",
+        parameters = mapOf("uri" to ToolSchema.Param("string", "The airi-attachment:// uri from the attachment metadata, or an Android content URI", minLength = 1, maxLength = 4096), "start_seconds" to ToolSchema.Param("number", "Keep from this time, in seconds", required = false), "end_seconds" to ToolSchema.Param("number", "Keep up to this time, in seconds", required = false), "filename" to ARTIFACT_NAME), category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
     )
     val GENERATE_MUSIC_FROM_PROMPT = ToolSchema(
@@ -312,8 +313,8 @@ object BuiltinTools {
         sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
     )
     val PROCESS_VIDEO = ToolSchema(
-        name = "process_video", description = "Remux a supplied video URI and save a verified AIRI video artifact. This does not generate video from a prompt.",
-        parameters = mapOf("uri" to ToolSchema.Param("string", "Android content URI", minLength = 1, maxLength = 4096), "filename" to ARTIFACT_NAME), category = ToolSchema.Category.PRODUCTIVITY,
+        name = "process_video", description = "Trim an attached video with start_seconds/end_seconds (the cut starts at the nearest earlier key frame) and save a verified AIRI video artifact. This does not generate video from a prompt.",
+        parameters = mapOf("uri" to ToolSchema.Param("string", "The airi-attachment:// uri from the attachment metadata, or an Android content URI", minLength = 1, maxLength = 4096), "start_seconds" to ToolSchema.Param("number", "Keep from this time, in seconds", required = false), "end_seconds" to ToolSchema.Param("number", "Keep up to this time, in seconds", required = false), "filename" to ARTIFACT_NAME), category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
     )
     val GENERATE_VIDEO_FROM_PROMPT = ToolSchema(
@@ -330,8 +331,8 @@ object BuiltinTools {
         sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
     )
     val COMPRESS_FILES = ToolSchema(
-        name = "compress_files", description = "Package project-owned AIRI artifacts into a verified ZIP artifact.",
-        parameters = mapOf("artifact_ids" to ToolSchema.Param("string", "Comma-separated artifact IDs", minLength = 1, maxLength = 4096), "filename" to ARTIFACT_NAME), category = ToolSchema.Category.PRODUCTIVITY,
+        name = "compress_files", description = "Package attached files or project-owned AIRI artifacts into a verified ZIP artifact.",
+        parameters = mapOf("artifact_ids" to ToolSchema.Param("string", "Comma-separated artifact IDs and/or airi-attachment:// uris from attachment metadata", minLength = 1, maxLength = 4096), "filename" to ARTIFACT_NAME), category = ToolSchema.Category.PRODUCTIVITY,
         dangerous = true, sideEffectPolicy = ToolSchema.SideEffectPolicy.REQUIRES_DURABLE_CONTEXT,
     )
 
@@ -367,12 +368,12 @@ object BuiltinTools {
 
     val BROWSER_AGENT = ToolSchema(
         name = "browser_agent",
-        description = "Drive AIRI's visible in-app browser: search the web, open an https page, read it (more = rest of the text), go back, scroll, wait for text to appear, click a link or type in a field by ref. Use it when other web tools fail or a page needs a real browser. Payment, sign-in and submitting are done by the user. Use ask when you need information or a decision from the user; never ask for passwords or card numbers.",
+        description = "Drive AIRI's visible in-app browser: search the web, open an https page, read it (more = rest of the text), list the page's links (action=links, text filters them), go back, scroll, wait for text to appear, click a link or type in a field by ref. Use it when other web tools fail or a page needs a real browser. Payment, sign-in and submitting are done by the user. Use ask when you need information or a decision from the user; never ask for passwords or card numbers.",
         parameters = mapOf(
-            "action" to ToolSchema.Param("string", "open, search, read, more, back, click, type, scroll, wait or ask", allowedValues = setOf("open", "search", "read", "more", "back", "click", "type", "scroll", "wait", "ask")),
+            "action" to ToolSchema.Param("string", "open, search, read, more, links, back, click, type, scroll, wait or ask", allowedValues = setOf("open", "search", "read", "more", "links", "back", "click", "type", "scroll", "wait", "ask")),
             "url" to ToolSchema.Param("url", "https URL for open", required = false, maxLength = 4_096, allowedSchemes = setOf("https")),
             "ref" to ToolSchema.Param("string", "Element number from the last read", required = false, maxLength = 4),
-            "text" to ToolSchema.Param("string", "Text for type or wait, the words for search, up for scroll, or the question for ask", required = false, maxLength = 2_000),
+            "text" to ToolSchema.Param("string", "Text for type or wait, the words for search, a filter word for links, up for scroll, or the question for ask", required = false, maxLength = 2_000),
         ),
         category = ToolSchema.Category.SEARCH,
         dangerous = false,

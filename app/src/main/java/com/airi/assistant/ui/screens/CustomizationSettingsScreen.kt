@@ -1,5 +1,9 @@
 package com.airi.assistant.ui.screens
 
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.clickable
+import com.airi.assistant.ui.theme.AiriAccent
 import kotlinx.coroutines.launch
 import com.airi.assistant.ui.components.rememberConfirmAction
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -57,6 +61,7 @@ fun CustomizationSettingsScreen(
     val context            = LocalContext.current
     val themePrefs         = remember { ThemePreferences.get(context) }
     val themeMode          by themePrefs.themeMode.collectAsState()
+    val accent             by themePrefs.accent.collectAsState()
     val preferenceStore    = remember { UserPreferenceProfileStore.get(context) }
     val preferenceProfile  by preferenceStore.profile.collectAsState()
 
@@ -126,6 +131,7 @@ fun CustomizationSettingsScreen(
                 hint = stringResource(R.string.theme_section_hint),
             ) {
                 ThemePicker(selected = themeMode, onSelect = { themePrefs.mode = it })
+                AccentPicker(selected = accent, onSelect = themePrefs::setAccent)
             }
 
             SettingsSection(title = stringResource(R.string.responses_section_title)) {
@@ -269,6 +275,50 @@ private fun FieldLabel(text: String) {
 @Composable
 private fun Caption(text: String) {
     Text(text, fontSize = 12.sp, lineHeight = 17.sp, color = AiriTheme.onSurfaceVariant)
+}
+
+/** A row showing the current accent; tapping it lists every choice with its colour. */
+@Composable
+private fun AccentPicker(selected: AiriAccent, onSelect: (AiriAccent) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val light = AiriTheme.background.luminance() > 0.5f
+    val dot: @Composable (AiriAccent) -> Unit = { accent ->
+        Box(Modifier.size(14.dp).background(Color(if (light) accent.light else accent.dark), CircleShape))
+    }
+    Box {
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable { open = true }.padding(vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(stringResource(R.string.accent_color), color = AiriTheme.onSurface, modifier = Modifier.weight(1f))
+            dot(selected)
+            Text(stringResource(accentLabel(selected)), color = AiriTheme.onSurfaceVariant)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            AiriAccent.entries.forEach { accent ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(accentLabel(accent))) },
+                    leadingIcon = { dot(accent) },
+                    trailingIcon = if (accent == selected) ({ Icon(Icons.Outlined.Check, contentDescription = null) }) else null,
+                    onClick = { onSelect(accent); open = false },
+                )
+            }
+        }
+    }
+}
+
+private fun accentLabel(accent: AiriAccent): Int = when (accent) {
+    AiriAccent.NEUTRAL -> R.string.accent_neutral
+    AiriAccent.BLUE -> R.string.accent_blue
+    AiriAccent.CYAN -> R.string.accent_cyan
+    AiriAccent.GREEN -> R.string.accent_green
+    AiriAccent.LIME -> R.string.accent_lime
+    AiriAccent.YELLOW -> R.string.accent_yellow
+    AiriAccent.ORANGE -> R.string.accent_orange
+    AiriAccent.PINK -> R.string.accent_pink
+    AiriAccent.MAGENTA -> R.string.accent_magenta
+    AiriAccent.VIOLET -> R.string.accent_violet
 }
 
 /** Each tile is painted with the scheme it selects, so the choice is visible before tapping. */

@@ -14,5 +14,8 @@ fun interface CloudHttpTransport {
 
 object DefaultCloudHttpTransport : CloudHttpTransport {
     override fun open(url: String): HttpURLConnection =
-        URL(url).openConnection() as HttpURLConnection
+        (URL(url).openConnection() as HttpURLConnection).apply {
+            // Provider APIs do not redirect, and a redirect would carry the key header with it.
+            instanceFollowRedirects = false
+        }
 }

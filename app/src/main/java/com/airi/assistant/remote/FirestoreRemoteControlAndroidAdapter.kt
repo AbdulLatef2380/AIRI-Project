@@ -1,6 +1,7 @@
 package com.airi.assistant.remote
 
 import com.airi.assistant.domain.auth.AuthService
+import com.airi.assistant.execution.network.ConnectionPolicy
 import com.airi.core.remote.RemoteControlCommandType
 import com.airi.core.remote.RemoteControlPolicy
 import com.google.firebase.Timestamp
@@ -12,7 +13,9 @@ import java.util.Date
 class FirestoreRemoteControlAndroidAdapter(
     private val authService: AuthService,
     private val firestore: FirebaseFirestore? = runCatching { FirebaseFirestore.getInstance() }.getOrNull(),
-    private val nowMillis: () -> Long = System::currentTimeMillis
+    private val nowMillis: () -> Long = System::currentTimeMillis,
+    /** Live network state. Remote actions are refused offline instead of queued silently. */
+    private val isOnline: () -> Boolean = { true },
 ) {
     sealed interface RegistrationResult {
         data object Registered : RegistrationResult
@@ -29,6 +32,7 @@ class FirestoreRemoteControlAndroidAdapter(
         displayName: String,
         capabilities: Set<RemoteControlCommandType>
     ): RegistrationResult {
+        ConnectionPolicy.remoteComputerRefusal(isOnline())?.let { return RegistrationResult.Rejected(it) }
         val ownerId = authService.currentUserId
             ?: return RegistrationResult.Rejected("Sign in is required before registering a paired controller.")
         val database = firestore
@@ -75,6 +79,7 @@ class FirestoreRemoteControlAndroidAdapter(
         text: String? = null,
         correlationId: String
     ): CommandResult {
+        ConnectionPolicy.remoteComputerRefusal(isOnline())?.let { return CommandResult.Rejected(it) }
         val ownerId = authService.currentUserId
             ?: return CommandResult.Rejected("Sign in is required before sending a remote command.")
         val database = firestore

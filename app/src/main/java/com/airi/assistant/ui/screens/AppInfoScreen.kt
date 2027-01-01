@@ -91,8 +91,8 @@ fun AppInfoScreenContent(onBack: () -> Unit) {
                     )
                     Text(
                         "Android Artificial Intelligence Runtime Interface",
-                        color     = AiriTheme.onBackground.copy(alpha = 0.5f),
-                        fontSize  = 11.sp,
+                        color     = AiriTextTertiary,
+                        fontSize  = 12.sp,
                         textAlign = TextAlign.Center,
                         lineHeight = 15.sp
                     )
@@ -106,7 +106,7 @@ fun AppInfoScreenContent(onBack: () -> Unit) {
                         Text(
                             "${stringResource(R.string.version)} ${BuildConfig.VERSION_NAME}",
                             color    = CosmicAccent,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                         )
@@ -124,15 +124,15 @@ fun AppInfoScreenContent(onBack: () -> Unit) {
                 AboutRow(stringResource(R.string.about_device),    "${Build.MANUFACTURER} ${Build.MODEL}")
             }
             AboutCard(icon = Icons.Outlined.Shield, title = stringResource(R.string.about_privacy_title)) {
-                Text(stringResource(R.string.about_privacy_full), color = AiriTheme.onBackground.copy(alpha = 0.72f), fontSize = 13.sp, lineHeight = 20.sp)
+                Text(stringResource(R.string.about_privacy_full), color = AiriTextMuted, fontSize = 13.sp, lineHeight = 20.sp)
             }
             AboutCard(icon = Icons.Outlined.Gavel, title = stringResource(R.string.about_terms)) {
-                Text(stringResource(R.string.about_terms_full), color = AiriTheme.onBackground.copy(alpha = 0.72f), fontSize = 13.sp, lineHeight = 20.sp)
+                Text(stringResource(R.string.about_terms_full), color = AiriTextMuted, fontSize = 13.sp, lineHeight = 20.sp)
             }
             AboutCard(icon = Icons.Outlined.Code, title = stringResource(R.string.about_acknowledgements)) {
                 Text(
                     stringResource(R.string.about_acknowledgements_intro),
-                    color    = AiriTheme.onBackground.copy(alpha = 0.55f),
+                    color    = AiriTextTertiary,
                     fontSize = 12.sp
                 )
                 Spacer(Modifier.height(8.dp))
@@ -153,7 +153,7 @@ fun AppInfoScreenContent(onBack: () -> Unit) {
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(lib,     color = AiriTheme.onBackground.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                        Text(license, color = AiriTheme.onBackground.copy(alpha = 0.38f), fontSize = 11.sp)
+                        Text(license, color = AiriTextTertiary, fontSize = 12.sp)
                     }
                 }
             }
@@ -161,8 +161,8 @@ fun AppInfoScreenContent(onBack: () -> Unit) {
 
             Text(
                 "© 2025 AIRI Project. All rights reserved.",
-                color     = AiriTheme.onBackground.copy(alpha = 0.22f),
-                fontSize  = 11.sp,
+                color     = AiriTextTertiary,
+                fontSize  = 12.sp,
                 textAlign = TextAlign.Center,
                 modifier  = Modifier.fillMaxWidth()
             )
@@ -182,7 +182,7 @@ private fun AboutCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(AIRIShapes.lg)
-            .background(AiriTheme.onSurface.copy(alpha = 0.05f))
+            .background(AiriTheme.onSurface.copy(alpha = 0.08f))
             .border(1.dp, AiriTheme.outline, AIRIShapes.lg)
             .padding(16.dp)
     ) {
@@ -205,7 +205,7 @@ private fun AboutRow(label: String, value: String) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment     = Alignment.CenterVertically
     ) {
-        Text(label, color = AiriTheme.onBackground.copy(alpha = 0.45f), fontSize = 13.sp)
+        Text(label, color = AiriTextTertiary, fontSize = 13.sp)
         Text(value, color = AiriTheme.onBackground.copy(alpha = 0.78f), fontSize = 13.sp)
     }
 }

@@ -51,6 +51,7 @@ internal class AssistantBarView(
     onAllowBubble: () -> Unit,
     onMicPermission: () -> Unit,
     onOpenApp: () -> Unit,
+    onType: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     private val dp = context.resources.displayMetrics.density
@@ -114,7 +115,7 @@ internal class AssistantBarView(
     private val share = Orb(R.drawable.ic_bar_screen, R.string.assistant_bar_share, TEAL, 96, -84, onShareScreen)
     private val live = Orb(R.drawable.ic_bar_wave, R.string.assistant_bar_live, VIOLET, -96, -84, onLive)
     private val mute = Orb(R.drawable.ic_bar_mic, R.string.assistant_bubble_mute, VIOLET, -96, -84, onMute)
-    private val keys = Orb(R.drawable.ic_bar_key, R.string.assistant_bar_type, INDIGO, -128, 28) { typing(true) }
+    private val keys = Orb(R.drawable.ic_bar_key, R.string.assistant_bar_type, INDIGO, -128, 28) { typing(true); onType() }
     private val halt = Orb(R.drawable.ic_bar_stop, R.string.assistant_bar_stop, RED, 0, -112, onStop)
     val stop: View = halt.view
     private val tray = listOf(

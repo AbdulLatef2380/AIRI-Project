@@ -128,7 +128,7 @@ internal object ConnectorApprovalDescription {
             appendWithinLimit("\n") && appendWithinLimit(key) && appendWithinLimit("=") && appendValue(value, ::appendWithinLimit)
 
         input.params.forEach { (key, value) ->
-            if (key != "tool" && !appendField(key, value)) return null
+            if (key != "tool" && key != com.airi.assistant.connector.mcp.remote.McpRemoteTool.TOOL_PARAM && !appendField(key, value)) return null
         }
         if (input.text.isNotBlank() && input.text != input.params["text"] && !appendField("text", input.text)) return null
         return output.toString()

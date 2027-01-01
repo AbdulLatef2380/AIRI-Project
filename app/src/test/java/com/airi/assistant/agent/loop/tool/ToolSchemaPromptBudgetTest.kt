@@ -88,4 +88,23 @@ class ToolSchemaPromptBudgetTest {
         assertTrue(selection.promptBlock.contains(required.name))
         assertTrue(selection.requiredButOmittedToolNames.isEmpty())
     }
+
+    @Test
+    fun smallWindowKeepsParameterMeaningForRequiredTool() {
+        val required = ToolSchema(
+            name = "write_note",
+            description = "x".repeat(900),
+            parameters = mapOf(
+                "content" to ToolSchema.Param(type = "string", description = "Full text of the note"),
+                "tag" to ToolSchema.Param(type = "string", description = "Optional label", required = false),
+            ),
+            requiredForRequest = true,
+        )
+        val block = ToolSchemaPromptBudget.select(
+            listOf(required), maxChars = 1_000, requiredToolNames = setOf(required.name),
+        ).promptBlock
+
+        assertTrue(block.contains("write_note(content*:string, tag:string)"))
+        assertTrue(block.contains("content: Full text of the note"))
+    }
 }

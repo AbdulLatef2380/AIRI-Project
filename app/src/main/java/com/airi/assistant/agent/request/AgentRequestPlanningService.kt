@@ -7,8 +7,10 @@ import com.airi.assistant.agent.loop.tool.ToolSchema
  * provider/runtime facts into the canonical [RequestPlan] consumed by the loop.
  */
 class AgentRequestPlanningService(
+    /** True when the loaded on-device model's context can hold a tool block. */
+    private val localToolsReady: () -> Boolean = { false },
     private val supportResolver: (String) -> ModelToolSupport = { providerId ->
-        ModelToolSupport.resolve(providerId = providerId)
+        ModelToolSupport.resolve(providerId = providerId, localToolsVerified = localToolsReady())
     },
 ) {
     fun plan(

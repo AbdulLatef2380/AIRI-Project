@@ -59,7 +59,7 @@ internal fun ActivityFeedCategoryIcon(category: ActivityCategory, modifier: Modi
     Icon(
         imageVector = image,
         contentDescription = null,
-        tint = AiriTheme.onSurface.copy(alpha = 0.58f),
+        tint = AiriTextTertiary,
         modifier = modifier,
     )
 }

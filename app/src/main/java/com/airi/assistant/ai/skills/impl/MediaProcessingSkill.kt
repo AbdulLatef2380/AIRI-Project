@@ -1,7 +1,6 @@
 package com.airi.assistant.ai.skills.impl
 
 import android.content.Context
-import android.net.Uri
 import com.airi.assistant.ai.skills.AiriSkill
 import com.airi.assistant.ai.skills.SkillContext
 import com.airi.assistant.ai.skills.SkillMemoryAccess
@@ -63,7 +62,7 @@ class MediaProcessingSkill(private val context: Context) : AiriSkill {
         if (uriText.isBlank() || sessionId.isBlank()) return@withContext SkillResult(false, "", "A media URI and active session are required", skillId)
         val service = MediaArtifactService(context, ServiceLocator.artifactManager)
         runCatching {
-            val uri = Uri.parse(uriText)
+            val uri = com.airi.assistant.attachments.MediaSource.uri(context, uriText)
             val operation = params["operation"]?.toString()?.lowercase()
                 ?: if (params.containsKey("maxDimension") || params.containsKey("quality")) "image" else "audio"
             val result = if (operation == "image" || operation == "process_image") {

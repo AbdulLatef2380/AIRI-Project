@@ -311,7 +311,7 @@ fun SkillBuilderScreen(
             if (circuitHealth == SkillCircuitBreaker.SkillHealth.OPEN) {
                 SkillHealthBanner(
                     message = stringResource(R.string.skill_health_disabled),
-                    color = Color(0xFFFF6B6B)
+                    color = SemanticError
                 )
             } else if (circuitHealth == SkillCircuitBreaker.SkillHealth.DEGRADED) {
                 SkillHealthBanner(
@@ -361,7 +361,7 @@ fun SkillBuilderScreen(
             SkillBuilderSection(stringResource(R.string.skill_type)) {
                 Text(
                     stringResource(R.string.skill_type_help),
-                    color = AiriTheme.onBackground.copy(alpha = 0.45f),
+                    color = AiriTextTertiary,
                     fontSize = 12.sp
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -391,7 +391,7 @@ fun SkillBuilderScreen(
                 )
                 Text(
                     stringResource(R.string.skill_http_method),
-                    color = AiriTheme.onBackground.copy(alpha = 0.45f),
+                    color = AiriTextTertiary,
                     fontSize = 12.sp
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -411,15 +411,15 @@ fun SkillBuilderScreen(
                 if (method in listOf("GET", "HEAD")) {
                     Text(
                         stringResource(R.string.skill_read_only_warning),
-                        color = SemanticWarn.copy(alpha = 0.8f),
-                        fontSize = 11.sp
+                        color = SemanticWarn,
+                        fontSize = 12.sp
                     )
                 }
             }
             SkillBuilderSection(stringResource(R.string.skill_headers)) {
                 Text(
                     stringResource(R.string.skill_headers_help),
-                    color = AiriTheme.onBackground.copy(alpha = 0.45f),
+                    color = AiriTextTertiary,
                     fontSize = 12.sp
                 )
                 HeaderEditor(headers)
@@ -427,7 +427,7 @@ fun SkillBuilderScreen(
             SkillBuilderSection(stringResource(R.string.skill_body_template)) {
                 Text(
                     stringResource(R.string.skill_body_help),
-                    color = AiriTheme.onBackground.copy(alpha = 0.45f),
+                    color = AiriTextTertiary,
                     fontSize = 12.sp
                 )
                 SkillTextField(
@@ -508,7 +508,7 @@ private data class TestResult(
 
 @Composable
 private fun TestResultDialog(result: TestResult, onDismiss: () -> Unit) {
-    val statusColor = if (result.success) Color(0xFF3DDC97) else Color(0xFFFF6B6B)
+    val statusColor = if (result.success) SemanticSuccess else SemanticError
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -542,7 +542,7 @@ private fun TestResultDialog(result: TestResult, onDismiss: () -> Unit) {
 
             if (result.success && result.rawOutput.isNotBlank()) {
                 val formatted = remember(result.rawOutput) { formatSkillOutput(result.rawOutput) }
-                Text(stringResource(R.string.skill_builder_response), color = AiriTheme.onBackground.copy(alpha = 0.45f), fontSize = 11.sp)
+                Text(stringResource(R.string.skill_builder_response), color = AiriTextTertiary, fontSize = 12.sp)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -553,7 +553,7 @@ private fun TestResultDialog(result: TestResult, onDismiss: () -> Unit) {
                 ) {
                     Text(
                         text = formatted,
-                        color = Color(0xFF3DDC97).copy(alpha = 0.9f),
+                        color = SemanticSuccess,
                         fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace
                     )
@@ -561,26 +561,26 @@ private fun TestResultDialog(result: TestResult, onDismiss: () -> Unit) {
             }
 
             if (!result.errorMessage.isNullOrBlank()) {
-                Text(stringResource(R.string.skill_builder_error), color = AiriTheme.onBackground.copy(alpha = 0.45f), fontSize = 11.sp)
+                Text(stringResource(R.string.skill_builder_error), color = AiriTextTertiary, fontSize = 12.sp)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(AIRIShapes.sm)
-                        .background(Color(0xFFFF6B6B).copy(alpha = 0.08f))
-                        .border(1.dp, Color(0xFFFF6B6B).copy(alpha = 0.2f), AIRIShapes.sm)
+                        .background(SemanticError.copy(alpha = 0.08f))
+                        .border(1.dp, SemanticError.copy(alpha = 0.2f), AIRIShapes.sm)
                         .padding(12.dp)
                 ) {
                     Text(
                         text = result.errorMessage.take(600),
-                        color = Color(0xFFFF6B6B).copy(alpha = 0.9f),
+                        color = SemanticError,
                         fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace
                     )
                 }
                 Text(
                     stringResource(R.string.skill_fix_error),
-                    color = AiriTheme.onBackground.copy(alpha = 0.38f),
-                    fontSize = 11.sp
+                    color = AiriTextTertiary,
+                    fontSize = 12.sp
                 )
             }
 
@@ -638,18 +638,18 @@ private fun TemplateVariablesHint() {
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Icon(Icons.Outlined.Info, contentDescription = null, tint = CosmicAccent, modifier = Modifier.size(14.dp))
-            Text(stringResource(R.string.skill_builder_template_vars), color = CosmicAccent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.skill_builder_template_vars), color = CosmicAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
         variables.forEach { (variable, explanation) ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     variable,
-                    color = CosmicAccent.copy(alpha = 0.9f),
-                    fontSize = 11.sp,
+                    color = CosmicAccent,
+                    fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
                     modifier = Modifier.widthIn(min = 160.dp)
                 )
-                Text("— $explanation", color = AiriTheme.onBackground.copy(alpha = 0.45f), fontSize = 11.sp)
+                Text("— $explanation", color = AiriTextTertiary, fontSize = 12.sp)
             }
         }
     }
@@ -675,7 +675,7 @@ private fun PresetCard(preset: SkillPreset, onClick: () -> Unit) {
             Text(
                 stringResource(R.string.skill_apply_template),
                 color = CosmicAccent,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
             )
@@ -697,7 +697,7 @@ private fun SkillBuilderSection(
         modifier = Modifier
             .fillMaxWidth()
             .clip(AIRIShapes.lg)
-            .background(AiriTheme.onSurface.copy(alpha = 0.055f))
+            .background(AiriTheme.onSurface.copy(alpha = 0.08f))
             .border(1.dp, AiriTheme.onSurface.copy(alpha = 0.09f), AIRIShapes.lg)
     ) {
         Row(
@@ -713,7 +713,7 @@ private fun SkillBuilderSection(
                 Icon(
                     imageVector = if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
                     contentDescription = if (expanded) stringResource(R.string.skill_collapse) else stringResource(R.string.skill_expand),
-                    tint = CosmicAccent.copy(alpha = 0.7f),
+                    tint = CosmicAccent,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -761,8 +761,8 @@ private fun SkillTextField(
         if (!helperText.isNullOrBlank()) {
             Text(
                 text = helperText,
-                color = AiriTheme.onBackground.copy(alpha = 0.38f),
-                fontSize = 11.sp,
+                color = AiriTextTertiary,
+                fontSize = 12.sp,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
         }
@@ -798,7 +798,7 @@ private fun HeaderEditor(headers: SnapshotStateList<HeaderInput>) {
                         else headers[index] = HeaderInput(header.id, "", "")
                     }
                 ) {
-                    Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.skill_builder_remove_header_cd), tint = Color(0xFFFF6B6B))
+                    Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.skill_builder_remove_header_cd), tint = SemanticError)
                 }
             }
         }

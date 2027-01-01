@@ -313,7 +313,7 @@ fun PermissionsScreen(onBack: () -> Unit) {
                             )
                             Text(
                                 stringResource(R.string.permissions_capture_status_note),
-                                fontSize = 11.sp, color = AiriTheme.onSurfaceVariant, lineHeight = 15.sp
+                                fontSize = 12.sp, color = AiriTheme.onSurfaceVariant, lineHeight = 15.sp
                             )
                         }
                     }
@@ -462,14 +462,14 @@ private fun PermissionRow(
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(perm.label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = AiriTheme.onBackground)
-                Text(perm.rationale, fontSize = 11.sp, color = AiriTheme.onSurfaceVariant,
+                Text(perm.rationale, fontSize = 12.sp, color = AiriTheme.onSurfaceVariant,
                     lineHeight = 15.sp, maxLines = if (showRationale) Int.MAX_VALUE else 2)
                 if (captureDiagnostic != null) {
                     Text(
                         captureDiagnostic,
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         color = AiriTheme.onSurfaceVariant,
-                        lineHeight = 14.sp,
+                        lineHeight = 16.sp,
                         maxLines = 2,
                     )
                 }
@@ -508,7 +508,7 @@ private fun PermissionRow(
                                 }
                             }
                     ) {
-                        Text(stringResource(R.string.permissions_enable_label), fontSize = 10.sp, color = CosmicAccent,
+                        Text(stringResource(R.string.permissions_enable_label), fontSize = 12.sp, color = CosmicAccent,
                             fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
                     }
                 } else {
@@ -517,13 +517,13 @@ private fun PermissionRow(
                         color = SemanticSuccess.copy(0.12f),
                         modifier = Modifier.border(0.5.dp, SemanticSuccess.copy(0.3f), AIRIShapes.xs)
                     ) {
-                        Text(stringResource(R.string.permissions_status_enabled), fontSize = 10.sp, color = SemanticSuccess,
+                        Text(stringResource(R.string.permissions_status_enabled), fontSize = 12.sp, color = SemanticSuccess,
                             fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
                     }
                 }
             } else if (onRequestPermission != null) {
                 TextButton(onClick = onRequestPermission) {
-                    Text(stringResource(R.string.permissions_enable_label), fontSize = 11.sp)
+                    Text(stringResource(R.string.permissions_enable_label), fontSize = 12.sp)
                 }
             } else {
                 Icon(
@@ -554,7 +554,7 @@ private fun PermissionRow(
                 )
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(stringResource(R.string.permissions_why_needed), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = CosmicAccent)
+                    Text(stringResource(R.string.permissions_why_needed), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = CosmicAccent)
                     Text(perm.whyNeeded, fontSize = 12.sp, color = AiriTheme.onSurfaceVariant, lineHeight = 17.sp)
                 }
             }

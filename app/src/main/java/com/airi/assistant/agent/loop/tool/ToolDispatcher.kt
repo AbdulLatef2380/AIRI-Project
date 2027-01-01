@@ -28,6 +28,8 @@ import com.airi.assistant.execution.privacy.PrivacyGuard
 import com.airi.assistant.core.ExecutionTraceGateway
 import com.airi.assistant.agent.loop.AgentLoopTaskRuntime
 import com.airi.assistant.agent.loop.AgentLoopExecutionContext
+import com.airi.assistant.execution.network.ConnectivityMonitor
+import com.airi.assistant.execution.network.OfflineToolPolicy
 import com.airi.assistant.ui.activity.ActivityCategory
 import com.airi.assistant.domain.tool.TypedArgumentContract
 import java.time.LocalDateTime
@@ -286,6 +288,27 @@ class ToolDispatcher(
             .orEmpty()
     }
 
+    /**
+     * Fails network-bound tools fast while the device has no validated internet. Without this
+     * check, web_search and fetch_url walked through their own fallbacks and browser_agent
+     * tried to load pages before reporting the same failure. The refusal tells the model not to
+     * retry, and the user sees why the step did not run.
+     */
+    private fun offlineRefusalResult(toolName: String, context: Context): ToolResult? {
+        val online = runCatching { ConnectivityMonitor.isOnline(context.applicationContext) }
+            .getOrDefault(true) // an unreadable network state must not block tools
+        val refusal = OfflineToolPolicy.refusalFor(toolName, online) ?: return null
+        ExecutionTraceGateway.emit(
+            com.airi.assistant.ui.activity.ActivityEvent(
+                message = "Internet needed for $toolName: you are offline",
+                detail = "The step was not sent. It can run once the connection is back.",
+                category = ActivityCategory.ROUTING,
+                severity = com.airi.assistant.ui.activity.ActivitySeverity.WARN,
+            )
+        )
+        return ToolResult.Error(message = refusal, code = ToolErrorCodes.NETWORK_UNAVAILABLE, retryable = true)
+    }
+
     suspend fun execute(
         toolName: String,
         args: Map<String, String>,
@@ -302,7 +325,7 @@ class ToolDispatcher(
         cancellationToken: CancellationToken = CancellationToken.NONE,
         skillRuntimeBridge: SkillRuntimeBridge? = null,
         screenModelExposure: ScreenReadConsent.ModelExposure = ScreenReadConsent.ModelExposure.POSSIBLY_CLOUD,
-    ): ToolResult = try {
+    ): ToolResult = offlineRefusalResult(toolName, context) ?: try {
         cancellationToken.throwIfCancelled()
         withTimeout(if (toolName in PROMPT_MEDIA_TOOLS) MEDIA_GENERATION_TIMEOUT_MS else TOOL_TIMEOUT_MS) {
             executeWithinDeadline(

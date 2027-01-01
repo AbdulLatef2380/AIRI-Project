@@ -491,14 +491,14 @@ private fun RunHeader(
                             CircularProgressIndicator(modifier = Modifier.size(10.dp), strokeWidth = 1.5.dp, color = statusColor)
                         }
                         Spacer(Modifier.width(4.dp))
-                        Text(statusText, color = statusColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text(statusText, color = statusColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Text(
-                        timer, color = AiriTheme.onSurfaceVariant, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                        timer, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
                         modifier = Modifier.semantics { contentDescription = timer },
                     )
                     if (modelLine.isNotEmpty()) {
-                        Text(modelLine, color = AiriTheme.outline, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(modelLine, color = AiriTheme.outline, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -665,7 +665,7 @@ private fun StepRowView(row: StepRow, trace: AgentTrace, actions: RunScreenActio
                 row.durationMs?.let {
                     Text(
                         DateUtils.formatElapsedTime((it / 1000L).coerceAtLeast(1L)),
-                        color = AiriTheme.outline, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                        color = AiriTheme.outline, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
                     )
                     Spacer(Modifier.width(8.dp))
                 }
@@ -678,7 +678,7 @@ private fun StepRowView(row: StepRow, trace: AgentTrace, actions: RunScreenActio
             if (expanded) {
                 // Withheld parameters carry no information, so they are not listed one by one.
                 row.inputPreview.filter { it.second != TraceContentPolicy.OMITTED }.forEach { (k, v) ->
-                    Text("$k: $v", color = AiriTheme.onSurfaceVariant, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    Text("$k: $v", color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 }
                 if (row.outputPreview.isNotBlank() && row.status != StepStatus.FAILED) {
                     Text(row.outputPreview, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 8, overflow = TextOverflow.Ellipsis)
@@ -769,7 +769,7 @@ private fun ResultSection(trace: AgentTrace, writtenFiles: List<String>, onOpenM
             WrittenFileCards(writtenFiles)
             Text(
                 formatTraceDate(trace.timestamp, withSeconds = true),
-                color = AiriTheme.outline, fontSize = 11.sp,
+                color = AiriTheme.outline, fontSize = 12.sp,
             )
             if (canOpen) {
                 OutlinedButton(
@@ -888,7 +888,7 @@ private fun ModelItemView(item: ModelRunItem) {
                         if (item.costEstimated) stringResource(R.string.trace_cost_estimated, amount) else amount
                     },
                 ).joinToString(" · ")
-                if (meta.isNotEmpty()) Text(meta, color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+                if (meta.isNotEmpty()) Text(meta, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
             }
         }
         is ModelRunItem.Turn -> SectionCard {
@@ -906,7 +906,7 @@ private fun ModelItemView(item: ModelRunItem) {
                     item.outputTokens?.let { stringResource(R.string.run_model_tokens, it) },
                     item.firstTokenMs?.let { stringResource(R.string.run_model_first_token, it.toInt()) },
                 ).joinToString(" · ")
-                if (meta.isNotEmpty()) Text(meta, color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+                if (meta.isNotEmpty()) Text(meta, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
             }
         }
     }
@@ -945,7 +945,7 @@ internal fun ApprovalCardView(
                 Text(stringResource(R.string.run_approval_title), color = CosmicAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
                 Text(
-                    countdown, color = AiriTheme.onSurfaceVariant, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                    countdown, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
                     modifier = Modifier.semantics { contentDescription = countdown },
                 )
             }
@@ -954,10 +954,10 @@ internal fun ApprovalCardView(
                 Text(model.description, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 8, overflow = TextOverflow.Ellipsis)
             }
             if (model.destructive) {
-                Text(stringResource(R.string.run_approval_irreversible), color = errColor(), fontSize = 11.sp)
+                Text(stringResource(R.string.run_approval_irreversible), color = errColor(), fontSize = 12.sp)
             }
-            if (model.riskSummary.isNotBlank()) Text(model.riskSummary, color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
-            if (model.targetSummary.isNotBlank()) Text(model.targetSummary, color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+            if (model.riskSummary.isNotBlank()) Text(model.riskSummary, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
+            if (model.targetSummary.isNotBlank()) Text(model.targetSummary, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
             model.choices.forEach { choice ->
                 val label = stringResource(
                     when (choice) {

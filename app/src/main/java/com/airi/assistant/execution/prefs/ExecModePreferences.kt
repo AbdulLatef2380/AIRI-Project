@@ -94,6 +94,15 @@ class ExecModePreferences(context: Context) : RoutingPreferences {
             prefs.edit().putString(KEY_EXEC_MODE, value.name).apply()
         }
 
+    // ── On-device model as main model ─────────────────────────────────────────
+
+    /** Separate from [ExecutionMode]: the local model answers, network tools stay available. */
+    override var localPrimary: Boolean
+        get() = prefs.getBoolean(KEY_LOCAL_PRIMARY, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_LOCAL_PRIMARY, value).apply()
+        }
+
     // ── Privacy level ─────────────────────────────────────────────────────────
 
     override var privacyLevel: PrivacyLevel
@@ -333,6 +342,7 @@ class ExecModePreferences(context: Context) : RoutingPreferences {
         const val LEGACY_PREFS_FILE      = "airi_exec_prefs"
         const val KEY_EXEC_MODE          = "exec_mode"
         const val KEY_PRIVACY_LEVEL      = "privacy_level"
+        const val KEY_LOCAL_PRIMARY      = "local_primary"
         const val KEY_PROVIDER           = "preferred_provider"
         const val KEY_INTERNET_PERM      = "internet_permission_granted"
         const val KEY_OFFLINE_FALLBACK   = "offline_fallback_enabled"

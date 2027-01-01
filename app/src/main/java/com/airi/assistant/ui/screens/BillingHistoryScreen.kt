@@ -163,15 +163,15 @@ private fun BillingRecordRow(record: BillingRecord, dateFormat: SimpleDateFormat
             }
             Column(Modifier.weight(1f)) {
                 Text(record.description, fontWeight = FontWeight.Medium, color = AiriTheme.onBackground, fontSize = 14.sp)
-                Text(dateFormat.format(Date(record.timestampMs)), fontSize = 11.sp, color = AiriTheme.onSurfaceVariant)
+                Text(dateFormat.format(Date(record.timestampMs)), fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
                 record.stripePaymentId?.let {
-                    Text("${stringResource(R.string.billing_transaction_id_prefix)}${it.take(24)}…", fontSize = 10.sp, color = AiriTheme.onSurfaceVariant)
+                    Text("${stringResource(R.string.billing_transaction_id_prefix)}${it.take(24)}…", fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
                 }
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(record.amountString, fontWeight = FontWeight.SemiBold, color = AiriTheme.onBackground)
                 if (record.credits > 0) {
-                    Text(stringResource(R.string.credits_short, "+${"%,d".format(record.credits)}"), fontSize = 11.sp, color = SemanticSuccess)
+                    Text(stringResource(R.string.credits_short, "+${"%,d".format(record.credits)}"), fontSize = 12.sp, color = SemanticSuccess)
                 }
                 Spacer(Modifier.height(2.dp))
                 StatusBadge(record.status)
@@ -188,7 +188,7 @@ private fun StatusBadge(status: BillingRecord.Status) {
     ) {
         Text(
             status.name.lowercase().replaceFirstChar { it.uppercase() },
-            fontSize = 10.sp, color = color, fontWeight = FontWeight.SemiBold
+            fontSize = 12.sp, color = color, fontWeight = FontWeight.SemiBold
         )
     }
 }

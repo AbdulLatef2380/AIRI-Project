@@ -70,11 +70,15 @@ object CloudAdapterFactory {
                 //
                 // Read the model name from EmbeddedProviderConfig, which is scoped
                 // to the provider type, not from the shared RemoteModelRegistry.
+                // A media model saved by an older build as the chat model cannot take tools: answer the
+                // chat with the default model. Image and video generation use their own model ids.
                 val geminiModel = normalizeGeminiModel(resolveRequestedModel(provider, request))
+                    ?.takeIf(ChatModelPolicy::isChatModel)
                     ?: EmbeddedProviderConfig.getActiveProvider(context)
                     ?.takeIf { it.provider == CloudProvider.GEMINI }
                     ?.defaultModel
                     ?.let(::normalizeGeminiModel)
+                    ?.takeIf(ChatModelPolicy::isChatModel)
                     ?: GeminiAdapter.DEFAULT_MODEL
                 Log.d(TAG, "GEMINI: model=$geminiModel (from EmbeddedProviderConfig)")
                 GeminiAdapter(keyStore, geminiModel, transport)
@@ -94,6 +98,7 @@ object CloudAdapterFactory {
                 // for this specific request's task type and capabilities.
                 // Falls back to DEFAULT_MODEL when request is null.
                 val selectedModel = resolveRequestedModel(provider, request)
+                    ?.takeIf(ChatModelPolicy::isChatModel)
                     ?: request?.let { OpenRouterAdapter.selectModel(it) }
                     ?: OpenRouterAdapter.DEFAULT_MODEL
                 Log.i(TAG, "OPENROUTER: selected model=$selectedModel " +

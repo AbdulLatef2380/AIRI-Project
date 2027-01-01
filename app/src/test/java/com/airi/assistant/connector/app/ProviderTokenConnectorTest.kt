@@ -8,9 +8,9 @@ import org.junit.Test
 
 class ProviderTokenConnectorTest {
     @Test
-    fun nine_catalog_surfaces_have_explicit_provider_configs() {
+    fun eight_catalog_surfaces_have_explicit_provider_configs() {
         val configs = ProviderTokenConnector.configs()
-        assertEquals(9, configs.size)
+        assertEquals(8, configs.size)
         assertEquals(configs.size, configs.map { it.id }.toSet().size)
         assertTrue(configs.all { it.healthPath.startsWith("https://") })
         assertTrue(configs.all { it.documentation.startsWith("https://") })
@@ -22,7 +22,6 @@ class ProviderTokenConnectorTest {
     fun provider_auth_modes_match_credential_contracts() {
         val byId = ProviderTokenConnector.configs().associateBy { it.id }
         assertEquals(ConnectorAuthenticationType.PERSONAL_ACCESS_TOKEN, byId.getValue("gitlab").authType)
-        assertEquals(ConnectorAuthenticationType.API_KEY, byId.getValue("linear").authType)
         assertEquals(ConnectorAuthenticationType.API_KEY, byId.getValue("slack").authType)
         assertEquals(ConnectorAuthenticationType.API_KEY, byId.getValue("discord").authType)
         assertEquals(ConnectorAuthenticationType.PERSONAL_ACCESS_TOKEN, byId.getValue("asana").authType)
@@ -99,13 +98,6 @@ class ProviderTokenConnectorP4Test {
         assertEquals("https://api.figma.com/v1/files/AbC123xyz90?depth=1",
             ProviderTokenConnector.resolveReadAction(file, mapOf("file_key" to "AbC123xyz90"), 5)!!.first)
         assertEquals(null, ProviderTokenConnector.resolveReadAction(file, mapOf("file_key" to "../x"), 5))
-    }
-
-    @Test fun graphql_limit_is_substituted_as_a_bounded_integer() {
-        val issues = byId.getValue("linear").readActions.first()
-        val (url, body) = ProviderTokenConnector.resolveReadAction(issues, mapOf("limit" to "999"), 50)!!
-        assertEquals("https://api.linear.app/graphql", url)
-        assertTrue(body!!.contains("first: 50") && !body.contains("%LIMIT%"))
     }
 
     @Test fun airtable_and_zoom_are_oauth_only_adapters_with_their_documented_reads() {

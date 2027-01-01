@@ -705,7 +705,7 @@ private fun WizardStepIndicator(currentStep: Int, totalSteps: Int, titles: List<
         repeat(totalSteps) { i ->
             val done    = i < currentStep
             val current = i == currentStep
-            val color   = when { done || current -> CosmicAccent; else -> AiriTheme.onSurfaceVariant.copy(0.3f) }
+            val color   = when { done || current -> CosmicAccent; else -> AiriTextTertiary }
 
             Box(
                 Modifier
@@ -718,7 +718,7 @@ private fun WizardStepIndicator(currentStep: Int, totalSteps: Int, titles: List<
                 if (done) {
                     Icon(Icons.Outlined.Check, null, Modifier.size(14.dp), tint = CosmicAccent)
                 } else {
-                    Text("${i + 1}", fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    Text("${i + 1}", fontSize = 12.sp, fontWeight = FontWeight.Bold,
                         color = if (current) CosmicOnAccent else AiriTheme.onSurfaceVariant)
                 }
             }
@@ -726,7 +726,7 @@ private fun WizardStepIndicator(currentStep: Int, totalSteps: Int, titles: List<
             if (i < totalSteps - 1) {
                 Divider(
                     modifier = Modifier.weight(1f),
-                    color    = if (i < currentStep) CosmicAccent.copy(0.5f) else AiriTheme.outline
+                    color    = if (i < currentStep) CosmicAccent else AiriTheme.outline
                 )
             }
         }
@@ -751,7 +751,7 @@ private fun WizardField(
         value         = value,
         onValueChange = onValueChange,
         label         = { Text(label, fontSize = 13.sp) },
-        placeholder   = if (placeholder.isNotBlank()) ({ Text(placeholder, color = AiriTheme.onSurfaceVariant.copy(0.5f), fontSize = 12.sp) }) else null,
+        placeholder   = if (placeholder.isNotBlank()) ({ Text(placeholder, color = AiriTextTertiary, fontSize = 12.sp) }) else null,
         modifier      = modifier,
         minLines      = minLines,
         colors        = OutlinedTextFieldDefaults.colors(

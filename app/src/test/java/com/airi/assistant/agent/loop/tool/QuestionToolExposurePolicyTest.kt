@@ -24,9 +24,11 @@ class QuestionToolExposurePolicyTest {
     }
 
     @Test
-    fun localProviderKeepsTheNoToolFastPath() {
-        assertTrue(QuestionToolExposurePolicy.select(ChatIntent.Kind.QUESTION, QueryType.SIMPLE, "local", tools).isEmpty())
-        assertTrue(QuestionToolExposurePolicy.select(ChatIntent.Kind.QUESTION, QueryType.SIMPLE, "", tools).isEmpty())
+    fun localProviderWithoutRoomOnlyKeepsTheClock() {
+        listOf("local", "").forEach { provider ->
+            val selected = QuestionToolExposurePolicy.select(ChatIntent.Kind.QUESTION, QueryType.SIMPLE, provider, tools)
+            assertEquals(setOf("current_time"), selected.map { it.name }.toSet())
+        }
     }
 
     @Test
@@ -48,11 +50,11 @@ class QuestionToolExposurePolicyTest {
     }
 
     @Test
-    fun unclassifiedRequestOnTheDeviceModelGetsNoTools() {
+    fun unclassifiedRequestOnTheDeviceModelGetsOnlyTheClock() {
         val selected = QuestionToolExposurePolicy.selectUnclassified(
             QueryType.UNKNOWN, false, false, "local", tools,
         )
-        assertTrue(selected!!.isEmpty())
+        assertEquals(setOf("current_time"), selected!!.map { it.name }.toSet())
     }
 
     @Test
@@ -77,11 +79,19 @@ class QuestionToolExposurePolicyTest {
     }
 
     @Test
-    fun localProviderWithSmallWindowStaysToolFree() {
-        assertTrue(
-            QuestionToolExposurePolicy.select(
-                ChatIntent.Kind.QUESTION, QueryType.SIMPLE, "local", tools, localAvailableTokens = 1_024,
-            ).isEmpty()
+    fun localProviderWithSmallWindowKeepsOnlyTheOfflineClock() {
+        val selected = QuestionToolExposurePolicy.select(
+            ChatIntent.Kind.QUESTION, QueryType.SIMPLE, "local", tools, localAvailableTokens = 1_024,
         )
+        assertEquals(setOf("current_time"), selected.map { it.name }.toSet())
+    }
+
+    @Test
+    fun onlineLocalModelWithRoomGetsWebSearch() {
+        val selected = QuestionToolExposurePolicy.select(
+            ChatIntent.Kind.QUESTION, QueryType.SIMPLE, "local", tools,
+            localAvailableTokens = 8_000, online = true,
+        )
+        assertTrue(selected.any { it.name == "web_search" })
     }
 }

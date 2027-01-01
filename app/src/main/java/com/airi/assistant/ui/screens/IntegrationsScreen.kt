@@ -101,7 +101,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val providerTokenConnectorIds = setOf("gitlab", "linear", "slack", "discord", "asana", "todoist", "figma", "airtable", "zoom")
+private val providerTokenConnectorIds = setOf("gitlab", "slack", "discord", "asana", "todoist", "figma", "airtable", "zoom")
 
 private fun integrationIcon(id: String) = when {
     id.contains("github") -> Icons.Outlined.Code
@@ -251,9 +251,10 @@ fun IntegrationsScreen(
                             when (item.id) {
                                 "github" -> vm.connectGithubProject()
                                 "telegram" -> vm.beginConnectorAuthorization("telegram", context)
-                                "notion", "notion_mcp" -> vm.openNotionDialog()
+                                "notion", "notion_mcp" -> vm.beginConnectorAuthorization("notion", context)
                                 "zapier" -> vm.beginConnectorAuthorization("zapier", context)
                                 "microsoft_graph" -> vm.beginConnectorAuthorization("microsoft_graph", context)
+                                in com.airi.assistant.connector.mcp.remote.McpServerSpecs.all.map { it.connectorId },
                                 in providerTokenConnectorIds -> vm.beginConnectorAuthorization(item.id, context)
                                 "google" -> vm.beginConnectorAuthorization("google", context)
                             }
@@ -373,21 +374,6 @@ fun IntegrationsScreen(
             onDismiss = { vm.closeDialog() }
         )
     }
-    if (dialog is IntegrationsViewModel.DialogState.Notion) {
-        val state = dialog as IntegrationsViewModel.DialogState.Notion
-        TokenDialog(
-            title = stringResource(R.string.connect_notion),
-            steps = stringArrayResource(R.array.integration_notion_steps).toList(),
-            inputLabel = stringResource(R.string.integration_notion_token_label),
-            inputHint = "secret_xxxxxxxxxxxxxxxxxxxx",
-            token = state.token,
-            loading = state.loading,
-            error = state.error,
-            onTokenChange = { vm.updateNotionToken(it) },
-            onConfirm = { vm.connectNotion() },
-            onDismiss = { vm.closeDialog() }
-        )
-    }
     if (dialog is IntegrationsViewModel.DialogState.ProviderToken) {
         val state = dialog as IntegrationsViewModel.DialogState.ProviderToken
         TokenDialog(
@@ -484,7 +470,7 @@ private fun IntegrationCard(
                         Text(
                             stringResource(connectedAsLabelRes ?: R.string.integration_connected_as),
                             style = MaterialTheme.typography.labelSmall,
-                            color = AiriTheme.onBackground.copy(alpha = 0.42f)
+                            color = AiriTextTertiary
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -919,7 +905,7 @@ private fun TokenDialog(
                         ) {
                             Text(
                                 "${index + 1}",
-                                fontSize = 10.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = AiriTheme.onBackground
                             )
@@ -952,7 +938,7 @@ private fun TokenDialog(
                                 inputHint,
                                 color = AiriTheme.outline,
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp
+                                fontSize = 12.sp
                             )
                         },
                         singleLine = true,

@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.generative
 
+import com.airi.assistant.ui.theme.SemanticError
 import com.airi.assistant.ui.theme.CosmicAccentAlt
 import com.airi.assistant.core.LiveStepStore
 import android.webkit.WebResourceRequest
@@ -258,11 +259,11 @@ fun GenerativeUiRenderer(
                     showSource = !showSource
                     if (showSource && interactive) logLocal("source_opened")
                 }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text(stringResource(R.string.generative_ui_source_button), fontSize = 11.sp)
+                    Text(stringResource(R.string.generative_ui_source_button), fontSize = 12.sp)
                 }
                 if (allowExpand) {
                     TextButton(onClick = { expanded = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                        Text(stringResource(R.string.generative_ui_open_expanded), fontSize = 11.sp)
+                        Text(stringResource(R.string.generative_ui_open_expanded), fontSize = 12.sp)
                     }
                 }
             }
@@ -273,13 +274,13 @@ fun GenerativeUiRenderer(
                         else R.string.generative_ui_static_verified,
                     ),
                     color = AiriTheme.primary,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                 )
                 Text(
                     text = stringResource(R.string.generative_ui_source, sourceTaskId.orEmpty(), sourceRunId.orEmpty(), sourceExecutionId.orEmpty()),
                     color = AiriTheme.onSurfaceVariant,
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                 )
                 SourcePanel(
                     blocks = document.blocks,
@@ -338,7 +339,7 @@ fun GenerativeUiRenderer(
               }
             }
             if (!interactive && hasInteractiveContent) {
-                Text(stringResource(R.string.generative_ui_draft_notice), color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+                Text(stringResource(R.string.generative_ui_draft_notice), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
             }
             if (artifactReferences.isNotEmpty()) {
                 Text(
@@ -349,7 +350,7 @@ fun GenerativeUiRenderer(
                 )
                 artifactReferences.forEach { reference ->
                     TextButton(onClick = { onOpenArtifact(reference.artifactId) }) {
-                        Text(stringResource(R.string.generative_ui_open_artifact, reference.artifactId), fontSize = 11.sp)
+                        Text(stringResource(R.string.generative_ui_open_artifact, reference.artifactId), fontSize = 12.sp)
                     }
                 }
             }
@@ -425,10 +426,10 @@ private fun ApprovalBlock(
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(stringResource(R.string.run_approval_title), color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold)
             Text("${block.actionId} · ${current.name}", color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
-            Text(stringResource(R.string.run_approval_countdown, (((block.expiresAt - System.currentTimeMillis()).coerceAtLeast(0L)) / 1000L).toInt()), color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+            Text(stringResource(R.string.run_approval_countdown, (((block.expiresAt - System.currentTimeMillis()).coerceAtLeast(0L)) / 1000L).toInt()), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button(enabled = !terminal, onClick = { submit(block.approveActionId, ApprovalPhase.APPROVED) }) { Text(stringResource(R.string.run_approval_allow_once)) }
-                TextButton(enabled = !terminal, onClick = { submit(block.denyActionId, ApprovalPhase.DENIED) }) { Text(stringResource(R.string.run_approval_deny), color = Color(0xFFFF6B6B)) }
+                TextButton(enabled = !terminal, onClick = { submit(block.denyActionId, ApprovalPhase.DENIED) }) { Text(stringResource(R.string.run_approval_deny), color = SemanticError) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TextButton(enabled = !terminal, onClick = { noteDialogVisible = true }) { Text(stringResource(R.string.run_approval_deny_with_note)) }
@@ -473,21 +474,21 @@ private fun SourcePanel(blocks: List<GenerativeUiBlock>, executionId: String, on
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(name, color = AiriTheme.onBackground, fontWeight = FontWeight.Medium, fontSize = 12.sp, modifier = Modifier.weight(1f))
                 onRegenerate?.let { regenerate ->
-                    TextButton(onClick = { regenerate(block) }) { Text(stringResource(R.string.generative_ui_regenerate_block), fontSize = 11.sp) }
+                    TextButton(onClick = { regenerate(block) }) { Text(stringResource(R.string.generative_ui_regenerate_block), fontSize = 12.sp) }
                 }
             }
             matches.forEach { match ->
                 Text(
                     text = stringResource(R.string.generative_ui_evidence_found, match.number, match.subject ?: match.step),
-                    color = AiriTheme.onSurfaceVariant, fontSize = 11.sp,
+                    color = AiriTheme.onSurfaceVariant, fontSize = 12.sp,
                 )
-                Text(match.excerpt, color = AiriTheme.onSurfaceVariant, fontSize = 10.sp)
+                Text(match.excerpt, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
             }
             val missing = numbers - matches.map { it.number }.toSet()
             if (missing.isNotEmpty()) {
                 Text(
                     text = stringResource(R.string.generative_ui_evidence_missing, missing.joinToString("، ")),
-                    color = AiriTheme.onSurfaceVariant, fontSize = 11.sp,
+                    color = AiriTheme.onSurfaceVariant, fontSize = 12.sp,
                 )
             }
         }
@@ -537,7 +538,7 @@ private fun LinkCardBlock(block: GenerativeUiBlock.LinkCard) {
                 Text(block.label, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 block.description?.let { Text(it, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp) }
                 // The real destination is always visible, whatever the label says.
-                Text(host, color = AiriTheme.primary, fontSize = 11.sp)
+                Text(host, color = AiriTheme.primary, fontSize = 12.sp)
             }
         }
     }
@@ -604,7 +605,7 @@ private fun CalculatorBlock(block: GenerativeUiBlock.Calculator, stateKey: Strin
             val y = block.outputs.first { it.id == chart.y }
             val line = AiriTheme.primary
             val range = "${GenerativeUiCalculator.format(low, y.decimals)} – ${GenerativeUiCalculator.format(high, y.decimals)}"
-            Text("${y.label} / ${x.label} · $range", color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+            Text("${y.label} / ${x.label} · $range", color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
             Canvas(Modifier.fillMaxWidth().height(120.dp).semantics { contentDescription = "${y.label}: $range" }) {
                 fun point(index: Int, value: Double) = Offset(
                     size.width * index / (series.size - 1),
@@ -656,7 +657,7 @@ private fun SandboxBlock(block: GenerativeUiBlock.Sandbox, runnable: Boolean, on
             OutlinedButton(onClick = { running = true; onRun() }, enabled = runnable, modifier = Modifier.fillMaxWidth(), shape = AIRIShapes.md) {
                 Text(stringResource(R.string.generative_ui_sandbox_run))
             }
-            Text(stringResource(R.string.generative_ui_sandbox_notice), color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+            Text(stringResource(R.string.generative_ui_sandbox_notice), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
         }
     }
 }
@@ -686,7 +687,7 @@ private fun QueriedImageBlock(block: GenerativeUiBlock.Image, query: String) {
                 OutlinedButton(onClick = { approved = true }, modifier = Modifier.fillMaxWidth(), shape = AIRIShapes.md) {
                     Text(stringResource(R.string.generative_ui_image_search, query))
                 }
-                Text(stringResource(R.string.generative_ui_image_search_notice), color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+                Text(stringResource(R.string.generative_ui_image_search_notice), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
             }
             result == null -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             found == null -> Text(stringResource(R.string.generative_ui_image_unavailable), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
@@ -701,7 +702,7 @@ private fun QueriedImageBlock(block: GenerativeUiBlock.Image, query: String) {
                     imageLoader = GenerativeUiImageLoader.get(context),
                 )
                 TextButton(onClick = { openLink(browserContext, uriHandler, found.pageUrl) }) {
-                    Text(listOf("Wikimedia Commons", found.credit).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 11.sp)
+                    Text(listOf("Wikimedia Commons", found.credit).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp)
                 }
             }
         }
@@ -739,8 +740,8 @@ private fun BarChartBlock(block: GenerativeUiBlock.BarChart, stateKey: String, s
                 Text(
                     label,
                     color = if (selectedIndex == index) AiriTheme.onBackground else AiriTheme.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
                     maxLines = 2,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     modifier = Modifier.width(76.dp),
@@ -770,7 +771,7 @@ private fun BarChartBlock(block: GenerativeUiBlock.BarChart, stateKey: String, s
                     )
                   }
                 }
-                Text("${formatNumber(value)}${block.unit.orEmpty()}", color = AiriTheme.onBackground, fontSize = 11.sp)
+                Text("${formatNumber(value)}${block.unit.orEmpty()}", color = AiriTheme.onBackground, fontSize = 12.sp)
             }
         }
         if (selectedIndex >= 0) {
@@ -817,7 +818,7 @@ private fun LineChartBlock(block: GenerativeUiBlock.LineChart, stateKey: String,
                 Text(
                     label,
                     color = if (index == selectedIndex) selectedColor else mutedColor,
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     modifier = Modifier
                         .clickable {
                             selectedIndex = index
@@ -865,7 +866,7 @@ private fun PieChartBlock(block: GenerativeUiBlock.PieChart) {
                 Text(
                     "$label: ${formatNumber(block.values[index])} (${GenerativeUiNumberFormat.percent(slices.getOrNull(index)?.fraction ?: 0f)})",
                     color = AiriTheme.onSurfaceVariant,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                 )
             }
         }
@@ -901,7 +902,7 @@ private fun ImageBlock(block: GenerativeUiBlock.Image) {
             OutlinedButton(onClick = { approved = true }, modifier = Modifier.fillMaxWidth(), shape = AIRIShapes.md) {
                 Text(stringResource(R.string.generative_ui_image_load, host))
             }
-            Text(stringResource(R.string.generative_ui_image_privacy_notice), color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+            Text(stringResource(R.string.generative_ui_image_privacy_notice), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
         } else {
             Text(stringResource(R.string.generative_ui_image_unavailable), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
         }
@@ -965,8 +966,8 @@ private fun TimelineBlock(block: GenerativeUiBlock.Timeline) {
                 Text("${index + 1}", color = AiriTheme.primary, fontWeight = FontWeight.Bold)
                 Column {
                     Text(item.label, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    item.detail?.let { Text(it, color = AiriTheme.onSurfaceVariant, fontSize = 11.sp) }
-                    item.status?.let { Text(it, color = AiriTheme.primary, fontSize = 10.sp) }
+                    item.detail?.let { Text(it, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp) }
+                    item.status?.let { Text(it, color = AiriTheme.primary, fontSize = 12.sp) }
                 }
             }
         }
@@ -1010,7 +1011,7 @@ private fun DiagramBlock(block: GenerativeUiBlock.Diagram, stateKey: String, sta
             Text(node.description ?: node.label, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
             connected.forEach { edge ->
                 val suffix = edge.label?.let { stringResource(R.string.generative_ui_edge_label_suffix, it) }.orEmpty()
-                Text(stringResource(R.string.generative_ui_edge, edge.from, edge.to, suffix), color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+                Text(stringResource(R.string.generative_ui_edge, edge.from, edge.to, suffix), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
             }
         }
     }
@@ -1031,7 +1032,7 @@ private fun DiagramNodeCard(node: DiagramNode, selectedNodeId: String?, onSelect
     ) {
         Column(Modifier.padding(9.dp).sizeIn(minWidth = 120.dp, minHeight = 70.dp)) {
             Text(node.label, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 2)
-            node.description?.let { Text(it, color = AiriTheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 2) }
+            node.description?.let { Text(it, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 2) }
         }
     }
 }
@@ -1165,7 +1166,7 @@ private fun ActionPhaseText(phase: GenerativeUiStateStore.ActionPhase?) {
         Text(
             stringResource(R.string.generative_ui_action_phase, it.name.lowercase()),
             color = AiriTheme.onSurfaceVariant,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
@@ -1191,7 +1192,7 @@ private fun RouteBlock(block: GenerativeUiBlock.Route) {
                     Text(stop.label, color = AiriTheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(stop.location, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
                     if (stop.latitude != null && stop.longitude != null) {
-                        Text("${stop.latitude}, ${stop.longitude}", color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+                        Text("${stop.latitude}, ${stop.longitude}", color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
                     }
                 }
             }
@@ -1270,7 +1271,7 @@ private fun ChecklistBlock(block: GenerativeUiBlock.Checklist, stateKey: String,
                 })
                 Column(Modifier.weight(1f)) {
                     Text(item.label, color = AiriTheme.onBackground, fontSize = 13.sp)
-                    item.detail?.let { Text(it, color = AiriTheme.onSurfaceVariant, fontSize = 11.sp) }
+                    item.detail?.let { Text(it, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp) }
                 }
             }
         }

@@ -223,6 +223,7 @@ class AndroidAgent(
             engine.actionApprover = null   // approval never outlives its task
         }
 
+        emit(AgentEvent.ToolResult("accessibility_engine", errorReason ?: finalSummary, errorReason == null))
         val durationMs = System.currentTimeMillis() - start
 
         if (errorReason != null) {

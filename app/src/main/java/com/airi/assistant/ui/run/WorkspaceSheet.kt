@@ -154,7 +154,7 @@ private fun FileList(model: WorkspaceSheetModel, onOpen: (String) -> Unit) {
                 file.written -> R.string.run_workspace_written to okColor()
                 else -> R.string.run_workspace_read to AiriTheme.onSurfaceVariant
             }
-            Text(stringResource(label), color = color, fontSize = 11.sp)
+            Text(stringResource(label), color = color, fontSize = 12.sp)
         }
     }
 }
@@ -169,10 +169,10 @@ private fun TerminalList(model: WorkspaceSheetModel) {
                 Text(
                     entry.output.ifBlank { stringResource(R.string.run_workspace_no_output) },
                     color = if (entry.failed) errColor() else AiriTheme.onSurfaceVariant,
-                    fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 12, overflow = TextOverflow.Ellipsis,
+                    fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 12, overflow = TextOverflow.Ellipsis,
                 )
                 entry.durationMs?.let {
-                    Text(DateUtils.formatElapsedTime((it / 1000L).coerceAtLeast(1L)), color = AiriTheme.outline, fontSize = 10.sp)
+                    Text(DateUtils.formatElapsedTime((it / 1000L).coerceAtLeast(1L)), color = AiriTheme.outline, fontSize = 12.sp)
                 }
             }
         }
@@ -270,7 +270,7 @@ private fun ReplayPane(snapshots: List<AgentFileHistory.Snapshot>) {
         stringResource(R.string.run_replay_frame, frame.index + 1, frame.total, frame.fileName),
         color = AiriTheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
     )
-    if (time.isNotEmpty()) Text(time, color = AiriTheme.outline, fontSize = 11.sp)
+    if (time.isNotEmpty()) Text(time, color = AiriTheme.outline, fontSize = 12.sp)
     if (frames.size > 1) {
         Slider(
             value = position.toFloat(),

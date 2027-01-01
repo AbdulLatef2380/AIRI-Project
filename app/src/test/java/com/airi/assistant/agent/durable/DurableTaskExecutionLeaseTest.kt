@@ -37,4 +37,18 @@ class DurableTaskExecutionLeaseTest {
             DurableTaskExecutionLease.tryAcquire(dir, task("two", project = "p2"), "r2", 1)
         ).lease.close()
     }
+
+    @Test fun toolStepOfARunningTurnDoesNotWaitOnItsOwnProjectLockOrSlot() {
+        val dir = Files.createTempDirectory("task-child-test").toFile()
+        val chat = assertIs<DurableTaskExecutionLease.Attempt.Acquired>(
+            DurableTaskExecutionLease.tryAcquire(dir, task("chat"), "r1", 1, reserveSlot = false)
+        ).lease
+        try {
+            assertIs<DurableTaskExecutionLease.Attempt.Acquired>(
+                DurableTaskExecutionLease.tryAcquire(
+                    dir, task("tool"), "r2", 1, acquireProjectWriteLock = false, reserveSlot = false,
+                )
+            ).lease.close()
+        } finally { chat.close() }
+    }
 }

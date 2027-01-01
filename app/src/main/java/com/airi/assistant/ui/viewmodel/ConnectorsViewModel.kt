@@ -74,6 +74,7 @@ class ConnectorsViewModel(application: Application) : AndroidViewModel(applicati
             .filter { (it.surfaceId ?: meta.runtimeId) == surfaceId }
             .map { it.permission }
             .toSet()
+            .ifEmpty { com.airi.assistant.connector.mcp.remote.McpServerSpecs.permissionsBeforeSignIn(meta.runtimeId) }
         return ConnectorAccessProfile.selectableFor(permissions)
     }
 

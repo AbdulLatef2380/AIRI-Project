@@ -20,7 +20,7 @@ object ActiveModelRoute {
 
     /** Empty means no cloud model is active, and routing decides by the execution mode. */
     fun target(context: Context): Target {
-        if (!cloudAllowed()) return Target()
+        if (!cloudAllowed() || ServiceLocator.execModePrefs.localPrimary) return Target()
         val remote = RemoteModelRegistry.getActive()
         val model = remote?.name
             ?: EmbeddedProviderConfig.getActiveProvider(context)?.defaultModel

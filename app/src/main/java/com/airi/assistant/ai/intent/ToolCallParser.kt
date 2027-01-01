@@ -8,6 +8,8 @@ data class ToolCall(
     val id: String = "",
     /** The model's own few words for this call. Display only; never an argument. */
     val label: String? = null,
+    /** What the model tells the user before this call: what it found and what it does next. Display only. */
+    val note: String? = null,
 )
 
 object ToolCallParser {

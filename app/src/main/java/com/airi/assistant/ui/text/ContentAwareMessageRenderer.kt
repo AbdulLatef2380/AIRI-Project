@@ -415,7 +415,7 @@ private fun ToolOutputCard(
                         output.step,
                     ),
                     color = AiriTheme.onSurfaceVariant,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     modifier = Modifier.weight(1f),
                 )
                 Icon(
@@ -489,7 +489,7 @@ private fun MarkdownTableRenderer(
                                             Text(
                                                 text = headers.getOrNull(cellIndex).orEmpty(),
                                                 color = AiriTheme.onSurfaceVariant,
-                                                fontSize = 11.sp,
+                                                fontSize = 12.sp,
                                                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                                                 modifier = Modifier.weight(0.38f),
                                             )

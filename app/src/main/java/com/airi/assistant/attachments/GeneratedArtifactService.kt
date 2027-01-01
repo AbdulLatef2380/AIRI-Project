@@ -129,12 +129,20 @@ class GeneratedArtifactService(private val artifactManager: ArtifactManager) {
         return storeText(sessionId, generated.fileName, generated.mimeType, type, redacted, "Generated text artifact", "text_artifact_generator", extension, runId, traceId)
     }
 
-    suspend fun compressFiles(sessionId: String, artifactIds: List<String>, fileName: String = "airi-artifacts.zip", runId: String? = null, traceId: String? = null): GeneratedArtifactLink {
+    suspend fun compressFiles(sessionId: String, artifactIds: List<String>, fileName: String = "airi-artifacts.zip", runId: String? = null, traceId: String? = null, attachment: (String) -> File = { throw IllegalArgumentException("Attachments are not available here") }): GeneratedArtifactLink {
         require(artifactIds.isNotEmpty()) { "At least one artifact is required" }
         val bytes = ByteArrayOutputStream().use { output ->
             ZipOutputStream(output).use { zip ->
                 val usedNames = HashSet<String>()
+                var total = 0L
                 artifactIds.distinct().forEach { id ->
+                    if (AttachmentReference.isReference(id)) {
+                        val file = attachment(id)
+                        total += file.length()
+                        require(total <= ArtifactManager.MAX_BINARY_ARTIFACT_BYTES) { "Files exceed the 25MB safety limit" }
+                        zip.putNextEntry(ZipEntry(uniqueEntryName(AttachmentReference.originalName(file), usedNames))); file.inputStream().use { it.copyTo(zip) }; zip.closeEntry()
+                        return@forEach
+                    }
                     val artifact = artifactManager.getArtifactForProject(id, sessionId) ?: throw IllegalArgumentException("Artifact is not available in this project: $id")
                     val file = File(artifact.filePath); require(file.isFile) { "Artifact file is missing: $id" }
                     zip.putNextEntry(ZipEntry(uniqueEntryName(artifact.name, usedNames))); file.inputStream().use { it.copyTo(zip) }; zip.closeEntry()

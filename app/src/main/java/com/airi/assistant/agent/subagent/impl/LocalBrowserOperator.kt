@@ -101,6 +101,7 @@ class LocalBrowserOperator(
                     params = mapOf("request_id" to request.id, "url" to request.normalizedUrl),
                     reasoning = "External browser navigation requires user control"
                 ))
+                emit(AgentEvent.ToolResult("browser_user_takeover", request.reason, false))
                 emit(AgentEvent.PartialResult(
                     "This browser action needs you to take control: ${request.reason}",
                     isFinal = true

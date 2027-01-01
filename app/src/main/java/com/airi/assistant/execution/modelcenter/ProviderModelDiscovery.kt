@@ -39,6 +39,7 @@ object UrlConnectionProviderDiscoveryTransport : ProviderDiscoveryHttpTransport 
             requestMethod = "GET"
             connectTimeout = request.connectTimeoutMs
             readTimeout = request.readTimeoutMs
+            instanceFollowRedirects = false
             request.headers.forEach(::setRequestProperty)
         }
         return try {

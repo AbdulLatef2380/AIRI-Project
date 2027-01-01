@@ -3555,7 +3555,7 @@
     <string name="viewer_save_failed">No se pudo guardar</string>
     <string name="computer_tab_screen">En vivo</string>
     <string name="computer_tab_achievements">Resultados</string>
-    <string name="computer_tab_steps">Hilo</string>
+    <string name="computer_tab_steps">Thread</string>
     <string name="computer_progress">%1$d de %2$d pasos completados</string>
     <string name="computer_open_achievements">AIRI Computer: ver el trabajo</string>
     <string name="computer_share_report">Compartir el informe</string>
@@ -4023,4 +4023,116 @@
     <string name="agent_trace_title_runtime_response_produced">Respuesta generada</string>
     <string name="task_tool_load_skill">Cargando una habilidad</string>
     <string name="agent_docked_dismiss">Ocultar la barra de tarea</string>
+    <string name="airi_browser_reopen">Reabrir pestaña cerrada</string>
+    <string name="airi_browser_search_pages">Buscar</string>
+    <string name="airi_browser_empty">Aún no hay nada</string>
+    <string name="airi_browser_remove">Quitar</string>
+    <string name="airi_browser_settings">Ajustes</string>
+    <string name="airi_browser_reader">Modo lectura</string>
+    <string name="airi_browser_links">Enlaces de la página</string>
+    <string name="airi_browser_search_task">Using the browser agent, search the web, read the best sources and answer with their links: </string>
+    <string name="computer_approval_title">Needs your approval</string>
+    <string name="computer_approval_allow">Allow once</string>
+    <string name="computer_approval_deny">Deny</string>
+    <string name="computer_approval_in_tasks">Review this request in the tasks screen.</string>
+    <string name="computer_branch">Branch: %1$s</string>
+    <string name="activity_paused">En pausa · %1$s</string>
+    <string name="activity_long_open">Abrir en AIRI Computer</string>
+    <string name="activity_waiting_on">Esperando tu aprobación: %1$s</string>
+    <string name="plus_starter_website">"Crea un sitio web sobre: "</string>
+    <string name="plus_starter_app">"Crea una aplicación que: "</string>
+    <string name="plus_starter_slides">"Crea una presentación sobre: "</string>
+    <string name="plus_starter_research">"Investiga a fondo: "</string>
+    <string name="plus_starter_automation">"Crea una automatización que: "</string>
+    <string name="plus_starter_repo">"Analiza este repositorio: "</string>
+    <string name="plus_starter_code">"Escribe código que: "</string>
+    <string name="tools_unavailable_this_turn">"No se pudieron iniciar las herramientas de creación. Envía el mensaje otra vez; si se repite, reinicia la app."</string>
+    <string name="accent_color">Color de énfasis</string>
+    <string name="accent_neutral">Blanco</string>
+    <string name="accent_blue">Azul</string>
+    <string name="accent_cyan">Cian</string>
+    <string name="accent_green">Verde</string>
+    <string name="accent_lime">Lima</string>
+    <string name="accent_yellow">Amarillo</string>
+    <string name="accent_orange">Naranja</string>
+    <string name="accent_pink">Rosa</string>
+    <string name="accent_magenta">Magenta</string>
+    <string name="accent_violet">Violeta</string>
+    <string name="skill_cat_ai">IA</string>
+    <string name="skill_cat_communication">Comunicación</string>
+    <string name="skill_cat_data">Datos</string>
+    <string name="skill_cat_developer">Desarrollo</string>
+    <string name="skill_cat_documents">Documentos</string>
+    <string name="skill_cat_media">Multimedia</string>
+    <string name="skill_cat_productivity">Productividad</string>
+    <string name="skill_cat_search">Búsqueda</string>
+    <string name="notif_title">Notificaciones</string>
+    <string name="notif_on_banner">AIRI puede avisarte cuando haga falta</string>
+    <string name="notif_off_banner">Las notificaciones están desactivadas</string>
+    <string name="notif_allow">Permitir notificaciones</string>
+    <string name="notif_status_on">Activado</string>
+    <string name="notif_status_off">Desactivado</string>
+    <string name="notif_status_unused">Sin usar aún</string>
+    <string name="notif_group_needs">Requiere tu atención</string>
+    <string name="notif_group_work">Trabajo del agente</string>
+    <string name="notif_group_system">Recordatorios y sistema</string>
+    <string name="notif_ch_approvals">Solicitudes de aprobación</string>
+    <string name="notif_ch_runs">Ejecuciones terminadas</string>
+    <string name="notif_ch_background">Tareas en segundo plano</string>
+    <string name="notif_ch_tasks">Novedades de tareas</string>
+    <string name="notif_ch_generation">Generación de respuestas</string>
+    <string name="notif_ch_downloads">Descargas de modelos</string>
+    <string name="notif_ch_reminders">Recordatorios</string>
+    <string name="notif_ch_reengage">Recordatorios para volver</string>
+    <string name="notif_ch_general">General</string>
+    <string name="notif_ch_resources">Recursos del dispositivo</string>
+    <string name="notif_ch_voice">Sesión de voz</string>
+    <string name="notif_ch_hotword">Escucha de activación</string>
+    <string name="notif_ch_wake">Activación detectada</string>
+    <string name="notif_ch_share">Compartir pantalla</string>
+    <string name="notif_ch_computer">Uso del dispositivo</string>
+    <string name="sec_title">Seguridad</string>
+    <string name="sec_confirm">Confirma tu identidad</string>
+    <string name="sec_unlock">Desbloquear AIRI</string>
+    <string name="sec_lock">Bloqueo de la app</string>
+    <string name="sec_lock_detail">Pide el bloqueo de pantalla o la biometría</string>
+    <string name="sec_no_credential">Configura primero un bloqueo de pantalla</string>
+    <string name="sec_lockdown">Modo de bloqueo (parcial)</string>
+    <string name="sec_lockdown_detail">Bloquea la mayoría de las conexiones web. No cubre el navegador interno ni los servicios de Google. Reinicia la app al activarlo.</string>
+    <string name="sec_log">Registro de seguridad</string>
+    <string name="sec_log_empty">Aún no hay entradas</string>
+    <string name="sec_all">Cerrar sesión en todos los dispositivos</string>
+    <string name="sec_all_detail">También se cerrará aquí. Otros dispositivos pueden seguir activos hasta una hora aproximadamente.</string>
+    <string name="sec_all_failed">No se pudo cerrar sesión. Revisa la conexión.</string>
+    <string name="sec_cancel">Cancelar</string>
+    <string name="block_text">Texto</string>
+    <string name="block_writing">Redacción</string>
+    <string name="block_command">Comando</string>
+    <string name="block_data">Datos</string>
+    <string name="block_code">Código</string>
+    <string name="hello_with_name">%1$s, %2$s</string>
+    <string name="hello_morning">Buenos días</string>
+    <string-array name="hello_morning_lines">
+        <item>Un nuevo día. ¿Por dónde empezamos?</item>
+        <item>¿Qué quieres lograr hoy?</item>
+        <item>¿Café listo? Yo también.</item>
+    </string-array>
+    <string name="hello_afternoon">Buenas tardes</string>
+    <string-array name="hello_afternoon_lines">
+        <item>¿Cómo va tu día?</item>
+        <item>¿Terminamos lo pendiente?</item>
+        <item>¿En qué te ayudo?</item>
+    </string-array>
+    <string name="hello_evening">Buenas noches</string>
+    <string-array name="hello_evening_lines">
+        <item>¿Qué tal tu día?</item>
+        <item>Una hora tranquila para una buena idea.</item>
+        <item>¿Con qué cerramos el día?</item>
+    </string-array>
+    <string name="hello_night">Buenas noches</string>
+    <string-array name="hello_night_lines">
+        <item>¿Aún despierto? Estoy contigo.</item>
+        <item>La calma invita a pensar. ¿Qué tienes en mente?</item>
+        <item>Algo breve y a descansar.</item>
+    </string-array>
 </resources>

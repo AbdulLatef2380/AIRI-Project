@@ -163,6 +163,14 @@ class ConnectorRegistry(
         }
     }
 
+    /**
+     * Reconnects a connector whose own stored grant proves the user signed in. Connection flags
+     * are scoped to a linked server project, which on-device sign-ins do not require.
+     */
+    fun restore(id: String) {
+        if (store.containsKey(id) && !isExplicitlyDisconnected(id)) scope.launch { connect(id) }
+    }
+
     fun all(): List<Connector> = store.values.sortedBy { registrationOrder[it.id] ?: Long.MAX_VALUE }
 
     fun byType(type: ConnectorType): List<Connector> =

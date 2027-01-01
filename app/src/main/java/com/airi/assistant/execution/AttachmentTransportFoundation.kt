@@ -10,6 +10,8 @@ enum class AttachmentTransport {
     EXTRACTED_TEXT,
     LOCAL_VISION,
     FRAME_SAMPLING,
+    /** An on-device tool reads the file; the model receives only its reference. */
+    LOCAL_TOOL,
     UNSUPPORTED,
     NOT_READY,
 }
@@ -28,6 +30,7 @@ enum class AttachmentDeliveryStatus {
     PREPARED_LOCAL_VISION,
     SENT_LOCAL_VISION,
     SENT_SAMPLED_MEDIA,
+    SENT_LOCAL_REFERENCE,
     REJECTED_WITH_REASON,
 }
 
@@ -184,7 +187,12 @@ class AttachmentDeliveryTrace(
                         it.status = AttachmentDeliveryStatus.SENT_EXTRACTED_TEXT
                     AttachmentDeliveryStatus.PREPARED_LOCAL_VISION ->
                         it.status = AttachmentDeliveryStatus.SENT_LOCAL_VISION
-                    else -> Unit
+                    else -> if (it.transport == AttachmentTransport.LOCAL_TOOL &&
+                        AttachmentDeliveryStage.EXECUTION_REQUEST_BUILT in it.stages
+                    ) {
+                        it.status = AttachmentDeliveryStatus.SENT_LOCAL_REFERENCE
+                        it.failureReason = ""
+                    }
                 }
             }
         }
@@ -229,6 +237,8 @@ class AttachmentDeliveryTrace(
                     item.payloadIncluded &&
                         AttachmentDeliveryStage.EXECUTION_REQUEST_BUILT in item.stages &&
                         AttachmentDeliveryStage.MODEL_RESPONSE_COMPLETED in item.stages
+                AttachmentDeliveryStatus.SENT_LOCAL_REFERENCE ->
+                    AttachmentDeliveryStage.MODEL_RESPONSE_COMPLETED in item.stages
                 AttachmentDeliveryStatus.PREPARED_EXTRACTED_TEXT,
                 AttachmentDeliveryStatus.PREPARED_LOCAL_VISION,
                 AttachmentDeliveryStatus.REJECTED_WITH_REASON -> false
@@ -248,9 +258,12 @@ object AttachmentTransportResolver {
         localVisionReady: Boolean = false,
         capabilitySupported: Boolean = false,
         frameSamplingAvailable: Boolean = false,
+        localToolRequested: Boolean = false,
     ): AttachmentResolution {
         val normalized = contentType.lowercase()
         return when {
+            // Nothing needs to be uploaded or understood when a tool on the phone does the work.
+            localToolRequested -> AttachmentResolution(attachmentId, AttachmentTransport.LOCAL_TOOL)
             nativeInlineReady -> AttachmentResolution(attachmentId, AttachmentTransport.NATIVE_INLINE)
             extractedTextAvailable -> AttachmentResolution(attachmentId, AttachmentTransport.EXTRACTED_TEXT)
             (normalized.startsWith("image/") || normalized == "image") && localVisionReady ->

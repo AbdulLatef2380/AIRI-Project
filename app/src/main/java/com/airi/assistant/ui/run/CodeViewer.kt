@@ -1,5 +1,6 @@
 package com.airi.assistant.ui.run
 
+import com.airi.assistant.ui.theme.SemanticError
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -95,25 +96,25 @@ internal fun HighlightedCode(text: String, fileName: String, modifier: Modifier 
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 Text(
                     gutter,
-                    color = AiriTheme.outline, fontSize = 11.sp, lineHeight = 16.sp, fontFamily = FontFamily.Monospace,
+                    color = AiriTheme.outline, fontSize = 12.sp, lineHeight = 16.sp, fontFamily = FontFamily.Monospace,
                     textAlign = TextAlign.End, softWrap = false,
                     modifier = Modifier.padding(end = 10.dp),
                 )
                 Text(
                     annotated,
-                    color = AiriTheme.onBackground, fontSize = 11.sp, lineHeight = 16.sp, fontFamily = FontFamily.Monospace,
+                    color = AiriTheme.onBackground, fontSize = 12.sp, lineHeight = 16.sp, fontFamily = FontFamily.Monospace,
                     softWrap = false,
                 )
             }
         }
         if (allLines.size > lines.size) {
-            Text(stringResource(R.string.run_code_truncated, CODE_UI_MAX_LINES), color = AiriTheme.outline, fontSize = 11.sp)
+            Text(stringResource(R.string.run_code_truncated, CODE_UI_MAX_LINES), color = AiriTheme.outline, fontSize = 12.sp)
         }
     }
 }
 
 private val AddedTint = Color(0xFF2E9E6B)
-private val RemovedTint = Color(0xFFFF5252)
+private val RemovedTint: Color get() = SemanticError
 
 @Composable
 internal fun CodeDiffViewer(view: DiffView, modifier: Modifier = Modifier) {
@@ -130,7 +131,7 @@ internal fun CodeDiffViewer(view: DiffView, modifier: Modifier = Modifier) {
                 when (row) {
                     is DiffRow.Skipped -> Text(
                         pluralStringResource(R.plurals.run_code_unchanged_lines, row.count, row.count),
-                        color = AiriTheme.outline, fontSize = 11.sp,
+                        color = AiriTheme.outline, fontSize = 12.sp,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                         textAlign = TextAlign.Center,
                     )
@@ -149,12 +150,12 @@ internal fun CodeDiffViewer(view: DiffView, modifier: Modifier = Modifier) {
                             Text(
                                 marker,
                                 color = if (tint == Color.Transparent) AiriTheme.outline else tint,
-                                fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp, fontFamily = FontFamily.Monospace,
                                 modifier = Modifier.width(16.dp).padding(start = 3.dp),
                             )
                             Text(
                                 row.line.text,
-                                color = AiriTheme.onBackground, fontSize = 11.sp, lineHeight = 15.sp, fontFamily = FontFamily.Monospace,
+                                color = AiriTheme.onBackground, fontSize = 12.sp, lineHeight = 15.sp, fontFamily = FontFamily.Monospace,
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -163,7 +164,7 @@ internal fun CodeDiffViewer(view: DiffView, modifier: Modifier = Modifier) {
             }
         }
         if (view.truncated) {
-            Text(stringResource(R.string.run_code_diff_truncated), color = AiriTheme.outline, fontSize = 11.sp)
+            Text(stringResource(R.string.run_code_diff_truncated), color = AiriTheme.outline, fontSize = 12.sp)
         }
     }
 }

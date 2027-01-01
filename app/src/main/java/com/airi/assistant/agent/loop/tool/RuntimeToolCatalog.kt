@@ -255,10 +255,14 @@ object RuntimeToolCatalog {
         requestText: String,
     ): Set<String> = buildSet {
         val normalized = CapabilityIntentDetector.normalize(requestText)
+        addAll(com.airi.assistant.ai.ArtifactOperationIntent.requestedTools(requestText))
         if (intent.requires(CapabilityIntentDetector.Capability.DEVICE_ACTION)) {
             fun requested(vararg phrases: String): Boolean = phrases.any(normalized::contains)
             if (requested("افتح تطبيق", "افتح برنامج", "open app", "launch app")) add("open_app")
-            if (requested("اضغط", "انقر", "tap", "click")) add("tap")
+            // "اضغط الملفات" asks for an archive, not a screen tap.
+            if (requested("اضغط", "انقر", "tap", "click") &&
+                com.airi.assistant.ai.ArtifactOperationIntent.requestedTools(requestText).isEmpty()
+            ) add("tap")
             if (requested("اكتب داخل", "اكتب في الحقل", "type text", "type into")) add("type_text")
             if (requested("مرر للاسفل", "مرر لأسفل", "scroll down")) add("scroll_down")
             if (requested("ارجع للخلف", "رجوع", "go back", "back button")) add("go_back")

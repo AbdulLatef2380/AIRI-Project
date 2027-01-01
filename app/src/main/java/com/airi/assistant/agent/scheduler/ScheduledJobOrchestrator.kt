@@ -44,6 +44,7 @@ class ScheduledJobOrchestrator(private val context: Context) {
     companion object {
         private const val TAG          = "ScheduledJobOrchestrator"
         private const val PREFS_NAME   = "airi_scheduled_jobs"
+        private const val MAX_RESULT_CHARS = 4_000
         private const val KEY_JOBS     = "jobs_v1"
         private const val MIN_PERIODIC_MINUTES = 15L
         private val STORE_LOCK = Any()
@@ -306,7 +307,8 @@ class ScheduledJobOrchestrator(private val context: Context) {
         jobId: String,
         outcome: ScheduledJobOutcome,
         durableTaskId: String? = null,
-        completedManualRunRequestId: String? = null
+        completedManualRunRequestId: String? = null,
+        result: String? = null
     ): Unit = synchronized(STORE_LOCK) {
         val current = listJobs().toMutableList()
         val index = current.indexOfFirst { it.id == jobId }
@@ -314,6 +316,9 @@ class ScheduledJobOrchestrator(private val context: Context) {
             current[index] = current[index].copy(
                 lastRunAtMs = System.currentTimeMillis(),
                 lastOutcome = outcome,
+                // A held (PENDING) run produced nothing, so the previous answer stays visible.
+                lastResult = result?.trim()?.take(MAX_RESULT_CHARS)?.takeIf { it.isNotEmpty() }
+                    ?: current[index].lastResult.takeIf { outcome == ScheduledJobOutcome.PENDING },
                 lastDurableTaskId = durableTaskId ?: current[index].lastDurableTaskId,
                 manualRunRequestId = if (
                     completedManualRunRequestId != null &&
@@ -401,6 +406,7 @@ class ScheduledJobOrchestrator(private val context: Context) {
         put("last_run_at", job.lastRunAtMs ?: JSONObject.NULL)
         put("last_outcome", job.lastOutcome.name)
         put("last_durable_task_id", job.lastDurableTaskId ?: JSONObject.NULL)
+        put("last_result", job.lastResult ?: JSONObject.NULL)
         put("manual_run_request_id", job.manualRunRequestId ?: JSONObject.NULL)
         put("project_id", job.projectId ?: JSONObject.NULL)
         put("owner_id", job.ownerId)
@@ -429,6 +435,7 @@ class ScheduledJobOrchestrator(private val context: Context) {
             .getOrDefault(ScheduledJobOutcome.PENDING),
         lastDurableTaskId = json.optString("last_durable_task_id")
             .takeUnless { it.isBlank() || it == "null" },
+        lastResult = if (json.isNull("last_result")) null else json.optString("last_result").takeIf { it.isNotBlank() },
         manualRunRequestId = json.optString("manual_run_request_id")
             .takeUnless { it.isBlank() || it == "null" },
         projectId = json.optString("project_id").takeUnless { it.isBlank() || it == "null" },
@@ -471,7 +478,9 @@ data class ScheduledJob(
     /** Periodic jobs stop after this moment; null means they never end. */
     val endAtMs: Long? = null,
     /** Anchor day of a monthly task. */
-    val monthDay: Int? = null
+    val monthDay: Int? = null,
+    /** Answer (or failure reason) of the latest run, shown on the task card. */
+    val lastResult: String? = null
 )
 
 enum class ScheduleType { ONE_TIME, PERIODIC }

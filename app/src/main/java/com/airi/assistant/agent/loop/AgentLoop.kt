@@ -183,6 +183,12 @@ When independent tools are required in the same step, use one ordered envelope:
 
 When you have a complete answer for the user, respond normally in plain text.
 Do not mix tool_call JSON with prose in the same message.
+To talk to the user while working, put it inside args, never outside the JSON:
+- "step_label": on every call, a few words saying the purpose of this call (not the tool name).
+- "step_note": when you start, and whenever a result changes what you do next, one or two
+  sentences: what you found and what you will do now. Omit it for routine calls.
+Write both in the user's language. Never state a result you have not received.
+When you finish, your answer says what was done, what was found and what remains.
 When a tool is present in the tool list, use it to verify the capability before
 claiming that the capability is unavailable. Only report it as unavailable after
 the tool returns an actual error.
@@ -495,6 +501,10 @@ the tool returns an actual error.
         var artifactExecutionFailure: ExecutionFailure? = null
         val maxRepairAttempts = 2
         val executionId   = requestedExecutionId?.takeIf(String::isNotBlank) ?: UUID.randomUUID().toString()
+        // Every consent prompt of this run is timed, so tool durations can leave the wait out.
+        val timedApproval: suspend (ConfirmationRequest) -> ConfirmationOutcome = { request ->
+            com.airi.assistant.core.ApprovalClock.timed(executionId) { onApprovalRequested(request) }
+        }
         val traceId = "trace-$executionId"
         val terminal = TerminalOutcomeAdapter { outcome ->
             runtimeTrace?.terminalOutcome(executionId, sessionId, outcome.status.name, outcome.reason)
@@ -594,6 +604,15 @@ the tool returns an actual error.
         var activeToolTrace: ActiveToolTrace? = null
         val pendingToolCalls = ArrayDeque<com.airi.assistant.ai.intent.ToolCall>()
         var toolResultAwaitingModelRequest = false
+        if (requestPlan != null && !promptReviewOnly && !effectivePlanMode) {
+            DirectMediaDispatch.toolCall(
+                input = input,
+                requiredTools = requiredTools,
+                exposedTools = effectiveTools.map { it.name }.toSet(),
+                hasPriorConversation = priorConversation.isNotEmpty(),
+                hasAttachments = visionParts.isNotEmpty() || attachmentParts.isNotEmpty(),
+            )?.let(pendingToolCalls::add)
+        }
 
         // Cloud only: the local prompt keeps 500 chars per result, so a page could not be read there.
         val resultReaderOffered = !promptReviewOnly && effectiveTools.isNotEmpty() &&
@@ -622,8 +641,14 @@ the tool returns an actual error.
         } else {
             platformBlock
         }
-        val promptWithPlatformSnapshot = if (turnExposureBlock.isBlank()) systemPrompt else
-            systemPrompt + "\n\n" + platformPromptAddition
+        // Read once per turn: the model can plan around the connection before a tool fails.
+        val connectionLine = com.airi.assistant.execution.network.ConnectionPolicy.promptLine(
+            online = runCatching {
+                com.airi.assistant.execution.network.ConnectivityMonitor.isOnline(appContext)
+            }.getOrDefault(true),
+        )
+        val promptWithPlatformSnapshot = (if (turnExposureBlock.isBlank()) systemPrompt else
+            systemPrompt + "\n\n" + platformPromptAddition) + "\n\n" + connectionLine
         // Fixed for the whole run, so the cached prompt prefix does not change mid-task.
         val modelTools = if (resultReaderOffered) effectiveTools + ToolResultPaging.SCHEMA else effectiveTools
         val fullSystemPrompt = promptWithPlatformSnapshot + "\n\n" + toolSelection.promptBlock +
@@ -1068,6 +1093,7 @@ the tool returns an actual error.
                 var parseResult = if (queuedToolCall != null) {
                     com.airi.assistant.agent.loop.tool.TextToolCallProtocol.ParseResult.Call(
                         queuedToolCall.toolName, queuedToolCall.params, queuedToolCall.id, queuedToolCall.label,
+                        queuedToolCall.note,
                     )
                 } else {
                     if (nativeEnvelope.isNotEmpty()) {
@@ -1098,7 +1124,8 @@ the tool returns an actual error.
                     com.airi.assistant.core.LiveStepStore.setNarration(
                         executionId,
                         com.airi.assistant.execution.privacy.PrivacyGuard.redactForStorage(
-                            com.airi.assistant.core.narrationBeforeToolCall(tokenBuffer.toString()),
+                            parsedToolCalls.firstNotNullOfOrNull { it.note }
+                                ?: com.airi.assistant.core.narrationBeforeToolCall(tokenBuffer.toString()),
                             com.airi.assistant.core.LiveStepStore.MAX_CHARS,
                         ),
                     )
@@ -1361,7 +1388,7 @@ the tool returns an actual error.
                         }
                         val confirmation = (result as? ToolDispatcher.ToolResult.Error)?.confirmationRequest
                         val effectiveResultText = if (confirmation != null) {
-                            val decision = onApprovalRequested(
+                            val decision = timedApproval(
                                 ConfirmationRequest(
                                     action = confirmation.action,
                                     details = confirmation.details,
@@ -1625,6 +1652,28 @@ the tool returns an actual error.
                                 )
                         }
                     }
+                    // An on-device model often writes the deck or document as text instead of calling
+                    // the tool, whether or not the tool fitted its window. Build the file from that
+                    // text, but never after a tool ran or failed (a denied approval stays denied).
+                    val localWroteFileAsText = !promptReviewOnly && toolsInvoked.isEmpty() && toolFailures.isEmpty() &&
+                        com.airi.assistant.ai.prompt.budget.ContributorBudgetPolicy.isLocalProvider(providerId) &&
+                        capabilityIntent.capabilities.any { it.name == "PRESENTATION_GENERATE" || it.name == "DOCUMENT_GENERATE" }
+                    val modelHasNoTools =
+                        requestPlan?.unfulfillable == com.airi.assistant.agent.request.RequestPlan.Unfulfillable.MODEL_HAS_NO_TOOLS &&
+                            requestPlan.capabilities.any { it.name == "PRESENTATION_GENERATE" || it.name == "DOCUMENT_GENERATE" }
+                    if (localWroteFileAsText || modelHasNoTools) {
+                        val exported = com.airi.assistant.attachments.ModelTextExport.export(sessionId, input, rawResponse)
+                        if (exported != null) {
+                            history.add(ConversationTurn.Assistant(rawResponse))
+                            onStepComplete(StepEvent.FinalAnswer(exported, stepsUsed))
+                            terminal.publish(TerminalStatus.SUCCESS)
+                            return@withTimeout LoopResult(
+                                exported, stepsUsed, toolsInvoked,
+                                completionMetadata = completionMetadata,
+                                toolFailures = toolFailures.toList(),
+                            )
+                        }
+                    }
                     if (actionGuard != null) {
                         val verdict = actionGuard.onFinalText(toolsSucceeded)
                         if (verdict is com.airi.assistant.agent.loop.verification.ActionCompletionGuard.Verdict.Correct &&
@@ -1799,6 +1848,7 @@ the tool returns an actual error.
                     isPlanPublished = true
                 }
                 val toolStartedAtMs = executionClock.nowMs()
+                val approvalMarkMs = com.airi.assistant.core.ApprovalClock.total(executionId)
                 ExecutionStatusBus.onWaveStarted(
                     nodeIds = listOf(stepId),
                     nodeActions = listOf(toolName),
@@ -1835,12 +1885,16 @@ the tool returns an actual error.
                 // Direct chat retains a fail-closed boundary. The first allowed
                 // mutation is a typed calendar proposal, and it is admitted only
                 // after a foreground task owner has created an exact task/run/step.
-                if (
-                    (toolName in AgentLoopTaskRuntime.DURABLE_TOOLS || toolName.startsWith("skill_")) &&
-                    durableExecutionContext == null &&
-                    executionContextFactory != null
-                ) {
-                    durableExecutionContext = executionContextFactory?.createFor(toolName)
+                // Each tool gets its own task/run/step: a context made for another tool, or one that was
+                // consumed by an approval, no longer owns a running step and would refuse this call.
+                if (executionContextFactory != null) {
+                    if (toolName in AgentLoopTaskRuntime.DURABLE_TOOLS) {
+                        val reusable = durableExecutionContext?.stepId == toolName &&
+                            (duplicateToolCall || repeatedToolCall)
+                        if (!reusable) durableExecutionContext = executionContextFactory?.createFor(toolName)
+                    } else if (toolName.startsWith("skill_") && durableExecutionContext == null) {
+                        durableExecutionContext = executionContextFactory?.createFor(toolName)
+                    }
                 }
                 val capabilitySnapshot = runtimeCapabilities.firstOrNull { it.id == toolName }
                 val capabilityGatewayDecision = com.airi.assistant.agent.loop.tool.CapabilityExecutionGateway.evaluate(
@@ -1914,7 +1968,7 @@ the tool returns an actual error.
                         "AIRI read external content in this request. This action runs only with your approval. Target: $target"
                     }
                     LoggingService.info(TAG, "AIRI APPROVAL_REQUESTED_AFTER_UNTRUSTED tool=$toolName step=$stepsUsed")
-                    val decision = onApprovalRequested(
+                    val decision = timedApproval(
                         ConfirmationRequest(
                             action = action,
                             details = details,
@@ -1971,7 +2025,7 @@ the tool returns an actual error.
                         } else {
                             "A one-shot approval continuation is required for this exact workspace effect: $effect."
                         }
-                        val decision = onApprovalRequested(
+                        val decision = timedApproval(
                             ConfirmationRequest(
                                 action = action,
                                 details = details,
@@ -2136,7 +2190,7 @@ the tool returns an actual error.
                             }
                             // Approval is bound to this exact action. Never reuse a
                             // task/execution-wide device grant for a later action.
-                            val decision = onApprovalRequested(
+                            val decision = timedApproval(
                                 ConfirmationRequest(
                                     action = action,
                                     details = details,
@@ -2207,7 +2261,7 @@ the tool returns an actual error.
                             )
                         } else {
                             val arabic = com.airi.assistant.agent.loop.verification.CodeTaskGate.looksArabic(input)
-                            val decision = onApprovalRequested(
+                            val decision = timedApproval(
                                 ConfirmationRequest(
                                     action = if (arabic) "إضافة حدث إلى التقويم" else "Create calendar event",
                                     details = if (arabic) "سيُفتح نموذج الحدث لمراجعتك وحفظه يدوياً." else "A calendar event form will open for your review and manual save.",
@@ -2320,7 +2374,7 @@ the tool returns an actual error.
                                 com.airi.assistant.execution.prefs.ExecModePreferences(appContext).preferredProvider.displayName
                             }.getOrDefault(if (arabic) "المزوّد السحابي" else "the cloud provider")
                             val text = ExternalMediaApproval.describe(toolName, toolArgs, provider, arabic)
-                            val decision = onApprovalRequested(
+                            val decision = timedApproval(
                                 ConfirmationRequest(
                                     action = text.action,
                                     details = text.details,
@@ -2499,7 +2553,8 @@ the tool returns an actual error.
                     actionId = toolStepId,
                     capability = toolName,
                 )
-                val toolDurationMs = executionClock.nowMs() - toolStartedAtMs
+                val toolDurationMs = (executionClock.nowMs() - toolStartedAtMs -
+                    (com.airi.assistant.core.ApprovalClock.total(executionId) - approvalMarkMs)).coerceAtLeast(0L)
                 val toolEvidence = when (toolResult) {
                     is ToolDispatcher.ToolResult.Success -> toolResult.evidence
                     is ToolDispatcher.ToolResult.Error -> toolResult.evidence
@@ -2641,7 +2696,7 @@ the tool returns an actual error.
                 val checkedResultText = listOfNotNull(resultText, gateFeedback, artifactNote).joinToString("\n\n")
                 val confirmationRequest = (toolResult as? ToolDispatcher.ToolResult.Error)?.confirmationRequest
                 val effectiveResult = if (confirmationRequest != null) {
-                    val decision = onApprovalRequested(
+                    val decision = timedApproval(
                         ConfirmationRequest(
                             action = confirmationRequest.action,
                             details = confirmationRequest.details,
@@ -3124,11 +3179,14 @@ the tool returns an actual error.
         val requestProjection = ConversationRequestPolicy.project(requestTurns, currentPromptText)
         val localTurns = history.drop(localHistoryStartIndex.coerceIn(0, history.size))
         val localPrompt = if (localTurns.isEmpty()) prompt else buildString {
+            val newestResult = localTurns.lastOrNull { it is ConversationTurn.ToolResult }
+            val newestCap = com.airi.assistant.ai.prompt.budget.ContributorBudgetPolicy
+                .localToolResultChars(contextBudgetProvider().availableForContent)
             for (turn in localTurns) {
                 when (turn) {
                     is ConversationTurn.User -> append("User: ${turn.content}\n")
                     is ConversationTurn.Assistant -> append("Assistant: ${turn.content}\n")
-                    is ConversationTurn.ToolResult -> append("[Tool ${turn.toolName} returned: ${(turn.result + turn.note).take(500)}]\n")
+                    is ConversationTurn.ToolResult -> append("[Tool ${turn.toolName} returned: ${(turn.result + turn.note).take(if (turn === newestResult) newestCap else 500)}]\n")
                 }
             }
             append("Assistant:")

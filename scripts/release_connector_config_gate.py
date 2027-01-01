@@ -8,18 +8,19 @@ import json, os, re, sys, pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PUBLIC_IDS = {
-    "GITHUB_APP_CLIENT_ID": "github", "SLACK_CLIENT_ID": "slack", "LINEAR_CLIENT_ID": "linear",
-    "GITLAB_CLIENT_ID": "gitlab", "AIRTABLE_CLIENT_ID": "airtable", "ZOOM_CLIENT_ID": "zoom",
+    "GITHUB_APP_CLIENT_ID": "github", "SLACK_CLIENT_ID": "slack",
+    "GITLAB_CLIENT_ID": "gitlab", "AIRTABLE_CLIENT_ID": "airtable", "ZOOM_CLIENT_ID": "zoom", "DISCORD_CLIENT_ID": "discord",
     "DROPBOX_CLIENT_ID": "dropbox", "MICROSOFT_CLIENT_ID": "microsoft (6 surfaces)",
     "BOX_CLIENT_ID": "box (needs Broker)", "ASANA_CLIENT_ID": "asana (needs Broker)",
     "TODOIST_CLIENT_ID": "todoist (needs Broker)",
+    "NOTION_MCP_CLIENT_ID": "notion MCP (pre-registered)", "LINEAR_MCP_CLIENT_ID": "linear MCP (pre-registered)",
 }
 gradle = (ROOT / "app/build.gradle.kts").read_text()
 missing_in_gradle = [k for k in PUBLIC_IDS if k not in gradle]
 errors = []
 if missing_in_gradle:
     errors.append(f"build.gradle.kts does not read: {missing_in_gradle}")
-secret_env = [k for k in os.environ if re.search(r"(CLIENT_SECRET|_SECRET)$", k) and k.split("_")[0] in {v.split()[0].upper() for v in PUBLIC_IDS.values()} | {"GITHUB","SLACK","LINEAR","GITLAB","AIRTABLE","ZOOM","DROPBOX","MICROSOFT","BOX","ASANA","TODOIST"}]
+secret_env = [k for k in os.environ if re.search(r"(CLIENT_SECRET|_SECRET)$", k) and k.split("_")[0] in {v.split()[0].upper() for v in PUBLIC_IDS.values()} | {"GITHUB","SLACK","LINEAR","GITLAB","AIRTABLE","ZOOM","DISCORD","DROPBOX","MICROSOFT","BOX","ASANA","TODOIST"}]
 if secret_env:
     errors.append(f"provider secrets present in the Android build environment (must live in Secret Manager on the Broker only): {secret_env}")
 

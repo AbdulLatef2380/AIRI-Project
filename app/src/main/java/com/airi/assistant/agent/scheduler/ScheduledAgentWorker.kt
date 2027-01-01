@@ -11,6 +11,7 @@ import com.airi.assistant.agent.subagent.WriteApprovalRequired
 import com.airi.assistant.core.ServiceLocator
 import com.airi.assistant.domain.event.AppEvent
 import com.airi.assistant.domain.event.EventBus
+import com.airi.assistant.execution.ExecutionMode
 import com.airi.assistant.domain.logging.LoggingService
 import com.airi.assistant.memory.AiriDatabase
 import java.io.IOException
@@ -71,12 +72,13 @@ class ScheduledAgentWorker(
 
     override suspend fun doWork(): Result {
         val jobId   = inputData.getString(KEY_JOB_ID)   ?: return Result.failure()
-        val agentId = inputData.getString(KEY_AGENT_ID) ?: return Result.failure()
+        val agentId = inputData.getString(KEY_AGENT_ID)
+            ?.let(ScheduledDispatchPolicy::resolveAgentId) ?: return Result.failure()
         val payload = inputData.getString(KEY_PAYLOAD)  ?: return Result.failure()
         val label   = inputData.getString(KEY_LABEL)    ?: agentId
         val projectId = inputData.getString(KEY_PROJECT_ID)?.takeIf { it.isNotBlank() }
         val ownerId = inputData.getString(KEY_OWNER_ID)?.takeIf { it.isNotBlank() } ?: "scheduled"
-        val privacyLevel = inputData.getInt(KEY_PRIVACY_LEVEL, SubAgentContext.PRIVACY_BALANCED)
+        val storedPrivacyLevel = inputData.getInt(KEY_PRIVACY_LEVEL, SubAgentContext.PRIVACY_BALANCED)
             .coerceIn(SubAgentContext.PRIVACY_MAXIMUM, SubAgentContext.PRIVACY_STANDARD)
         val connectorId = inputData.getString(KEY_CONNECTOR_ID)?.takeIf { it.isNotBlank() }
         val modelId = inputData.getString(KEY_MODEL_ID)?.takeIf { it.isNotBlank() }
@@ -167,6 +169,12 @@ class ScheduledAgentWorker(
         // execution has a DurableTask → Run → Step timeline. A scheduled job is
         // not allowed to invoke a sub-agent directly because that bypasses replay,
         // approvals, and failure diagnostics.
+        // The user's current mode wins over what was saved with the job.
+        val privacyLevel = if (ServiceLocator.execModePrefs.effectiveMode == ExecutionMode.LOCAL_ONLY) {
+            SubAgentContext.PRIVACY_MAXIMUM
+        } else {
+            storedPrivacyLevel
+        }
         val ctx = SubAgentContext(
             sessionId = "scheduled_$jobId",
             userId = ownerId,
@@ -181,7 +189,8 @@ class ScheduledAgentWorker(
             },
             privacyLevel = privacyLevel,
             allowedTools = emptyList(),
-            timeoutMs = 120_000L
+            // On-device generation on a phone can take minutes; WorkManager allows ten.
+            timeoutMs = 240_000L
         )
 
         // A1: honour the task's "confirm / skip" choice. Under CONFIRM an automatic run that would
@@ -219,7 +228,7 @@ class ScheduledAgentWorker(
             )
             when (execution) {
                 is ProductionAgentOrchestrator.ExecutionResult.Success -> {
-                    ScheduledExecution(taskId = execution.planId)
+                    ScheduledExecution(taskId = execution.planId, output = execution.finalResult)
                 }
                 is ProductionAgentOrchestrator.ExecutionResult.PartialFailure -> {
                     throw ScheduledExecutionFailure(
@@ -236,6 +245,7 @@ class ScheduledAgentWorker(
                     jobId = jobId,
                     outcome = ScheduledJobOutcome.COMPLETED,
                     durableTaskId = execution.taskId,
+                    result = execution.output,
                     completedManualRunRequestId = manualRunRequestId
                 )
                 LoggingService.info(TAG, "Scheduled job completed id=$jobId task=${execution.taskId}")
@@ -252,6 +262,8 @@ class ScheduledAgentWorker(
                     jobId = jobId,
                     outcome = outcome,
                     durableTaskId = (error as? ScheduledExecutionFailure)?.taskId,
+                    // Only our own failure text is shown; other exception messages may carry URLs.
+                    result = (error as? ScheduledExecutionFailure)?.message,
                     completedManualRunRequestId = if (
                         ScheduledWorkerOutcomePolicy.keepsManualRunActive(outcome)
                     ) null else manualRunRequestId,
@@ -271,7 +283,7 @@ class ScheduledAgentWorker(
         )
     }
 
-    private data class ScheduledExecution(val taskId: String)
+    private data class ScheduledExecution(val taskId: String, val output: String)
 
     private class ScheduledExecutionFailure(
         val taskId: String,

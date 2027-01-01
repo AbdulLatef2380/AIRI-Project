@@ -77,7 +77,7 @@ internal fun SlideThread(selection: CreationSelection) {
                         .border(1.dp, AiriTheme.onSurfaceVariant.copy(alpha = 0.3f), RoundedCornerShape(6.dp))
                         .size(width = 60.dp, height = 36.dp)
                         .wrapContentHeight(),
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,

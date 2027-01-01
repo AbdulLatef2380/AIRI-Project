@@ -30,7 +30,7 @@ import com.airi.assistant.core.debug.*
 import com.airi.assistant.ui.theme.CosmicAccent
 
 // RuntimeDiagnosticsPanel — production-grade runtime diagnostics UI
-private val WarnColor    = Color(0xFFFFB74D)  // amber
+private val WarnColor: Color get() = SemanticWarn  // amber
 private val ErrorColor: Color get() = SemanticError  // red
 private val OkColor: Color get() = CosmicAccent
 
@@ -274,7 +274,7 @@ fun RuntimeEventTimeline(events: List<com.airi.assistant.core.debug.RuntimeEvent
                         Text(
                             "… ${events.size - MAX_VISIBLE_EVENTS} older events not shown",
                             color = subtleWhite(),
-                            fontSize = 11.sp
+                            fontSize = 12.sp
                         )
                     }
                 }
@@ -354,8 +354,8 @@ private fun AdvancedRow(label: String, value: String) {
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(label, color = subtleWhite(), fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-        Text(value, color = dimWhite(), fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+        Text(label, color = subtleWhite(), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+        Text(value, color = dimWhite(), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
     }
 }
 
@@ -371,8 +371,8 @@ private fun EventRow(event: RuntimeEvent) {
         )
         Spacer(Modifier.width(8.dp))
         Column {
-            Text(event.reason, color = AiriTheme.onSurface, fontSize = 11.sp)
-            Text(event.timestampMs.toString(), color = subtleWhite(), fontSize = 9.sp)
+            Text(event.reason, color = AiriTheme.onSurface, fontSize = 12.sp)
+            Text(event.timestampMs.toString(), color = subtleWhite(), fontSize = 12.sp)
         }
     }
 }

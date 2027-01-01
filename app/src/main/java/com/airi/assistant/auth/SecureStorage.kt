@@ -341,26 +341,12 @@ class SecureStorage(context: Context) {
         storageName.trim().takeIf { BROKER_STORAGE_NAME_PATTERN.matches(it) }
             ?.let { "$KEY_BROKER_SECRET_PREFIX$it" }
 
-    // ─── Generic integration token store (Notion + future integrations) ─
+    // ─── Legacy integration token cleanup ───────────────────────────────────
+    // Integration Personal Access Tokens are no longer accepted or read. This
+    // remains only to delete the secret an earlier release stored, on disconnect.
 
     /**
-     * Store a Personal Access Token (PAT) for the given integration ID.
-     * Stored under the key "integration_token_{id}" in AES256-GCM encrypted prefs.
-     *
-     * @param integrationId  e.g. "notion", "linear", "zapier"
-     * @param token          The PAT / integration secret. Blank value removes the entry.
-     */
-    fun saveIntegrationToken(integrationId: String, token: String) =
-        prefs.edit().safePutString(integrationTokenKey(integrationId), token).apply()
-
-    /**
-     * Retrieve the stored token for the given integration, or null if not set.
-     */
-    fun getIntegrationToken(integrationId: String): String? =
-        safeRead(null) { prefs.getString(integrationTokenKey(integrationId), null) }
-
-    /**
-     * Clear the stored token for the given integration (disconnect).
+     * Delete a token stored by an earlier release for the given integration ID.
      */
     fun clearIntegrationToken(integrationId: String): Boolean =
         prefs.edit().remove(integrationTokenKey(integrationId)).commit()
@@ -377,7 +363,7 @@ class SecureStorage(context: Context) {
      *   - GitHub / Telegram / Google OAuth tokens and connection flags
      *   - LLM provider API keys (openai, anthropic, gemini, and future providers)
      *   - Device fingerprint and install UUID
-     *   - All integration Personal Access Tokens (Notion, Linear, Zapier, etc.)
+     *   - Legacy integration Personal Access Tokens left by earlier releases
      *
      * Uses [SharedPreferences.Editor.clear] so the wipe is atomic with respect
      * to the prefs file — partial writes cannot leave the store in an
@@ -416,7 +402,7 @@ class SecureStorage(context: Context) {
                 .putLong(KEY_GOOGLE_UPDATED, System.currentTimeMillis())
 
             "openai", "anthropic", "gemini" -> return clearLlmKey(id).let { true }
-            else -> return clearIntegrationToken(id)   // covers "notion" and future integrations
+            else -> return clearIntegrationToken(id)   // legacy tokens from earlier releases
         }
         val committed = editor.commit()
         if (committed) publishIntegrationConnections()

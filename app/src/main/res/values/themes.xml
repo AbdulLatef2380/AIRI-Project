@@ -3,9 +3,9 @@
 
     <!-- Base AIRI application theme -->
     <style name="Theme.AIRI" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#151515</item>
-        <item name="android:statusBarColor">#151515</item>
-        <item name="android:navigationBarColor">#151515</item>
+        <item name="android:windowBackground">#0B0B0C</item>
+        <item name="android:statusBarColor">#0B0B0C</item>
+        <item name="android:navigationBarColor">#0B0B0C</item>
     </style>
 
     <!-- Activity theme: full screen for Compose, no action bar -->

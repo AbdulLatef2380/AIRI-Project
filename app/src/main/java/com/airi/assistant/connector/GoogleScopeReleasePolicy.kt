@@ -31,8 +31,13 @@ object GoogleScopeReleasePolicy {
     fun isRestricted(scope: String): Boolean = classify(scope) == Classification.RESTRICTED
 
     /** True when [surfaceId] (a Google catalog surface) may start authorization in this build. */
+    private val awaitingReview = setOf(
+        "google_meet", "google_slides", "google_forms", "google_youtube", "google_analytics", "google_search_console", "google_classroom",
+    )
+
     fun surfaceEnabled(surfaceId: String, debugBuild: Boolean): Boolean {
         if (debugBuild) return true
+        if (surfaceId in awaitingReview) return false
         val scopes = com.airi.assistant.integrations.google.GoogleDataScopes.scopesForSurface(surfaceId)
         return scopes.none(::isRestricted)
     }

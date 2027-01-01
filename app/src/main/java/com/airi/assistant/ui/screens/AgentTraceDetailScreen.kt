@@ -155,7 +155,7 @@ fun AgentTraceDetailScreen(
                 title = {
                     Column {
                         Text(stringResource(R.string.trace_detail_title), fontWeight = FontWeight.Bold, color = AiriTheme.onBackground, fontSize = 16.sp)
-                        Text(timeStr, fontSize = 11.sp, color = AiriTheme.onSurfaceVariant)
+                        Text(timeStr, fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
                     }
                 },
                 actions = {
@@ -368,14 +368,14 @@ fun AgentTraceDetailScreen(
                                 Text(
                                     stringResource(R.string.trace_metadata_estimated_output_tokens, it),
                                     color = AiriTheme.onSurfaceVariant,
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                 )
                             }
                             t.firstVisibleTokenLatencyMs?.let {
                                 Text(
                                     stringResource(R.string.trace_metadata_first_visible_token, it),
                                     color = AiriTheme.onSurfaceVariant,
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                 )
                             }
                         }
@@ -400,7 +400,7 @@ fun AgentTraceDetailScreen(
                             Text(
                                 stringResource(if (showRawSteps) R.string.trace_hide_raw_steps else R.string.trace_show_raw_steps),
                                 color = AiriTheme.onSurfaceVariant,
-                                fontSize = 11.sp
+                                fontSize = 12.sp
                             )
                         }
                     }
@@ -510,7 +510,7 @@ private fun AgentStepCard(index: Int, step: AgentStep, onClick: () -> Unit = {})
                         .background(CosmicAccent.copy(alpha = 0.15f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("${index + 1}", color = CosmicAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("${index + 1}", color = CosmicAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -522,7 +522,7 @@ private fun AgentStepCard(index: Int, step: AgentStep, onClick: () -> Unit = {})
                         text = if (modelTurn != null) {
                             listOfNotNull(modelTurn.provider, modelTurn.model).joinToString(" · ").ifBlank { stepTypeLabel(step.type) }
                         } else stepTypeLabel(step.type),
-                        color = AiriTheme.outline, fontSize = 10.sp,
+                        color = AiriTheme.outline, fontSize = 12.sp,
                     )
                 }
                 Row(
@@ -533,7 +533,7 @@ private fun AgentStepCard(index: Int, step: AgentStep, onClick: () -> Unit = {})
                         Text(
                             text = "${step.durationMs}ms",
                             color = AiriTheme.outline,
-                            fontSize = 10.sp
+                            fontSize = 12.sp
                         )
                     }
                     Icon(
@@ -552,14 +552,14 @@ private fun AgentStepCard(index: Int, step: AgentStep, onClick: () -> Unit = {})
                         Text(
                             stringResource(R.string.trace_metadata_step_time, it),
                             color = AiriTheme.onSurfaceVariant,
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                         )
                     }
                     if (step.durationMs > 0L) {
                         Text(
                             stringResource(R.string.trace_metadata_step_duration, step.durationMs),
                             color = AiriTheme.onSurfaceVariant,
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                         )
                     }
                 }
@@ -574,7 +574,7 @@ private fun AgentStepCard(index: Int, step: AgentStep, onClick: () -> Unit = {})
                         formatTokenCount(modelTurn.outputTokens ?: 0),
                     ),
                     color = AiriTheme.onSurfaceVariant,
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                 )
             }
 
@@ -585,17 +585,17 @@ private fun AgentStepCard(index: Int, step: AgentStep, onClick: () -> Unit = {})
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(AIRIShapes.xs)
-                        .background(AiriTheme.onSurface.copy(alpha = 0.03f))
+                        .background(AiriTheme.onSurface.copy(alpha = 0.08f))
                         .padding(8.dp)
                 ) {
                     Column {
-                        Text(stringResource(R.string.trace_input_badge), color = CosmicAccent.copy(alpha = 0.5f), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.trace_input_badge), color = CosmicAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(2.dp))
                         step.inputParams.forEach { (k, v) ->
                             Text(
                                 text = "$k: $v",
                                 color = AiriTheme.onSurfaceVariant,
-                                fontSize = 11.sp
+                                fontSize = 12.sp
                             )
                         }
                     }
@@ -618,17 +618,17 @@ private fun AgentStepCard(index: Int, step: AgentStep, onClick: () -> Unit = {})
                     Column {
                         Text(
                             text = stringResource(if (step.success) R.string.trace_output_badge else R.string.trace_error_badge),
-                            color = if (step.success) CosmicAccent.copy(alpha = 0.5f)
+                            color = if (step.success) CosmicAccent
                                     else failureColor.copy(alpha = 0.7f),
-                            fontSize = 9.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = step.error ?: step.outputSummary,
-                            color = if (step.success) AiriTheme.onSurface.copy(alpha = 0.7f)
+                            color = if (step.success) AiriTextMuted
                                     else failureColor.copy(alpha = 0.85f),
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             lineHeight = 16.sp
                         )
                     }
@@ -645,8 +645,8 @@ private fun TraceMetadataRow(label: String, value: String) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
-        Text(value, color = AiriTheme.onBackground, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
+        Text(value, color = AiriTheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -714,7 +714,7 @@ private fun StepDetailDialog(step: AgentStep, onDismiss: () -> Unit) {
                     Text(
                         stringResource(R.string.agent_logs_output_limit_note, AgentTraceManager.STEP_OUTPUT_CHARS),
                         color = AiriTheme.onSurfaceVariant,
-                        fontSize = 11.sp
+                        fontSize = 12.sp
                     )
                 }
             }

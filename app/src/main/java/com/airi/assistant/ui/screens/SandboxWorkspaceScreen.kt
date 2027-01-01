@@ -45,7 +45,7 @@ private val SandboxTermBg: Color get() = AiriBg
 private val SandboxLogBg: Color get() = AiriSurfaceColor
 private val SandboxBorder: Color get() = AiriBorder
 private val SandboxSuccessText: Color get() = SemanticSuccess
-private val SandboxErrorText   = Color(0xFFFF6B6B)
+private val SandboxErrorText: Color get() = SemanticError
 private val SandboxWarnText: Color get() = SemanticWarn
 private val SandboxInfoText: Color get() = AiriText.copy(alpha = 0.75f)
 private val SandboxTimeColor: Color get() = AiriTextMuted
@@ -111,7 +111,7 @@ fun SandboxWorkspaceScreen(onBack: () -> Unit) {
                                     Surface(shape = RoundedCornerShape(topStart = 4.dp, topEnd = 6.dp, bottomStart = 6.dp, bottomEnd = 6.dp), color = CosmicAccent.copy(0.18f)) {
                                         Text(
                                             "${activeSessions.size}",
-                                            fontSize = 9.sp,
+                                            fontSize = 12.sp,
                                             fontFamily = FontFamily.Monospace,
                                             color = CosmicAccent,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -202,7 +202,7 @@ fun SandboxWorkspaceScreen(onBack: () -> Unit) {
                                         )
                                         Text(
                                             "Executing…",
-                                            fontSize = 11.sp,
+                                            fontSize = 12.sp,
                                             fontFamily = FontFamily.Monospace,
                                             color = SandboxSuccessText.copy(0.65f)
                                         )
@@ -269,7 +269,7 @@ fun SandboxWorkspaceScreen(onBack: () -> Unit) {
                                         modifier = Modifier.size(12.dp),
                                         strokeWidth = 1.5.dp
                                     )
-                                    Text(stringResource(R.string.sandbox_cancel_execution), fontSize = 11.sp, color = SandboxErrorText)
+                                    Text(stringResource(R.string.sandbox_cancel_execution), fontSize = 12.sp, color = SandboxErrorText)
                                 }
                             }
                         } else {
@@ -394,7 +394,7 @@ private fun SessionTabBar(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     sess.label.take(20),
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
                     color = if (isSelected) CosmicAccent else SandboxInfoText
                 )
@@ -419,7 +419,7 @@ private fun SandboxInfoStrip(session: SandboxSession, isExecuting: Boolean) {
         Icon(Icons.Outlined.FolderOpen, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
         Text(
             session.workspaceDir.absolutePath,
-            fontSize = 9.sp,
+            fontSize = 12.sp,
             fontFamily = FontFamily.Monospace,
             color = SandboxTimeColor,
             modifier = Modifier.weight(1f)
@@ -427,7 +427,7 @@ private fun SandboxInfoStrip(session: SandboxSession, isExecuting: Boolean) {
         val age = (System.currentTimeMillis() - session.createdAtMs) / 1000
         Text(
             "${age}s",
-            fontSize = 9.sp,
+            fontSize = 12.sp,
             fontFamily = FontFamily.Monospace,
             color = SandboxTimeColor
         )
@@ -451,9 +451,9 @@ private fun SandboxLogRow(entry: SandboxLogEntry) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.padding(vertical = 1.dp)
     ) {
-        Text(time,   fontSize = 9.sp,  color = SandboxTimeColor, fontFamily = FontFamily.Monospace, modifier = Modifier.width(60.dp))
-        Text(prefix, fontSize = 10.sp, color = levelColor, fontFamily = FontFamily.Monospace, modifier = Modifier.width(12.dp))
-        Text(entry.message, fontSize = 11.sp, color = SandboxInfoText, fontFamily = FontFamily.Monospace, lineHeight = 15.sp, modifier = Modifier.weight(1f))
+        Text(time,   fontSize = 12.sp,  color = SandboxTimeColor, fontFamily = FontFamily.Monospace, modifier = Modifier.width(60.dp))
+        Text(prefix, fontSize = 12.sp, color = levelColor, fontFamily = FontFamily.Monospace, modifier = Modifier.width(12.dp))
+        Text(entry.message, fontSize = 12.sp, color = SandboxInfoText, fontFamily = FontFamily.Monospace, lineHeight = 15.sp, modifier = Modifier.weight(1f))
     }
 }
 

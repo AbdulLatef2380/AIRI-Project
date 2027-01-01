@@ -70,6 +70,14 @@ class OAuthTokenRefresherTest {
         assertEquals(before, vault.read(key))
     }
 
+    @Test fun slack_terminal_errors_need_reauth() {
+        for (error in listOf("invalid_refresh_token", "token_revoked", "account_inactive")) {
+            vault.write(key, expired())
+            transport.script(cfg.tokenUrl, Reply.Http(200, """{"ok":false,"error":"$error"}"""))
+            assertEquals(error, AccessTokenResult.NeedsReauth, runBlocking { refresher.validAccessToken(key, cfg) })
+        }
+    }
+
     @Test fun lost_response_is_transient_and_keeps_refresh_token() {
         val before = expired()
         vault.write(key, before)

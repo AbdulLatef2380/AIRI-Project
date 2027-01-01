@@ -180,7 +180,7 @@ fun SkillManagerScreen(
                 title = {
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(stringResource(R.string.skill_title), color = AiriTheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                        Text(stringResource(R.string.skill_official_section), color = AiriTheme.onSurfaceVariant, fontSize = 11.sp)
+                        Text(stringResource(R.string.skill_official_section), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
                     }
                 },
                 actions = {
@@ -255,6 +255,14 @@ fun SkillManagerScreen(
                         val label = when (category) {
                             "ALL" -> stringResource(R.string.skill_category_all)
                             "OTHER" -> stringResource(R.string.skill_category_other)
+                            "AI" -> stringResource(R.string.skill_cat_ai)
+                            "COMMUNICATION" -> stringResource(R.string.skill_cat_communication)
+                            "DATA" -> stringResource(R.string.skill_cat_data)
+                            "DEVELOPER" -> stringResource(R.string.skill_cat_developer)
+                            "DOCUMENTS" -> stringResource(R.string.skill_cat_documents)
+                            "MEDIA" -> stringResource(R.string.skill_cat_media)
+                            "PRODUCTIVITY" -> stringResource(R.string.skill_cat_productivity)
+                            "SEARCH" -> stringResource(R.string.skill_cat_search)
                             else -> category
                         }
                         SkillFilterChip(label, selectedCategory == category) { selectedCategory = category }
@@ -321,20 +329,20 @@ private fun SkillHeroCard(total: Int, active: Int, connected: Int, onCreate: () 
 }
 
 @Composable private fun SkillStat(value: String, label: String, modifier: Modifier = Modifier) {
-    Column(modifier.clip(AIRIShapes.md).background(AiriTheme.onSurface.copy(alpha = 0.06f)).padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.clip(AIRIShapes.md).background(AiriTheme.onSurface.copy(alpha = 0.08f)).padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value, color = AiriTheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-        Text(label, color = AiriTheme.onSurfaceVariant, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable private fun SkillFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(selected = selected, onClick = onClick, label = { Text(label, fontSize = 12.sp) }, leadingIcon = if (selected) ({ Icon(Icons.Outlined.Check, null, Modifier.size(14.dp)) }) else null, shape = AIRIShapes.pill, colors = FilterChipDefaults.filterChipColors(containerColor = AiriTheme.surface, labelColor = AiriTheme.onSurfaceVariant, selectedContainerColor = AiriTheme.onSurface.copy(alpha = 0.12f), selectedLabelColor = AiriTheme.onSurface, selectedLeadingIconColor = AiriTheme.onSurface), border = FilterChipDefaults.filterChipBorder(true, selected, AiriTheme.outline, AiriTheme.onSurfaceVariant))
+    FilterChip(selected = selected, onClick = onClick, label = { Text(label, fontSize = 12.sp) }, leadingIcon = if (selected) ({ Icon(Icons.Outlined.Check, null, Modifier.size(14.dp)) }) else null, shape = AIRIShapes.pill, colors = FilterChipDefaults.filterChipColors(containerColor = AiriTheme.surface, labelColor = AiriTheme.onSurfaceVariant, selectedContainerColor = AiriTheme.primary, selectedLabelColor = CosmicOnAccent, selectedLeadingIconColor = CosmicOnAccent), border = FilterChipDefaults.filterChipBorder(true, selected, AiriTheme.outline, AiriTheme.onSurfaceVariant))
 }
 
 @Composable private fun SkillSectionHeader(title: String, count: Int) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         Text(title, color = AiriTheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        Surface(shape = AIRIShapes.pill, color = AiriTheme.onSurface.copy(alpha = 0.08f)) { Text(count.toString(), color = AiriTheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)) }
+        Surface(shape = AIRIShapes.pill, color = AiriTheme.onSurface.copy(alpha = 0.08f)) { Text(count.toString(), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)) }
     }
 }
 
@@ -361,27 +369,17 @@ private fun SkillHeroCard(total: Int, active: Int, connected: Int, onCreate: () 
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(displayName, color = AiriTheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        if (needsConnector) Surface(shape = AIRIShapes.pill, color = SemanticWarn.copy(0.14f)) { Text(stringResource(R.string.skill_connector_required), color = SemanticWarn, fontSize = 9.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)) }
+                        if (needsConnector) Surface(shape = AIRIShapes.pill, color = SemanticWarn.copy(0.14f)) { Text(stringResource(R.string.skill_connector_required), color = SemanticWarn, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)) }
                     }
                     Text(presentation?.description ?: info.description, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                if (!needsConnector) Switch(checked = info.isEnabled, onCheckedChange = onToggle, colors = SwitchDefaults.colors(checkedThumbColor = AiriTheme.surface, checkedTrackColor = AiriTheme.onSurfaceVariant, uncheckedThumbColor = AiriTheme.onSurfaceVariant, uncheckedTrackColor = AiriTheme.outline))
+                if (!needsConnector) Switch(checked = info.isEnabled, onCheckedChange = onToggle)
             }
             val readiness = info.readiness
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                listOf(
-                    stringResource(R.string.skill_stage_registered) to readiness.registered,
-                    stringResource(R.string.skill_stage_ready) to readiness.ready,
-                    stringResource(R.string.skill_stage_exposed) to readiness.exposed,
-                    stringResource(R.string.skill_stage_admitted) to readiness.admitted,
-                    stringResource(R.string.skill_stage_executable) to readiness.executable,
-                ).forEach { (label, active) ->
-                    Surface(shape = AIRIShapes.pill, color = if (active) SemanticSuccess.copy(0.14f) else AiriTheme.onSurface.copy(0.07f)) {
-                        Text(label, color = if (active) SemanticSuccess else AiriTheme.onSurfaceVariant, fontSize = 9.sp, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
-                    }
+            // One badge for the good state; a blocked skill explains itself below instead.
+            if (readiness.executable) {
+                Surface(shape = AIRIShapes.pill, color = SemanticSuccess.copy(0.16f)) {
+                    Text(stringResource(R.string.skill_stage_ready), color = SemanticSuccess, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
                 }
             }
             readiness.blockedReason?.let { reason ->
@@ -402,13 +400,13 @@ private fun SkillHeroCard(total: Int, active: Int, connected: Int, onCreate: () 
                     SkillReadiness.NextAction.INSPECT_SKILL -> stringResource(R.string.skill_action_inspect)
                     null -> null
                 }
-                Text(stringResource(R.string.skill_blocked_reason, reasonText), color = SemanticWarn, fontSize = 11.sp, lineHeight = 15.sp)
-                nextText?.let { Text(stringResource(R.string.skill_next_action, it), color = AiriTheme.onSurfaceVariant, fontSize = 10.sp) }
+                Text(stringResource(R.string.skill_blocked_reason, reasonText), color = SemanticWarn, fontSize = 12.sp, lineHeight = 15.sp)
+                nextText?.let { Text(stringResource(R.string.skill_next_action, it), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp) }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Surface(shape = AIRIShapes.pill, color = AiriTheme.onSurface.copy(alpha = 0.07f)) { Text(stringResource(if (info.executionKind == SkillRegistry.ExecutionKind.LOCAL) R.string.skill_type_local else R.string.skill_type_cloud), color = AiriTheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) }
-                if (info.isAnalysisTemplate) { Surface(shape = AIRIShapes.pill, color = AiriTheme.onSurface.copy(alpha = 0.07f)) { Text(stringResource(R.string.skill_type_template), color = AiriTheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) } }
-                Text("v${info.version} · ${info.author}", color = AiriTheme.onSurfaceVariant.copy(0.75f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Surface(shape = AIRIShapes.pill, color = AiriTheme.onSurface.copy(alpha = 0.07f)) { Text(stringResource(if (info.executionKind == SkillRegistry.ExecutionKind.LOCAL) R.string.skill_type_local else R.string.skill_type_cloud), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) }
+                if (info.isAnalysisTemplate) { Surface(shape = AIRIShapes.pill, color = AiriTheme.onSurface.copy(alpha = 0.07f)) { Text(stringResource(R.string.skill_type_template), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) } }
+                Text("v${info.version} · ${info.author}", color = AiriTheme.onSurfaceVariant.copy(0.75f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.weight(1f))
                 Icon(Icons.Outlined.ChevronLeft, null, tint = AiriTheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
@@ -425,11 +423,11 @@ private fun SkillHeroCard(total: Int, active: Int, connected: Int, onCreate: () 
                 Text(skill.name, color = AiriTheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(skill.description, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (skill.type == SkillType.LOCAL) {
-                    Text(stringResource(R.string.skill_category_label, skill.category ?: "OTHER"), color = AiriTheme.onSurfaceVariant, fontSize = 10.sp)
+                    Text(stringResource(R.string.skill_category_label, skill.category ?: "OTHER"), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
                     val triggers = skill.triggerPhrases.orEmpty().joinToString(", ").ifBlank { stringResource(R.string.skill_trigger_unspecified) }
-                    Text(stringResource(R.string.skill_trigger_phrases_label, triggers), color = AiriTheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(stringResource(R.string.skill_type_local), color = AiriTheme.onSurfaceVariant, fontSize = 10.sp)
-                } else Text(skill.type.name, color = AiriTheme.onSurfaceVariant, fontSize = 10.sp)
+                    Text(stringResource(R.string.skill_trigger_phrases_label, triggers), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.skill_type_local), color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
+                } else Text(skill.type.name, color = AiriTheme.onSurfaceVariant, fontSize = 12.sp)
             }
             IconButton(onClick = onDelete) { Icon(Icons.Outlined.DeleteOutline, stringResource(R.string.cd_delete), tint = SemanticError) }
         }
@@ -457,7 +455,7 @@ private fun GitHubImportDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     stringResource(R.string.skill_github_import_desc),
-                    color    = AiriTheme.onBackground.copy(0.6f),
+                    color    = AiriTextTertiary,
                     fontSize = 13.sp
                 )
                 OutlinedTextField(
@@ -466,8 +464,8 @@ private fun GitHubImportDialog(
                     placeholder   = {
                         Text(
                             "https://raw.githubusercontent.com/…/skill.json",
-                            color    = AiriTheme.onBackground.copy(0.3f),
-                            fontSize = 11.sp
+                            color    = AiriTextTertiary,
+                            fontSize = 12.sp
                         )
                     },
                     singleLine = true,
@@ -495,7 +493,7 @@ private fun GitHubImportDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel), color = AiriTheme.onBackground.copy(0.55f))
+                Text(stringResource(R.string.cancel), color = AiriTextTertiary)
             }
         }
     )

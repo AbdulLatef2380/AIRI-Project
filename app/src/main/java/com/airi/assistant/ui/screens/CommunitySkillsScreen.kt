@@ -184,7 +184,7 @@ private fun CommunitySkillCard(
                 Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(skill.description, fontSize = 13.sp, color = AiriTheme.onSurfaceVariant)
                     skill.sourceUrl?.let {
-                        Text(stringResource(R.string.community_skill_source_prefix, it), fontSize = 11.sp, color = CosmicAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.community_skill_source_prefix, it), fontSize = 12.sp, color = CosmicAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Divider(color = AiriTheme.outline)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -351,7 +351,7 @@ private fun ImportTab(hub: CommunitySkillHub, onImported: (CommunitySkill) -> Un
                     Spacer(Modifier.width(8.dp))
                     Column {
                         Text(stringResource(R.string.community_security_scan_active), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = AiriTheme.onBackground)
-                        Text(stringResource(R.string.community_security_scan_desc), fontSize = 11.sp, color = AiriTheme.onSurfaceVariant)
+                        Text(stringResource(R.string.community_security_scan_desc), fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
                     }
                 }
             }

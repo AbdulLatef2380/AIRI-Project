@@ -33,6 +33,7 @@ object SharedHttp {
         OkHttpClient.Builder()
             .dispatcher(dispatcher)
             .connectionPool(pool)
+            .addNetworkInterceptor(CredentialRedirectGuard)
             .build()
     }
 

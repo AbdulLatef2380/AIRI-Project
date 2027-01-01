@@ -212,7 +212,7 @@ private fun PremiumTab(
                     Text(stringResource(R.string.payment_annual), color = if (annual) AiriTheme.onBackground else AiriTheme.onSurfaceVariant, fontWeight = if (annual) FontWeight.SemiBold else FontWeight.Normal)
                     if (annual) {
                         Spacer(Modifier.width(6.dp))
-                        Badge(containerColor = SemanticSuccess) { Text(stringResource(R.string.payment_save_20), color = AiriTheme.onSurface, fontSize = 10.sp) }
+                        Badge(containerColor = SemanticSuccess) { Text(stringResource(R.string.payment_save_20), color = AiriTheme.onSurface, fontSize = 12.sp) }
                     }
                 }
             }
@@ -283,17 +283,17 @@ private fun CreditPackCard(pack: CreditPackage, isSelected: Boolean, onClick: ()
                     Text(pack.displayName, fontWeight = FontWeight.SemiBold, color = AiriTheme.onBackground)
                     pack.highlight?.let {
                         Spacer(Modifier.width(6.dp))
-                        Badge(containerColor = SemanticSuccess) { Text(it, color = AiriTheme.onSurface, fontSize = 9.sp) }
+                        Badge(containerColor = SemanticSuccess) { Text(it, color = AiriTheme.onSurface, fontSize = 12.sp) }
                     }
                 }
                 Text(stringResource(R.string.stripe_credits, pack.totalCredits.toLocaleStr()), fontSize = 13.sp, color = AiriTheme.onSurfaceVariant)
                 if (pack.bonusPercent > 0) {
-                    Text(stringResource(R.string.payment_bonus_included, pack.bonusPercent), fontSize = 11.sp, color = SemanticSuccess)
+                    Text(stringResource(R.string.payment_bonus_included, pack.bonusPercent), fontSize = 12.sp, color = SemanticSuccess)
                 }
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(pack.priceString, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = if (isSelected) CosmicAccent else AiriTheme.onBackground)
-                Text(stringResource(R.string.price_per_thousand, pack.costPer1kCents), fontSize = 11.sp, color = AiriTheme.onSurfaceVariant)
+                Text(stringResource(R.string.price_per_thousand, pack.costPer1kCents), fontSize = 12.sp, color = AiriTheme.onSurfaceVariant)
             }
         }
     }
@@ -365,7 +365,7 @@ private fun SecurityBadge() {
     ) {
         Icon(Icons.Outlined.Lock, null, Modifier.size(12.dp), tint = AiriTheme.onSurfaceVariant)
         Spacer(Modifier.width(4.dp))
-        Text(stringResource(R.string.payment_stripe_footer), fontSize = 11.sp, color = AiriTheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.payment_stripe_footer), fontSize = 12.sp, color = AiriTheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }
 

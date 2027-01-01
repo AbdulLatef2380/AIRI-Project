@@ -82,7 +82,7 @@ fun AgentControlScreen(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text  = stringResource(R.string.agent_skills_desc),
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = AiriTheme.outline,
                     modifier = Modifier.padding(bottom = 10.dp)
                 )
@@ -115,7 +115,7 @@ fun AgentControlScreen(
                                 ) {
                                     Text(
                                         text = if (info.isConnected) "Connected" else "Not Connected",
-                                        fontSize = 9.sp,
+                                        fontSize = 12.sp,
                                         color = if (info.isConnected) SemanticSuccess
                                                 else SemanticError,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -125,7 +125,7 @@ fun AgentControlScreen(
                             Text(
                                 text = info.description,
                                 color = AiriTheme.onSurfaceVariant,
-                                fontSize = 11.sp
+                                fontSize = 12.sp
                             )
                         }
                         Switch(
@@ -158,7 +158,7 @@ fun AgentControlScreen(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text  = stringResource(R.string.agent_tools_desc),
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = AiriTheme.outline,
                     modifier = Modifier.padding(bottom = 10.dp)
                 )
@@ -186,8 +186,8 @@ fun AgentControlScreen(
                         ) {
                             Text(
                                 text = source,
-                                fontSize = 10.sp,
-                                color = CosmicAccent.copy(alpha = 0.85f),
+                                fontSize = 12.sp,
+                                color = CosmicAccent,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
@@ -199,7 +199,7 @@ fun AgentControlScreen(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text  = stringResource(R.string.agent_trace_desc),
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = AiriTheme.outline,
                     modifier = Modifier.padding(bottom = 10.dp)
                 )
@@ -219,7 +219,7 @@ fun AgentControlScreen(
                         retention.messagesPerSession,
                         retention.messages,
                     ),
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = AiriTheme.outline,
                     modifier = Modifier.padding(top = 8.dp)
                 )
@@ -230,7 +230,7 @@ fun AgentControlScreen(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text  = stringResource(R.string.agent_debug_desc),
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         color = AiriTheme.outline,
                         modifier = Modifier.padding(bottom = 10.dp)
                     )
@@ -247,9 +247,9 @@ fun AgentControlScreen(
                             )
                             Text(
                                 text = if (debugMode) "Debug overlay visible in chat" else "Debug overlay hidden",
-                                color = if (debugMode) CosmicAccent.copy(alpha = 0.65f)
+                                color = if (debugMode) CosmicAccent
                                         else AiriTheme.onSurface.copy(alpha = 0.35f),
-                                fontSize = 11.sp
+                                fontSize = 12.sp
                             )
                         }
                         Switch(
@@ -275,7 +275,7 @@ private fun AgentControlCard(content: @Composable ColumnScope.() -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(AIRIShapes.lg)
-            .background(AiriTheme.onSurface.copy(alpha = 0.05f))
+            .background(AiriTheme.onSurface.copy(alpha = 0.08f))
             .border(1.dp, AiriTheme.outline, AIRIShapes.lg)
             .padding(16.dp)
     ) {

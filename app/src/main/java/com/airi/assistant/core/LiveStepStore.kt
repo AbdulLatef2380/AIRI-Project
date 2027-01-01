@@ -136,6 +136,13 @@ object LiveStepStore {
         update(executionId, actionId) { it.copy(inputs = inputs.mapValues { e -> e.value.take(MAX_CHARS) }) }
     }
 
+    /** Marks a step as a sub-agent's, so the computer can draw it on that agent's branch. */
+    fun putAgent(executionId: String, actionId: String, agent: String) {
+        update(executionId, actionId) { it.copy(inputs = it.inputs + (AGENT_KEY to agent.take(80))) }
+    }
+
+    const val AGENT_KEY = "airi_agent"
+
     fun putOutput(executionId: String, actionId: String, output: String) {
         if (output.isBlank()) return
         update(executionId, actionId) { it.copy(output = output.take(MAX_OUTPUT_CHARS)) }

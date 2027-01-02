@@ -31,10 +31,13 @@ class ProviderAdapterContractTest {
             // These surfaces have a real adapter path but remain PARTIAL until
             // provider configuration/evidence gates are complete. Dropbox is
             // authorizable today; Box still waits for its confidential broker.
-            if (definition.id in setOf(
+                if (definition.id in setOf(
+                    "google_meet",
                     "microsoft_onedrive",
                     "microsoft_teams",
                     "microsoft_sharepoint",
+                    "jira",
+                    "monday",
                     "dropbox",
                     "box",
                     // P4 (#24): real ProviderTokenConnector adapters over PKCE; historical contracts stay non-executable.

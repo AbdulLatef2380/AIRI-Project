@@ -68,7 +68,7 @@ object ConnectorRolloutRegistry {
     private val communication = setOf("slack", "discord")
     private val files = setOf("dropbox", "box")
     private val productivity = setOf("trello", "asana", "clickup", "monday", "todoist")
-    private val development = setOf("gitlab", "jira", "linear")
+    private val development = setOf("bitbucket", "gitlab", "jira", "linear")
     private val automation = setOf("airtable")
     private val designAndMeetings = setOf("figma", "canva", "zoom", "google_docs", "google_sheets", "google_contacts", "google_tasks", "google_meet")
 

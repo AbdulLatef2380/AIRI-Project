@@ -5,11 +5,13 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class DirectMediaDispatchTest {
-    private val image = setOf("generate_image_from_prompt")
+    private val media = setOf(
+        "generate_image_from_prompt", "generate_video_from_prompt", "generate_music_from_prompt",
+    )
 
     private fun call(
-        input: String, prior: Boolean = false, attachments: Boolean = false, required: Set<String> = image,
-    ) = DirectMediaDispatch.toolCall(input, required, image, prior, attachments)
+        input: String, prior: Boolean = false, attachments: Boolean = false, required: Set<String> = setOf("generate_image_from_prompt"),
+    ) = DirectMediaDispatch.toolCall(input, required, media, prior, attachments)
 
     @Test
     fun explicitSelfContainedOrderRunsTheToolWithTheUsersWords() {
@@ -21,7 +23,7 @@ class DirectMediaDispatchTest {
         assertNull(call("أنشئ صورة بهذه المواصفات", prior = true))
         assertNull(call("make the same image in blue", prior = true))
         assertNull(call("صمم شعار", attachments = true))
-        assertNull(call("صورة وملف", required = image + "write_file"))
+        assertNull(call("صورة وملف", required = setOf("generate_image_from_prompt", "write_file")))
         assertNull(call("أنشئ عرض", required = setOf("generate_presentation")))
     }
 

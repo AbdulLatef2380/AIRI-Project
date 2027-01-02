@@ -11,7 +11,7 @@ class ConnectorCatalogTest {
     @Test
     fun catalogHasUniqueEntriesAndNoComingSoonEntryIsEnabled() {
         val entries = OfficialConnectorCatalog.all
-        assertEquals(52, entries.size)
+        assertEquals(53, entries.size)
         assertEquals(entries.size, entries.map { it.id }.toSet().size)
         assertTrue(entries.filter { it.status == ConnectorAvailability.COMING_SOON }.all { !it.enabled })
         assertTrue(entries.all { it.author == "AIRI" })
@@ -89,7 +89,7 @@ class ConnectorCatalogTest {
         }
         val surface = registry.catalogMeta()
 
-        assertEquals(61, surface.size)
+        assertEquals(62, surface.size)
         assertEquals(OfficialConnectorCatalog.all.map { it.id }, surface.take(OfficialConnectorCatalog.all.size).map { it.id })
         assertEquals(liveOnlyIds.toSet(), surface.drop(OfficialConnectorCatalog.all.size).map { it.id }.toSet())
         surface.forEach { meta ->

@@ -47,7 +47,7 @@ class ManualCredentialEntryPolicyTest {
     @Test fun restrictedSetIsTheTokenConnectorsPlusAirtableZoomAndNotion() {
         assertTrue(
             ManualCredentialEntryPolicy.restrictedConnectorIds ==
-                setOf("gitlab", "slack", "discord", "asana", "todoist", "figma", "airtable", "zoom", "notion", "notion_mcp")
+                setOf("gitlab", "slack", "discord", "asana", "todoist", "todoist_mcp", "figma", "airtable", "zoom", "notion", "notion_mcp")
         )
     }
 

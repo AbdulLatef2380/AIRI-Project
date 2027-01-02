@@ -35,6 +35,7 @@ data class ProviderAdapterContract(
 object RemainingProviderAdapterContracts {
     val all: List<ProviderAdapterContract> = listOf(
         ProviderAdapterContract("google_meet", "Google", ConnectorAuthMode.OAUTH2_PKCE, listOf("https://www.googleapis.com/auth/meetings.space.created"), "https://meet.googleapis.com/v2/spaces", "google_workspace", "https://developers.google.com/meet/api"),
+        ProviderAdapterContract("bitbucket", "Bitbucket", ConnectorAuthMode.OAUTH2_CONFIDENTIAL, listOf("repository"), "https://api.bitbucket.org/2.0/user", "bitbucket", "https://developer.atlassian.com/cloud/bitbucket/rest/"),
         ProviderAdapterContract("microsoft_onedrive", "Microsoft", ConnectorAuthMode.OAUTH2_PKCE, listOf("Files.Read", "offline_access"), "https://graph.microsoft.com/v1.0/me/drive", "microsoft_graph", "https://learn.microsoft.com/en-us/graph/api/driveitem-list-children"),
         ProviderAdapterContract("microsoft_teams", "Microsoft", ConnectorAuthMode.OAUTH2_PKCE, listOf("Team.ReadBasic.All", "offline_access"), "https://graph.microsoft.com/v1.0/me/joinedTeams", "microsoft_graph", "https://learn.microsoft.com/en-us/graph/api/user-list-joinedteams"),
         ProviderAdapterContract("microsoft_sharepoint", "Microsoft", ConnectorAuthMode.OAUTH2_PKCE, listOf(ConnectorProviderScopes.MICROSOFT_USER_READ, ConnectorProviderScopes.MICROSOFT_SITES_READ), "https://graph.microsoft.com/v1.0/sites/root", "microsoft_graph", "https://learn.microsoft.com/en-us/graph/api/resources/sharepoint"),

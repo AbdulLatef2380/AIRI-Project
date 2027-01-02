@@ -123,7 +123,7 @@ jobs:
       run: |
         ./gradlew -PairiDistribution=play --no-daemon --max-workers=1 \
           '-Dorg.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=768m -XX:+UseSerialGC' \
-          '-Dkotlin.daemon.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=768m' \
+          '-Dkotlin.daemon.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=768m' \
           clean :app:assembleDebug \
           -Pandroid.native.buildOutput=verbose \
           --stacktrace
@@ -204,7 +204,7 @@ jobs:
       run: |
         ./gradlew -PairiDistribution=play --no-daemon --max-workers=1 \
           '-Dorg.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m -XX:+UseSerialGC' \
-          '-Dkotlin.daemon.jvmargs=-Xmx1536m' \
+          '-Dkotlin.daemon.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=512m' \
           :app:assembleDebugAndroidTest --stacktrace
 
     - name: Run Extended Device instrumentation tests

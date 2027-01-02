@@ -289,6 +289,8 @@ class ProviderTokenConnector(
         internal fun discordHeader(token: String) = if (token.count { it == '.' } == 2) "Authorization" to "Bot $token" else "Authorization" to "Bearer $token"
         internal fun gitlabHeader(token: String) = if (token.startsWith("glpat-")) "PRIVATE-TOKEN" to token else "Authorization" to "Bearer $token"
         internal fun figmaHeader(token: String) = if (token.startsWith("figd_")) "X-Figma-Token" to token else "Authorization" to "Bearer $token"
+        // Linear personal API keys use the raw Authorization value; OAuth tokens use Bearer.
+        internal fun linearHeader(token: String) = if (token.startsWith("lin_api_")) "Authorization" to token else "Authorization" to "Bearer $token"
 
         private val DIGITS = Regex("[0-9]{1,20}")
         private val FIGMA_KEY = Regex("[A-Za-z0-9]{10,40}")

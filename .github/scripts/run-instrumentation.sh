@@ -99,6 +99,18 @@ if run_tests; then
   exit 0
 fi
 
+# API 34 aosp_atd can lose system_server's package service during the first
+# APK install while the guest is still settling. Retry only after the service
+# demonstrably recovers; a real test assertion or persistent emulator failure
+# still exits non-zero and is reported below.
+if [[ "$EXPECTED_API_LEVEL" == "34" ]]; then
+  echo "Initial instrumentation attempt failed on API 34; checking Package Manager recovery..." >&2
+  if wait_for_package_manager; then
+    echo "Package Manager recovered; retrying instrumentation once." >&2
+    run_tests && exit 0
+  fi
+fi
+
 echo "Instrumentation suite failed or timed out; collecting diagnostics and preserving the original failure." >&2
 dump_diagnostics
 exit 1
